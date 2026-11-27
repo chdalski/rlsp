@@ -460,7 +460,12 @@ impl<'input> EventIter<'input> {
             // collection delimiter (`[`, `{`, `]`, `}`) is allowed — the tab
             // is serving as visual indentation before the delimiter, not as a
             // structural indent (YAML test suite 6CA3, Q5MG).
-            if pos_in_line == 0 {
+            //
+            // The rest of a physical line that the parser handed back after a
+            // token (`["q"\t, b]`) is not the start of a line: a tab there is
+            // `s-separate-in-line` ([66]) before the `,`, `]`, `}`, `:` or `#`
+            // that follows, so the check skips it.
+            if pos_in_line == 0 && !self.lexer.is_next_line_synthetic() {
                 let first_non_tab = cur_content.trim_start_matches('\t').chars().next();
                 let has_tab_indent = cur_content.starts_with('\t')
                     && !cur_content.trim().is_empty()

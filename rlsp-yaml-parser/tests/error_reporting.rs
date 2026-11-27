@@ -3379,3 +3379,190 @@ fn a_dash_that_is_no_sequence_entry_loads(#[case] input: &str) {
     assert!(items.iter().all(Result::is_ok), "{input:?}: {items:?}");
     assert!(load(input).is_ok(), "the loader rejects {input:?}");
 }
+
+// A tab after a token on its line is `s-separate-in-line` (YAML 1.2.2 [66]),
+// as a space is.  It separates a flow item from the `,`, `]`, `}`, `:` or `#`
+// that follows ([137], [140], [141], [155]) and an implicit key from its `:`
+// ([154], [155], [193], [194]).  The events are those of libfyaml 1.0.0-rc2
+// (`fy-tool --testsuite`).
+#[rstest]
+#[case::quoted_then_comma("[\"q\"\t, b]\n", "+S :q :b -S")]
+#[case::single_quoted_then_comma("['q'\t, b]\n", "+S :q :b -S")]
+#[case::quoted_then_close("[\"q\"\t]\n", "+S :q -S")]
+#[case::quoted_then_comment("[\"q\"\t# c\n]\n", "+S :q -S")]
+#[case::quoted_key_then_colon("{\"q\"\t: b}\n", "+M :q :b -M")]
+#[case::quoted_key_then_adjacent_value("{\"q\"\t:b}\n", "+M :q :b -M")]
+#[case::quoted_pair_in_a_sequence("[\"q\"\t: b]\n", "+S +M :q :b -M -S")]
+#[case::quoted_then_comma_in_a_mapping("{\"q\"\t, \"r\"}\n", "+M :q : :r : -M")]
+#[case::quoted_value_then_comma("{a: \"b\"\t, c: d}\n", "+M :a :b :c :d -M")]
+#[case::quoted_value_then_close("{a: \"b\"\t}\n", "+M :a :b -M")]
+#[case::explicit_key_then_colon("{? \"q\"\t: b}\n", "+M :q :b -M")]
+#[case::several_tabs("[\"q\"\t\t, b]\n", "+S :q :b -S")]
+#[case::tab_and_space("[\"q\"\t \t, b]\n", "+S :q :b -S")]
+#[case::every_item("[\"q\"\t, \"r\"\t, \"s\"\t]\n", "+S :q :r :s -S")]
+#[case::multiline_quoted_then_comma("[\"a\n b\"\t, c]\n", "+S :a b :c -S")]
+#[case::multiline_quoted_then_comment("[\"a\n b\"\t# c\n]\n", "+S :a b -S")]
+#[case::quoted_on_a_continuation_line("[a,\n  \"b\"\t, c]\n", "+S :a :b :c -S")]
+#[case::quoted_then_comma_on_the_next_line("[a,\n  \"b\"\t,\n  c]\n", "+S :a :b :c -S")]
+#[case::crlf("[\"q\"\t, b]\r\n", "+S :q :b -S")]
+#[case::crlf_comment("[\"q\"\t# c\r\n]\r\n", "+S :q -S")]
+#[case::multibyte_item("[\"é\"\t, b]\n", "+S :é :b -S")]
+#[case::in_a_sequence_item("- [\"q\"\t, b]\n", "+S +S :q :b -S -S")]
+#[case::in_a_mapping_value("a: [\"q\"\t, b]\n", "+M :a +S :q :b -S -M")]
+#[case::after_a_value_anchor("a: &x [\"q\"\t, b]\n", "+M :a +S,&x :q :b -S -M")]
+#[case::in_an_explicit_key("? [\"q\"\t, b]\n: v\n", "+M +S :q :b -S :v -M")]
+#[case::nested(
+    "a:\n  - {\"q\"\t: [ \"r\"\t, \"s\"\t]\t}\n",
+    "+M :a +S +M :q +S :r :s -S -M -S -M"
+)]
+#[case::after_a_document_start("---\t[\"q\"\t, b]\n", "+S :q :b -S")]
+#[case::before_a_document_start("[\"q\"\t, b]\n---\n[c]\n", "+S :q :b -S +S :c -S")]
+#[case::flow_seq_key("[x]\t: 2\n", "+M +S :x -S :2 -M")]
+#[case::flow_map_key("{a: 1}\t: 2\n", "+M +M :a :1 -M :2 -M")]
+#[case::flow_key_two_tabs("[x]\t\t: 2\n", "+M +S :x -S :2 -M")]
+#[case::flow_key_space_then_tab("[x] \t: 2\n", "+M +S :x -S :2 -M")]
+#[case::flow_key_tab_then_space("[x]\t : 2\n", "+M +S :x -S :2 -M")]
+#[case::flow_key_tab_after_the_colon("[x]\t:\t2\n", "+M +S :x -S :2 -M")]
+#[case::flow_key_tab_before_a_value("[x]\t: \t2\n", "+M +S :x -S :2 -M")]
+#[case::flow_key_without_value("[x]\t:\n", "+M +S :x -S : -M")]
+#[case::flow_key_with_a_value_below("[x]\t:\n  b\n", "+M +S :x -S :b -M")]
+#[case::flow_key_with_a_sequence_below("[x]\t:\n- a\n", "+M +S :x -S +S :a -S -M")]
+#[case::flow_key_with_a_comment("[x]\t: 2 # c\n", "+M +S :x -S :2 -M")]
+#[case::flow_key_with_a_tab_comment("[x]\t: 2\t# c\n", "+M +S :x -S :2 -M")]
+#[case::flow_key_with_a_flow_value("[x]\t: [y]\n", "+M +S :x -S +S :y -S -M")]
+#[case::flow_key_with_a_quoted_value("[x]\t: \"v\"\n", "+M +S :x -S :v -M")]
+#[case::flow_key_with_a_block_scalar("[x]\t: |\n  b\n", "+M +S :x -S :b\\n -M")]
+#[case::flow_key_with_an_anchored_value("[x]\t: &a v\n", "+M +S :x -S &a,:v -M")]
+#[case::flow_key_after_an_entry("a: 1\n[x]\t: 2\n", "+M :a :1 +S :x -S :2 -M")]
+#[case::flow_key_before_an_entry("[x]\t: 2\nb: 3\n", "+M +S :x -S :2 :b :3 -M")]
+#[case::two_flow_keys("[x]\t: 2\n[y]\t: 3\n", "+M +S :x -S :2 +S :y -S :3 -M")]
+#[case::flow_key_in_a_sequence_item(
+    "- [x]\t: 2\n- [y]\t: 3\n",
+    "+S +M +S :x -S :2 -M +M +S :y -S :3 -M -S"
+)]
+#[case::flow_key_in_a_compact_mapping("- a: 1\n  [x]\t: 2\n", "+S +M :a :1 +S :x -S :2 -M -S")]
+#[case::flow_key_in_a_nested_mapping("a:\n  [x]\t: 2\n", "+M :a +M +S :x -S :2 -M -M")]
+#[case::flow_key_of_an_explicit_entry("? [x]\t: 2\n: v\n", "+M +M +S :x -S :2 -M :v -M")]
+#[case::anchored_flow_key("&k [x]\t: 2\n", "+M +S,&k :x -S :2 -M")]
+#[case::tabbed_anchored_flow_key("&a\t[x]\t: 2\n", "+M +S,&a :x -S :2 -M")]
+#[case::tagged_flow_key("!!seq [x]\t: 2\n", "+M +S,!!seq :x -S :2 -M")]
+#[case::flow_key_before_a_document_start(
+    "[x]\t: 2\n---\n[y]\t: 3\n",
+    "+M +S :x -S :2 -M +M +S :y -S :3 -M"
+)]
+#[case::flow_key_after_a_document_comment("---\t# c\n[x]\t: 1\n", "+M +S :x -S :1 -M")]
+#[case::flow_key_with_a_multibyte_item("[é]\t: 2\n", "+M +S :é -S :2 -M")]
+#[case::flow_key_with_crlf("[x]\t: 2\r\n[y]\t: 3\r\n", "+M +S :x -S :2 +S :y -S :3 -M")]
+#[case::alias_key("*a\t: 2\n", "+M *a :2 -M")]
+#[case::alias_item_before_a_comma("[*a\t, b]\n", "+S *a :b -S")]
+fn a_tab_after_a_token_separates_it_from_what_follows(#[case] input: &str, #[case] expected: &str) {
+    assert_eq!(event_shape(input, Tags::Listed), expected, "{input:?}");
+    assert_well_formed(input);
+    assert_eq!(
+        load_shape(input),
+        event_shape(input, Tags::Omitted),
+        "load() of {input:?}"
+    );
+    // Spans and comments are those of the line with spaces: every tab of the
+    // inputs stands between two tokens.
+    assert_eq!(brief(input), brief(&input.replace('\t', " ")), "{input:?}");
+}
+
+// A tab between two tokens of a line gives the events, spans and errors that a
+// space gives, whatever it separates: what a tab allows, a space allows, and
+// what a space rejects, a tab rejects at the same position.  `brief` holds
+// the spans and the error position, whose column counts characters.
+#[rstest]
+#[case::quoted_then_plain("[\"q\"\tb]\n")]
+#[case::quoted_then_quoted("[\"q\"\t\"r\"]\n")]
+#[case::quoted_then_flow_seq("[\"q\"\t[r]]\n")]
+#[case::quoted_then_flow_map("[\"q\"\t{r}]\n")]
+#[case::quoted_key_then_plain("{\"q\"\tb}\n")]
+#[case::multibyte_quoted_then_plain("[\"é\"\tb]\n")]
+#[case::flow_key_then_plain_key("[x]\tx: 2\n")]
+#[case::flow_key_then_comma("[x]\t,\n")]
+#[case::flow_key_then_close_bracket("[x]\t]\n")]
+#[case::flow_key_then_close_brace("[x]\t}\n")]
+#[case::flow_key_then_block_entry("[x]\t- b\n")]
+#[case::flow_key_then_explicit_key("[x]\t? b\n")]
+#[case::flow_key_then_flow_seq("[x]\t[y]\n")]
+#[case::flow_key_then_quoted("[x]\t\"y\"\n")]
+#[case::flow_key_closed_on_another_line("[x\n]\t: 2\n")]
+#[case::multiline_flow_key("[a,\n b]\t: 2\n")]
+#[case::flow_key_then_adjacent_value("[x]\t:2\n")]
+#[case::plain_then_comma("[a\t, b]\n")]
+#[case::plain_then_comment("[a\t# c\n]\n")]
+#[case::alias_then_comma("[*a\t, b]\n")]
+#[case::nested_flow_then_comma("[[x]\t, y]\n")]
+#[case::flow_map_then_comma("[{a: 1}\t, y]\n")]
+#[case::anchor_then_comma("[&a\t, b]\n")]
+#[case::plain_key_then_colon("{a\t: b}\n")]
+#[case::plain_pair_then_colon("[a\t: b]\n")]
+#[case::flow_pair_then_colon("[[x]\t: b]\n")]
+#[case::value_then_comma("{a: b\t, c: d}\n")]
+#[case::plain_then_flow_seq_value("[a\t[b]]\n")]
+#[case::flow_seq_then_text_in_a_mapping_value("k: [a]\tx\n")]
+#[case::flow_seq_then_a_bom("[a]\t\u{feff}\n")]
+#[case::flow_seq_then_a_nul("[a]\t\0\n")]
+#[case::flow_key_then_a_bom("[x]\t\u{feff}: 2\n")]
+#[case::flow_map_then_a_tab_and_a_value_line("{a: 1}\t\n:2\n")]
+#[case::flow_seq_then_a_document_start("[a]\t\n---\n")]
+#[case::flow_seq_then_a_document_end("[a]\t\n...\n")]
+#[case::marker_inside_a_flow_seq("[a\t\n---\n]\n")]
+#[case::multiline_flow_key_closing_with_a_tab("[a,\n b]\t: 1\n")]
+#[case::flow_key_in_a_nested_mapping("m:\n  k: 1\n  [x]\t: 2\n")]
+#[case::anchors_around_a_flow_key("&a [x]\t: &b 1\n")]
+#[case::alias_key_and_alias_value("*a\t: *b\n")]
+#[case::flow_key_without_a_break("[x]\t: 2")]
+#[case::flow_seq_ending_in_a_tab("[x]\t")]
+#[case::document_start_then_flow_key("---\t[x]\t: 2\n")]
+#[case::document_start_with_a_space_then_flow_key("--- [x]\t: 2\n")]
+#[case::document_start_then_flow_map_key("--- {a: 1}\t: 2\n")]
+fn a_tab_between_tokens_acts_as_a_space(#[case] input: &str) {
+    let spaced = input.replace('\t', " ");
+    assert_eq!(brief(input), brief(&spaced), "{input:?}");
+    assert_eq!(
+        load(input).is_ok(),
+        load(&spaced).is_ok(),
+        "load() of {input:?}"
+    );
+    if load(input).is_ok() {
+        assert_eq!(
+            load_shape(input),
+            load_shape(&spaced),
+            "load() of {input:?}"
+        );
+    }
+}
+
+// A tab at the start of a line is never indentation (§6.1), also when the line
+// follows a token that ends with a tab: the tab of the previous line is
+// separation, the one that starts a line is not.  A flow collection at the
+// document root and the lines of a flow collection below the indentation of
+// its key are left to the plan on flow line indentation.
+#[rstest]
+#[case::flow_item_line("[a,\n\tb]\n")]
+#[case::flow_first_item_line("[\n\ta\n]\n")]
+#[case::flow_continuation_in_a_mapping("k: [\n  \"a\"\n\t, b\n  ]\n")]
+#[case::flow_item_in_a_mapping("a: [\n\tb]\n")]
+#[case::flow_item_in_a_sequence_item("- [\n\tb\n]\n")]
+#[case::tab_after_a_quoted_item_then_a_tab_line("[\"a\"\t\n\t, b]\n")]
+#[case::tab_after_a_multiline_quoted_item_then_a_tab_line("[\"a\n b\"\t,\n\tb]\n")]
+#[case::tab_after_a_flow_key_then_a_tab_line("[x]\t:\n\t- a\n")]
+#[case::tab_after_a_flow_pair_then_a_tab_colon_line("[x]\t: 2\n\t: 3\n")]
+#[case::tab_after_a_flow_pair_in_a_sequence_item("- [x]\t: 2\n  \t: 3\n")]
+#[case::tab_after_an_explicit_flow_key_then_a_tab_line("? [x]\t: 2\n\t: v\n")]
+#[case::block_mapping_line("a:\n\tb: 1\n")]
+#[case::block_sequence_entry_line("a:\n\t- b\n")]
+#[case::tab_after_the_dash("- \ta: 1\n")]
+#[case::tab_after_the_question_mark("? \ta: 1\n")]
+#[case::tab_after_a_flow_collection_then_text("[x]\ta: 1\n")]
+fn a_tab_that_starts_a_line_or_follows_a_block_indicator_stays_an_error(#[case] input: &str) {
+    assert!(first_error(input).is_some(), "{input:?}");
+    assert!(load(input).is_err(), "load() of {input:?}");
+    let items: Vec<_> = parse_events(input).collect();
+    assert!(
+        items.last().is_some_and(Result::is_err),
+        "no event after the error: {input:?}"
+    );
+}

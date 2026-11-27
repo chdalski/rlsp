@@ -23,6 +23,19 @@ use crate::lines::Line;
 use crate::pos::{Pos, Span};
 use crate::{EventIter, zero_span};
 
+/// Whether `c` may stand before the `:` of a value-indicator line without
+/// being part of the node.
+///
+/// Spaces always may.  A tab may only on the rest of a physical line: after
+/// the key before it, the tab is separation (YAML 1.2.2 [66]
+/// `s-separate-in-line`, which [154] and [155] allow after an implicit key
+/// before the `:` of [194] `c-l-block-map-implicit-value`), as in `[x]\t: 2`.
+/// At the start of a physical line a tab is never indentation (§6.1), so
+/// there it is not.
+const fn indicator_indent_char(c: char, synthetic: bool) -> bool {
+    c == ' ' || (synthetic && c == '\t')
+}
+
 impl<'input> EventIter<'input> {
     /// Check whether the next available line looks like an implicit mapping
     /// key: a non-empty line whose plain-scalar content is followed by `: `
@@ -787,7 +800,10 @@ impl<'input> EventIter<'input> {
         let Some(line) = self.lexer.peek_next_line() else {
             return false;
         };
-        let trimmed = line.content.trim_start_matches(' ');
+        let synthetic = self.lexer.is_next_line_synthetic();
+        let trimmed = line
+            .content
+            .trim_start_matches(|c| indicator_indent_char(c, synthetic));
         if !trimmed.starts_with(':') {
             return false;
         }
@@ -851,7 +867,11 @@ impl<'input> EventIter<'input> {
         let line_pos = line.pos;
         let line_break_type = line.break_type;
 
-        let leading_spaces = content.len() - content.trim_start_matches(' ').len();
+        let synthetic = self.lexer.is_next_line_synthetic();
+        let leading_spaces = content.len()
+            - content
+                .trim_start_matches(|c| indicator_indent_char(c, synthetic))
+                .len();
         let trimmed = &content[leading_spaces..];
 
         // The `:` indicator arrived: the explicit key's value may now follow.

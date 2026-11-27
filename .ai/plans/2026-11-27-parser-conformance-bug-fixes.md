@@ -38,7 +38,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Design review of the approach
 - [x] Task 1: The rest of a physical line is built in one place
 - [x] Task 2: Positions after a flow line stand after its line break
-- [ ] Task 17: A tab after a token on its line is separation
+- [x] Task 17: A tab after a token on its line is separation
 - [ ] Task 18: A line keeps its indentation when its BOM is stripped
 - [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
 - [ ] Task 4: The implicit key length limit applies where the specification sets it
@@ -122,13 +122,13 @@ checks skipping a rest of a line, the flow inputs load, and `[x]\t: 2` reports "
 content in document" at its `:`, which this task also fixes. A tab at the start of a physical
 line stays rejected (see Decisions, "Flow line indentation is left out").
 
-- [ ] `["q"\t, b]\n` loads the sequence `q`, `b`; `["q"\t# c\n]\n` loads the sequence `q`; and
+- [x] `["q"\t, b]\n` loads the sequence `q`, `b`; `["q"\t# c\n]\n` loads the sequence `q`; and
       `{"q"\t: b}\n` loads the mapping `q: b`
-- [ ] `[x]\t: 2\n` and `{a: 1}\t: 2\n` load a block mapping whose key is the flow collection and
+- [x] `[x]\t: 2\n` and `{a: 1}\t: 2\n` load a block mapping whose key is the flow collection and
       whose value is `2`
-- [ ] `[a,\n\tb]\n`, `[\n\ta\n]\n`, `k: [\n  "a"\n\t, b\n  ]\n`, `a:\n\tb: 1\n`, and `- \ta: 1\n`
+- [x] `[a,\n\tb]\n`, `[\n\ta\n]\n`, `k: [\n  "a"\n\t, b\n  ]\n`, `a:\n\tb: 1\n`, and `- \ta: 1\n`
       are the errors they are before the task
-- [ ] The tab tests of `tests/smoke/flow_collections.rs`, `tests/smoke/scalars.rs`, and
+- [x] The tab tests of `tests/smoke/flow_collections.rs`, `tests/smoke/scalars.rs`, and
       `tests/error_reporting.rs` pass with their assertions unchanged, except those that pin one
       of the first two criteria's inputs as an error; the review request names each such test and
       its new assertion

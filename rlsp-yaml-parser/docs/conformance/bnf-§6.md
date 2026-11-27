@@ -40,8 +40,8 @@ BNF: `s-separate-in-line ::= s-white+ | <start-of-line>`
 
 - **Verdict:** Strict-conformant
 - **Spec (§6.2):** "Outside indentation and scalar content, YAML uses white space characters for separation between tokens within a line."
-- **Implementation:** `trim_start_matches([' ', '\t'])` in `lexer/quoted.rs`; `find([' ', '\t'])` in `event_iter/directives.rs`
-- **Tests:** `rlsp-yaml-parser/tests/smoke/directives.rs`; `rlsp-yaml-parser/tests/smoke/comments.rs`
+- **Implementation:** `trim_start_matches([' ', '\t'])` in `lexer/quoted.rs`; `find([' ', '\t'])` in `event_iter/directives.rs`. A tab after a token on its line is separation, before the `,`, `]`, `}`, `:` or `#` that follows (`["q"\t, b]`, `{"q"\t: b}`, `[x]\t: 2`): the tab checks at the start of a line in `handle_flow_collection()` (`event_iter/flow.rs`) and in `step_in_document()` (`event_iter/step.rs`) skip the rest of a physical line the parser handed back after a token (`is_next_line_synthetic()`), and `is_value_indicator_line()` and `consume_explicit_value_line()` (`event_iter/block/mapping.rs`) read such a rest through `indicator_indent_char()`, so a tab before the `:` of a flow collection key does not stop the entry. A tab at the start of a physical line stays an error ([69], §6.1)
+- **Tests:** `rlsp-yaml-parser/tests/smoke/directives.rs`; `rlsp-yaml-parser/tests/smoke/comments.rs`; `rlsp-yaml-parser/tests/error_reporting.rs` (`a_tab_after_a_token_separates_it_from_what_follows`, `a_tab_between_tokens_acts_as_a_space`, `a_tab_that_starts_a_line_or_follows_a_block_indicator_stays_an_error`)
 
 ### [67] s-line-prefix(n,c)
 

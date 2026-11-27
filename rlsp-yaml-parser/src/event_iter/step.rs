@@ -48,8 +48,14 @@ impl<'input> EventIter<'input> {
         // Exceptions: `\t[`, `\t{`, `\t]`, `\t}` are allowed because flow
         // collection delimiters can follow tabs (YAML test suite 6CA3, Q5MG).
         // Lines like `  \tx` have SPACES as indentation; the tab is content.
+        //
+        // The rest of a physical line that the parser handed back after a
+        // token (`[x]\t: 2`) is not the start of a line: a tab there is
+        // `s-separate-in-line` ([66]) before the `:` or `#` that follows, so
+        // the check skips it.
         if let Some(line) = self.lexer.peek_next_line()
             && line.content.starts_with('\t')
+            && !self.lexer.is_next_line_synthetic()
         {
             // First char is a tab — check what the first non-tab character
             // is.  Flow collection delimiters are allowed after leading tabs.
