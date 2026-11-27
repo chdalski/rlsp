@@ -1,0 +1,477 @@
+**Repository:** root
+**Status:** NotStarted
+**Created:** 2026-11-27
+
+# Parser Conformance Bug Fixes
+
+## Goal
+
+`rlsp-yaml-parser` departs from YAML 1.2.2 in places `.ai/backlog.md` lists as bugs: it rejects
+valid documents, loads invalid ones, yields wrong values, wrong events, or wrong positions, and
+resolves `-0` to the wrong type. The language server and other users of the library take the
+parser as the authority on valid YAML, so each departure is wrong data or a wrong verdict for
+them. Each bug the specification decides is fixed where it arises; the under-indented lines of a
+flow collection are left to a separate plan that lets the parser report them and read on.
+
+## Context
+
+- Paths are under `rlsp-yaml-parser/` unless a task names `rlsp-yaml/` or starts at the
+  repository root. Every task ends with the yaml-test-suite runs for events and for the loader
+  passing.
+- In the inputs of this plan, `\n` and `\t` stand for a line break and a tab, `\uFEFF` for the
+  byte order mark (BOM), and `\x01` for the byte 0x01; every other backslash is a backslash of
+  the text. Spans are byte offsets `start..end`.
+- The YAML 1.2.2 specification (root `CLAUDE.md` References) decides parser behavior; each task
+  names the productions it rests on. The reference parser for the comparison that
+  `rlsp-yaml-parser/CLAUDE.md` requires is libfyaml 1.0.0-rc2.
+- `parse_events` and `load` are tested separately: a criterion on what a document "yields" is
+  tested on `parse_events`, one on what it "loads" on `load`, and "is an error" on both.
+- A task records its change in `docs/feature-log.md` when a document that loads before the task
+  is an error after it or loads with another value.
+- `rlsp-yaml` loads every document with `load` in `LoadMode::Lossless` and turns a load error
+  into one diagnostic and no document (`rlsp-yaml/src/parser.rs`); it reads `parse_events` only
+  for comments.
+
+## Steps
+
+- [x] Clarify scope with the user
+- [x] Design review of the approach
+- [ ] Task 1: The rest of a physical line is built in one place
+- [ ] Task 2: Positions after a flow line stand after its line break
+- [ ] Task 17: A tab after a token on its line is separation
+- [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
+- [ ] Task 4: The implicit key length limit applies where the specification sets it
+- [ ] Task 5: A reserved indicator in a flow collection gets the message of block context
+- [ ] Task 6: A document without a node yields an empty scalar
+- [ ] Task 7: A BOM after a directive is an error
+- [ ] Task 8: A BOM before a `---` marker ends the open document
+- [ ] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
+- [ ] Task 10: An escaped line break keeps the empty lines after it
+- [ ] Task 11: A block scalar detects its indentation from its first non-empty line
+- [ ] Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
+- [ ] Task 13: One rule decides what may start at a block mapping's column
+- [ ] Task 14: A value at its mapping's column is an error
+- [ ] Task 15: `-0` resolves to an integer in the JSON schema
+- [ ] Task 16: The conformance docs name the remaining differences from libfyaml
+- [ ] Push to `main` and confirm the full CI matrix is green
+
+## Tasks
+
+### Task 1: The rest of a physical line is built in one place
+
+The parser hands the text after a token back to the lexer as a line of its own (the rest of
+`[a]: v` after `]`, the text after a `- ` or a `key: `). Thirteen places build that `Line` by
+hand (`src/event_iter/flow.rs`, `src/event_iter/block/mapping.rs`, `src/event_iter/block/sequence.rs`,
+`src/event_iter/step.rs`, `src/lexer.rs`), and the tail after a multi-line quoted scalar
+(`pending_multiline_tail`, `src/lexer.rs`) carries the same data as a tuple. One constructor
+builds such a line from its text, its position, and its line break, and the tail is a `Line`.
+Behavior is unchanged: each place passes the line break it passes today.
+
+- [ ] No place outside the constructor builds the `Line` of a rest of a line field by field, and
+      `pending_multiline_tail` holds a `Line`
+- [ ] `tests/loader_spans.rs`, `tests/unicode_positions.rs`, `tests/smoke/flow_collections.rs`,
+      `tests/smoke/documents.rs`, and `tests/conformance/libfyaml_events.rs` pass with their
+      assertions unchanged
+- [ ] A differential run of the parser before and after the task over the yaml-test-suite inputs
+      and the inputs of the test files above shows the same events, spans, and errors for
+      `parse_events`, and the review request reports it
+
+### Task 2: Positions after a flow line stand after its line break
+
+This task runs after Task 1. The four places in `src/event_iter/flow.rs` that hand back the rest
+of a line, and the tail after a multi-line quoted scalar, mark that rest as ending the input, so
+the position after it stands before the line break: `["a", "b"] # c\n` (15 bytes) ends its
+document and its stream at 14..14, where `[a]\n` ends at 4..4, after the break. The rest of a
+line carries the line break of its physical line, as the other places already pass it. The
+specification defines no spans; `StreamEnd` is documented as standing after the last byte of the
+input (`src/event.rs`).
+
+- [ ] `DocumentEnd` and `StreamEnd` stand at 15..15 for `["a", "b"] # c\n`, at 8..8 for
+      `[a] # c\n`, at 6..6 for `["a"]\n`, and at 9..9 for `["a\n b"]\n`
+- [ ] `- [a] # c\n---\nx\n` yields the end of the block sequence at 10..10, as `- [a]\n---\nx\n`
+      yields it at 6..6, and its loaded sequence spans 0..10
+- [ ] `[a: 1]: v\n` loads a root mapping that spans 0..10, as `a: [x]\n` spans 0..7; the test of
+      `tests/loader_spans.rs` that pins 0..9 asserts 0..10
+- [ ] `["a"\n` reports "unterminated flow collection" at line 2, column 0, byte 5, as `[a\n`
+      reports it at line 2, column 0
+- [ ] The spans of flow collections and of the scalars inside them are the same as before the
+      task, and the review request reports a differential run over the yaml-test-suite and the
+      span tests that shows every changed span is the end of a document, a stream, or a block
+      collection, or the position of that error
+- [ ] Through the server, the selection chain at (0,3) of `- [a] # c\n` ends with the sequence
+      range (0,0)-(1,0), as the chain at (0,3) of `- [a]\n` does, and the two inputs get the same
+      document symbols and folding ranges (`rlsp-yaml/tests/lsp_lifecycle/`)
+
+### Task 17: A tab after a token on its line is separation
+
+This task runs after Task 2. Two checks reject a tab at the start of a line as indentation: one
+in the flow loop (`src/event_iter/flow.rs`) and one in the block step (`src/event_iter/step.rs`).
+Both also see the rest of a line that the parser handed back after a token, so a tab that
+follows a token on its own line is rejected: `["q"\t, b]` and `[x]\t: 2`. YAML 1.2.2 [66]
+`s-separate-in-line` is spaces or tabs, and it separates a flow item from the `,`, `]`, or
+comment after it ([137], [140], [81]) and an implicit key from its `:` ([155], [193]). With both
+checks skipping a rest of a line, the flow inputs load, and `[x]\t: 2` reports "unexpected
+content in document" at its `:`, which this task also fixes. A tab at the start of a physical
+line stays rejected (see Decisions, "Flow line indentation is left out").
+
+- [ ] `["q"\t, b]\n` loads the sequence `q`, `b`; `["q"\t# c\n]\n` loads the sequence `q`; and
+      `{"q"\t: b}\n` loads the mapping `q: b`
+- [ ] `[x]\t: 2\n` and `{a: 1}\t: 2\n` load a block mapping whose key is the flow collection and
+      whose value is `2`
+- [ ] `[a,\n\tb]\n`, `[\n\ta\n]\n`, `k: [\n  "a"\n\t, b\n  ]\n`, `a:\n\tb: 1\n`, and `- \ta: 1\n`
+      are the errors they are before the task
+- [ ] The tab tests of `tests/smoke/flow_collections.rs`, `tests/smoke/scalars.rs`, and
+      `tests/error_reporting.rs` pass with their assertions unchanged, except those that pin one
+      of the first two criteria's inputs as an error; the review request names each such test and
+      its new assertion
+
+### Task 3: A `:` in a flow plain scalar is content only before a safe character
+
+`scan_plain_line_flow` (`src/lexer/plain.rs`) takes a `:` as content unless one of a list of
+bytes follows, so `[a:\x01b]` yields the scalar `a:` before its error. YAML 1.2.2 [130]
+`ns-plain-char` allows `:` only before `ns-plain-safe(c)`, which in flow context ([129]) is
+`ns-char` without the flow indicators; the block scanner in the same file already tests this
+with a predicate. Only the scanner changes: the flow loop (`src/event_iter/flow.rs`) takes a `:`
+as a value indicator before a blank, a line end, `,`, `]`, or `}`, and reports any other `:`
+after a plain scalar as an invalid character, as it does for `[a:[b]]` (an error by [147], which
+gives a plain key's `:` an empty value unless a separation follows).
+
+- [ ] `[a:\x01b]`, `[a:\uFEFFb]`, and `{a:\x01b: 1}` yield the scalar `a` at 1..2 where they
+      yield `a:` at 1..3 before the task, and then the error the flow loop reports for
+      `[a:[b]]`: "invalid character ':' inside flow collection" at byte 2
+- [ ] `[a:[b]]`, `{a:[b]}`, and `[a:{b: 1}]` are the errors they are before the task
+- [ ] `[a:b]`, `[a:\u0085b]`, `[a::b]`, `[a:é]`, and `{a:b: 1}` yield the same scalars as before
+      the task
+- [ ] `load` returns the same result as before the task for each of these inputs
+- [ ] A differential run over the yaml-test-suite inputs shows the same events for every input,
+      and the review request reports it
+
+### Task 4: The implicit key length limit applies where the specification sets it
+
+The flow loop (`src/event_iter/flow.rs`) rejects an implicit key over 1024 characters in a flow
+mapping too: `{[a,a,…]: v}` with a key of 1200 characters is an error. YAML 1.2.2 limits the key
+of a single pair in a flow sequence ([154], [155]: "at most 1024 characters") and the implicit
+key of a block mapping ([193]); the entries of a flow mapping ([145], [148]) carry no limit, as
+`docs/conformance/design-decisions.md` ("BNF-trace Analysis: §7.3.x vs §7.4.2 Implicit Keys")
+reads the single-line rule.
+
+- [ ] A flow mapping whose key is a flow sequence of 1200 characters, and one whose key is a
+      plain scalar of 1100 characters, load with that key
+- [ ] A single pair in a flow sequence whose key is over 1024 characters stays the error it is,
+      for a plain key and for a flow sequence as key
+- [ ] The tests of `tests/implicit_key_length.rs` pass with their assertions unchanged, except
+      those that assert the error for a flow mapping entry; the review request names each such
+      test and its new assertion
+- [ ] The entries of `docs/feature-log.md` on the implicit key limit say that it applies to the
+      implicit key of a block mapping and to the key of a single pair in a flow sequence, and no
+      entry says it applies to the entries of a flow mapping
+
+### Task 5: A reserved indicator in a flow collection gets the message of block context
+
+`[%a]`, `{@a: 1}`, and `` [`a] `` report "indicator '%' inside flow collection is not yet
+supported", which claims a missing feature. YAML 1.2.2 [126] `ns-plain-first` lets no plain
+scalar start with these indicators; block context reports "cannot start a plain scalar" with
+that production (`src/event_iter/base.rs`).
+
+- [ ] The three inputs report an error whose message says the character cannot start a plain
+      scalar and names [126], at the position and with the kind they have before the task
+- [ ] No message of the parser says "not yet supported", and the comment at that place names the
+      rule, not a later task
+
+### Task 6: A document without a node yields an empty scalar
+
+`parse_events` yields no node event for an explicit document without content (`---\n---\n`),
+where YAML 1.2.2 [208] `l-explicit-document` gives such a document the empty node `e-node`
+([106]); the loader makes up for it with a branch of its own. The yaml-test-suite event trees
+expect the scalar in eight valid cases (6XDY, 6ZKB, 9DXL, DK95, MUS6, PUW8, UT92, W4TN). The
+event iterator emits the empty plain scalar at the document's end, where it already emits the
+scalar of a root that holds only properties (`--- &a\n` yields the empty scalar at 7..7). The
+loaded root of such a document moves with it, from the span 0..0 to the span of that event; in
+`rlsp-yaml`, the "Document N" symbols (`src/analysis/symbols.rs`), the choice of the document for
+selection ranges (`src/analysis/selection.rs`), hover (`src/hover.rs`), and the marker-line
+checks of completion (`src/completion/cursor_location.rs`) read the root's span.
+
+- [ ] `---\n---\n` yields an empty plain scalar at 4..4 in its first document and at 8..8 in its
+      second; `---\n` yields it at 4..4, `---\n...\n` at 4..4 before the document end at 4..7,
+      `a\n---\n` at 6..6 in its second document, and `--- # c\n` at 8..8 after the comment
+- [ ] `load` returns for these inputs the same number of documents as before the task, each
+      empty one with a null scalar root whose span is the span of that event
+- [ ] An empty input, `\n`, and `# c\n` yield no document, as before the task
+- [ ] For every valid case of the yaml-test-suite (`tests/yaml-test-suite/src/` at the repository
+      root) that has a `tree` field, the events of `parse_events` (kind, anchor, tag, style, and
+      value) equal that field: 302 of 302 cases, by a test of `tests/conformance/` that compares
+      them; before the task 294 match
+- [ ] The loader has no branch of its own that makes up the root of a document without a node
+- [ ] Tests that assert the event list of such a document assert it with the scalar; the review
+      request names them
+- [ ] Through the server, the "Document 2" symbol of `a: 1\n---\n` has its range at (2,0), the
+      position of the empty root, where it stands at (0,0) before the task; the selection chain
+      and the hover at (0,0) of that input are those of `a: 1\n`; and completion at every
+      position of `---\n...\n` and of `a: 1\n---\n` gives the same items as before the task
+      (`rlsp-yaml/tests/lsp_lifecycle/`)
+- [ ] Every other test of `rlsp-yaml` passes with its assertions unchanged
+
+### Task 7: A BOM after a directive is an error
+
+After a directive line the lexer still strips a BOM from the next line (`src/lexer.rs`), so
+`%YAML 1.2\n\uFEFF---\nk\n` loads. YAML 1.2.2 [209] `l-directive-document` is directive lines
+followed by `l-explicit-document`, with no place for a BOM or a document prefix between them.
+
+- [ ] `%YAML 1.2\n\uFEFF---\nk\n`, `%YAML 1.2\n\uFEFF# c\n---\nk\n`, and
+      `%YAML 1.2\n# c\n\uFEFF\n---\nk\n` are errors at the BOM
+- [ ] `\uFEFF%YAML 1.2\n---\nk\n`, `\uFEFF\n%YAML 1.2\n---\nk\n`, and `%YAML 1.2\n# c\n---\nk\n`
+      load one document, as before the task
+- [ ] The tests of `tests/encoding.rs` that pin the first criterion's inputs as loading assert
+      the error and name [209]
+
+### Task 8: A BOM before a `---` marker ends the open document
+
+This task runs after Task 7. Inside a document the parser rejects every line that starts with a
+BOM (`src/event_iter/step.rs`), so `a: 1\n\uFEFF---\nb: 2\n` is an error. YAML 1.2.2 [211]
+`l-yaml-stream` allows, after a document, a `c-byte-order-mark`, comment lines, and an
+`l-explicit-document` without a `...` between them. A BOM at the start of a line, followed on
+that line or after blank and comment lines by a `---` marker, ends the open document; a BOM
+before any other content stays the error it is ([27] excludes it from content).
+
+- [ ] `a: 1\n\uFEFF---\nb: 2\n`, `a\n\uFEFF\n---\nb\n`, and `a: 1\n\uFEFF# c\n---\nb: 2\n` load
+      two documents with the values they hold without the BOM, and the second document's start
+      event stands at its `---`
+- [ ] `a: 1\n\uFEFFb: 2\n` and `a: 1\n\uFEFF\nb: 2\n` are the errors they are before the task
+- [ ] `a\n\uFEFF...\n` is the error it is before the task (see Non-Goals)
+- [ ] The test of `tests/encoding.rs` that pins `a\n\uFEFF\n---\nb\n` as an error asserts the two
+      documents and names [211]
+- [ ] `docs/conformance/bnf-§5.md` and row 4 of `docs/conformance/prose.md`, which say a BOM
+      inside a document is rejected, name the BOM before a `---` marker as the exception
+
+### Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
+
+The checks of comment text, block scalar lines, and the continuation lines of a plain scalar
+(`src/lexer/comment.rs`, `src/lexer/block.rs`, `src/lexer/plain.rs`) test for `c-printable`
+([1]), which holds the BOM, where YAML 1.2.2 [75] `c-nb-comment-text`, [171] `l-nb-literal-text`,
+[175] `s-nb-folded-text`, and the lines of a plain scalar ([130] through [34] `ns-char`) take
+`nb-char` ([27]), which excludes it. So `# c\uFEFFd`, `k: |\n  a\uFEFFb\n`, and
+`k: >\n  a\uFEFFb\n` load, and `a: b\n  c\uFEFFd\n` loads the value `b c` and drops `d`, while
+`a: x\uFEFFy\n` is already an error.
+
+- [ ] `# c\uFEFFd\nk: v\n`, `k: v # c\uFEFFd\n`, `k: |\n  a\uFEFFb\n`, `k: >\n  a\uFEFFb\n`, and
+      `a: b\n  c\uFEFFd\n` are errors of the kind `InvalidCharacter` at the BOM
+- [ ] `k: "a\uFEFFb"\n` and `k: 'a\uFEFFb'\n` load the value with the BOM, as before the task
+      (YAML 1.2.2 §5.2 allows a BOM inside quoted scalars), and `a: x\uFEFFy\n` stays the error
+      it is
+- [ ] Every other character that these checks accept or reject before the task gets the same
+      verdict after it, shown by the existing character tables of `tests/smoke/char_validation.rs`
+      and `tests/smoke/comments.rs` passing with only their BOM cases changed
+- [ ] The entry for [75] in `docs/conformance/bnf-§6.md` says what the check enforces and holds
+      no claim that an earlier commit fixed it
+- [ ] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` says, in its entries
+      for [75] and [1], that a BOM in a comment, in a block scalar line, and in a plain
+      continuation line is an error here and loads in libfyaml 1.0.0-rc2, with the productions
+      [27], [34], [75], [171], and [175]
+
+### Task 10: An escaped line break keeps the empty lines after it
+
+In a double-quoted scalar the lexer (`src/lexer/quoted.rs`) drops the empty lines that follow an
+escaped line break: `k: "a\` followed by a line break, an empty line, and `  b"` loads `ab`. YAML
+1.2.2 [112] `s-double-escaped` is the escape, the break, then `l-empty(n,FLOW-IN)*`, and each
+empty line is a line feed of the value.
+
+- [ ] `k: "a\` + `\n\n  b"\n` loads `a\nb`, the same with two empty lines loads `a\n\nb`, and the
+      same with an empty line of two blanks loads `a\nb`
+- [ ] `k: "a\` + `\n  b"\n` loads `ab`, and `k: "a\n\n  b"\n` without the escape loads `a\nb`, as
+      before the task
+- [ ] The span of each scalar is the same as before the task
+- [ ] Through the server, hover on the value of the first input shows `a\nb`
+      (`rlsp-yaml/tests/lsp_lifecycle/`)
+
+### Task 11: A block scalar detects its indentation from its first non-empty line
+
+The literal and the folded scanner (`src/lexer/block.rs`) each detect the content indentation
+with a copy of the same code, which treats a line of blanks and a tab as empty and falls back to
+the parent's indentation plus one when no line has content: `- >\n    \t\n` loads `   \t\n`, and
+`- >+\n    \n  \n` is an error. YAML 1.2.2 §8.1.1.1 detects the indentation from the first
+non-empty line, and [70] `l-empty` in block context is a line of indentation spaces only, so a
+line that holds a tab is not empty; with no non-empty line, the content indentation is the
+number of spaces of the longest line. Both scanners use one detection function.
+
+- [ ] `- >\n    \t\n` and `- |\n    \t\n` load `\t\n`
+- [ ] `- >+\n    \n  \n` and `- |+\n    \n  \n` load `\n\n`
+- [ ] `- >\n    \t\n  x\n` is an error (the line of four spaces and a tab sets the indentation to
+      four, and `x` stands outside the scalar)
+- [ ] The block scalar tests of `src/lexer/block.rs`, `tests/smoke/block_scalars.rs`, and
+      `tests/smoke/folded_scalars.rs` pass with their assertions unchanged, except those whose
+      result changes under the detection rule above; the review request names each such test
+      and its new assertion
+- [ ] The literal and the folded scanner call the same function to detect the indentation
+
+### Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
+
+For an anchor on the `---` line the lexer (`src/lexer.rs`) searches the rest of the line for
+`: ` to reject a block mapping there, and finds the `: ` inside `{a: 1}`: `--- &a {a: 1}\n` is
+an error. YAML 1.2.2 [208] → [207] → [196] → [197] → [161] allows properties and flow content on
+the marker line; a block mapping cannot start there ([200] needs a line break first). The anchor
+branch decides with the rule the plain and flow branches of the same function use
+(`is_implicit_key_line` after `skip_properties`).
+
+- [ ] `--- &a {a: 1}\n`, `--- &a [a: 1]\n`, `--- &a !t {a: 1}\n`, `--- &a {a: *a}\n`, and
+      `--- &a "x: y"\n` load one document whose root has the anchor `a`
+- [ ] `--- &anchor a: b\n` and `--- &a {a: 1}: v\n` stay errors
+- [ ] `--- "a": 1\n`, `--- 'a': 1\n`, and `--- !t a: b\n` load as before the task (see Decisions,
+      "Marker line with a tag or a quoted key")
+- [ ] The anchor branch decides with `is_implicit_key_line` after `skip_properties`, and no
+      separate search of the line for `: ` remains
+
+### Task 13: One rule decides what may start at a block mapping's column
+
+Two pieces of `src/event_iter/step.rs` decide whether a node may start at the column of the open
+block collection: an inline chain for plain scalars and `check_node_line_position` for lines
+that start with `[`, `{`, `*`, `&`, or `!`. They differ in one case: after an explicit key's
+`?`, the inline chain reports an error and `check_node_line_position` lets the line through. The
+plain-scalar path calls `check_node_line_position`, and that one difference stays as a named
+exception. Behavior is unchanged.
+
+- [ ] The plain-scalar path holds no copy of the column rule
+- [ ] `plain_text_at_column_zero_under_a_collection_is_an_error` and its neighbours in
+      `tests/smoke/scalars.rs`, and the stray-content and column rows of
+      `tests/error_reporting.rs`, pass with their assertions unchanged
+- [ ] `?\n!!str\nb: 1\n` and `?\nx\n` give the results they give before the task
+- [ ] A differential run of the parser before and after the task over the yaml-test-suite inputs
+      and the inputs of `tests/error_reporting.rs` shows the same events and errors, and the
+      review request reports it
+
+### Task 14: A value at its mapping's column is an error
+
+This task runs after Task 13. While a block mapping waits for the value of a key, a node on the
+next line at the mapping's own column is taken as that value: `a:\nw\n` loads `{a: w}`. YAML
+1.2.2 [194] → [196] → [197] puts a value on a later line at more than the mapping's indentation
+(`s-separate(n+1,c)`), and only a block sequence may stand at the mapping's column ([201]
+`seq-space`).
+
+- [ ] `a:\nw\n`, `a:\n"w"\n`, `a:\n'w'\n`, `a:\n[w]\n`, `a:\n{w: 1}\n`, `a:\n&x w\n`,
+      `a:\n!t w\n`, `a:\n*x\n`, `a:\n|\n x\n`, `? a\n:\nw\n`, and `k:\n  a:\n  w\n` are errors at
+      the node on the mapping's column
+- [ ] `a:\n- w\n`, `a:\n w\n`, `a:\nb: 1\n` (two keys), and `k:\n  a:\n   w\n` load as before the
+      task
+- [ ] `?\n!!str\nb: 1\n` gives the result it gives before the task (see Non-Goals)
+- [ ] Tests whose input holds such a value by accident keep what they test with a corrected
+      input (the value indented, or the builder `block_sequences_and_mappings_in_turn` of
+      `rlsp-yaml/tests/formatter_keeps_data.rs` emitting valid YAML); tests that pin such an
+      input as loading assert the error; the review request names each changed test
+- [ ] Through the server, `a:\nw\n` gets one syntax diagnostic at line 1
+
+### Task 15: `-0` resolves to an integer in the JSON schema
+
+`is_json_int` (`src/schema.rs`) follows the regular expression `0 | -? [1-9] [0-9]*`, which
+YAML 1.2.2 §10.2.1.3 gives for the canonical form of an integer, so `-0` resolves to `!!float`
+under `Schema::Json`. The tag resolution table of §10.2.2 matches integers with
+`-? ( 0 | [1-9] [0-9]* )`, first match wins, and Example 10.8 lists `-0` among the integers.
+`rlsp-yaml` resolves with the core schema only, where `-0` is an integer already.
+
+- [ ] Under `Schema::Json`, `-0` resolves to `!!int`, and `-0.0`, `-0e0`, `+0`, `-00`, and `-`
+      resolve as before the task
+- [ ] The tests of `src/schema.rs` and `tests/schema_resolution.rs` that pin `-0` as a float
+      assert the integer
+- [ ] `docs/conformance/design-decisions.md` holds no "Spec Errata" entry that reads the
+      canonical-form expression as the resolution rule
+- [ ] No statement in `docs/conformance/prose.md` or `docs/conformance/design-decisions.md` says
+      that `-0` resolves to `!!float` under the JSON schema; the row of `prose.md` for the JSON
+      integer says `!!int`, and its "Spec errata" subsection on `-0` is gone or states the
+      reading of §10.2.2
+
+### Task 16: The conformance docs name the remaining differences from libfyaml
+
+The backlog entries this plan closes without a code change are inputs where the parser follows
+the specification and libfyaml 1.0.0-rc2 does not, or where both now agree. A difference that
+stays is recorded in `docs/conformance/design-decisions.md` under "Deviations from libfyaml"
+(`rlsp-yaml-parser/CLAUDE.md`), and the tests and docs that still describe libfyaml 0.9.6
+results that 1.0.0-rc2 no longer gives say what holds now.
+
+- [ ] "Deviations from libfyaml" has an entry, with the deciding production and one input, for
+      each of: `{?}` and `[?]` rejected here ([126], [142]); `- \ta: 1` rejected here ([185]);
+      `? \ta\n: \tb` loaded here ([185], [197]); `{ [a,\n b] : v }` loaded here ([148]);
+      `k: [a\nb]` rejected here ([69]); `--- :` and `--- : a` rejected here ([200], [207]);
+      `[a:[b]]` and `{a:[b]}` rejected here ([147], [148])
+- [ ] Each entry says what was found in libfyaml's issue tracker for it, or that nothing was
+- [ ] A test pins each of these inputs with the verdict the entry gives, once
+- [ ] The entries for [208], [209], and [211] in `docs/conformance/bnf-§9.md` describe the
+      behavior after Tasks 6, 7, and 8, with the deviations that stay (Decisions, "Kept
+      deviations")
+- [ ] No test comment or doc of the crate states a libfyaml 0.9.6 result for an input on which
+      1.0.0-rc2 differs; the review request lists the inputs checked
+
+## Decisions
+
+- **Found bugs:** a pre-existing bug found while fixing a task of this plan becomes a new task of
+  this plan when the specification decides it and it lies in what the parser accepts, rejects,
+  or yields; every other one goes to `.ai/backlog.md`. A bug found while fixing an added task
+  goes to the backlog.
+- **Internal design:** the shape of each fix follows the design advisor's report; follows from
+  the run rule that internal design follows the design advisor. That covers the three
+  behavior-preserving refactors (Task 1, Task 13, and the shared detection function of Task 11),
+  each ahead of the fix that needs it. Replacing the lexer's synthetic rest lines with a cursor
+  in the physical line was considered and left out: Tasks 1 and 2 fix the observed cases at a
+  fraction of its cost.
+- **The specification decides, not libfyaml:** follows from the run rule for parser bugs. Under
+  it these tasks make an error of documents that load before them: Task 7 (a BOM after a
+  directive), Task 9 (a BOM in a comment, a block scalar line, or a plain continuation line;
+  libfyaml loads all of them), Task 11 (`- >\n    \t\n  x\n`), and Task 14 (a value at its
+  mapping's column). Task 10 and Task 11 change loaded values, and Task 15 the resolved type of
+  `-0` under `Schema::Json`.
+- **Flow line indentation is left out:** a closing `]` or `}`, or an item, at or below the column
+  of the enclosing block key is forbidden by [197], [81], and [69], and the parser rejects it
+  except after a quoted item that ends its line (`k: [\n  "a"\n]` loads). The form is widespread
+  and other parsers load it, and a load error takes every feature of the server from the whole
+  file. A separate plan after this one lets the parser report such a line and read on, with the
+  strict error as the default for library users. Until then the gap stays, and so does the
+  rejection of a tab at the start of a line in a flow collection at the document root
+  (`[a,\n\tb]`), which [69] allows with n = 0: with that check dropped and the indentation not
+  yet checked on every line, `k: [\n  "a"\n\t, b\n  ]` would load. Both are in `.ai/backlog.md`
+  under Bugs.
+- **Kept deviations:** these departures from YAML 1.2.2 stay, because each waits for the user's
+  decision under "Open decisions" in `.ai/backlog.md` ("Parser conformance to the YAML spec and
+  libfyaml"), and this plan takes the entries of its Bugs section. From the entries of this
+  plan: the number of BOMs one document prefix may hold ([202], [211]: `# c\n\uFEFF\uFEFFk: v\n`
+  loads, `\uFEFF\uFEFF\n---\nk\n` is an error); a property line at the column of an explicit
+  key's `?` ([190], [200]: `?\n!!str\nb: 1\n`); a multi-line implicit key in a flow sequence
+  ([153], [155]: `[ [a,\n b] : v ]` loads); the continuation lines of a quoted scalar ([124],
+  [116], [69]: `a: 'x\n%y'` and `k: ['a\nb']` load). Open there before this plan: a
+  non-printable character or a BOM in an implicit key ([1], [27], [34]: `\x07b: 2` and
+  `  \uFEFFk: v` load); a continuation line that starts with a tab ([69]: `a: w\n\tx\n` loads
+  `w x`); a pair in a flow sequence whose key runs over an empty line ([154]: `[a\n\n b: 1]`
+  loads); `: ? b` and `a: ? b` ([194]); and the tag tests that reject `!%20invalid` and `!t!%00`
+  ([39]).
+- **Marker line with a tag or a quoted key:** `--- "a": 1`, `--- 'a': 1`, and `--- !t a: b` load,
+  though [207] with [200] puts no block mapping on the marker line. Task 12 leaves them: the
+  user's decision on them is open in `.ai/backlog.md`, and Task 12 changes the anchor branch
+  only.
+- **BOM in block scalars:** Task 9 rejects it though no earlier decision named block scalars;
+  follows from the run rule that the specification decides, and from the decisions recorded in
+  `docs/conformance/design-decisions.md` for comments ([75]) and plain scalars ([1]).
+- **`-0`:** Task 15 reverses the "Spec Errata" entry of `docs/conformance/design-decisions.md`,
+  which took the canonical-form expression of §10.2.1.3 for the resolution rule of §10.2.2.
+- **Replaced tests:** an existing test that new table rows cover is removed instead of kept
+  beside them — same input, same entry point, and everything it asserts is asserted by the rows.
+  The review request names each removed test with its rows.
+- **No bug:** these inputs of the backlog entries need no change, because the parser gives what
+  the specification gives: `? ?\n    k\n`, `? ? a\n  : 1\n: v\n`, `&x\n!!str\n&x v\n`,
+  `? ? a\n[x] :\n`, `%TAG ! tag:x#y` and `!t#c` ([39] holds `#`), `[!!null , b]`, `[&a , b]`,
+  `[!t , b]`, `{ a: b: c }`, `{ ? a : b : c }`, `[ ? a, b: c ]`, `{ ? {a: b}, c: d }`,
+  `a: 1\n? ?\n`, `- :\n  - x\n  ? ?`, `--- :`, `{?}`, and the over-long key of a single pair. The error position of a
+  directive after `...` (`a: 1\n...\n%a\n` at line 4) follows every other error at the end of
+  the input; the specification defines no positions.
+- **Position of an empty document's root:** Task 6 moves the loaded root of a document without a
+  node from 0..0 to the document's end, so its "Document N" symbol in the server moves from the
+  start of the file to that document; follows from [208], which puts the empty node after the
+  marker.
+- **No test consolidation task:** the duplicate parser tests that `.ai/backlog.md` lists under
+  Tests stay there; this plan removes only tests its own rows replace.
+
+## Non-Goals
+
+- Under-indented lines of a flow collection, and a tab at the start of a line in a flow
+  collection (separate plan after this one)
+- A BOM before a `...` marker (`a\n\uFEFF...\n`), and a flow collection over 1024 characters as
+  a block mapping key — Open decisions in `.ai/backlog.md`
+- The kept deviations (see Decisions)
+- Consolidating the parser's duplicate tests
+- The selection-range, validator, schema, document-symbol, and formatter bugs of
+  `.ai/backlog.md`
