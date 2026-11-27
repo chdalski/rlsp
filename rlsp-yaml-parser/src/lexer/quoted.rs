@@ -10,7 +10,7 @@ use crate::limits::MAX_SCALAR_LEN;
 use crate::pos::{Pos, Span};
 
 use super::{Lexer, is_doc_marker_line};
-use crate::lines::{BreakType, Line, pos_after_line};
+use crate::lines::{Line, pos_after_line};
 
 impl<'input> Lexer<'input> {
     /// Try to tokenize a single-quoted scalar starting at the current line.
@@ -106,7 +106,7 @@ impl<'input> Lexer<'input> {
                     tail,
                     end_pos,
                     end_pos.column,
-                    BreakType::Eof,
+                    consumed_first.break_type,
                 ));
             }
             return Ok(Some((
@@ -249,7 +249,7 @@ impl<'input> Lexer<'input> {
                         tail,
                         close_pos,
                         close_pos.column,
-                        BreakType::Eof,
+                        consumed.break_type,
                     ));
                 }
                 // The scalar ends at its closing quote; `current_pos` is past
@@ -347,7 +347,7 @@ impl<'input> Lexer<'input> {
                         tail,
                         end_pos,
                         end_pos.column,
-                        BreakType::Eof,
+                        consumed_first.break_type,
                     ));
                 }
                 (
@@ -495,7 +495,7 @@ impl<'input> Lexer<'input> {
                             tail,
                             close_pos,
                             close_pos.column,
-                            BreakType::Eof,
+                            consumed.break_type,
                         ));
                     }
                     return Ok(close_pos);
@@ -1012,64 +1012,57 @@ mod tests {
         assert!(result.is_none(), "expected None for input {input:?}");
     }
 
-    // Content after the closing `'` is handed to the caller, which validates
-    // it in block context and continues with `,`, `]`, `}` in flow context.
+    // Content after the closing quote is handed to the caller, which validates
+    // it in block context.  It is the rest of the closing line, as a line of
+    // its own that starts after the quote and carries the break of the closing
+    // line (not that of the first line of the scalar); `Eof` where the closing
+    // line has none.
     #[rstest]
-    #[case::plain_word_after_quote("'q' w", Some((" w", 3)))]
-    #[case::second_scalar_after_quote("'q' 'r'", Some((" 'r'", 3)))]
-    #[case::comment_after_quote("'q' # c", Some((" # c", 3)))]
-    #[case::flow_indicator_after_quote("'q', 'r']", Some((", 'r']", 3)))]
-    #[case::escaped_quote_then_tail("'it''s' w", Some((" w", 7)))]
-    #[case::multiline_closing_line_tail("'a\n  b' w", Some((" w", 7)))]
-    #[case::nothing_after_quote("'q'", None)]
-    fn single_quoted_stores_tail_after_closing_quote(
-        #[case] input: &str,
-        #[case] expected: Option<(&str, usize)>,
-    ) {
-        let mut lexer = make_lexer(input);
-        let _ = lexer.try_consume_single_quoted(None);
-        let tail = lexer
-            .pending_multiline_tail
-            .map(|line| (line.content, line.pos.byte_offset));
-        assert_eq!(tail, expected);
-    }
-
-    // Double-quoted counterpart of `single_quoted_stores_tail_after_closing_quote`
-    // for scalars that close on a later line.
-    #[rstest]
-    #[case::multiline_closing_line_tail("\"a\n  b\" w", Some((" w", 7)))]
-    #[case::multiline_closing_line_comment("\"a\n b\" # c", Some((" # c", 6)))]
-    #[case::multiline_nothing_after_quote("\"a\n b\"", None)]
-    fn double_quoted_stores_tail_after_closing_quote(
-        #[case] input: &str,
-        #[case] expected: Option<(&str, usize)>,
-    ) {
-        let mut lexer = make_lexer(input);
-        let _ = lexer.try_consume_double_quoted(None);
-        let tail = lexer
-            .pending_multiline_tail
-            .map(|line| (line.content, line.pos.byte_offset));
-        assert_eq!(tail, expected);
-    }
-
-    // The tail is the rest of the closing line, starting after the closing
-    // quote: an `Eof` line whose offset and indent are its position (the
-    // flow reader reads it as a line of its own, without the physical line's
-    // break).
-    #[rstest]
-    #[case::single_line_single("'q' w", " w", 3, 1, 3)]
-    #[case::single_line_double("\"q\" w", " w", 3, 1, 3)]
-    #[case::multiline_single("'a\n  b' w", " w", 7, 2, 4)]
-    #[case::multiline_double_crlf("\"a\r\n b\" w", " w", 7, 2, 3)]
-    #[case::multiline_double_cr("\"a\r b\" w", " w", 6, 2, 3)]
-    #[case::multiline_single_multibyte("'é\n ü' w", " w", 8, 2, 3)]
-    #[case::break_after_the_tail_is_not_part_of_it("\"a\n b\" w\r\n", " w", 6, 2, 3)]
-    fn quoted_tail_is_an_eof_line_starting_at_the_tail(
+    #[case::sq_plain_word("'q' w", " w", 3, 1, 3, BreakType::Eof)]
+    #[case::sq_second_scalar("'q' 'r'", " 'r'", 3, 1, 3, BreakType::Eof)]
+    #[case::sq_flow_indicator("'q', 'r']", ", 'r']", 3, 1, 3, BreakType::Eof)]
+    #[case::sq_escaped_quote("'it''s' w", " w", 7, 1, 7, BreakType::Eof)]
+    #[case::sq_lf("'q' w\n", " w", 3, 1, 3, BreakType::Lf)]
+    #[case::sq_crlf("'q' w\r\n", " w", 3, 1, 3, BreakType::CrLf)]
+    #[case::sq_cr("'q' w\r", " w", 3, 1, 3, BreakType::Cr)]
+    #[case::sq_comment_eof("'q' # c", " # c", 3, 1, 3, BreakType::Eof)]
+    #[case::sq_comment("'q' # c\n", " # c", 3, 1, 3, BreakType::Lf)]
+    #[case::sq_whitespace_only("'q' \n", " ", 3, 1, 3, BreakType::Lf)]
+    #[case::sq_multiline_eof("'a\n  b' w", " w", 7, 2, 4, BreakType::Eof)]
+    #[case::sq_multiline_lf("'a\n  b' w\n", " w", 7, 2, 4, BreakType::Lf)]
+    #[case::sq_multiline_closing_crlf_after_lf_start(
+        "'a\n b' w\r\n",
+        " w",
+        6,
+        2,
+        3,
+        BreakType::CrLf
+    )]
+    #[case::sq_multiline_multibyte("'é\n ü' w\r\n", " w", 8, 2, 3, BreakType::CrLf)]
+    #[case::dq_plain_word("\"q\" w", " w", 3, 1, 3, BreakType::Eof)]
+    #[case::dq_lf("\"q\" w\n", " w", 3, 1, 3, BreakType::Lf)]
+    #[case::dq_crlf("\"q\" w\r\n", " w", 3, 1, 3, BreakType::CrLf)]
+    #[case::dq_cr("\"q\" w\r", " w", 3, 1, 3, BreakType::Cr)]
+    #[case::dq_multibyte_column_counts_code_points("\"é\" w\n", " w", 4, 1, 3, BreakType::Lf)]
+    #[case::dq_multiline_eof("\"a\n  b\" w", " w", 7, 2, 4, BreakType::Eof)]
+    #[case::dq_multiline_lf("\"a\n  b\" w\n", " w", 7, 2, 4, BreakType::Lf)]
+    #[case::dq_multiline_comment_eof("\"a\n b\" # c", " # c", 6, 2, 3, BreakType::Eof)]
+    #[case::dq_multiline_crlf_body("\"a\r\n b\" w", " w", 7, 2, 3, BreakType::Eof)]
+    #[case::dq_multiline_crlf_closing("\"a\n b\" w\r\n", " w", 6, 2, 3, BreakType::CrLf)]
+    #[case::sq_multiline_multibyte_eof("'é\n ü' w", " w", 8, 2, 3, BreakType::Eof)]
+    #[case::dq_multiline_comment("\"a\n b\" # c\r\n", " # c", 6, 2, 3, BreakType::CrLf)]
+    #[case::dq_multiline_crlf_body_lf_closing("\"a\r\n b\" w\n", " w", 7, 2, 3, BreakType::Lf)]
+    #[case::dq_multiline_cr_body("\"a\r b\" w", " w", 6, 2, 3, BreakType::Eof)]
+    #[case::dq_three_lines_cr_closing("\"a\n b\r\n c\" w\r", " w", 10, 3, 3, BreakType::Cr)]
+    #[case::dq_escaped_line_break("\"a\\\n b\" w\n", " w", 7, 2, 3, BreakType::Lf)]
+    #[case::dq_folded_blank_line("\"a\n\n b\" w\r\n", " w", 7, 3, 3, BreakType::CrLf)]
+    fn quoted_tail_is_the_rest_of_the_closing_line(
         #[case] input: &str,
         #[case] content: &str,
         #[case] byte_offset: usize,
         #[case] line: usize,
         #[case] column: usize,
+        #[case] break_type: BreakType,
     ) {
         let mut lexer = make_lexer(input);
         let _ = if input.starts_with('\'') {
@@ -1089,14 +1082,19 @@ mod tests {
                 content,
                 expected_pos,
                 column,
-                BreakType::Eof
+                break_type
             ))
         );
     }
 
+    // A line break after the closing quote is not content: it leaves no tail.
     #[rstest]
-    #[case::single_line_single("'q'")]
-    #[case::multiline_double("\"a\n b\"")]
+    #[case::sq("'q'")]
+    #[case::sq_lf("'q'\n")]
+    #[case::sq_multiline_cr("'a\n b'\r")]
+    #[case::dq_multiline("\"a\n b\"")]
+    #[case::dq_crlf("\"q\"\r\n")]
+    #[case::dq_multiline_crlf("\"a\n b\"\r\n")]
     fn quoted_without_a_tail_leaves_none(#[case] input: &str) {
         let mut lexer = make_lexer(input);
         let _ = if input.starts_with('\'') {

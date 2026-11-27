@@ -654,22 +654,28 @@ mod tests {
         Lexer::new(input)
     }
 
-    /// The position after the rest of `input` that starts at byte `start`: a
-    /// synthetic last line, as the flow reader gives the lexer after a token.
-    fn rest_line_from(input: &str, start: usize) -> Line<'_> {
+    /// The rest of `input` that starts at byte `start`, as a line of its own
+    /// that ends with `break_type`, as the flow reader gives the lexer after a
+    /// token.
+    fn rest_line_from(input: &str, start: usize, break_type: BreakType) -> Line<'_> {
         let pos = Pos {
             byte_offset: start,
             line: 1,
             column: input[..start].chars().count(),
         };
-        Line::rest_of_line(&input[start..], pos, 0, BreakType::Eof)
+        Line::rest_of_line(&input[start..], pos, 0, break_type)
     }
 
     #[rstest]
-    #[case::ascii("[a, bb, ccc, d]")]
-    #[case::multi_byte("[\"é\", 日本語, b, \u{1F600}x]")]
+    #[case::ascii_eof("[a, bb, ccc, d]", BreakType::Eof)]
+    #[case::ascii_lf("[a, bb, ccc, d]", BreakType::Lf)]
+    #[case::ascii_crlf("[a, bb, ccc, d]", BreakType::CrLf)]
+    #[case::ascii_cr("[a, bb, ccc, d]", BreakType::Cr)]
+    #[case::multi_byte_eof("[\"é\", 日本語, b, \u{1F600}x]", BreakType::Eof)]
+    #[case::multi_byte_lf("[\"é\", 日本語, b, \u{1F600}x]", BreakType::Lf)]
     fn current_pos_after_the_rest_of_a_line_is_the_same_whichever_rest_came_before(
         #[case] input: &str,
+        #[case] break_type: BreakType,
     ) {
         let starts: Vec<usize> = (0..=input.len())
             .filter(|&i| input.is_char_boundary(i))
@@ -677,8 +683,8 @@ mod tests {
         for &before in &starts {
             for &start in &starts {
                 let mut lexer = make_lexer(input);
-                lexer.set_current_pos_after(&rest_line_from(input, before));
-                let line = rest_line_from(input, start);
+                lexer.set_current_pos_after(&rest_line_from(input, before, break_type));
+                let line = rest_line_from(input, start, break_type);
                 lexer.set_current_pos_after(&line);
                 assert_eq!(
                     lexer.current_pos,

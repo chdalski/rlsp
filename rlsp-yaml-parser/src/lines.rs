@@ -91,8 +91,9 @@ impl<'input> Line<'input> {
     /// indent 2, as if two spaces led it.  It is the caller's to give because
     /// it is not always `pos.column`: a byte order mark moves the column of
     /// every position in the first line, and the indent of the line ignores
-    /// it.  `break_type` is the terminator the rest carries — `Eof` where the
-    /// lexer must not see the physical line's break after it.
+    /// it.  `break_type` is the terminator the rest carries: the break of the
+    /// physical line it is cut from, or `Eof` where that line has none.  The
+    /// position after the rest is then the position after the physical line.
     #[must_use]
     pub const fn rest_of_line(
         content: &'input str,

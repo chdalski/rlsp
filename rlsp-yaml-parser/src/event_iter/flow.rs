@@ -20,6 +20,7 @@ use crate::error::Error;
 use crate::event::{CollectionStyle, Event, ScalarStyle, make_meta};
 use crate::lexer::scan_plain_line_flow;
 use crate::limits::{MAX_COLLECTION_DEPTH, MAX_SCALAR_LEN};
+use crate::lines::BreakType;
 use crate::pos::{Pos, Span};
 use crate::{EventIter, empty_scalar_event, zero_span};
 
@@ -404,17 +405,17 @@ impl<'input> EventIter<'input> {
                     Some(l) => {
                         // Safe: we re-assign these immediately without holding
                         // a borrow on `self.lexer` at the same time.
-                        (l.content, l.pos)
+                        (l.content, l.pos, l.break_type)
                     }
                     None => {
                         // EOF
-                        ("", self.lexer.current_pos())
+                        ("", self.lexer.current_pos(), BreakType::Eof)
                     }
                 }
             }};
         }
 
-        let (mut cur_content, mut cur_base_pos) = resync!();
+        let (mut cur_content, mut cur_base_pos, mut cur_break) = resync!();
 
         // The minimum indent for continuation lines in this flow collection.
         // When the flow collection is inside an enclosing block collection,
@@ -539,7 +540,7 @@ impl<'input> EventIter<'input> {
                     break 'outer;
                 }
 
-                (cur_content, cur_base_pos) = resync!();
+                (cur_content, cur_base_pos, cur_break) = resync!();
                 if cur_content.is_empty() && self.lexer.at_eof() {
                     let err_pos = self.lexer.current_pos();
                     self.state = IterState::Done;
@@ -907,7 +908,7 @@ impl<'input> EventIter<'input> {
                                 tail_content,
                                 tail_pos,
                                 tail_pos.column,
-                                crate::lines::BreakType::Eof,
+                                cur_break,
                             ));
                     }
                     break 'outer;
@@ -1288,7 +1289,7 @@ impl<'input> EventIter<'input> {
                         remaining,
                         cur_abs_pos,
                         cur_abs_pos.column,
-                        crate::lines::BreakType::Eof,
+                        cur_break,
                     ));
 
                 // Call the appropriate quoted-scalar method.
@@ -1364,13 +1365,13 @@ impl<'input> EventIter<'input> {
                                 tail_in_remaining,
                                 tail_pos,
                                 tail_pos.column,
-                                crate::lines::BreakType::Eof,
+                                cur_break,
                             ));
                     }
                 }
 
                 // Re-sync from the buffer.
-                (cur_content, cur_base_pos) = resync!();
+                (cur_content, cur_base_pos, cur_break) = resync!();
                 pos_in_line = 0;
                 // Track where this quoted scalar (potential key) ended.
                 last_token_line = cur_base_pos.line;

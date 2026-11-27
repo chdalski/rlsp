@@ -1918,3 +1918,312 @@ fn a_plain_scalar_after_a_quoted_flow_scalar_needs_a_comma(#[case] input: &str) 
     let error = parse_events(input).find_map(Result::err);
     assert_eq!(error.map(|e| e.pos.byte_offset), Some(7), "{input:?}");
 }
+
+// -----------------------------------------------------------------------
+// Positions after a flow line: the rest of a line after a flow token carries
+// the break of its physical line, so a position after it stands after the
+// break, as it does when nothing follows the token on the line.
+// -----------------------------------------------------------------------
+
+/// Spans of all events of the kinds `pick` selects, in order.
+fn spans_of(input: &str, pick: impl Fn(&Event<'_>) -> bool) -> Vec<(u32, u32)> {
+    parse_events(input)
+        .map(|r| r.unwrap_or_else(|e| unreachable!("unexpected parse error: {e}")))
+        .filter(|(event, _)| pick(event))
+        .map(|(_, span)| (span.start, span.end))
+        .collect()
+}
+
+/// A document and a stream end after the last byte of the input, whatever
+/// follows the flow tokens of the last line, and whichever break ends it.
+#[rstest]
+#[case::flow_sequence_and_comment("[\"a\", \"b\"] # c\n")]
+#[case::plain_item_and_comment("[a] # c\n")]
+#[case::single_quoted_item_and_comment("['a'] # c\n")]
+#[case::flow_mapping_and_comment("{\"a\": \"b\"} # c\n")]
+#[case::flow_mapping_key_only_and_comment("{\"a\"} # c\n")]
+#[case::multibyte_comment("[\"é\"] # ü\n")]
+#[case::crlf("[a] # c\r\n")]
+#[case::crlf_after_quoted_item("[\"a\"] # c\r\n")]
+#[case::cr_after_quoted_item("[\"a\"] # c\r")]
+#[case::multiline_quoted_item("[\"a\n b\"] # c\n")]
+#[case::multiline_quoted_item_crlf("[\"a\r\n b\"] # c\r\n")]
+#[case::multiline_quoted_item_mixed_breaks("[\"a\n b\"] # c\r\n")]
+#[case::no_final_break_after_quoted_item("[\"a\"] # c")]
+#[case::no_final_break_after_plain_item("[a] # c")]
+#[case::trailing_blank_after_quoted_item("[\"a\"] ")]
+#[case::nothing_after_quoted_item("[\"a\"]\n")]
+#[case::nothing_after_multiline_quoted_item("[\"a\n b\"]\n")]
+#[case::nothing_after_plain_item("[a]\n")]
+#[case::blank_line_after_tail("[\"a\"] # c\n\n")]
+#[case::blank_indented_line_after_tail("[\"a\"] # c\n  \n")]
+#[case::comment_line_after_tail("[\"a\"] # c\n# d\n")]
+#[case::flow_key_with_pair("[a: 1]: v\n")]
+#[case::flow_key_plain_value("[a]: v\n")]
+#[case::flow_key_quoted_key("[\"a\"]: v\n")]
+#[case::flow_key_space_before_colon("[\"a\"] : v\n")]
+#[case::flow_key_value_comment("[a]: v # c\n")]
+#[case::flow_key_quoted_value_comment("[a]: \"v\" # c\n")]
+#[case::flow_key_anchored_value("[a]: &x v\n")]
+#[case::flow_key_tagged_value("[a]: !!str v\n")]
+#[case::flow_key_flow_value_comment("[a]: [b] # c\n")]
+#[case::flow_key_block_scalar_header("[a]: |\n")]
+#[case::flow_key_crlf("[a]: v\r\n")]
+#[case::flow_key_cr("[a]: v\r")]
+#[case::flow_key_empty_value("[a]:\n")]
+#[case::flow_key_empty_value_comment("[a]: # c\n")]
+#[case::flow_key_no_final_break("[a]: v")]
+#[case::flow_key_empty_value_no_final_break("[a]:")]
+#[case::comment_ends_a_line_inside_the_collection_crlf("[\"a\" # c\r\n, b]\r\n")]
+#[case::comment_ends_a_line_inside_the_collection_cr("[\"a\" # c\r, b]\r")]
+#[case::several_tails_in_one_collection("[ 'a', \"b\" # c\n, 'd' # e\n]\n")]
+#[case::flow_mapping_key_on_its_own_line("{ \"a\" # c\n : b }\n")]
+fn a_document_and_a_stream_end_after_the_last_byte(#[case] input: &str) {
+    let len = u32::try_from(input.len()).unwrap();
+    let ends = spans_of(input, |e| {
+        matches!(e, Event::DocumentEnd { .. } | Event::StreamEnd)
+    });
+    assert_eq!(ends, [(len, len), (len, len)], "{input:?}");
+}
+
+/// A document marker after the line with the flow tokens starts at the next
+/// line, and the document before it ends there.
+#[rstest]
+#[case::explicit_end("[\"a\"] # c\n...\n", (10, 13))]
+#[case::explicit_end_crlf("[a] # c\r\n...\r\n", (9, 12))]
+fn an_explicit_end_after_a_flow_line_with_a_tail_starts_at_the_next_line(
+    #[case] input: &str,
+    #[case] marker: (u32, u32),
+) {
+    let spans = spans_of(input, |e| {
+        matches!(e, Event::DocumentEnd { explicit: true })
+    });
+    assert_eq!(spans, [marker], "{input:?}");
+}
+
+#[test]
+fn the_next_document_after_a_flow_line_with_a_tail_starts_at_the_next_line() {
+    let spans = spans_of("[\"a\"] # c\n---\nx\n", |e| {
+        matches!(e, Event::DocumentEnd { .. } | Event::DocumentStart { .. })
+    });
+    // The first document's start and end, then the second document's start.
+    assert_eq!(&spans[..3], [(0, 0), (10, 10), (10, 13)]);
+}
+
+/// The spans of the flow collection and of its items stay at the tokens, with
+/// or without a tail after the closing bracket.
+#[rstest]
+#[case::comment("[\"a\"] # c\n")]
+#[case::nothing("[\"a\"]\n")]
+fn a_flow_collection_ends_at_its_closing_bracket(#[case] input: &str) {
+    let spans = spans_of(input, |e| {
+        matches!(
+            e,
+            Event::SequenceStart { .. } | Event::Scalar { .. } | Event::SequenceEnd
+        )
+    });
+    assert_eq!(spans, [(0, 0), (1, 4), (4, 4)], "{input:?}");
+}
+
+/// A block collection that ends with a line holding flow tokens and a tail
+/// ends where the next line starts: after the line break, as it does without
+/// the tail.
+#[rstest]
+#[case::sequence_before_marker("- [a] # c\n---\nx\n", &[4, 10])]
+#[case::sequence_before_marker_without_tail("- [a]\n---\nx\n", &[4, 6])]
+#[case::sequence_before_marker_crlf("- [a] # c\r\n---\r\nx\r\n", &[4, 11])]
+#[case::sequence_before_marker_cr("- [a] # c\r---\rx\r", &[4, 10])]
+#[case::sequence_multibyte_comment("- [\"é\"] # ü\n---\nx\n", &[7, 14])]
+#[case::sequence_multiline_item("- ['a\n b'] # c\n---\nx\n", &[9, 15])]
+#[case::sequence_before_explicit_end("- [\"a\"] # c\n...\n", &[6, 12])]
+#[case::mapping_before_marker("k: [a] # c\n---\n", &[5, 11])]
+#[case::nested_sequence_before_sibling_key("a:\n  - [b] # c\nz: 1\n", &[9, 15, 20])]
+#[case::sequence_with_following_item("- [\"a\"] # c\n- x\n", &[6, 16])]
+#[case::mapping_with_following_key("k: [\"a\"] # c\nz: 1\n", &[7, 18])]
+#[case::sequence_without_final_break("- [a] # c", &[4, 9])]
+fn a_block_collection_ends_after_the_break_of_a_flow_line_with_a_tail(
+    #[case] input: &str,
+    #[case] ends: &[u32],
+) {
+    let found = spans_of(input, |e| {
+        matches!(e, Event::SequenceEnd | Event::MappingEnd)
+    });
+    let expected: Vec<(u32, u32)> = ends.iter().map(|&at| (at, at)).collect();
+    assert_eq!(found, expected, "{input:?}");
+}
+
+/// The empty value after a flow key stands at the end of its line, after the
+/// break, as the empty value after a block key does.
+#[rstest]
+#[case::flow_key("[a]:\n", 5)]
+#[case::flow_key_comment("[a]: # c\n", 9)]
+#[case::flow_key_in_sequence("- [a]:\n- x\n", 7)]
+#[case::block_key("a:\n", 3)]
+#[case::block_key_comment("a: # c\n", 7)]
+fn an_empty_value_after_a_key_stands_after_the_break(#[case] input: &str, #[case] at: u32) {
+    let empty = spans_of(
+        input,
+        |e| matches!(e, Event::Scalar { value, .. } if value.is_empty()),
+    );
+    let empty = empty.first().copied();
+    assert_eq!(empty, Some((at, at)), "{input:?}");
+}
+
+/// The content after the line with a flow key keeps its positions.
+#[rstest]
+#[case::lf("[a]: v\nb: 1\n", [(1, 2), (5, 6), (7, 8), (10, 11)])]
+#[case::crlf("[a]: v\r\nb: 1\r\n", [(1, 2), (5, 6), (8, 9), (11, 12)])]
+fn the_line_after_a_flow_key_line_keeps_its_positions(
+    #[case] input: &str,
+    #[case] scalars: [(u32, u32); 4],
+) {
+    let found = spans_of(input, |e| matches!(e, Event::Scalar { .. }));
+    assert_eq!(found, scalars, "{input:?}");
+}
+
+/// The items after a line break that follows a tail inside the collection
+/// have the positions of their bytes.
+#[rstest]
+#[case::crlf("[\"a\" # c\r\n, b]\r\n", (2, 2), 12)]
+#[case::cr("[\"a\" # c\r, b]\r", (2, 2), 11)]
+#[case::mixed_breaks("[\"a\" # c\n, \"b\" # d\r\n, c]\r", (3, 2), 22)]
+fn an_item_after_a_tail_inside_a_flow_collection_has_its_position(
+    #[case] input: &str,
+    #[case] line_and_column: (u32, u32),
+    #[case] start: u32,
+) {
+    let (_, span) = parse_events(input)
+        .filter_map(Result::ok)
+        .filter(|(event, _)| matches!(event, Event::Scalar { .. }))
+        .last()
+        .unwrap();
+    assert_eq!(span.start, start, "{input:?}");
+    assert_eq!(line_col(input, span.start), line_and_column, "{input:?}");
+}
+
+/// An unterminated flow collection is reported where the input ends: after
+/// the last line break, as for a collection whose last item is not quoted.
+#[rstest]
+#[case::double_quoted_item("[\"a\"\n", (5, 2, 0))]
+#[case::single_quoted_item("['a'\n", (5, 2, 0))]
+#[case::double_quoted_item_crlf("[\"a\"\r\n", (6, 2, 0))]
+#[case::double_quoted_item_cr("[\"a\"\r", (5, 2, 0))]
+#[case::multibyte_item("[\"é\"\n", (6, 2, 0))]
+#[case::item_and_comment("[\"a\" # c\n", (9, 2, 0))]
+#[case::item_and_comma("[\"a\",\n", (6, 2, 0))]
+#[case::two_single_quoted_items("['a', 'b'\n", (10, 2, 0))]
+#[case::mapping("{\"a\": \"b\"\n", (10, 2, 0))]
+#[case::mapping_and_comma_crlf("{\"a\": \"b\",\r\n", (12, 2, 0))]
+#[case::plain_item("[a\n", (3, 2, 0))]
+#[case::plain_item_and_comma("[a,\n", (4, 2, 0))]
+#[case::blank_line_after_item("[\"a\"\n\n", (6, 3, 0))]
+#[case::multiline_item("[\"a\n b\"\n", (8, 3, 0))]
+#[case::no_final_break("[\"a\"", (4, 1, 4))]
+fn an_unterminated_flow_collection_is_reported_at_the_end_of_the_input(
+    #[case] input: &str,
+    #[case] at: (usize, usize, usize),
+) {
+    let error = parse_events(input).find_map(Result::err).unwrap();
+    assert_eq!(
+        error.message,
+        "unterminated flow collection: unexpected end of input"
+    );
+    assert_eq!(
+        (error.pos.byte_offset, error.pos.line, error.pos.column),
+        at,
+        "{input:?}"
+    );
+    let Err(rlsp_yaml_parser::LoadError::Parse { pos, .. }) = rlsp_yaml_parser::load(input) else {
+        panic!("expected a parse error from load for {input:?}");
+    };
+    assert_eq!((pos.byte_offset, pos.line, pos.column), at, "{input:?}");
+}
+
+/// A double-quoted scalar that the input ends inside is reported where the
+/// input ends, in a flow collection as at the document root.
+#[rstest]
+#[case::root("\"a\n", (3, 2, 0))]
+#[case::in_sequence("[\"a\n", (4, 2, 0))]
+#[case::in_sequence_before_a_colon("[\"a]: v\n", (8, 2, 0))]
+#[case::no_final_break("[\"a", (3, 1, 3))]
+fn an_unterminated_double_quoted_scalar_is_reported_at_the_end_of_the_input(
+    #[case] input: &str,
+    #[case] at: (usize, usize, usize),
+) {
+    let error = parse_events(input).find_map(Result::err).unwrap();
+    assert_eq!(error.message, "unterminated double-quoted scalar");
+    assert_eq!(
+        (error.pos.byte_offset, error.pos.line, error.pos.column),
+        at,
+        "{input:?}"
+    );
+}
+
+/// A single-quoted scalar that the input ends inside is reported at its
+/// opening quote, which the positions after a flow line do not move.
+#[rstest]
+#[case::root("'a\n", (0, 1, 0))]
+#[case::in_sequence("['a\n", (1, 1, 1))]
+fn an_unterminated_single_quoted_scalar_is_reported_at_its_opening_quote(
+    #[case] input: &str,
+    #[case] at: (usize, usize, usize),
+) {
+    let error = parse_events(input).find_map(Result::err).unwrap();
+    assert_eq!(error.message, "unterminated single-quoted scalar");
+    assert_eq!(
+        (error.pos.byte_offset, error.pos.line, error.pos.column),
+        at,
+        "{input:?}"
+    );
+}
+
+/// Content after the closing bracket is reported at that content.
+#[rstest]
+#[case::word_after_the_bracket("[\"a\"] x\n", (6, 1, 6))]
+#[case::second_node_on_the_next_line("[a] # c\nb\n", (8, 2, 0))]
+fn content_after_a_flow_collection_is_reported_where_it_is(
+    #[case] input: &str,
+    #[case] at: (usize, usize, usize),
+) {
+    let error = parse_events(input).find_map(Result::err).unwrap();
+    assert_eq!(
+        (error.pos.byte_offset, error.pos.line, error.pos.column),
+        at,
+        "{input:?}"
+    );
+}
+
+/// The values after a flow key do not change with the break the line carries.
+#[rstest]
+#[case::literal("[a]: |\n  x\n  y\n", "x\ny\n")]
+#[case::folded_strip("[a]: >-\n  x\n  y\n", "x y")]
+#[case::literal_keep("[a]: |+\n  x\n\n", "x\n\n")]
+#[case::literal_empty("[a]: |\n", "")]
+#[case::literal_empty_no_break("[a]: |", "")]
+#[case::literal_crlf("[a]: |\r\n  x\r\n", "x\n")]
+#[case::plain_continued("[a]: v\n  w\n", "v w")]
+#[case::plain_continued_after_blank("[a]: v\n\n  w\n", "v\nw")]
+#[case::anchor_before_next_line("[a]: &x\n  v\n", "v")]
+fn the_value_after_a_flow_key_is_unchanged(#[case] input: &str, #[case] expected: &str) {
+    let events = evs(input);
+    assert_eq!(scalar_values(&events), ["a", expected], "{input:?}");
+}
+
+/// An empty block scalar after a flow key ends where it ends after a plain
+/// key: after the line break of its header.
+#[rstest]
+#[case::plain_key("x: |\n", (3, 5))]
+#[case::flow_key("[x]: |\n", (5, 7))]
+#[case::flow_key_after_a_mapping_line("a: 1\n[x]: |\n", (10, 12))]
+#[case::flow_key_folded("[x]: >\n", (5, 7))]
+#[case::flow_key_crlf("[x]: |\r\n", (5, 8))]
+fn an_empty_block_scalar_after_a_key_ends_after_its_header_line_break(
+    #[case] input: &str,
+    #[case] span: (u32, u32),
+) {
+    let found = spans_of(
+        input,
+        |e| matches!(e, Event::Scalar { style, .. } if matches!(style, ScalarStyle::Literal(_) | ScalarStyle::Folded(_))),
+    );
+    assert_eq!(found, [span], "{input:?}");
+}

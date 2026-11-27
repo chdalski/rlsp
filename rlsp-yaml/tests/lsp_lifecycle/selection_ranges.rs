@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 use futures::StreamExt;
 use rlsp_yaml::server::Backend;
+use rstest::rstest;
 use serde_json::json;
 use tower_lsp::LspService;
 use tower_lsp::jsonrpc::Request;
@@ -300,4 +301,75 @@ async fn selection_range_on_a_key_of_a_flow_single_pair_grows_through_the_pair()
         }
     }
     assert_eq!(chain, [(1, 2), (1, 5), (0, 11)]);
+}
+
+/// The ranges of the selection chain at `(line, character)` of `text`, from
+/// the innermost outwards, each as `((start line, start character), (end line,
+/// end character))`.
+async fn selection_chain(text: &str, line: u32, character: u32) -> Vec<((u64, u64), (u64, u64))> {
+    let (mut service, socket) = LspService::new(Backend::new);
+    tokio::spawn(socket.for_each(|_| async {}));
+
+    send(&mut service, initialize_request(1)).await;
+    send(&mut service, initialized_notification()).await;
+
+    let uri = "file:///test/selection_chain.yaml";
+    send(&mut service, did_open_notification(uri, text)).await;
+
+    let resp = send(
+        &mut service,
+        selection_range_request(2, uri, line, character),
+    )
+    .await;
+    let resp = resp.expect("selectionRange should return a response");
+    let result = resp.result().expect("selectionRange should have a result");
+
+    let position = |point: Option<&serde_json::Value>| {
+        let point = point.expect("range has start and end");
+        (
+            point["line"].as_u64().expect("line is a number"),
+            point["character"].as_u64().expect("character is a number"),
+        )
+    };
+    let mut chain = Vec::new();
+    let mut node = result.get(0).expect("one chain for one position");
+    loop {
+        chain.push((
+            position(node.pointer("/range/start")),
+            position(node.pointer("/range/end")),
+        ));
+        match node.get("parent") {
+            Some(parent) => node = parent,
+            None => break,
+        }
+    }
+    chain
+}
+
+/// A comment after the flow tokens of a line does not move the end of the
+/// block sequence that holds them: it ends at the start of the next line, as
+/// it does without the comment.
+#[tokio::test]
+async fn selection_range_chain_ends_with_the_block_sequence_after_a_flow_line_with_a_tail() {
+    let chain = selection_chain("- [a] # c\n", 0, 3).await;
+
+    assert_eq!(chain.last(), Some(&((0, 0), (1, 0))), "{chain:?}");
+    assert_eq!(chain, selection_chain("- [a]\n", 0, 3).await);
+}
+
+#[rstest]
+#[case::comment_crlf("- [a] # c\r\n", "- [a]\r\n", 3)]
+#[case::quoted_item("- [\"a\"] # c\n", "- [\"a\"]\n", 4)]
+#[case::astral_item_counts_utf16_units("- [\"😀\"] # c\n", "- [\"😀\"]\n", 4)]
+#[case::flow_key_value("[a]: v # c\n", "[a]: v\n", 5)]
+#[tokio::test]
+async fn selection_range_chain_does_not_change_with_a_tail_after_the_flow_tokens(
+    #[case] with_tail: &str,
+    #[case] without_tail: &str,
+    #[case] character: u32,
+) {
+    let with_tail = selection_chain(with_tail, 0, character).await;
+    let without_tail = selection_chain(without_tail, 0, character).await;
+
+    assert_eq!(with_tail, without_tail);
 }

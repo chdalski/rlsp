@@ -689,7 +689,7 @@ fn loader_flow_single_pair_leaves_the_other_locs_unchanged() {
 /// A flow sequence that holds a pair, inside a block collection: the block
 /// mapping and the sequence keep their `loc`.
 #[rstest]
-#[case::block_key("[a: 1]: v\n", (0, 9), None)]
+#[case::block_key("[a: 1]: v\n", (0, 10), None)]
 #[case::block_value("k: [a: 1, b]\n", (0, 13), Some((3, 11)))]
 fn loader_flow_single_pair_leaves_the_block_locs_unchanged(
     #[case] input: &str,
@@ -728,4 +728,111 @@ fn loader_flow_single_pair_start_has_a_character_column() {
         })
         .collect();
     assert_eq!(columns, [(1, 1), (1, 7)]);
+}
+
+/// A block collection whose last line holds flow tokens and a tail spans to the
+/// end of that line, after its break, as it does without the tail.  The flow
+/// collections inside it end at their closing bracket.
+#[rstest]
+#[case::sequence_with_comment("- [a] # c\n---\nx\n", (0, 10), (2, 4))]
+#[case::sequence_without_tail("- [a]\n---\nx\n", (0, 6), (2, 4))]
+#[case::sequence_crlf("- [a] # c\r\n---\r\nx\r\n", (0, 11), (2, 4))]
+fn loader_block_sequence_ends_after_the_break_of_its_flow_line(
+    #[case] input: &str,
+    #[case] sequence: (u32, u32),
+    #[case] flow: (u32, u32),
+) {
+    let docs = load(input).unwrap();
+    let Node::Sequence { items, loc, .. } = &docs[0].root else {
+        panic!("expected Sequence");
+    };
+    assert_eq!((loc.start, loc.end), sequence, "{input:?}");
+    let Some(Node::Sequence { loc, .. }) = items.first() else {
+        panic!("expected a Sequence item");
+    };
+    assert_eq!((loc.start, loc.end), flow, "{input:?}");
+}
+
+/// A block mapping with a flow key spans to the end of its last line, after
+/// the break, whatever follows the key on that line.
+#[rstest]
+#[case::plain_value("[a]: v\n", (0, 7))]
+#[case::value_and_comment("[a]: v # c\n", (0, 11))]
+#[case::empty_value("[a]:\n", (0, 5))]
+#[case::block_key_for_comparison("a: [x]\n", (0, 7))]
+#[case::crlf("[a]: v\r\n", (0, 8))]
+#[case::no_final_break("[a]: v", (0, 6))]
+fn loader_block_mapping_with_a_flow_key_ends_after_the_break(
+    #[case] input: &str,
+    #[case] mapping: (u32, u32),
+) {
+    let docs = load(input).unwrap();
+    let Node::Mapping { loc, .. } = &docs[0].root else {
+        panic!("expected Mapping");
+    };
+    assert_eq!((loc.start, loc.end), mapping, "{input:?}");
+}
+
+/// A flow root ends at its closing bracket, whatever follows on the line.
+#[rstest]
+#[case::comment("[\"a\"] # c\n")]
+#[case::nothing("[\"a\"]\n")]
+fn loader_flow_root_ends_at_its_closing_bracket(#[case] input: &str) {
+    let docs = load(input).unwrap();
+    let Node::Sequence { loc, .. } = &docs[0].root else {
+        panic!("expected Sequence");
+    };
+    assert_eq!((loc.start, loc.end), (0, 4), "{input:?}");
+}
+
+/// The second document of a stream starts at the line of its marker, after a
+/// flow line with a tail.
+#[test]
+fn loader_second_document_starts_after_a_flow_line_with_a_tail() {
+    let input = "- [a] # c\n---\nx\n";
+    let docs = load(input).unwrap();
+    let Node::Scalar { loc, .. } = &docs[1].root else {
+        panic!("expected Scalar");
+    };
+    assert_eq!((loc.start, loc.end), (14, 15));
+    assert_eq!(docs[1].line_index().line_column(loc.start), (3, 0));
+}
+
+/// The empty value after a flow collection used as a key stands where the empty
+/// value after a plain key stands: at the end of its line, after the break.
+#[rstest]
+#[case::flow_key("[a]:\n", (5, 5))]
+#[case::flow_key_comment("[a]: # c\n", (9, 9))]
+#[case::plain_key("a:\n", (3, 3))]
+fn loader_empty_value_after_a_key_stands_after_the_break(
+    #[case] input: &str,
+    #[case] value: (u32, u32),
+) {
+    let docs = load(input).unwrap();
+    let Node::Mapping { entries, .. } = &docs[0].root else {
+        panic!("expected Mapping");
+    };
+    let Some((_, Node::Scalar { loc, .. })) = entries.first() else {
+        panic!("expected an entry with a Scalar value");
+    };
+    assert_eq!((loc.start, loc.end), value, "{input:?}");
+}
+
+/// The loaded span of an empty block scalar after a flow key ends where it
+/// ends after a plain key.
+#[rstest]
+#[case::plain_key("x: |\n", (3, 5))]
+#[case::flow_key("[x]: |\n", (5, 7))]
+fn loader_empty_block_scalar_after_a_key_ends_after_its_header_line_break(
+    #[case] input: &str,
+    #[case] value: (u32, u32),
+) {
+    let docs = load(input).unwrap();
+    let Node::Mapping { entries, .. } = &docs[0].root else {
+        panic!("expected Mapping");
+    };
+    let Some((_, Node::Scalar { loc, .. })) = entries.first() else {
+        panic!("expected an entry with a Scalar value");
+    };
+    assert_eq!((loc.start, loc.end), value, "{input:?}");
 }

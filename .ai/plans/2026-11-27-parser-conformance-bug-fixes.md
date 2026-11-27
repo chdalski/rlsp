@@ -37,8 +37,9 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Clarify scope with the user
 - [x] Design review of the approach
 - [x] Task 1: The rest of a physical line is built in one place
-- [ ] Task 2: Positions after a flow line stand after its line break
+- [x] Task 2: Positions after a flow line stand after its line break
 - [ ] Task 17: A tab after a token on its line is separation
+- [ ] Task 18: A line keeps its indentation when its BOM is stripped
 - [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
 - [ ] Task 4: The implicit key length limit applies where the specification sets it
 - [ ] Task 5: A reserved indicator in a flow collection gets the message of block context
@@ -86,19 +87,26 @@ line carries the line break of its physical line, as the other places already pa
 specification defines no spans; `StreamEnd` is documented as standing after the last byte of the
 input (`src/event.rs`).
 
-- [ ] `DocumentEnd` and `StreamEnd` stand at 15..15 for `["a", "b"] # c\n`, at 8..8 for
+- [x] `DocumentEnd` and `StreamEnd` stand at 15..15 for `["a", "b"] # c\n`, at 8..8 for
       `[a] # c\n`, at 6..6 for `["a"]\n`, and at 9..9 for `["a\n b"]\n`
-- [ ] `- [a] # c\n---\nx\n` yields the end of the block sequence at 10..10, as `- [a]\n---\nx\n`
+- [x] `- [a] # c\n---\nx\n` yields the end of the block sequence at 10..10, as `- [a]\n---\nx\n`
       yields it at 6..6, and its loaded sequence spans 0..10
-- [ ] `[a: 1]: v\n` loads a root mapping that spans 0..10, as `a: [x]\n` spans 0..7; the test of
+- [x] `[a: 1]: v\n` loads a root mapping that spans 0..10, as `a: [x]\n` spans 0..7; the test of
       `tests/loader_spans.rs` that pins 0..9 asserts 0..10
-- [ ] `["a"\n` reports "unterminated flow collection" at line 2, column 0, byte 5, as `[a\n`
+- [x] `["a"\n` reports "unterminated flow collection" at line 2, column 0, byte 5, as `[a\n`
       reports it at line 2, column 0
-- [ ] The spans of flow collections and of the scalars inside them are the same as before the
+- [x] The spans of flow collections and of the scalars inside them are the same as before the
       task, and the review request reports a differential run over the yaml-test-suite and the
       span tests that shows every changed span is the end of a document, a stream, or a block
-      collection, or the position of that error
-- [ ] Through the server, the selection chain at (0,3) of `- [a] # c\n` ends with the sequence
+      collection, the position of that error, or one of the three classes below
+- [x] The empty value after a flow collection used as a key stands where the empty value after a
+      plain key stands: `[a]:\n` at 5..5 as `a:\n` at 3..3, and `[a]: # c\n` at 9..9
+- [x] A block scalar after a flow key ends where it ends after a plain key: `[x]: |\n` at 5..7 as
+      `x: |\n` at 3..5
+- [x] An error at the end of the input inside a flow collection stands where the same error
+      stands at the document root: "unterminated double-quoted scalar" for `["a\n` at line 2,
+      column 0, as for `"a\n`
+- [x] Through the server, the selection chain at (0,3) of `- [a] # c\n` ends with the sequence
       range (0,0)-(1,0), as the chain at (0,3) of `- [a]\n` does, and the two inputs get the same
       document symbols and folding ranges (`rlsp-yaml/tests/lsp_lifecycle/`)
 
@@ -124,6 +132,41 @@ line stays rejected (see Decisions, "Flow line indentation is left out").
       `tests/error_reporting.rs` pass with their assertions unchanged, except those that pin one
       of the first two criteria's inputs as an error; the review request names each such test and
       its new assertion
+
+### Task 18: A line keeps its indentation when its BOM is stripped
+
+This task runs before Tasks 7 and 8. A line's indentation is counted while its BOM still stands
+at its start (`scan_line`, `src/lines.rs`), so it is 0 whatever blanks follow the BOM, and
+`signal_document_boundary` strips the BOM without counting again. Every reader of the line's
+indent then takes an indented first line for one at column 0: `\uFEFF  a: 1\n  b: 2\n` is an
+error, `\uFEFF  - a\n  - b\n` loads the one scalar `a - b`, and `\uFEFF  - "k": v\n  c: d\n`
+loads though it is an error without the BOM. YAML 1.2.2 puts the BOM in the document prefix
+([202], [3]), and indentation is spaces only ([63]). The indent is counted again where the BOM
+is stripped, with the count `scan_line` uses; positions and columns stay as they are.
+
+- [ ] For each input X of a table, `\uFEFF` + X yields the events of X, each with the span it
+      has for X moved by three bytes, except `StreamStart` and an implicit `DocumentStart` at the
+      start of the BOM's line, which keep the span they have for X; or it yields the error of X
+      with its message, line, and column and its byte offset moved by three; and `load` gives
+      the verdict and the values of X. The table holds `  a: 1\n  b: 2\n`,
+      `  - a: 1\n    b: 2\n`, `  - a\n  - b\n`, `  - "k": v\n  c: d\n`, `  a:\n  b: 1\n`,
+      `  a: 1\nb: 2\n`, `  a: |\n  x\n`, `  a: [x,\n  y]\n`, `  ? a\n  : b\n`,
+      `  # c\n  a: 1\n`, ` \ta: 1\n`, and `a: 1\n`
+- [ ] For the same table, `a\n...\n\uFEFF` + X yields, after the events of `a` and its `...`,
+      the events or the error that `a\n...\n` + X yields after them, under the same comparison
+- [ ] For every input of the yaml-test-suite, valid or not, `\uFEFF` + input compares to the
+      input as the first criterion states, by a test of `tests/conformance/`; before the task
+      three cases differ (2AUY, 93JH, F2C7)
+- [ ] After `signal_document_boundary`, the line `\uFEFF  k` has the indent 2: a line read from
+      the input has an `indent` equal to the number of leading spaces of its `content`, also
+      after its BOM is stripped
+- [ ] The existing tests of the parser and of `rlsp-yaml` pass with their assertions unchanged
+- [ ] No comment in `src/lines.rs` gives a BOM as a reason why a line's indent is not its
+      column; a reader of the entries for [3] in `docs/conformance/bnf-§5.md` and for [202] in
+      `docs/conformance/bnf-§9.md` finds that a BOM does not change the indentation of its
+      line; and `docs/conformance/prose.md` no longer says that `scan_line` strips the BOM
+- [ ] Through the server, `\uFEFF  a: 1\n  b: 2\n` gets no diagnostic and the document symbols
+      `a` and `b` (`rlsp-yaml/tests/lsp_lifecycle/`)
 
 ### Task 3: A `:` in a flow plain scalar is content only before a safe character
 
@@ -411,9 +454,23 @@ results that 1.0.0-rc2 no longer gives say what holds now.
   in the physical line was considered and left out: Tasks 1 and 2 fix the observed cases at a
   fraction of its cost.
 - **Constructor of a rest line:** it takes the indent from its caller beside the text, the
-  position, and the line break, because after a BOM and after the explicit `:` of an alias or
-  flow key the indent of the rest is not its column; with the indent derived from the position,
-  Task 1 would have changed behavior.
+  position, and the line break, because after the explicit `:` of an alias or flow key and after
+  a quoted key the indent of the rest is not its column; with the indent derived from the
+  position, Task 1 would have changed behavior. On a line after a BOM the two differ only
+  through the bug Task 18 fixes.
+- **BOM before an indented line:** Task 18 falls under "Found bugs". It makes an error of
+  documents that load before it (a BOM before an indented first line whose later lines are
+  indented less, such as `\uFEFF  a: 1\nb: 2\n`), and gives others another value
+  (`\uFEFF  - a\n  - b\n`); each gets the result it has without the BOM.
+- **Columns on a BOM line stay:** an error's column does not count the BOM, while `LineIndex`
+  and the server's ranges count it as one code point, so a syntax diagnostic on such a line
+  starts one column left of where a span-based range puts the same byte. The specification
+  defines no columns; the choice is in `.ai/backlog.md` under Open decisions, and Task 18 does
+  not change it.
+- **Positions after a flow key:** Task 2 also moves the empty value and the empty block scalar
+  after a flow collection used as a key, and the end-of-input errors inside a flow collection,
+  to where their plain-key and root forms stand; they had the same cause, and the differential
+  run of the task found them.
 - **The specification decides, not libfyaml:** follows from the run rule for parser bugs. Under
   it these tasks make an error of documents that load before them: Task 7 (a BOM after a
   directive), Task 9 (a BOM in a comment, a block scalar line, or a plain continuation line;
