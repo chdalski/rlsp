@@ -72,12 +72,42 @@ pub struct Line<'input> {
     pub offset: usize,
     /// Number of leading `SPACE` (`\x20`) characters.  Leading tabs do not
     /// contribute to indent — they are a YAML syntax error in indentation
-    /// context and are reported by the lexer, not here.
+    /// context and are reported by the lexer, not here.  The rest of a
+    /// physical line carries the indent it has as a node instead (see
+    /// [`Line::rest_of_line`]).
     pub indent: usize,
     /// The terminator that ends this line.
     pub break_type: BreakType,
     /// Position of the first byte of this line (after BOM stripping when applicable).
     pub pos: Pos,
+}
+
+impl<'input> Line<'input> {
+    /// Build the line for the rest of a physical line: the text after a
+    /// token that the parser hands back to the lexer as a line of its own.
+    ///
+    /// `pos` is where `content` starts in the input.  `indent` is the indent
+    /// the rest has as a node: the rest of `- k: v` after the dash starts at
+    /// indent 2, as if two spaces led it.  It is the caller's to give because
+    /// it is not always `pos.column`: a byte order mark moves the column of
+    /// every position in the first line, and the indent of the line ignores
+    /// it.  `break_type` is the terminator the rest carries — `Eof` where the
+    /// lexer must not see the physical line's break after it.
+    #[must_use]
+    pub const fn rest_of_line(
+        content: &'input str,
+        pos: Pos,
+        indent: usize,
+        break_type: BreakType,
+    ) -> Self {
+        Self {
+            content,
+            offset: pos.byte_offset,
+            indent,
+            break_type,
+            pos,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1206,6 +1236,35 @@ mod tests {
             .map(|l| l.content)
             .collect();
         assert_eq!(consumed, ["s", "a", "", "", "b", "c"]);
+    }
+
+    // -----------------------------------------------------------------------
+    // Line::rest_of_line
+    // -----------------------------------------------------------------------
+
+    // The constructor stores what it is given; the offset is the position's
+    // byte offset, and the indent is the caller's, not the position's column
+    // (a byte order mark moves the column of the first line).
+    #[rstest]
+    #[case::ascii("abc", Pos { byte_offset: 7, line: 3, column: 4 }, 4, BreakType::Lf)]
+    #[case::column_counts_characters_not_bytes("x", Pos { byte_offset: 9, line: 1, column: 3 }, 3, BreakType::Lf)]
+    #[case::indent_differs_from_column("x", Pos { byte_offset: 4, line: 1, column: 3 }, 2, BreakType::Lf)]
+    #[case::origin("a", Pos::ORIGIN, 0, BreakType::Eof)]
+    #[case::empty_content("", Pos { byte_offset: 5, line: 2, column: 5 }, 5, BreakType::Lf)]
+    #[case::crlf("a", Pos::ORIGIN, 0, BreakType::CrLf)]
+    #[case::cr("a", Pos::ORIGIN, 0, BreakType::Cr)]
+    fn rest_of_line_stores_its_arguments(
+        #[case] content: &'static str,
+        #[case] pos: Pos,
+        #[case] indent: usize,
+        #[case] break_type: BreakType,
+    ) {
+        let line = Line::rest_of_line(content, pos, indent, break_type);
+        assert_eq!(line.content, content);
+        assert_eq!(line.offset, pos.byte_offset);
+        assert_eq!(line.indent, indent);
+        assert_eq!(line.break_type, break_type);
+        assert_eq!(line.pos, pos);
     }
 
     // -----------------------------------------------------------------------

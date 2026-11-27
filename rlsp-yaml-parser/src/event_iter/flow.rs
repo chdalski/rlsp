@@ -902,14 +902,13 @@ impl<'input> EventIter<'input> {
                     self.lexer.consume_line();
                     if !tail_trimmed.is_empty() {
                         let tail_pos = abs_pos(cur_base_pos, cur_content, pos_in_line);
-                        let synthetic = crate::lines::Line {
-                            content: tail_content,
-                            offset: tail_pos.byte_offset,
-                            indent: tail_pos.column,
-                            break_type: crate::lines::BreakType::Eof,
-                            pos: tail_pos,
-                        };
-                        self.lexer.prepend_inline_line(synthetic);
+                        self.lexer
+                            .prepend_inline_line(crate::lines::Line::rest_of_line(
+                                tail_content,
+                                tail_pos,
+                                tail_pos.column,
+                                crate::lines::BreakType::Eof,
+                            ));
                     }
                     break 'outer;
                 }
@@ -1284,14 +1283,13 @@ impl<'input> EventIter<'input> {
                 // including any content after the closing quote — so we must
                 // reconstruct the tail from `remaining` and `span` below.
                 self.lexer.consume_line();
-                let synthetic = crate::lines::Line {
-                    content: remaining,
-                    offset: cur_abs_pos.byte_offset,
-                    indent: cur_abs_pos.column,
-                    break_type: crate::lines::BreakType::Eof,
-                    pos: cur_abs_pos,
-                };
-                self.lexer.prepend_inline_line(synthetic);
+                self.lexer
+                    .prepend_inline_line(crate::lines::Line::rest_of_line(
+                        remaining,
+                        cur_abs_pos,
+                        cur_abs_pos.column,
+                        crate::lines::BreakType::Eof,
+                    ));
 
                 // Call the appropriate quoted-scalar method.
                 let result = if ch == '\'' {
@@ -1345,16 +1343,9 @@ impl<'input> EventIter<'input> {
                 // For multiline scalars, the lexer's continuation loop consumed
                 // additional input lines; the tail on the closing-quote line is
                 // stored in `self.lexer.pending_multiline_tail`.  Drain it here.
-                if let Some((tail, tail_pos)) = self.lexer.pending_multiline_tail.take() {
-                    if !tail.is_empty() {
-                        let tail_syn = crate::lines::Line {
-                            content: tail,
-                            offset: tail_pos.byte_offset,
-                            indent: tail_pos.column,
-                            break_type: crate::lines::BreakType::Eof,
-                            pos: tail_pos,
-                        };
-                        self.lexer.prepend_inline_line(tail_syn);
+                if let Some(tail) = self.lexer.pending_multiline_tail.take() {
+                    if !tail.content.is_empty() {
+                        self.lexer.prepend_inline_line(tail);
                     }
                 } else {
                     // Single-line scalar: derive tail from `remaining`.
@@ -1368,14 +1359,13 @@ impl<'input> EventIter<'input> {
                             cur_abs_pos,
                             &remaining[..consumed_bytes],
                         );
-                        let tail_syn = crate::lines::Line {
-                            content: tail_in_remaining,
-                            offset: tail_pos.byte_offset,
-                            indent: tail_pos.column,
-                            break_type: crate::lines::BreakType::Eof,
-                            pos: tail_pos,
-                        };
-                        self.lexer.prepend_inline_line(tail_syn);
+                        self.lexer
+                            .prepend_inline_line(crate::lines::Line::rest_of_line(
+                                tail_in_remaining,
+                                tail_pos,
+                                tail_pos.column,
+                                crate::lines::BreakType::Eof,
+                            ));
                     }
                 }
 

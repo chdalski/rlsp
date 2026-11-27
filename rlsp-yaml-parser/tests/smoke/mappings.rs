@@ -762,3 +762,103 @@ fn explicit_value_tab_after_colon_is_rejected() {
         );
     }
 }
+
+// -----------------------------------------------------------------------
+// The node that follows a token on its line keeps its events and spans
+// (YAML 1.2.2 [154] ns-s-block-map-implicit-key, [185] s-l+block-indented,
+// [189] l-block-map-explicit-entry; byte order mark [3])
+// -----------------------------------------------------------------------
+
+/// Scalars, aliases and collection boundaries of `input` as `kind start..end`.
+fn node_spans(input: &str) -> Vec<String> {
+    parse_events(input)
+        .filter_map(|item| {
+            let Ok((event, span)) = item else {
+                unreachable!("input {input:?} is well-formed")
+            };
+            let kind = match event {
+                Event::Scalar { value, .. } => format!("{value:?}"),
+                Event::Alias { name } => format!("*{name}"),
+                Event::MappingStart { .. } => "map+".to_owned(),
+                Event::MappingEnd => "map-".to_owned(),
+                Event::SequenceStart { .. } => "seq+".to_owned(),
+                Event::SequenceEnd => "seq-".to_owned(),
+                Event::StreamStart
+                | Event::StreamEnd
+                | Event::DocumentStart { .. }
+                | Event::DocumentEnd { .. }
+                | Event::Comment { .. } => return None,
+            };
+            Some(format!("{kind} {}..{}", span.start, span.end))
+        })
+        .collect()
+}
+
+#[rstest]
+#[case::quoted_key_in_sequence_entry(
+    "- \"k\": v",
+    &["seq+ 0..0", "map+ 2..2", "\"k\" 2..5", "\"v\" 7..8", "map- 8..8", "seq- 8..8"],
+)]
+#[case::quoted_key_of_explicit_key(
+    "? \"k\": v",
+    &["map+ 0..0", "map+ 2..2", "\"k\" 2..5", "\"v\" 7..8", "map- 8..8", "\"\" 8..8", "map- 8..8"],
+)]
+#[case::flow_key(
+    "[a]: v",
+    &["map+ 0..0", "seq+ 0..0", "\"a\" 1..2", "seq- 2..2", "\"v\" 5..6", "map- 6..6"],
+)]
+#[case::flow_key_space_before_colon(
+    "[a]  : v",
+    &["map+ 0..0", "seq+ 0..0", "\"a\" 1..2", "seq- 2..2", "\"v\" 7..8", "map- 8..8"],
+)]
+#[case::alias_key(
+    "*a : v",
+    &["map+ 0..0", "*a 0..2", "\"v\" 5..6", "map- 6..6"],
+)]
+#[case::alias_key_tab_before_colon(
+    "*a\t: v",
+    &["map+ 0..0", "*a 0..2", "\"v\" 5..6", "map- 6..6"],
+)]
+#[case::byte_order_mark_before_sequence_entry(
+    "\u{feff}- a: b",
+    &["seq+ 3..3", "map+ 5..5", "\"a\" 5..6", "\"b\" 8..9", "map- 9..9", "seq- 9..9"],
+)]
+#[case::byte_order_mark_before_explicit_key(
+    "\u{feff}? a\n: b",
+    &["map+ 3..3", "\"a\" 5..6", "\"b\" 9..10", "map- 10..10"],
+)]
+#[case::multibyte_key_in_sequence_entry(
+    "- é: ü",
+    &["seq+ 0..0", "map+ 2..2", "\"é\" 2..4", "\"ü\" 6..8", "map- 8..8", "seq- 8..8"],
+)]
+fn rest_of_a_line_keeps_events_and_spans(#[case] input: &str, #[case] expected: &[&str]) {
+    assert_eq!(node_spans(input), expected);
+}
+
+// The anchor belongs to the quoted implicit key, which starts after it
+// ([154] ns-s-block-map-implicit-key, [96] c-ns-properties).
+#[test]
+fn anchored_quoted_key_and_its_value_keep_their_anchor_and_spans() {
+    let scalars: Vec<_> = parse_events("&a \"a\": v")
+        .filter_map(|item| match item {
+            Ok((Event::Scalar { value, meta, .. }, span)) => Some((
+                value.into_owned(),
+                meta.and_then(|m| m.anchor.map(|name| (name.to_owned(), m.anchor_loc))),
+                (span.start, span.end),
+            )),
+            _ => None,
+        })
+        .collect();
+    let anchor_span = Span { start: 0, end: 2 };
+    assert_eq!(
+        scalars,
+        [
+            (
+                "a".to_owned(),
+                Some(("a".to_owned(), Some(anchor_span))),
+                (3, 6)
+            ),
+            ("v".to_owned(), None, (8, 9)),
+        ]
+    );
+}

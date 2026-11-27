@@ -142,14 +142,12 @@ impl<'input> EventIter<'input> {
 
                 self.lexer.consume_line();
                 if has_inline_content {
-                    let synthetic = Line {
-                        content: inline,
-                        offset: inline_pos.byte_offset,
-                        indent: key_indent + 1 + spaces_after_q,
-                        break_type: line_break_type,
-                        pos: inline_pos,
-                    };
-                    self.lexer.prepend_inline_line(synthetic);
+                    self.lexer.prepend_inline_line(Line::rest_of_line(
+                        inline,
+                        inline_pos,
+                        key_indent + 1 + spaces_after_q,
+                        line_break_type,
+                    ));
                 } else {
                     match self.lexer.comment_in_suffix(inline, inline_pos) {
                         Ok(comment) => self.lexer.trailing_comment = comment,
@@ -232,14 +230,12 @@ impl<'input> EventIter<'input> {
         // the parser ever sees it.  We replicate that by decoding quoted keys
         // here, at the point where we know the key is quoted.
         let (decoded_key, key_style) = if key_is_quoted {
-            let key_synthetic = Line {
-                content: key_content,
-                offset: key_start_pos.byte_offset,
-                indent: leading_spaces,
-                break_type: line_break_type,
-                pos: key_start_pos,
-            };
-            self.lexer.prepend_inline_line(key_synthetic);
+            self.lexer.prepend_inline_line(Line::rest_of_line(
+                key_content,
+                key_start_pos,
+                leading_spaces,
+                line_break_type,
+            ));
 
             if key_content.starts_with('\'') {
                 match self.lexer.try_consume_single_quoted(None) {
@@ -273,9 +269,9 @@ impl<'input> EventIter<'input> {
         };
         // Content between the closing quote and the `:` (`'k' x: v`) is a second
         // node in the key.
-        if key_is_quoted && let Some((_, tail_pos)) = self.lexer.pending_multiline_tail.take() {
+        if key_is_quoted && let Some(tail) = self.lexer.pending_multiline_tail.take() {
             return ConsumedMapping::QuotedKeyError(
-                tail_pos,
+                tail.pos,
                 "unexpected content after quoted scalar".into(),
             );
         }
@@ -299,14 +295,12 @@ impl<'input> EventIter<'input> {
                 return ConsumedMapping::InlineImplicitMappingError { pos: value_pos };
             }
 
-            let value_synthetic = Line {
-                content: value_content,
-                offset: value_pos.byte_offset,
-                indent: value_col,
-                break_type: line_break_type,
-                pos: value_pos,
-            };
-            self.lexer.prepend_inline_line(value_synthetic);
+            self.lexer.prepend_inline_line(Line::rest_of_line(
+                value_content,
+                value_pos,
+                value_col,
+                line_break_type,
+            ));
         } else {
             match self.lexer.comment_in_suffix(value_content, value_pos) {
                 Ok(comment) => self.lexer.trailing_comment = comment,
@@ -876,21 +870,18 @@ impl<'input> EventIter<'input> {
         if had_value_inline {
             let spaces_after_colon = after_colon.len() - value_content.len();
             let total_offset = leading_spaces + 1 + spaces_after_colon;
-            let value_col = key_indent + 1 + spaces_after_colon;
             let value_pos = Pos {
                 byte_offset: line_pos.byte_offset + total_offset,
                 line: line_pos.line,
                 column: line_pos.column + total_offset,
             };
-            let synthetic = Line {
-                content: value_content,
-                offset: value_pos.byte_offset,
-                indent: value_col,
-                break_type: line_break_type,
-                pos: value_pos,
-            };
             self.lexer.consume_line();
-            self.lexer.prepend_inline_line(synthetic);
+            self.lexer.prepend_inline_line(Line::rest_of_line(
+                value_content,
+                value_pos,
+                key_indent + 1 + spaces_after_colon,
+                line_break_type,
+            ));
         } else {
             // `:` with no real value content (either bare or comment-only).
             // Consume the indicator line and advance to Value phase — the next

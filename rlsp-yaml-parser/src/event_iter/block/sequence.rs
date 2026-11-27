@@ -86,14 +86,9 @@ impl<'input> EventIter<'input> {
 
         self.lexer.consume_line();
         if had_inline {
-            let synthetic = Line {
-                content: inline,
-                offset: inline_pos.byte_offset,
-                indent: inline_col,
-                break_type,
-                pos: inline_pos,
-            };
-            self.lexer.prepend_inline_line(synthetic);
+            self.lexer.prepend_inline_line(Line::rest_of_line(
+                inline, inline_pos, inline_col, break_type,
+            ));
         } else {
             self.queue_suffix_comment(inline, inline_pos)?;
         }

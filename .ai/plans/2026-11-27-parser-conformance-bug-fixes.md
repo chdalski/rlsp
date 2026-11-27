@@ -36,7 +36,7 @@ flow collection are left to a separate plan that lets the parser report them and
 
 - [x] Clarify scope with the user
 - [x] Design review of the approach
-- [ ] Task 1: The rest of a physical line is built in one place
+- [x] Task 1: The rest of a physical line is built in one place
 - [ ] Task 2: Positions after a flow line stand after its line break
 - [ ] Task 17: A tab after a token on its line is separation
 - [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
@@ -67,12 +67,12 @@ hand (`src/event_iter/flow.rs`, `src/event_iter/block/mapping.rs`, `src/event_it
 builds such a line from its text, its position, and its line break, and the tail is a `Line`.
 Behavior is unchanged: each place passes the line break it passes today.
 
-- [ ] No place outside the constructor builds the `Line` of a rest of a line field by field, and
+- [x] No place outside the constructor builds the `Line` of a rest of a line field by field, and
       `pending_multiline_tail` holds a `Line`
-- [ ] `tests/loader_spans.rs`, `tests/unicode_positions.rs`, `tests/smoke/flow_collections.rs`,
+- [x] `tests/loader_spans.rs`, `tests/unicode_positions.rs`, `tests/smoke/flow_collections.rs`,
       `tests/smoke/documents.rs`, and `tests/conformance/libfyaml_events.rs` pass with their
       assertions unchanged
-- [ ] A differential run of the parser before and after the task over the yaml-test-suite inputs
+- [x] A differential run of the parser before and after the task over the yaml-test-suite inputs
       and the inputs of the test files above shows the same events, spans, and errors for
       `parse_events`, and the review request reports it
 
@@ -410,6 +410,10 @@ results that 1.0.0-rc2 no longer gives say what holds now.
   each ahead of the fix that needs it. Replacing the lexer's synthetic rest lines with a cursor
   in the physical line was considered and left out: Tasks 1 and 2 fix the observed cases at a
   fraction of its cost.
+- **Constructor of a rest line:** it takes the indent from its caller beside the text, the
+  position, and the line break, because after a BOM and after the explicit `:` of an alias or
+  flow key the indent of the rest is not its column; with the indent derived from the position,
+  Task 1 would have changed behavior.
 - **The specification decides, not libfyaml:** follows from the run rule for parser bugs. Under
   it these tasks make an error of documents that load before them: Task 7 (a BOM after a
   directive), Task 9 (a BOM in a comment, a block scalar line, or a plain continuation line;

@@ -10,7 +10,7 @@ use crate::limits::MAX_SCALAR_LEN;
 use crate::pos::{Pos, Span};
 
 use super::{Lexer, is_doc_marker_line};
-use crate::lines::pos_after_line;
+use crate::lines::{BreakType, Line, pos_after_line};
 
 impl<'input> Lexer<'input> {
     /// Try to tokenize a single-quoted scalar starting at the current line.
@@ -102,7 +102,12 @@ impl<'input> Lexer<'input> {
             // validate it (block context) or continue with `,`, `]`, `}` (flow).
             let tail = body_start.get(value.quoted_len + 1..).unwrap_or("");
             if !tail.is_empty() {
-                self.pending_multiline_tail = Some((tail, end_pos));
+                self.pending_multiline_tail = Some(Line::rest_of_line(
+                    tail,
+                    end_pos,
+                    end_pos.column,
+                    BreakType::Eof,
+                ));
             }
             return Ok(Some((
                 value.into_cow(body_start),
@@ -240,7 +245,12 @@ impl<'input> Lexer<'input> {
                 // flow parser can continue parsing `,`, `]`, `}`, etc.
                 let tail = trimmed.get(cont_value.quoted_len + 1..).unwrap_or("");
                 if !tail.is_empty() {
-                    self.pending_multiline_tail = Some((tail, close_pos));
+                    self.pending_multiline_tail = Some(Line::rest_of_line(
+                        tail,
+                        close_pos,
+                        close_pos.column,
+                        BreakType::Eof,
+                    ));
                 }
                 // The scalar ends at its closing quote; `current_pos` is past
                 // the whole line, after any break or comment.
@@ -333,7 +343,12 @@ impl<'input> Lexer<'input> {
             } => {
                 // Store any non-empty tail so the caller can validate or process it.
                 if !tail.is_empty() {
-                    self.pending_multiline_tail = Some((tail, end_pos));
+                    self.pending_multiline_tail = Some(Line::rest_of_line(
+                        tail,
+                        end_pos,
+                        end_pos.column,
+                        BreakType::Eof,
+                    ));
                 }
                 (
                     value.into_cow(body_start),
@@ -476,7 +491,12 @@ impl<'input> Lexer<'input> {
                     // line) so the flow parser can prepend it as a synthetic
                     // line to continue processing `,`, `]`, `}`, etc.
                     if !tail.is_empty() {
-                        self.pending_multiline_tail = Some((tail, close_pos));
+                        self.pending_multiline_tail = Some(Line::rest_of_line(
+                            tail,
+                            close_pos,
+                            close_pos.column,
+                            BreakType::Eof,
+                        ));
                     }
                     return Ok(close_pos);
                 }
@@ -964,6 +984,7 @@ mod tests {
     };
     use crate::error::{Error, ErrorKind};
     use crate::limits::MAX_SCALAR_LEN;
+    use crate::lines::{BreakType, Line};
     use crate::pos::{Pos, Span};
 
     fn make_lexer(input: &str) -> super::super::Lexer<'_> {
@@ -1009,7 +1030,7 @@ mod tests {
         let _ = lexer.try_consume_single_quoted(None);
         let tail = lexer
             .pending_multiline_tail
-            .map(|(tail, pos)| (tail, pos.byte_offset));
+            .map(|line| (line.content, line.pos.byte_offset));
         assert_eq!(tail, expected);
     }
 
@@ -1027,8 +1048,63 @@ mod tests {
         let _ = lexer.try_consume_double_quoted(None);
         let tail = lexer
             .pending_multiline_tail
-            .map(|(tail, pos)| (tail, pos.byte_offset));
+            .map(|line| (line.content, line.pos.byte_offset));
         assert_eq!(tail, expected);
+    }
+
+    // The tail is the rest of the closing line, starting after the closing
+    // quote: an `Eof` line whose offset and indent are its position (the
+    // flow reader reads it as a line of its own, without the physical line's
+    // break).
+    #[rstest]
+    #[case::single_line_single("'q' w", " w", 3, 1, 3)]
+    #[case::single_line_double("\"q\" w", " w", 3, 1, 3)]
+    #[case::multiline_single("'a\n  b' w", " w", 7, 2, 4)]
+    #[case::multiline_double_crlf("\"a\r\n b\" w", " w", 7, 2, 3)]
+    #[case::multiline_double_cr("\"a\r b\" w", " w", 6, 2, 3)]
+    #[case::multiline_single_multibyte("'é\n ü' w", " w", 8, 2, 3)]
+    #[case::break_after_the_tail_is_not_part_of_it("\"a\n b\" w\r\n", " w", 6, 2, 3)]
+    fn quoted_tail_is_an_eof_line_starting_at_the_tail(
+        #[case] input: &str,
+        #[case] content: &str,
+        #[case] byte_offset: usize,
+        #[case] line: usize,
+        #[case] column: usize,
+    ) {
+        let mut lexer = make_lexer(input);
+        let _ = if input.starts_with('\'') {
+            lexer.try_consume_single_quoted(None)
+        } else {
+            lexer.try_consume_double_quoted(None)
+        };
+        let tail = lexer.pending_multiline_tail.take();
+        let expected_pos = Pos {
+            byte_offset,
+            line,
+            column,
+        };
+        assert_eq!(
+            tail,
+            Some(Line::rest_of_line(
+                content,
+                expected_pos,
+                column,
+                BreakType::Eof
+            ))
+        );
+    }
+
+    #[rstest]
+    #[case::single_line_single("'q'")]
+    #[case::multiline_double("\"a\n b\"")]
+    fn quoted_without_a_tail_leaves_none(#[case] input: &str) {
+        let mut lexer = make_lexer(input);
+        let _ = if input.starts_with('\'') {
+            lexer.try_consume_single_quoted(None)
+        } else {
+            lexer.try_consume_double_quoted(None)
+        };
+        assert_eq!(lexer.pending_multiline_tail, None);
     }
 
     // YAML 1.2.2 [109] `c-double-quoted` / [120] `c-single-quoted`: the scalar

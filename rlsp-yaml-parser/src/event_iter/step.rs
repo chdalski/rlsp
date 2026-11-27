@@ -503,14 +503,14 @@ impl<'input> EventIter<'input> {
                                         line: star_pos.line,
                                         column: rem_col,
                                     };
-                                    let synthetic = crate::lines::Line {
-                                        content: remaining,
-                                        offset: rem_byte_offset,
-                                        indent: rem_col,
-                                        break_type: line_break_type,
-                                        pos: rem_pos,
-                                    };
-                                    self.lexer.prepend_inline_line(synthetic);
+                                    self.lexer.prepend_inline_line(
+                                        crate::lines::Line::rest_of_line(
+                                            remaining,
+                                            rem_pos,
+                                            rem_col,
+                                            line_break_type,
+                                        ),
+                                    );
                                 }
                                 self.tick_mapping_phase_after_scalar();
                                 // An alias outside every collection is the whole root node
@@ -693,14 +693,14 @@ impl<'input> EventIter<'input> {
                                         line: line_pos.line,
                                         column: inline_col,
                                     };
-                                    let synthetic = crate::lines::Line {
-                                        content: inline,
-                                        offset: inline_offset,
-                                        indent: inline_col,
-                                        break_type: line_break_type,
-                                        pos: inline_pos,
-                                    };
-                                    self.lexer.prepend_inline_line(synthetic);
+                                    self.lexer.prepend_inline_line(
+                                        crate::lines::Line::rest_of_line(
+                                            inline,
+                                            inline_pos,
+                                            inline_col,
+                                            line_break_type,
+                                        ),
+                                    );
                                 } else {
                                     // Standalone tag line — applies to whatever node comes next.
                                     // Validate: the tag must be indented enough for this context.
@@ -925,14 +925,14 @@ impl<'input> EventIter<'input> {
                                         line: line_pos.line,
                                         column: inline_col,
                                     };
-                                    let synthetic = crate::lines::Line {
-                                        content: inline,
-                                        offset: inline_offset,
-                                        indent: inline_col,
-                                        break_type: line_break_type,
-                                        pos: inline_pos,
-                                    };
-                                    self.lexer.prepend_inline_line(synthetic);
+                                    self.lexer.prepend_inline_line(
+                                        crate::lines::Line::rest_of_line(
+                                            inline,
+                                            inline_pos,
+                                            inline_col,
+                                            line_break_type,
+                                        ),
+                                    );
                                 } else {
                                     // Standalone anchor line — anchor applies to whatever
                                     // node comes next (collection or scalar).

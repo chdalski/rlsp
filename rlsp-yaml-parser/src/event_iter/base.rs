@@ -10,6 +10,7 @@ use crate::error::Error;
 use crate::event::{Event, EventMeta, ScalarStyle, make_meta};
 use crate::lexer::Lexer;
 use crate::lexer::plain::is_reserved_plain_start;
+use crate::lines::Line;
 use crate::pos::{Pos, Span};
 use crate::{EventIter, zero_span};
 
@@ -399,7 +400,12 @@ impl<'input> EventIter<'input> {
     /// The only valid trailing content is optional whitespace followed by an
     /// optional comment, with mandatory whitespace before the `#`.
     fn take_block_quoted_tail(&mut self) -> Result<(), Error> {
-        let Some((tail, tail_pos)) = self.lexer.pending_multiline_tail.take() else {
+        let Some(Line {
+            content: tail,
+            pos: tail_pos,
+            ..
+        }) = self.lexer.pending_multiline_tail.take()
+        else {
             return Ok(());
         };
         let first_non_ws = tail.trim_start_matches([' ', '\t']);

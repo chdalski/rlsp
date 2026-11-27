@@ -47,10 +47,11 @@ pub struct Lexer<'input> {
     ///
     /// Set by [`Self::try_consume_double_quoted`] and
     /// [`Self::try_consume_single_quoted`] when the scalar spans multiple
-    /// lines.  Drained by the flow parser after calling those methods, which
-    /// prepends the tail as a synthetic line so the flow parser can continue
-    /// processing `,`, `]`, `}`, etc. that follow the closing quote.
-    pub pending_multiline_tail: Option<(&'input str, Pos)>,
+    /// lines.  The tail is a [`Line`] of its own that starts after the closing
+    /// quote and has no break.  Drained by the flow parser after calling those
+    /// methods, which prepends it so the flow parser can continue processing
+    /// `,`, `]`, `}`, etc. that follow the closing quote.
+    pub pending_multiline_tail: Option<Line<'input>>,
     /// Error detected in the suffix of a plain scalar (content after the
     /// scalar value that is neither whitespace nor a valid trailing comment).
     ///
@@ -401,13 +402,12 @@ impl<'input> Lexer<'input> {
         if prepend {
             // Prepend the rest of the marker line as a synthetic line so the
             // dispatch of a later line handles it.
-            self.buf.prepend_line(Line {
-                content: inline,
-                offset: inline_start.byte_offset,
-                indent: inline_start.column,
-                break_type: line.break_type,
-                pos: inline_start,
-            });
+            self.buf.prepend_line(Line::rest_of_line(
+                inline,
+                inline_start,
+                inline_start.column,
+                line.break_type,
+            ));
         }
     }
 
@@ -657,17 +657,12 @@ mod tests {
     /// The position after the rest of `input` that starts at byte `start`: a
     /// synthetic last line, as the flow reader gives the lexer after a token.
     fn rest_line_from(input: &str, start: usize) -> Line<'_> {
-        Line {
-            content: &input[start..],
-            offset: start,
-            indent: 0,
-            break_type: BreakType::Eof,
-            pos: Pos {
-                byte_offset: start,
-                line: 1,
-                column: input[..start].chars().count(),
-            },
-        }
+        let pos = Pos {
+            byte_offset: start,
+            line: 1,
+            column: input[..start].chars().count(),
+        };
+        Line::rest_of_line(&input[start..], pos, 0, BreakType::Eof)
     }
 
     #[rstest]
