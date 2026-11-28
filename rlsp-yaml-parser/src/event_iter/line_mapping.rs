@@ -85,30 +85,43 @@ pub(in crate::event_iter) fn inline_contains_mapping_key(inline: &str) -> bool {
 ///
 /// Where the line is ambiguous it counts as a key: callers use `false` to
 /// reject the line, so a key must never be taken for a node.
+///
+/// `trimmed` has no leading blank: the callers cut the indentation and the
+/// separation before the first token off.
 pub fn is_implicit_key_line(trimmed: &str) -> bool {
-    let mut rest = trimmed;
-    while rest.starts_with(['&', '!']) {
-        let token_end = rest.find([' ', '\t']).unwrap_or(rest.len());
-        rest = rest[token_end..].trim_start_matches([' ', '\t']);
-    }
+    let rest = skip_properties(trimmed);
     if rest.is_empty() || rest.starts_with('#') {
         return false;
     }
-    let after_node = match rest.as_bytes().first() {
-        Some(b'*') => {
-            let name_end = rest.find([' ', '\t']).unwrap_or(rest.len());
-            &rest[name_end..]
-        }
-        Some(b'[' | b'{') => match flow_collection_end(rest) {
-            Some(end) => &rest[end..],
-            // Unclosed on this line: a multi-line value (a multi-line key is
-            // an error the flow handler reports).
-            None => return false,
-        },
-        _ => return find_value_indicator_offset(rest).is_some(),
+    if !rest.starts_with(['*', '[', '{']) {
+        return find_value_indicator_offset(rest).is_some();
+    }
+    // `None` is a flow collection unclosed on this line: a multi-line value (a
+    // multi-line key is an error the flow handler reports).
+    after_first_node(rest).is_some_and(|after| !(after.is_empty() || after.starts_with('#')))
+}
+
+/// True when `s` starts with a value indicator: a `:` followed by a space, a
+/// tab or the end of `s` (YAML 1.2.2 [c-mapping-value] and [ns-plain-safe]
+/// read `:` that way; `:x` is plain scalar text).
+///
+/// `s` is a line without its indentation, so the `:` is its first byte.  A line
+/// holds no line break, so the end of the line is the end of `s`.
+pub(in crate::event_iter) fn starts_with_value_indicator(s: &str) -> bool {
+    s.strip_prefix(':')
+        .is_some_and(|after| after.is_empty() || after.starts_with([' ', '\t']))
+}
+
+/// The part of `rest` that follows its first node, an alias (`*a`) or a flow
+/// collection (`[x]`, `{x: 1}`) closed on this line, without the blanks between
+/// them; `None` when `rest` starts with neither or the collection stays open.
+fn after_first_node(rest: &str) -> Option<&str> {
+    let node_end = match rest.as_bytes().first()? {
+        b'*' => rest.find([' ', '\t']).unwrap_or(rest.len()),
+        b'[' | b'{' => flow_collection_end(rest)?,
+        _ => return None,
     };
-    let after_node = after_node.trim_start_matches([' ', '\t']);
-    !(after_node.is_empty() || after_node.starts_with('#'))
+    Some(rest[node_end..].trim_start_matches([' ', '\t']))
 }
 
 /// Byte offset just past the flow collection that opens `s`, if it closes on
@@ -296,9 +309,9 @@ pub(in crate::event_iter) fn find_value_indicator_offset(trimmed: &str) -> Optio
 #[cfg(test)]
 mod tests {
     use super::{
-        find_value_indicator_offset, inline_contains_mapping_key, is_implicit_key_line,
-        is_implicit_mapping_line, is_tab_indented_block_indicator, skip_properties,
-        starts_with_block_sequence_indicator,
+        after_first_node, find_value_indicator_offset, inline_contains_mapping_key,
+        is_implicit_key_line, is_implicit_mapping_line, is_tab_indented_block_indicator,
+        skip_properties, starts_with_block_sequence_indicator, starts_with_value_indicator,
     };
     use rstest::rstest;
 
@@ -492,6 +505,19 @@ mod tests {
     #[case::anchor_alone_is_standalone("&x", false)]
     #[case::tag_with_comment_is_standalone("!!str # c", false)]
     #[case::anchor_and_tag_alone_is_standalone("&x !!str", false)]
+    #[case::flow_key_tab_before_colon("[x]\t: 2", true)]
+    #[case::alias_key_tab_before_colon("*y\t: 2", true)]
+    #[case::tag_tab_separated_key("!!str\tb: 2", true)]
+    #[case::anchor_tab_separated_flow_key("&x\t[a]: 2", true)]
+    #[case::anchor_tab_separated_flow_node("&x\t[a]", false)]
+    #[case::flow_followed_by_spaces_is_node("[x]   ", false)]
+    #[case::alias_followed_by_spaces_is_node("*y   ", false)]
+    #[case::alias_name_ends_at_blank_not_at_flow_indicator("*a,b: 1", true)]
+    #[case::flow_closed_then_unclosed_flow("[a][b", true)]
+    #[case::flow_nested_unclosed_inner("[[a]", false)]
+    #[case::flow_stray_closer("]: 2", false)]
+    #[case::quoted_key("\"a\": 2", true)]
+    #[case::plain_text_is_no_key("text", false)]
     fn is_implicit_key_line_cases(#[case] line: &str, #[case] expected: bool) {
         assert_eq!(is_implicit_key_line(line), expected);
     }
@@ -545,6 +571,56 @@ mod tests {
     #[case::indented_dash_is_not_stripped(" - b", false)]
     fn starts_with_block_sequence_indicator_cases(#[case] line: &str, #[case] expected: bool) {
         assert_eq!(starts_with_block_sequence_indicator(line), expected);
+    }
+
+    #[rstest]
+    #[case::bare_colon_at_the_end(":", true)]
+    #[case::colon_and_space(": v", true)]
+    #[case::colon_and_tab(":\tv", true)]
+    #[case::colon_and_trailing_space(": ", true)]
+    #[case::colon_and_trailing_tab(":\t", true)]
+    #[case::colon_then_spaced_comment(": # c", true)]
+    #[case::colon_then_text(":v", false)]
+    #[case::colon_then_dash(":-", false)]
+    #[case::colon_then_comma_is_plain_in_block(":,", false)]
+    #[case::colon_then_closing_bracket_is_plain_in_block(":]", false)]
+    #[case::colon_then_closing_brace_is_plain_in_block(":}", false)]
+    #[case::colon_then_comment_without_space(":#c", false)]
+    #[case::colon_then_no_break_space(":\u{a0}x", false)]
+    #[case::colon_then_next_line_char(":\u{85}x", false)]
+    #[case::leading_tab_is_not_stripped("\t: v", false)]
+    #[case::two_colons("::", false)]
+    #[case::empty_line("", false)]
+    #[case::colon_after_text("k:", false)]
+    #[case::indented_colon_is_not_stripped(" : v", false)]
+    #[case::explicit_key_indicator("? v", false)]
+    fn starts_with_value_indicator_cases(#[case] line: &str, #[case] expected: bool) {
+        assert_eq!(starts_with_value_indicator(line), expected);
+    }
+
+    #[rstest]
+    #[case::alias_at_the_end("*a", Some(""))]
+    #[case::alias_then_value_indicator("*a : v", Some(": v"))]
+    #[case::alias_name_takes_the_adjacent_colon("*a: v", Some("v"))]
+    #[case::alias_then_tab("*a\t: v", Some(": v"))]
+    #[case::alias_then_comment("*a # c", Some("# c"))]
+    #[case::alias_then_text("*a b", Some("b"))]
+    #[case::flow_seq_at_the_end("[x]", Some(""))]
+    #[case::flow_map_then_value_indicator("{x: 1} : v", Some(": v"))]
+    #[case::flow_seq_then_adjacent_colon("[x]: v", Some(": v"))]
+    #[case::flow_seq_then_adjacent_text("[x]y", Some("y"))]
+    #[case::flow_seq_then_tab("[x]\t: v", Some(": v"))]
+    #[case::nested_flow("[[a], {b: c}] : v", Some(": v"))]
+    #[case::quoted_bracket_inside_flow("[\"a]\"] : v", Some(": v"))]
+    #[case::flow_unclosed("[a,", None)]
+    #[case::flow_closes_too_often("[a]]", Some("]"))]
+    #[case::plain_scalar("a : v", None)]
+    #[case::quoted_scalar("'a' : v", None)]
+    #[case::anchor("&a [x]", None)]
+    #[case::value_indicator(": v", None)]
+    #[case::empty("", None)]
+    fn after_first_node_cases(#[case] line: &str, #[case] expected: Option<&str>) {
+        assert_eq!(after_first_node(line), expected);
     }
 
     #[rstest]

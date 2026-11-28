@@ -9,7 +9,7 @@ use super::base::InlineProperties;
 use super::directive_scope::DirectiveScope;
 use super::line_mapping::{
     inline_contains_mapping_key, is_implicit_key_line, is_tab_indented_block_indicator,
-    skip_properties, starts_with_block_sequence_indicator,
+    skip_properties, starts_with_block_sequence_indicator, starts_with_value_indicator,
 };
 use super::properties::{scan_anchor_name, scan_tag};
 use super::state::{
@@ -402,10 +402,7 @@ impl<'input> EventIter<'input> {
                                 // This handles `*alias : value` where the alias is the first
                                 // key of a block mapping (e.g. 26DV) and where it follows an
                                 // entry of one.
-                                let is_value_indicator =
-                                    remaining.strip_prefix(':').is_some_and(|rest| {
-                                        rest.is_empty() || rest.starts_with([' ', '\t'])
-                                    });
+                                let is_value_indicator = starts_with_value_indicator(remaining);
                                 // After an alias only a comment or the `:` of an implicit
                                 // key may follow on the line; anything else would be a
                                 // second node.

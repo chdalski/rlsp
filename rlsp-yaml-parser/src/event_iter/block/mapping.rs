@@ -12,7 +12,7 @@ use crate::event::{CollectionStyle, Event, ScalarStyle};
 use crate::event_iter::base::InlineProperties;
 use crate::event_iter::line_mapping::{
     find_value_indicator_offset, is_implicit_mapping_line, is_tab_indented_block_indicator,
-    starts_with_block_sequence_indicator,
+    starts_with_block_sequence_indicator, starts_with_value_indicator,
 };
 use crate::event_iter::state::{
     CollectionEntry, ConsumedMapping, IterState, MappingPhase, PendingAnchor, PendingTag,
@@ -804,15 +804,7 @@ impl<'input> EventIter<'input> {
         let trimmed = line
             .content
             .trim_start_matches(|c| indicator_indent_char(c, synthetic));
-        if !trimmed.starts_with(':') {
-            return false;
-        }
-        let after_colon = &trimmed[1..];
-        after_colon.is_empty()
-            || after_colon.starts_with(' ')
-            || after_colon.starts_with('\t')
-            || after_colon.starts_with('\n')
-            || after_colon.starts_with('\r')
+        starts_with_value_indicator(trimmed)
     }
 
     /// Consume the `:` of the key just emitted when it stands on the key's own

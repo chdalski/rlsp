@@ -40,15 +40,17 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 2: Positions after a flow line stand after its line break
 - [x] Task 17: A tab after a token on its line is separation
 - [x] Task 18: A line keeps its indentation when its BOM is stripped
-- [ ] Task 19: The value-indicator test and the first-node scan stand in one place
+- [x] Task 19: The value-indicator test and the first-node scan stand in one place
 - [ ] Task 20: A block mapping does not start on the line of its parent key's value
 - [ ] Task 21: A block collection does not start on the `:` line of an alias or flow key
 - [ ] Task 22: The `:` after a flow key needs a blank or the line end after it
 - [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
 - [ ] Task 4: The implicit key length limit applies where the specification sets it
+- [ ] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
 - [ ] Task 5: A reserved indicator in a flow collection gets the message of block context
 - [ ] Task 6: A document without a node yields an empty scalar
 - [ ] Task 7: A BOM after a directive is an error
+- [ ] Task 23: A `%YAML` directive line may end in white space
 - [ ] Task 8: A BOM before a `---` marker ends the open document
 - [ ] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
 - [ ] Task 10: An escaped line break keeps the empty lines after it
@@ -182,13 +184,13 @@ and its own skip over an alias or a closed flow collection. Tasks 20 to 22 need 
 and the same skip. Each stands once in `line_mapping.rs`, and the three places call it.
 Behavior is unchanged.
 
-- [ ] The value-indicator test and the skip over a line's first alias or flow collection each
+- [x] The value-indicator test and the skip over a line's first alias or flow collection each
       stand in one function of `src/event_iter/line_mapping.rs`, and `is_implicit_key_line` skips
       properties through `skip_properties`
-- [ ] `is_implicit_key_line_cases` and `skip_properties_returns_the_node_after_its_properties`
+- [x] `is_implicit_key_line_cases` and `skip_properties_returns_the_node_after_its_properties`
       (`src/event_iter/line_mapping.rs`), `tests/error_reporting.rs`, and
       `tests/conformance/libfyaml_events.rs` pass with their assertions unchanged
-- [ ] A differential run of the parser before and after the task over the yaml-test-suite inputs
+- [x] A differential run of the parser before and after the task over the yaml-test-suite inputs
       and the inputs of `tests/error_reporting.rs` shows the same events, spans, and errors, and
       the review request reports it
 
@@ -319,6 +321,49 @@ reads the single-line rule.
       implicit key of a block mapping and to the key of a single pair in a flow sequence, and no
       entry says it applies to the entries of a flow mapping
 
+### Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
+
+This task runs after Task 4. For a single pair in a flow sequence, the flow loop
+(`src/event_iter/flow.rs`) checks that the key stands on the line of its `:` by comparing that
+line with the line of the last token it recorded. The alias, anchor, and tag branches record no
+line, and an empty key has no token, so for such a key the record still holds the line of the
+`[` or `,` before it: `[\n  *a :\n]` reports "single-pair mapping key in a flow sequence must
+be on a single line", while `[\n  a :\n]` and `[*a :\n]` load. YAML 1.2.2 [152] with [154] and
+[159] takes an alias or properties with an empty scalar as an implicit key, and [151] with [146]
+takes an entry with an empty key, which has no implicit key and so no single-line rule; [137]
+and [138] allow a line break before an entry. It is one cause: for a key that is neither a
+scalar nor a collection, the record does not hold the key's line. The three branches record
+their line, and the check leaves out an entry with an empty key.
+
+- [ ] `[\n  *a :\n]\n`, `k: [\n  *a :\n  ]\n`, `[\n  *a : b\n]\n`, `[x,\n  *a : 1]\n`,
+      `[ # c\n  *a : b]\n`, `[\n  &x : b\n]\n`, `[x,\n  &x : b]\n`, `[\n  !t : b\n]\n`,
+      `[\n &x !t : b]\n`, `[\n  : b\n]\n`, `[x,\n  : b]\n`, `[\n :\n]\n`, and `[ # c\n : b]\n`
+      load a sequence whose entry on the continuation line is a single pair, with the events
+      libfyaml 1.0.0-rc2 yields for them
+- [ ] `[\n  *a\n  : b]\n`, `[*a\n : b]\n`, `[\n  a\n  : b]\n`, `[[a]\n : b]\n`,
+      `[\n &x\n : b]\n`, and `[\n !t\n : b]\n` are the errors they are before the task, with
+      their message and position
+- [ ] `[\n  a :\n]\n`, `[\n  "a" :\n]\n`, `[\n  [a] : b]\n`, `[\n  &x a : b]\n`,
+      `{\n  *a : b\n}\n`, `[ [a,\n b] : v ]\n`, `[\n "a\n b" : c]\n`, `["a"\n : b]\n`, and
+      `[\n &x\n a : b]\n` give the results they give before the task (the last four are kept
+      deviations, see Decisions)
+- [ ] `h5_flow_seq_single_line_restriction_fires_before_length_check` and
+      `h8_flow_seq_overlong_multiline_key_fires_single_line_error_not_length_error`
+      (`tests/implicit_key_length.rs`) and
+      `explicit_key_in_flow_sequence_suppresses_multiline_key_error`
+      (`tests/smoke/flow_collections.rs`) pass with their assertions unchanged
+- [ ] An input that is an error before the task reports the same message at the same position
+      after it, unless its key is one of the first criterion's kinds and the single-line error
+      stood before another error of the entry (`[\n *a : b : c]\n`, `[\n *a : b\n : c]\n`,
+      `[\n : : b]\n`), which then reports that other error
+- [ ] A differential run over the yaml-test-suite inputs, and over those inputs with a line
+      break added after every `[` and `,`, shows that every changed result is an error that now
+      loads with a key of the first criterion's kinds, or an error of the kind the previous
+      criterion excepts, and the review request reports it
+- [ ] A reader of the entries for [146], [151], and [154] in `docs/conformance/bnf-§7.md` finds
+      what the single-line check compares and that an entry with an empty key in a flow sequence
+      has no such rule
+
 ### Task 5: A reserved indicator in a flow collection gets the message of block context
 
 `[%a]`, `{@a: 1}`, and `` [`a] `` report "indicator '%' inside flow collection is not yet
@@ -376,6 +421,31 @@ followed by `l-explicit-document`, with no place for a BOM or a document prefix 
       load one document, as before the task
 - [ ] The tests of `tests/encoding.rs` that pin the first criterion's inputs as loading assert
       the error and name [209]
+
+### Task 23: A `%YAML` directive line may end in white space
+
+`parse_yaml_directive` (`src/event_iter/directives.rs`) tests every character after `%YAML `
+for `ns-char`, the blanks after the version among them, so `%YAML 1.2 \n---\nk\n` reports
+"directive parameter contains non-printable character U+0020", while `%YAML 1.2 # c\n` loads.
+YAML 1.2.2 [82] `l-directive` ends in `s-l-comments`, and [77] `s-b-comment` with [66] takes
+blanks and tabs before the line break with or without a comment. The check tests the
+parameters and skips the white space around them, as the checks of `%TAG` and of reserved
+directives do.
+
+- [ ] `%YAML 1.2 \n---\nk\n`, `%YAML 1.2\t\n---\nk\n`, `%YAML 1.2  \t \n---\nk\n`, and
+      `%YAML 1.2 \r\n---\r\nk\r\n` load one document with the version 1.2
+- [ ] `%YAML 1.2 x\n---\nk\n` is an error whose message names the trailing content `x`, and
+      `%YAML 1.2 \x01\n---\nk\n` is an error that names U+0001, both at the position they
+      report before the task; `%YAML 1.2 \n` without a `---` reports that a directive must be
+      followed by `---`
+- [ ] `%YAML 1.2 # c\n---\nk\n`, `%YAML 1.2\n---\nk\n`, `%TAG ! tag:x \n---\n!a k\n`, and
+      `%FOO a b \n---\nk\n` load as before the task, and `%YAML 1.2#c\n---\nk\n` and
+      `%YAML 1.2\x0C\n---\nk\n` are the errors they are before the task
+- [ ] The directive tests of `tests/smoke/directives.rs` and `tests/error_reporting.rs` pass
+      with their assertions unchanged, and yaml-test-suite case H7TQ stays an error
+- [ ] A reader of the entry for [82] in `docs/conformance/bnf-§6.md` finds that white space
+      before the line break belongs to the directive line, and the entries for [84] and [85]
+      name functions that exist
 
 ### Task 8: A BOM before a `---` marker ends the open document
 
@@ -542,7 +612,8 @@ results that 1.0.0-rc2 no longer gives say what holds now.
       each of: `{?}` and `[?]` rejected here ([126], [142]); `- \ta: 1` rejected here ([185]);
       `? \ta\n: \tb` loaded here ([185], [197]); `{ [a,\n b] : v }` loaded here ([148]);
       `k: [a\nb]` rejected here ([69]); `--- :` and `--- : a` rejected here ([200], [207]);
-      `[a:[b]]` and `{a:[b]}` rejected here ([147], [148])
+      `[a:[b]]` and `{a:[b]}` rejected here ([147], [148]); `%TAG ! tag:x,` loaded here
+      ([95], [39])
 - [ ] Each entry says what was found in libfyaml's issue tracker for it, or that nothing was
 - [ ] A test pins each of these inputs with the verdict the entry gives, once
 - [ ] The entries for [208], [209], and [211] in `docs/conformance/bnf-§9.md` describe the
@@ -617,6 +688,12 @@ results that 1.0.0-rc2 no longer gives say what holds now.
   no blank after it (`[x]:2`). Between Task 17 and these tasks, the tab forms load. The root
   forms `!t ? b` and `&a ? b`, and properties that stay on a flow key instead of its mapping
   (`&y\n[x]: v`), are other causes and stay under Open decisions.
+- **Directive line and continuation-line keys:** Tasks 23 and 24 fall under "Found bugs", from
+  the review of Task 17. Both make errors load and change the error that some inputs report
+  which stay errors; no document that loads before them becomes an error. Task 24 leaves the
+  kept deviation on multi-line implicit keys as it is ([153], [154], [155]): a key that really
+  spans lines loads or fails as before, and a quoted key that ends its line before its `:`
+  (`["a"\n : b]`) and properties on the line before their key (`[\n &x\n a : b]`) still load.
 - **Marker line with a tag or a quoted key:** `--- "a": 1`, `--- 'a': 1`, and `--- !t a: b` load,
   though [207] with [200] puts no block mapping on the marker line. Task 12 leaves them: the
   user's decision on them is open in `.ai/backlog.md`, and Task 12 changes the anchor branch
