@@ -12,6 +12,26 @@ with existing infrastructure.
 
 ---
 
+### The `:` After a Flow Key Needs a Blank or the Line End [completed]
+
+**Description:** When the key of a block mapping is a flow collection, its `:` needs a
+blank, a tab or the line end after it. A text glued to the `:` reports a syntax error
+"unexpected content after flow collection" at the `:`: `[x]:2`, `[a] :v`, `{a: b} :&a c`,
+`{"a" : b, c: [d]} :: e`, `[x]:# c` and `a: [x]:2` no longer load; libfyaml 1.0.0-rc2
+reports an error for them too. Before, the parser
+loaded them with the text after the `:` as the value (`[x]:2` was `{[x]: ":2"}`); YAML 1.2.2
+puts a separation or the line end after the `:` of a block mapping value ([194], [197],
+[79]), as it already did for an alias or a quoted key. A `:` followed by a blank, a tab, a
+comment or the line end is unchanged (`[x]: 2`, `[x]:`, `[x]:\t2`, `[x]: # c`,
+`{a: b}: c`), and so is a value glued to a key inside a flow collection (`{"a":b}`,
+`{[x]:2}`).
+**Complexity:** Low
+**Comment:** The three tests on the text after a closed flow collection use
+`starts_with_value_indicator()`, the test that plain and alias keys use.
+**Tier:** 1
+
+---
+
 ### A Block Collection on the Line of the `:` of an Alias or Flow Key Is an Error [completed]
 
 **Description:** When the key of a block mapping is an alias or a flow collection, a block

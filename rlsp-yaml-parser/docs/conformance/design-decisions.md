@@ -340,7 +340,8 @@ does not apply there. The same text after the `:` of an alias or flow-collection
 consumed, for the `:` that `consume_own_key_indicator()` reads; the `:` of an explicit
 key or of an empty key goes through the same function marked as the explicit one, and the
 check does not run for the explicit key's value. A flow key whose `:` has no blank after it
-(`[x]:2`) is not a value indicator and takes another path.
+(`[x]:2`) is not a value indicator: the flow handler reports it as text after the
+collection before any of this runs.
 
 **libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
 "block sequence same line", "compact mapping value indicator", "empty key", "invalid nested

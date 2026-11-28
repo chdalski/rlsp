@@ -297,6 +297,8 @@ fn brief(input: &str) -> Vec<String> {
 #[case::nested_flow_sequence_with_bad_comment("[a, [b, c # \x01\n")]
 #[case::mismatched_flow_close("[a, b}\n")]
 #[case::text_after_a_closed_flow_sequence("[a] b\n")]
+#[case::glued_colon_after_a_flow_key_between_entries("ok: 1\n[x]:2\nz: 3\n")]
+#[case::glued_colon_after_a_flow_key_before_a_second_document("[x]:2\n---\n[y]: 1\n")]
 fn error_is_the_last_item_and_the_stream_stays_ended(#[case] input: &str) {
     let mut iter = parse_events(input);
     let mut items = Vec::new();
@@ -691,6 +693,33 @@ fn error_is_the_last_item_and_the_stream_stays_ended(#[case] input: &str) {
         "SequenceStart Flow 0..0",
         "Scalar a 1..2",
         "Err Syntax 1:7",
+    ],
+)]
+// The error comes before the mapping that the key would open: the flow handler
+// reports the glued `:` before it settles the key (`[x]:2`), and the value of an
+// entry that holds the key has no second mapping.
+#[case::glued_colon_after_a_flow_key(
+    "[x]:2\n",
+    &[
+        "StreamStart 0..0",
+        "DocumentStart 0..0",
+        "SequenceStart Flow 0..0",
+        "Scalar x 1..2",
+        "SequenceEnd 2..2",
+        "Err Syntax 1:3",
+    ],
+)]
+#[case::glued_colon_after_a_flow_key_in_a_value(
+    "a: [x]:2\n",
+    &[
+        "StreamStart 0..0",
+        "DocumentStart 0..0",
+        "MappingStart Block 0..0",
+        "Scalar a 0..1",
+        "SequenceStart Flow 3..3",
+        "Scalar x 4..5",
+        "SequenceEnd 5..5",
+        "Err Syntax 1:6",
     ],
 )]
 fn events_queued_before_an_error_come_before_it(#[case] input: &str, #[case] expected: &[&str]) {
@@ -3449,6 +3478,95 @@ fn an_inline_block_collection_in_a_value_is_reported_at_the_start_of_the_value(
     assert_eq!(load_err.to_string(), err.to_string(), "{input:?}");
 }
 
+// The `:` of a flow collection that is the key of a block mapping needs a blank,
+// a tab or the line end after it (YAML 1.2.2 [194], [197], [79]): a text glued to
+// it is a second node, reported at the `:`.  Inside a flow collection the value
+// may follow a key without a blank ([147], [148]); that case is unchanged.
+#[rstest]
+#[case::flow_sequence_key_and_a_glued_value("[x]:2\n", 3, 1, 3)]
+#[case::flow_sequence_key_and_a_glued_value_at_the_end("[x]:2", 3, 1, 3)]
+#[case::flow_sequence_key_with_a_crlf_break("[x]:2\r\n", 3, 1, 3)]
+#[case::flow_sequence_key_after_a_space("[a] :v\n", 4, 1, 4)]
+#[case::flow_sequence_key_after_a_tab_and_a_space("[a]\t :v\n", 5, 1, 5)]
+#[case::flow_sequence_key_after_blanks_and_tabs("[a]  \t  :v\n", 8, 1, 8)]
+#[case::flow_mapping_key_and_a_glued_anchor("{a: b} :&a c\n", 7, 1, 7)]
+#[case::flow_mapping_key_and_two_colons("{\"a\" : b, c: [d]} :: e\n", 18, 1, 18)]
+#[case::flow_key_and_a_glued_comment("[x]:# c\n", 3, 1, 3)]
+#[case::flow_key_and_a_glued_value_and_a_comment("[x]:2 # c\n", 3, 1, 3)]
+#[case::flow_key_and_two_glued_colons("[x]::\n", 3, 1, 3)]
+#[case::flow_key_and_a_glued_double_quoted_scalar("[x]:\"a\"\n", 3, 1, 3)]
+#[case::flow_key_and_a_glued_flow_sequence("[x]:[y]\n", 3, 1, 3)]
+#[case::flow_key_and_a_glued_alias("[x]:*a\n", 3, 1, 3)]
+#[case::flow_key_and_a_glued_anchored_value("[x]:&a v\n", 3, 1, 3)]
+#[case::flow_key_and_a_glued_tagged_value("[x]:!t v\n", 3, 1, 3)]
+#[case::flow_key_and_a_glued_block_scalar_indicator("[x]:|\n", 3, 1, 3)]
+#[case::flow_key_and_a_glued_sequence_indicator("[x]:- a\n", 3, 1, 3)]
+#[case::flow_key_and_a_glued_comma("[x]:,\n", 3, 1, 3)]
+#[case::flow_key_and_a_no_break_space_after_the_colon("[x]:\u{a0}2\n", 3, 1, 3)]
+#[case::flow_key_and_a_no_break_space_at_the_line_end("[x]:\u{a0}\n", 3, 1, 3)]
+#[case::empty_flow_mapping_key("{}:2\n", 2, 1, 2)]
+#[case::empty_flow_sequence_key("[]:2\n", 2, 1, 2)]
+#[case::anchored_flow_key("&a [x]:2\n", 6, 1, 6)]
+#[case::tagged_flow_mapping_key("!t {a: b}:2\n", 9, 1, 9)]
+#[case::indented_flow_key("  [x]:2\n", 5, 1, 5)]
+#[case::flow_key_in_a_value("a: [x]:2\n", 6, 1, 6)]
+#[case::flow_key_in_an_item("- [x]:2\n", 5, 1, 5)]
+#[case::anchored_flow_key_in_an_item("- &a [x]:2\n", 8, 1, 8)]
+#[case::flow_key_in_a_nested_mapping_value("k:\n  [x]:2\n", 8, 2, 5)]
+#[case::flow_key_in_an_explicit_key("? [x]:2\n", 5, 1, 5)]
+#[case::flow_key_in_an_explicit_value("? a\n: [x]:2\n", 9, 2, 5)]
+#[case::flow_key_on_a_later_line("a: 1\n[x]:2\n", 8, 2, 3)]
+#[case::flow_key_in_a_later_document("a: 1\n---\n[x]:2\n", 12, 3, 3)]
+#[case::flow_key_after_multibyte_text("é: [x]:2\n", 7, 1, 6)]
+#[case::flow_key_after_a_byte_order_mark("\u{FEFF}[x]:2\n", 6, 1, 3)]
+fn a_colon_glued_to_the_text_after_a_flow_key_is_reported_at_the_colon(
+    #[case] input: &str,
+    #[case] byte_offset: usize,
+    #[case] line: usize,
+    #[case] column: usize,
+) {
+    let err = first_error(input).expect("expected a parse error");
+    assert_eq!(err.kind, ErrorKind::Syntax, "{input:?}");
+    assert_eq!(
+        err.message, "unexpected content after flow collection",
+        "{input:?}"
+    );
+    assert_eq!(
+        (err.pos.byte_offset, err.pos.line, err.pos.column),
+        (byte_offset, line, column),
+        "{input:?}"
+    );
+    let load_err = load(input).expect_err("the loader reads the input");
+    assert_eq!(load_err.to_string(), err.to_string(), "{input:?}");
+}
+
+// A flow key over several lines is reported at the end of the collection, with
+// or without a blank after the `:` (YAML 1.2.2 §7.4.2).
+#[rstest]
+#[case::glued_colon("[a,\n b]:c\n", 7, 2, 3)]
+#[case::blank_after_the_colon("[a,\n b]: c\n", 7, 2, 3)]
+#[case::glued_colon_in_a_value("a: [x,\n y]:2\n", 10, 2, 3)]
+fn a_multi_line_flow_key_is_reported_at_the_end_of_the_collection(
+    #[case] input: &str,
+    #[case] byte_offset: usize,
+    #[case] line: usize,
+    #[case] column: usize,
+) {
+    let err = first_error(input).expect("expected a parse error");
+    assert_eq!(err.kind, ErrorKind::Syntax, "{input:?}");
+    assert_eq!(
+        err.message, "multi-line flow collection cannot be used as an implicit mapping key",
+        "{input:?}"
+    );
+    assert_eq!(
+        (err.pos.byte_offset, err.pos.line, err.pos.column),
+        (byte_offset, line, column),
+        "{input:?}"
+    );
+    let load_err = load(input).expect_err("the loader reads the input");
+    assert_eq!(load_err.to_string(), err.to_string(), "{input:?}");
+}
+
 // The error is the last item of the stream: nothing follows it, and a later
 // document is not read.
 #[rstest]
@@ -3515,6 +3633,28 @@ fn an_inline_block_collection_in_a_value_ends_the_stream_with_one_error(#[case] 
 #[case::flow_key_after_the_marker_and_a_sequence_entry(
     "--- [a]: - v\n",
     "invalid content after document-start marker"
+)]
+#[case::glued_colon_after_a_multi_line_flow_key(
+    "[a,\n b]:c\n",
+    "multi-line flow collection cannot be used as an implicit mapping key"
+)]
+#[case::blank_colon_after_a_multi_line_flow_key(
+    "[a,\n b]: c\n",
+    "multi-line flow collection cannot be used as an implicit mapping key"
+)]
+#[case::glued_colon_after_a_multi_line_flow_key_in_a_value(
+    "a: [x,\n y]:2\n",
+    "multi-line flow collection cannot be used as an implicit mapping key"
+)]
+#[case::glued_colon_after_an_alias("*a :2\n", "unexpected content after alias")]
+#[case::glued_colon_after_a_quoted_key("\"q\":2\n", "unexpected content after quoted scalar")]
+#[case::glued_colon_after_a_flow_key_and_the_marker(
+    "--- [x]:2\n",
+    "invalid content after document-start marker"
+)]
+#[case::colon_on_the_line_after_a_flow_key(
+    "[x]\n:2\n",
+    "unexpected content after document root node"
 )]
 fn constructs_outside_the_inline_block_collection_rule_keep_their_message(
     #[case] input: &str,

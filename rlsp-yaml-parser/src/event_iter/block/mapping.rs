@@ -809,7 +809,8 @@ impl<'input> EventIter<'input> {
     /// it now keeps `Value` meaning "the `:` is consumed", so a later `:` line
     /// is an entry of its own.  The caller guarantees the tail is on the key's
     /// own line (an alias or flow key that had no `:` after it does not call
-    /// this); a tail that is no indicator (`[x]:2`) is left alone.
+    /// this); the flow handler reports a tail that is no indicator (`[x]:2`)
+    /// before it, so none reaches this function.
     pub(in crate::event_iter) fn consume_own_key_indicator(&mut self) -> StepResult<'input> {
         let Some(&CollectionEntry::Mapping(map_col, MappingPhase::Value, _)) =
             self.coll_stack.last()

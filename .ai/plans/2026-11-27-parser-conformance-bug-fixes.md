@@ -43,7 +43,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 19: The value-indicator test and the first-node scan stand in one place
 - [x] Task 20: A block mapping does not start on the line of its parent key's value
 - [x] Task 21: A block collection does not start on the `:` line of an alias or flow key
-- [ ] Task 22: The `:` after a flow key needs a blank or the line end after it
+- [x] Task 22: The `:` after a flow key needs a blank or the line end after it
 - [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
 - [ ] Task 4: The implicit key length limit applies where the specification sets it
 - [ ] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
@@ -269,13 +269,13 @@ is never adjacent to the `:`, and [194] with [197] and [79] puts a separation or
 after it; the alias branch (`src/event_iter/step.rs`) already asks for the blank
 (`a: *z :x` is an error). The flow handler uses the value-indicator test of Task 19.
 
-- [ ] `[x]:2\n`, `[a] :v\n`, `[a]\t :v\n`, `{a: b} :&a c\n`, `{"a" : b, c: [d]} :: e\n`,
+- [x] `[x]:2\n`, `[a] :v\n`, `[a]\t :v\n`, `{a: b} :&a c\n`, `{"a" : b, c: [d]} :: e\n`,
       `[x]:# c\n`, and `a: [x]:2\n` are errors that report "unexpected content after flow
       collection" at the text after the collection (`[x]:2\n` at line 1, column 3)
-- [ ] `[x]: 2\n`, `[x]:\n`, `[x]:\t2\n`, `[x]: # c\n`, `[x] : 2\n`, `{a: b}: c\n`, `- [x]: 2\n`,
+- [x] `[x]: 2\n`, `[x]:\n`, `[x]:\t2\n`, `[x]: # c\n`, `[x] : 2\n`, `{a: b}: c\n`, `- [x]: 2\n`,
       and `? [x] : 2\n` load as before the task
-- [ ] `[a,\n b]:c\n` is the error it is before the task, with its message and position
-- [ ] The doc comment of `consume_own_key_indicator` no longer says that `[x]:2` is left alone,
+- [x] `[a,\n b]:c\n` is the error it is before the task, with its message and position
+- [x] The doc comment of `consume_own_key_indicator` no longer says that `[x]:2` is left alone,
       the header comment of `tests/conformance/libfyaml_events.rs` no longer says that `[x]:2`
       loads, and the entry for [197] in `docs/conformance/bnf-§8.md` says that the `:` of a flow
       key needs a blank or the line end after it

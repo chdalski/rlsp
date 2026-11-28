@@ -799,6 +799,9 @@ fn shape(node: &Node<Span>) -> String {
 #[case::question_mark_text_value("a: ?b\n", "{a: ?b}")]
 #[case::two_question_marks_value("a: ??\n", "{a: ??}")]
 #[case::explicit_key_in_an_item("- ? b\n", "[{b: ~}]")]
+#[case::flow_mapping_key_at_the_root("{a: b}: c\n", "{{a: b}: c}")]
+#[case::flow_key_and_a_tab_before_the_value("[x]:\t2\n", "{[x]: 2}")]
+#[case::flow_key_and_the_line_end_after_the_colon("[x]:\r\n", "{[x]: ~}")]
 fn a_node_on_the_line_of_a_colon_loads_as_a_value(#[case] input: &str, #[case] expected: &str) {
     let docs = load(input).expect("load failed");
     assert_eq!(docs.len(), 1, "{input:?}");

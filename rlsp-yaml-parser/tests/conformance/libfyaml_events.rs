@@ -13,9 +13,7 @@
 //
 // Outside the table: the `%` and non-printable lines of the block dispatcher
 // and `--- x # c\n%y\n`, which report an error here on purpose while libfyaml
-// loads them (`docs/conformance/design-decisions.md`), and `[x]:2`, which keeps
-// the behavior it had before (the parser loads it, libfyaml reports an error;
-// open on `.ai/backlog.md`).
+// loads them (`docs/conformance/design-decisions.md`).
 
 #![expect(
     clippy::literal_string_with_formatting_args,
@@ -1263,6 +1261,74 @@ fn render_events_prints_the_notation_of_fy_tool(#[case] input: &str, #[case] exp
     "+STR\n+DOC\n+MAP\n=VAL :a\n+SEQ []\n=VAL :x\n-SEQ\n-MAP\n-DOC\n-STR\n"
 )]
 #[case::dash_text_as_a_value("a: -b\n", "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL :-b\n-MAP\n-DOC\n-STR\n")]
+// ---- Task 22 -----------------------------------------------------
+// The `:` of a flow key in a block mapping needs a blank, a tab or the line end
+// after it ([194], [197]); inside a flow collection a value may follow a flow
+// key without a blank ([147], [148]).
+#[case::flow_mapping_key_at_the_root(
+    "{a: b}: c\n",
+    "+STR\n+DOC\n+MAP\n+MAP {}\n=VAL :a\n=VAL :b\n-MAP\n=VAL :c\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_mapping_key_and_a_tab_after_the_colon(
+    "{a: b}:\t c\n",
+    "+STR\n+DOC\n+MAP\n+MAP {}\n=VAL :a\n=VAL :b\n-MAP\n=VAL :c\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_mapping_key_and_no_value(
+    "{a: b}:\n",
+    "+STR\n+DOC\n+MAP\n+MAP {}\n=VAL :a\n=VAL :b\n-MAP\n=VAL :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::empty_flow_mapping_key(
+    "{}: 2\n",
+    "+STR\n+DOC\n+MAP\n+MAP {}\n-MAP\n=VAL :2\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::empty_flow_sequence_key_and_no_value(
+    "[]:\n",
+    "+STR\n+DOC\n+MAP\n+SEQ []\n-SEQ\n=VAL :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_and_a_tab_after_the_colon(
+    "[x]:\t2\n",
+    "+STR\n+DOC\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_with_blanks_around_the_colon(
+    "[x]   :   v\n",
+    "+STR\n+DOC\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :v\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_with_tabs_around_the_colon(
+    "[x]\t:\tv\n",
+    "+STR\n+DOC\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :v\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_and_a_crlf_break_after_the_colon(
+    "[x]:\r\n",
+    "+STR\n+DOC\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_and_a_tab_then_the_line_end(
+    "[x]:\t\n",
+    "+STR\n+DOC\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_and_a_comment_after_blanks(
+    "[x]:  #c\n",
+    "+STR\n+DOC\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_and_a_comment_after_a_space(
+    "[x] : # c\n",
+    "+STR\n+DOC\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::quoted_key_in_a_flow_mapping_without_a_blank(
+    "{\"a\":b}\n",
+    "+STR\n+DOC\n+MAP {}\n=VAL \"a\n=VAL :b\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_key_in_a_flow_mapping_without_a_blank(
+    "{[x]:2}\n",
+    "+STR\n+DOC\n+MAP {}\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_key_without_a_blank_in_a_value(
+    "a: [[x]:2]\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+SEQ []\n+MAP {}\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n-SEQ\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_mapping_in_an_item_without_a_blank(
+    "- {\"a\":b}\n",
+    "+STR\n+DOC\n+SEQ\n+MAP {}\n=VAL \"a\n=VAL :b\n-MAP\n-SEQ\n-DOC\n-STR\n"
+)]
 fn parse_events_matches_the_events_of_libfyaml(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(
         render_events(input).as_deref(),
@@ -1410,6 +1476,25 @@ fn parse_events_matches_the_events_of_libfyaml(#[case] input: &str, #[case] expe
 #[case::flow_key_in_an_explicit_value("? a\n: [x]: - v\n")]
 #[case::flow_key_in_an_item("- [a]: - v\n")]
 #[case::flow_key_in_a_nested_mapping_value("a:\n  [x]: - v\n")]
+// ---- Task 22 ------------------------------------------------------
+// A `:` with no blank, tab or line end after it ends a flow key without a value
+// indicator ([194], [197]).
+#[case::flow_sequence_key_and_a_glued_colon("[x]:2\n")]
+#[case::flow_sequence_key_with_a_space_and_a_glued_colon("[a] :v\n")]
+#[case::flow_sequence_key_with_a_tab_and_a_glued_colon("[a]\t :v\n")]
+#[case::flow_mapping_key_and_a_glued_alias("{a: b} :&a c\n")]
+#[case::flow_mapping_key_and_two_colons("{\"a\" : b, c: [d]} :: e\n")]
+#[case::flow_sequence_key_and_a_glued_comment("[x]:# c\n")]
+#[case::flow_sequence_key_in_a_value_and_a_glued_colon("a: [x]:2\n")]
+#[case::flow_sequence_key_and_two_glued_colons("[x]::\n")]
+#[case::anchored_flow_key_and_a_glued_colon("&a [x]:2\n")]
+#[case::tagged_flow_key_and_a_glued_colon("!t {a: b}:2\n")]
+#[case::flow_key_in_an_item_and_a_glued_colon("- [x]:2\n")]
+#[case::flow_key_in_a_nested_value_and_a_glued_colon("k:\n  [x]:2\n")]
+#[case::flow_key_in_an_explicit_key_and_a_glued_colon("? [x]:2\n")]
+#[case::flow_key_in_an_explicit_value_and_a_glued_colon("? a\n: [x]:2\n")]
+#[case::empty_flow_mapping_key_and_a_glued_colon("{}:2\n")]
+#[case::flow_sequence_key_and_a_no_break_space("[x]:\u{a0}2\n")]
 fn parse_events_reports_an_error_where_libfyaml_does(#[case] input: &str) {
     let results: Vec<_> = parse_events(input).collect();
     let first_error = results.iter().position(Result::is_err);

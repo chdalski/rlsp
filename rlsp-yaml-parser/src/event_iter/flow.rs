@@ -11,6 +11,7 @@
 use std::borrow::Cow;
 
 use super::base::InlineProperties;
+use super::line_mapping::starts_with_value_indicator;
 use super::properties::{scan_anchor_name, scan_tag};
 use super::state::{
     CollectionEntry, FlowMappingPhase, IterState, MappingPhase, PendingAnchor, PendingTag,
@@ -881,14 +882,19 @@ impl<'input> EventIter<'input> {
                     // implicit complex mapping key.  Record the indent so we can
                     // settle the preceding entry and open a mapping, if none is
                     // open there, after the loop.
-                    if tail_trimmed.starts_with(':') {
+                    if starts_with_value_indicator(tail_trimmed) {
                         implicit_key_mapping_indent =
                             Some(self.property_origin_indent.unwrap_or(first_line_indent));
                     }
                     // After the closing bracket only a comment or the `:` of an
                     // implicit key may follow on the line; anything else would be
-                    // a second node.
-                    if !tail_trimmed.is_empty() && !tail_trimmed.starts_with([':', '#']) {
+                    // a second node.  The `:` of a key in a block mapping needs a
+                    // blank or the line end after it (YAML 1.2.2 [194], [197]),
+                    // so `[x]:2` is a second node too.
+                    if !tail_trimmed.is_empty()
+                        && !tail_trimmed.starts_with('#')
+                        && !starts_with_value_indicator(tail_trimmed)
+                    {
                         let leading = tail_content.len() - tail_trimmed.len();
                         let err_pos = abs_pos(cur_base_pos, cur_content, pos_in_line + leading);
                         self.state = IterState::Done;
@@ -902,7 +908,7 @@ impl<'input> EventIter<'input> {
                     // mapping key), the flow collection is the document root node.
                     // Mark it so subsequent content on the NEXT LINE triggers the
                     // root-node guard in `step_in_document`.
-                    if self.coll_stack.is_empty() && !tail_trimmed.starts_with(':') {
+                    if self.coll_stack.is_empty() && !starts_with_value_indicator(tail_trimmed) {
                         self.root_node_emitted = true;
                     }
                     self.lexer.consume_line();
