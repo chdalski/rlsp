@@ -42,7 +42,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 18: A line keeps its indentation when its BOM is stripped
 - [x] Task 19: The value-indicator test and the first-node scan stand in one place
 - [x] Task 20: A block mapping does not start on the line of its parent key's value
-- [ ] Task 21: A block collection does not start on the `:` line of an alias or flow key
+- [x] Task 21: A block collection does not start on the `:` line of an alias or flow key
 - [ ] Task 22: The `:` after a flow key needs a blank or the line end after it
 - [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
 - [ ] Task 4: The implicit key length limit applies where the specification sets it
@@ -244,20 +244,20 @@ predicate of Task 20. The value after the `:` of an explicit key (`? a\n: - b`) 
 [191] `l-block-map-explicit-value` takes `s-l+block-indented` ([185]), which holds compact
 collections.
 
-- [ ] `*a : - v\n`, `[a]: - v\n`, `*a :\t- x\n`, `[x]:\t- x\n`, `[x]\t:\t- a\n`,
+- [x] `*a : - v\n`, `[a]: - v\n`, `*a :\t- x\n`, `[x]:\t- x\n`, `[x]\t:\t- a\n`,
       `- [a]: - v\n`, `*a : k: v\n`, `[a]: k: v\n`, `[a]: [q]: v\n`, `[x]\t: a\t: 3\n`,
       `[x]\t: [y]\t: 3\n`, `*a : *b : c\n`, `[a]: "q": v\n`, `*a : &x k: v\n`,
       `[a]: !t k: v\n`, `*a : ? v\n`, `*a : ?\n`, `[a]: ? v\n`, `*a : : b\n`, and `[a]: : b\n` are
       errors
       with the message of `a: b: c\n`, at the start of the value
-- [ ] `? a\n: - b\n`, `? a\n: k: v\n`, `? [x]\n: - b\n`, `[x]: 2\n`, `*a : 2\n`, `[x]: [y]\n`,
+- [x] `? a\n: - b\n`, `? a\n: k: v\n`, `? [x]\n: - b\n`, `[x]: 2\n`, `*a : 2\n`, `[x]: [y]\n`,
       `[x]: |\n  t\n`, `[x]:\n  - a\n`, and `*a :\n  k: v\n` load as before the task
-- [ ] An input that is an error before the task reports the same message at the same position
+- [x] An input that is an error before the task reports the same message at the same position
       after it, unless it holds a construct of the error list above before its present error
       (`*a : - v\n- b\n`, `[a]: k: v\n  c: 3\n`), which then reports the error of this task; a
       differential run over the yaml-test-suite and the inputs of `tests/error_reporting.rs`
       shows it, and the review request reports it
-- [ ] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` records that
+- [x] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` records that
       `*a : : b` and `[a]: : b` are errors here, as `a: : b` is, and load in libfyaml 1.0.0-rc2
 
 ### Task 22: The `:` after a flow key needs a blank or the line end after it

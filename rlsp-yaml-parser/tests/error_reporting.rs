@@ -3364,6 +3364,70 @@ fn a_block_sequence_indicator_after_a_node_property_is_reported_at_the_dash(
 #[case::sequence_entry_after_a_flow_key("a: [x]: 2\n- b\n", 3, 1, 3)]
 #[case::anchored_alias_key("a: &x *z : v\n", 3, 1, 3)]
 #[case::anchored_plain_key_with_a_second_colon("a: &x q: 2: 3\n", 3, 1, 3)]
+// An alias or a flow collection as the key of a block mapping: its value
+// follows the same rule as that of any other key.  The value of a `?` key may
+// start a compact collection ([191]); that is not an error.
+#[case::alias_key_then_a_sequence_entry("*a : - v\n", 5, 1, 5)]
+#[case::flow_key_then_a_sequence_entry("[a]: - v\n", 5, 1, 5)]
+#[case::alias_key_then_a_tab_and_a_sequence_entry("*a :\t- x\n", 5, 1, 5)]
+#[case::flow_key_then_a_tab_and_a_sequence_entry("[x]:\t- x\n", 5, 1, 5)]
+#[case::flow_key_with_tabs_around_the_colon("[x]\t:\t- a\n", 6, 1, 6)]
+#[case::flow_key_in_an_item("- [a]: - v\n", 7, 1, 7)]
+#[case::alias_key_then_a_plain_key("*a : k: v\n", 5, 1, 5)]
+#[case::flow_key_then_a_plain_key("[a]: k: v\n", 5, 1, 5)]
+#[case::flow_key_then_a_flow_key("[a]: [q]: v\n", 5, 1, 5)]
+#[case::flow_key_then_a_plain_key_with_tabs("[x]\t: a\t: 3\n", 6, 1, 6)]
+#[case::flow_key_then_a_flow_key_with_tabs("[x]\t: [y]\t: 3\n", 6, 1, 6)]
+#[case::alias_key_then_an_alias_key("*a : *b : c\n", 5, 1, 5)]
+#[case::flow_key_then_a_quoted_key("[a]: \"q\": v\n", 5, 1, 5)]
+#[case::alias_key_then_an_anchored_key("*a : &x k: v\n", 5, 1, 5)]
+#[case::flow_key_then_a_tagged_key("[a]: !t k: v\n", 5, 1, 5)]
+#[case::alias_key_then_an_explicit_key("*a : ? v\n", 5, 1, 5)]
+#[case::alias_key_then_a_bare_explicit_key("*a : ?\n", 5, 1, 5)]
+#[case::flow_key_then_an_explicit_key("[a]: ? v\n", 5, 1, 5)]
+#[case::alias_key_then_a_colon("*a : : b\n", 5, 1, 5)]
+#[case::flow_key_then_a_colon("[a]: : b\n", 5, 1, 5)]
+#[case::flow_key_then_a_bare_colon("[a]: :\n", 5, 1, 5)]
+#[case::flow_key_then_a_bare_dash("[a]: -\n", 5, 1, 5)]
+#[case::flow_key_then_nested_sequence_entries("[a]: - - v\n", 5, 1, 5)]
+#[case::flow_key_then_a_bare_explicit_key("[a]: ?\n", 5, 1, 5)]
+#[case::flow_key_then_a_plain_key_without_a_value("[a]: x:\n", 5, 1, 5)]
+#[case::flow_key_then_a_plain_key_with_a_space_before_the_colon("[a]: x :\n", 5, 1, 5)]
+#[case::flow_key_then_a_plain_key_ending_in_a_question_mark("[a]: x?: v\n", 5, 1, 5)]
+#[case::flow_mapping_key_then_a_sequence_entry("{b: c}: - v\n", 8, 1, 8)]
+#[case::flow_key_then_spaces_then_a_key("[a]:   k: v\n", 7, 1, 7)]
+#[case::flow_key_then_an_anchored_flow_key("[a]: &x [b]: v\n", 5, 1, 5)]
+#[case::flow_key_then_spaces_and_an_anchored_key("[a]:   &x   k: v\n", 7, 1, 7)]
+#[case::flow_key_then_an_anchored_alias_key("[a]: &x *b : v\n", 5, 1, 5)]
+#[case::alias_key_then_an_anchored_alias_key("*a : &x *b : v\n", 5, 1, 5)]
+#[case::flow_key_then_two_colons("[a]: ::\n", 5, 1, 5)]
+#[case::flow_key_then_an_explicit_key_and_a_space("[a]: ? \n", 5, 1, 5)]
+#[case::flow_key_then_a_dash_and_a_space("[a]: - \n", 5, 1, 5)]
+#[case::flow_key_then_a_plain_key_and_a_trailing_tab("[a]: x:\t\n", 5, 1, 5)]
+#[case::flow_key_then_a_tab_and_an_anchored_key("[a]:\t&x\tk: v\n", 5, 1, 5)]
+#[case::flow_key_after_a_space_then_an_entry_and_a_comment("[x] : - a # c\n", 6, 1, 6)]
+#[case::flow_key_then_a_key_and_a_comment("[a]: x: y # c\n", 5, 1, 5)]
+#[case::flow_key_then_an_explicit_key_at_the_end("[a]: ?", 5, 1, 5)]
+#[case::flow_key_with_a_crlf_break("[a]: - v\r\n", 5, 1, 5)]
+#[case::alias_key_with_a_crlf_break("*a : k: v\r\n", 5, 1, 5)]
+#[case::flow_key_without_a_line_break("[a]: - v", 5, 1, 5)]
+#[case::alias_key_with_a_dash_at_the_end("*a : -", 5, 1, 5)]
+#[case::flow_key_then_an_entry_and_a_comment("[a]: - v # c\n", 5, 1, 5)]
+#[case::multibyte_text_in_a_flow_key("[é]: - v\n", 6, 1, 5)]
+#[case::multibyte_alias_key("*é : - v\n", 6, 1, 5)]
+#[case::flow_key_after_a_byte_order_mark("\u{FEFF}[a]: - v\n", 8, 1, 5)]
+#[case::flow_key_in_a_nested_item("- - [a]: - v\n", 9, 1, 9)]
+#[case::flow_key_in_a_nested_mapping_value("a:\n  [x]: - v\n", 10, 2, 7)]
+#[case::flow_key_on_a_later_line("ok: 1\n[x]: - v\n", 11, 2, 5)]
+#[case::flow_key_in_a_later_document("a: 1\n---\n[x]: - v\n", 14, 3, 5)]
+#[case::flow_key_in_an_explicit_key("? [x]: - v\n", 7, 1, 7)]
+#[case::flow_key_in_an_explicit_value("? a\n: [x]: - v\n", 11, 2, 7)]
+#[case::alias_key_in_an_explicit_value("? a\n: *a : - v\n", 11, 2, 7)]
+#[case::alias_key_then_an_entry_and_a_sequence_entry_line("*a : - v\n- b\n", 5, 1, 5)]
+#[case::flow_key_then_a_key_and_an_indented_line("[a]: k: v\n  c: 3\n", 5, 1, 5)]
+#[case::empty_key_then_a_sequence_entry(": - b\n", 2, 1, 2)]
+#[case::empty_key_then_a_plain_key(": k: v\n", 2, 1, 2)]
+#[case::empty_key_on_a_later_line_then_a_sequence_entry("a:\n: - b\n", 5, 2, 2)]
 fn an_inline_block_collection_in_a_value_is_reported_at_the_start_of_the_value(
     #[case] input: &str,
     #[case] byte_offset: usize,
@@ -3390,6 +3454,9 @@ fn an_inline_block_collection_in_a_value_is_reported_at_the_start_of_the_value(
 #[rstest]
 #[case::flow_key_between_entries("ok: 1\na: [x] : 2\nz: 3\n")]
 #[case::explicit_key_before_a_second_document("a: ? b\n---\nc: d\n")]
+#[case::flow_key_then_a_key_between_entries("ok: 1\n[a]: k: v\nz: 3\n")]
+#[case::alias_key_before_a_second_document("*a : k: v\n---\nc: d\n")]
+#[case::alias_and_flow_keys_in_items("- *a : - v\n- [x]: k: v\n")]
 fn an_inline_block_collection_in_a_value_ends_the_stream_with_one_error(#[case] input: &str) {
     let items: Vec<_> = parse_events(input).collect();
     assert!(
@@ -3419,6 +3486,35 @@ fn an_inline_block_collection_in_a_value_ends_the_stream_with_one_error(#[case] 
 #[case::multi_line_flow_key_in_a_value(
     "a: [x,\n  y] : 2\n",
     "multi-line flow collection cannot be used as an implicit mapping key"
+)]
+#[case::colon_after_an_alias_name_in_a_flow_key_value(
+    "[a]: *z: c\n",
+    "unexpected content after alias"
+)]
+#[case::colon_after_a_quoted_scalar_in_a_flow_key_value(
+    "[a]: 'q':v\n",
+    "unexpected content after quoted scalar"
+)]
+#[case::text_after_a_flow_sequence_in_an_alias_key_value(
+    "*a : [x] y\n",
+    "unexpected content after flow collection"
+)]
+#[case::unclosed_flow_sequence_in_an_alias_key_value("*a : [x\n", "unterminated flow collection")]
+#[case::dash_after_an_anchor_in_a_flow_key_value("[a]: &x - b\n", "block sequence indicator")]
+#[case::dash_after_a_tag_in_a_flow_key_value("[a]: !t - b\n", "block sequence indicator")]
+#[case::dash_after_a_tag_and_a_tab_in_a_flow_key_value(
+    "[a]: !t\t- b\n",
+    "block sequence indicator"
+)]
+#[case::sequence_entry_in_a_flow_key_inside_a_flow_sequence(
+    "[[x]: - v]\n",
+    "not allowed inside a flow collection"
+)]
+#[case::flow_key_in_a_flow_mapping_value("{a: [x]: - v}\n", "missing comma in flow mapping")]
+#[case::alias_key_after_the_marker("--- *a : - v\n", "invalid content after document-start marker")]
+#[case::flow_key_after_the_marker_and_a_sequence_entry(
+    "--- [a]: - v\n",
+    "invalid content after document-start marker"
 )]
 fn constructs_outside_the_inline_block_collection_rule_keep_their_message(
     #[case] input: &str,
@@ -3490,6 +3586,100 @@ fn a_dash_that_is_no_sequence_entry_loads(#[case] input: &str) {
     let items: Vec<_> = parse_events(input).collect();
     assert!(items.iter().all(Result::is_ok), "{input:?}: {items:?}");
     assert!(load(input).is_ok(), "the loader rejects {input:?}");
+}
+
+// The value after the `:` of an alias or a flow collection key that is no
+// block collection: a scalar, a flow node, a comment, or a node on a later
+// line.  Also the value of an explicit `?` key, where a compact collection may
+// start on the line of the `:` ([191], [185]).
+#[rstest]
+#[case::compact_sequence_in_an_explicit_value("? a\n: - b\n")]
+#[case::compact_mapping_in_an_explicit_value("? a\n: k: v\n")]
+#[case::compact_sequence_in_an_explicit_value_of_a_flow_key("? [x]\n: - b\n")]
+#[case::compact_sequence_in_an_explicit_value_of_an_alias_key("? *a\n: - b\n")]
+#[case::compact_explicit_key_in_an_explicit_value("? a\n: ? b\n  : c\n")]
+#[case::compact_mapping_in_an_explicit_value_after_a_property("? a\n: !t k: v\n")]
+#[case::flow_key_with_a_scalar_inside_an_explicit_key("? [x]: 2\n: - b\n")]
+#[case::flow_key_and_a_scalar("[x]: 2\n")]
+#[case::alias_key_and_a_scalar("*a : 2\n")]
+#[case::flow_key_and_a_flow_sequence("[x]: [y]\n")]
+#[case::flow_key_and_a_literal_scalar("[x]: |\n  t\n")]
+#[case::flow_key_and_a_value_on_the_next_line("[x]:\n  - a\n")]
+#[case::alias_key_and_a_mapping_on_the_next_line("*a :\n  k: v\n")]
+#[case::flow_key_and_a_comment("[a]: # c\n")]
+#[case::alias_key_and_a_comment("*a : #c\n")]
+#[case::alias_key_and_a_comment_then_a_sequence("*a : # c\n  - b\n")]
+#[case::flow_key_and_a_comment_then_a_mapping("[a]: #c\n  k: v\n")]
+#[case::alias_key_and_an_anchor_then_a_mapping("*a : &y\n  k: 1\n")]
+#[case::flow_key_and_an_anchor_and_a_comment_then_a_mapping("[a]: &x # c\n  k: v\n")]
+#[case::flow_key_and_a_tag_then_a_sequence("[a]: !t\n  - v\n")]
+#[case::flow_key_then_a_sequence_at_the_key_indent("[a]:\n- b\n")]
+#[case::alias_key_then_a_sequence_at_the_key_indent("*a : \n- b\n")]
+#[case::dash_text_after_a_flow_key("[a]: -b\n")]
+#[case::question_text_after_a_flow_key("[a]: ?x\n")]
+#[case::two_dashes_after_a_flow_key("[a]: -- v\n")]
+#[case::two_question_marks_after_a_flow_key("[a]: ?? v\n")]
+#[case::colon_text_after_a_flow_key("[a]: :x\n")]
+#[case::colon_inside_a_plain_value("[a]: x:y\n")]
+#[case::dash_inside_a_plain_value("[a]: x - y\n")]
+#[case::double_quoted_value("[a]: \"- v\"\n")]
+#[case::single_quoted_value("[a]: '? v'\n")]
+#[case::quoted_value_and_a_comment("[a]: \"x\" # c\n")]
+#[case::literal_scalar_with_a_dash_line("[a]: |\n  - v\n")]
+#[case::folded_scalar_with_a_colon_line("[a]: >\n  k: v\n")]
+#[case::alias_value("[a]: *z\n")]
+#[case::flow_mapping_value("[a]: {b: c}\n")]
+#[case::flow_sequence_value_and_a_comment("[a]: [b] # c\n")]
+#[case::plain_value_after_an_alias_key("*a : x y\n")]
+#[case::comment_with_a_colon_after_a_plain_value("[a]: x #c: d\n")]
+#[case::multi_line_plain_value("[a]: x\n  y\n")]
+fn a_value_after_an_alias_or_flow_key_that_is_no_block_collection_loads(#[case] input: &str) {
+    let items: Vec<_> = parse_events(input).collect();
+    assert!(items.iter().all(Result::is_ok), "{input:?}: {items:?}");
+    assert!(load(input).is_ok(), "the loader rejects {input:?}");
+}
+
+// A plain key, an alias key and a flow key answer the same value alike: the
+// same decision, and an error at the start of the value.
+#[rstest]
+#[case::sequence_entry("- v")]
+#[case::bare_dash("-")]
+#[case::explicit_key("? v")]
+#[case::plain_key("b: c")]
+#[case::quoted_key("\"q\": c")]
+#[case::flow_key("[y]: c")]
+#[case::alias_key("*b : c")]
+#[case::anchored_key("&p b: c")]
+#[case::tagged_key("!!str b: c")]
+#[case::anchored_tagged_flow_key("!!map &p [y]: c")]
+#[case::colon("b :")]
+#[case::plain_scalar("v")]
+#[case::dash_text("-b")]
+#[case::question_text("?b")]
+#[case::quoted_scalar("\"a: b\"")]
+#[case::flow_mapping("{a: b}")]
+#[case::flow_sequence("[a, b]")]
+#[case::alias("*b")]
+#[case::url("http://h:80/p")]
+#[case::comment_inside_a_plain_scalar("a #: b")]
+fn a_plain_an_alias_and_a_flow_key_decide_a_value_alike(#[case] value: &str) {
+    let outcomes: Vec<_> = ["k", "*a ", "[x]"]
+        .iter()
+        .map(|key| {
+            let input = format!("{key}: {value}\n");
+            let error = first_error(&input);
+            if let Some(error) = &error {
+                assert_eq!(
+                    error.pos.column,
+                    key.chars().count() + 2,
+                    "{input:?}: {error}"
+                );
+            }
+            (error.map(|error| error.message), load(&input).is_err())
+        })
+        .collect();
+    assert_eq!(outcomes[0], outcomes[1], "{value:?}");
+    assert_eq!(outcomes[0], outcomes[2], "{value:?}");
 }
 
 // A tab after a token on its line is `s-separate-in-line` (YAML 1.2.2 [66]),

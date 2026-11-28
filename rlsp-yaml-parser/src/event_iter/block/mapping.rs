@@ -36,6 +36,26 @@ const fn indicator_indent_char(c: char, synthetic: bool) -> bool {
     c == ' ' || (synthetic && c == '\t')
 }
 
+/// Whose `:` a value-indicator line starts with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::event_iter) enum ColonOwner {
+    /// The `:` of an implicit key that is an alias or a flow collection: its
+    /// value cannot start a block collection on the `:` line ([194]).
+    ImplicitKey,
+    /// The `:` of a `?` key (or one without a key): its value is
+    /// `s-l+block-indented` ([191]), which allows a compact collection.
+    ExplicitKey,
+}
+
+/// The error for a block collection that starts on the line of a `:` of an
+/// implicit key, reported at the start of the value.
+fn inline_block_collection_error(pos: Pos) -> Error {
+    Error::syntax(
+        pos,
+        "block node cannot appear as inline value; use a new line or a flow node".into(),
+    )
+}
+
 impl<'input> EventIter<'input> {
     /// Check whether the next available line looks like an implicit mapping
     /// key: a non-empty line whose plain-scalar content is followed by `: `
@@ -555,7 +575,7 @@ impl<'input> EventIter<'input> {
                     self.coll_stack.last()
                 && val_col <= effective_key_indent
             {
-                return self.explicit_value_step(val_col);
+                return self.explicit_value_step(val_col, ColonOwner::ExplicitKey);
             }
             if self.collection_depth() >= MAX_COLLECTION_DEPTH {
                 self.state = IterState::Done;
@@ -661,7 +681,7 @@ impl<'input> EventIter<'input> {
                     }
                 }
             }
-            return self.explicit_value_step(key_indent);
+            return self.explicit_value_step(key_indent, ColonOwner::ExplicitKey);
         }
 
         // When a `?` is open (no node of its key arrived), a new key entry means
@@ -757,11 +777,7 @@ impl<'input> EventIter<'input> {
                 // which cannot appear inline as a mapping value — block nodes must
                 // start on a new line.
                 self.state = IterState::Done;
-                return StepResult::Yield(Err(Error::syntax(
-                    pos,
-                    "block node cannot appear as inline value; use a new line or a flow node"
-                        .into(),
-                )));
+                return StepResult::Yield(Err(inline_block_collection_error(pos)));
             }
             ConsumedMapping::ImplicitKeyTooLongError { pos } => {
                 self.state = IterState::Done;
@@ -801,15 +817,15 @@ impl<'input> EventIter<'input> {
             return StepResult::Continue;
         };
         if self.is_value_indicator_line() {
-            self.explicit_value_step(map_col)
+            self.explicit_value_step(map_col, ColonOwner::ImplicitKey)
         } else {
             StepResult::Continue
         }
     }
 
     /// Consume a `: value` line and turn a failure into the step's result.
-    fn explicit_value_step(&mut self, key_indent: usize) -> StepResult<'input> {
-        match self.consume_explicit_value_line(key_indent) {
+    fn explicit_value_step(&mut self, key_indent: usize, owner: ColonOwner) -> StepResult<'input> {
+        match self.consume_explicit_value_line(key_indent, owner) {
             Ok(()) => StepResult::Continue,
             Err(e) => {
                 self.state = IterState::Done;
@@ -825,9 +841,14 @@ impl<'input> EventIter<'input> {
     ///
     /// A comment after a bare `:` is queued as an `Event::Comment`; it is an
     /// error when it is too long or holds a non-printable character.
+    ///
+    /// The inline text after the `:` of an implicit key may not start a block
+    /// collection (`[a]: - b`, `*a : k: v`); it is an error at the start of
+    /// the value, found before the line is consumed.
     pub(in crate::event_iter) fn consume_explicit_value_line(
         &mut self,
         key_indent: usize,
+        owner: ColonOwner,
     ) -> Result<(), Error> {
         // SAFETY: caller checked is_value_indicator_line() — the line exists.
         let Some(line) = self.lexer.peek_next_line() else {
@@ -846,6 +867,26 @@ impl<'input> EventIter<'input> {
                 .len();
         let trimmed = &content[leading_spaces..];
 
+        // Advance past `:` and any whitespace.
+        let after_colon = &trimmed[1..]; // skip ':'
+        let value_content = after_colon.trim_start_matches([' ', '\t']);
+        let spaces_after_colon = after_colon.len() - value_content.len();
+        let total_offset = leading_spaces + 1 + spaces_after_colon;
+        let value_pos = Pos {
+            byte_offset: line_pos.byte_offset + total_offset,
+            line: line_pos.line,
+            column: line_pos.column + total_offset,
+        };
+        // A comment-only value (e.g. `: # lala`) is not a real inline value.
+        let had_value_inline = !value_content.is_empty() && !value_content.starts_with('#');
+
+        if had_value_inline
+            && owner == ColonOwner::ImplicitKey
+            && starts_block_collection(value_content)
+        {
+            return Err(inline_block_collection_error(value_pos));
+        }
+
         // The `:` indicator arrived: the explicit key's value may now follow.
         if let Some(CollectionEntry::Mapping(_, phase @ MappingPhase::AfterExplicitKey, _)) =
             self.coll_stack.last_mut()
@@ -853,21 +894,8 @@ impl<'input> EventIter<'input> {
             *phase = MappingPhase::Value;
         }
 
-        // Advance past `:` and any whitespace.
-        let after_colon = &trimmed[1..]; // skip ':'
-        let value_content = after_colon.trim_start_matches([' ', '\t']);
-        // A comment-only value (e.g. `: # lala`) is not a real inline value.
-        let had_value_inline = !value_content.is_empty() && !value_content.starts_with('#');
-
+        self.lexer.consume_line();
         if had_value_inline {
-            let spaces_after_colon = after_colon.len() - value_content.len();
-            let total_offset = leading_spaces + 1 + spaces_after_colon;
-            let value_pos = Pos {
-                byte_offset: line_pos.byte_offset + total_offset,
-                line: line_pos.line,
-                column: line_pos.column + total_offset,
-            };
-            self.lexer.consume_line();
             self.lexer.prepend_inline_line(Line::rest_of_line(
                 value_content,
                 value_pos,
@@ -875,19 +903,11 @@ impl<'input> EventIter<'input> {
                 line_break_type,
             ));
         } else {
-            // `:` with no real value content (either bare or comment-only).
-            // Consume the indicator line and advance to Value phase — the next
-            // line may be a block node (the actual value), or if the next line
-            // is another key at the same indent, the main loop emits an empty
-            // scalar at that point (see the Value-phase empty-scalar guard).
-            let value_pos = Pos {
-                byte_offset: line_pos.byte_offset + leading_spaces + 1 + after_colon.len()
-                    - value_content.len(),
-                line: line_pos.line,
-                column: line_pos.column + leading_spaces + 1 + after_colon.len()
-                    - value_content.len(),
-            };
-            self.lexer.consume_line();
+            // `:` with no real value content (either bare or comment-only):
+            // advance to Value phase — the next line may be a block node (the
+            // actual value), or if the next line is another key at the same
+            // indent, the main loop emits an empty scalar at that point (see
+            // the Value-phase empty-scalar guard).
             self.advance_mapping_to_value();
             self.queue_suffix_comment(value_content, value_pos)?;
         }

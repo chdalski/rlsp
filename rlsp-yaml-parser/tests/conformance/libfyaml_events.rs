@@ -1387,6 +1387,29 @@ fn parse_events_matches_the_events_of_libfyaml(#[case] input: &str, #[case] expe
 #[case::flow_key_in_a_value_then_an_indented_line("a: [x]: 2\n  c: 3\n")]
 #[case::flow_key_in_a_value_then_a_sequence_entry("a: [x]: 2\n- b\n")]
 #[case::anchored_alias_key_in_a_value("a: &x *z : v\n")]
+#[case::alias_key_then_a_sequence_entry("*a : - v\n")]
+#[case::flow_key_then_a_sequence_entry("[a]: - v\n")]
+#[case::alias_key_then_a_tab_and_a_sequence_entry("*a :\t- x\n")]
+#[case::flow_key_with_tabs_around_the_colon("[x]\t:\t- a\n")]
+#[case::alias_key_then_a_plain_key("*a : k: v\n")]
+#[case::flow_key_then_a_plain_key("[a]: k: v\n")]
+#[case::flow_key_then_a_flow_key("[a]: [q]: v\n")]
+#[case::alias_key_then_an_alias_key("*a : *b : c\n")]
+#[case::flow_key_then_a_quoted_key("[a]: \"q\": v\n")]
+#[case::alias_key_then_an_anchored_key("*a : &x k: v\n")]
+#[case::flow_key_then_a_tagged_key("[a]: !t k: v\n")]
+#[case::alias_key_then_an_explicit_key("*a : ? v\n")]
+#[case::alias_key_then_a_bare_explicit_key("*a : ?\n")]
+#[case::flow_key_then_an_explicit_key("[a]: ? v\n")]
+#[case::flow_mapping_key_then_a_sequence_entry("{b: c}: - v\n")]
+#[case::flow_key_then_an_anchored_flow_key("[a]: &x [b]: v\n")]
+#[case::flow_key_then_a_plain_key_without_a_value("[a]: x:\n")]
+#[case::flow_key_then_a_key_and_an_indented_line("[a]: k: v\n  c: 3\n")]
+#[case::alias_key_then_an_entry_and_a_sequence_entry_line("*a : - v\n- b\n")]
+#[case::flow_key_in_an_explicit_key("? [x]: - v\n")]
+#[case::flow_key_in_an_explicit_value("? a\n: [x]: - v\n")]
+#[case::flow_key_in_an_item("- [a]: - v\n")]
+#[case::flow_key_in_a_nested_mapping_value("a:\n  [x]: - v\n")]
 fn parse_events_reports_an_error_where_libfyaml_does(#[case] input: &str) {
     let results: Vec<_> = parse_events(input).collect();
     let first_error = results.iter().position(Result::is_err);
@@ -1409,6 +1432,9 @@ fn parse_events_reports_an_error_where_libfyaml_does(#[case] input: &str) {
 #[case::explicit_key_after_an_empty_key(": ? b\n")]
 #[case::alias_key_after_an_empty_key(": *z : 2\n")]
 #[case::anchored_plain_key_after_an_empty_key(": &x q: v\n")]
+#[case::colon_after_an_alias_key("*a : : b\n")]
+#[case::colon_after_a_flow_key("[a]: : b\n")]
+#[case::bare_colon_after_a_flow_key("[a]: :\n")]
 fn parse_events_reports_an_error_where_libfyaml_loads_the_input(#[case] input: &str) {
     let results: Vec<_> = parse_events(input).collect();
     let first_error = results.iter().position(Result::is_err);

@@ -877,6 +877,13 @@ fn very_long_line_does_not_panic() {
 #[case::flow_sequence_key(format!("a: [{}x] : 2\n", "x, ".repeat(100_000)))]
 #[case::long_alias_name(format!("a: *{}\n", "x".repeat(200_000)))]
 #[case::many_lines("a: [x]\n".repeat(50_000))]
+#[case::flow_key_then_unclosed_brackets(format!("[x]: {}\n", "[".repeat(200_000)))]
+#[case::flow_key_then_an_unclosed_flow_sequence(format!("[x]: {}\n", "[x, ".repeat(50_000)))]
+#[case::flow_key_then_a_long_plain_value(format!("[x]: {}\n", "x".repeat(1_000_000)))]
+#[case::alias_key_then_many_anchors(format!("*a : {}\n", "&x ".repeat(100_000)))]
+#[case::alias_key_then_many_anchors_and_a_key(format!("*a : {}q: v\n", "&x ".repeat(100_000)))]
+#[case::alias_keys_in_a_row(format!("{}\n", "*a : ".repeat(100_000)))]
+#[case::many_flow_keys_with_a_value("[x]: 1\n".repeat(50_000))]
 fn a_long_value_after_a_colon_is_read_in_bounded_time(#[case] input: String) {
     let start = Instant::now();
     let _result = load(&input);

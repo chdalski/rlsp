@@ -12,6 +12,25 @@ with existing infrastructure.
 
 ---
 
+### A Block Collection on the Line of the `:` of an Alias or Flow Key Is an Error [completed]
+
+**Description:** When the key of a block mapping is an alias or a flow collection, a block
+collection on the line of its `:` reports a syntax error at the start of the value, as
+after a plain key: `*a : - v`, `[a]: - v`, `*a : k: v`, `[a]: k: v`, `[a]: [q]: v`,
+`[a]: "q": v`, `*a : &x k: v`, `*a : ? v`, `*a : : b` and `[a]: : b` no longer load.
+Before, the parser loaded them as a sequence or a mapping inside the value (`{[a]: [v]}`);
+YAML 1.2.2 needs a line break before a block collection ([194], [200]). The value of a
+`?` key is unchanged (`? a` then `: - b` loads), and so are a scalar or a flow node as
+the value (`[x]: 2`, `*a : 2`, `[x]: [y]`) and a value on the next line. libfyaml
+1.0.0-rc2 loads `*a : : b` and `[a]: : b`; the error stays (see `design-decisions.md`).
+Through `rlsp-yaml`, `[a]: k: v` is one syntax diagnostic at the value.
+**Complexity:** Low
+**Comment:** `consume_explicit_value_line()` asks the predicate that plain keys use; its
+caller says whose `:` it reads.
+**Tier:** 1
+
+---
+
 ### A Block Mapping or an Explicit Key on the Line of a Value Is an Error [completed]
 
 **Description:** A key of a mapping of its own, or an explicit key, on the line of a
