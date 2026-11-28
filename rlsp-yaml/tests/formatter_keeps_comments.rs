@@ -747,7 +747,7 @@ fn every_pinned_input_admits_a_variant() {
     "--- !t\n...\n---\ny\n",
     "---\n!t\n...\n---\ny\n"
 )]
-#[case::empty_key_and_value_under_a_key(OptionSet::Default, "a: ?\n", "a:\n  :\n")]
+#[case::empty_key_and_value_under_a_key(OptionSet::Default, "a:\n  ?\n", "a:\n  :\n")]
 #[case::empty_key_and_value_in_an_explicit_entry(
     OptionSet::Default,
     "k:\n  ? \n  : \n",

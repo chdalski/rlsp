@@ -863,6 +863,30 @@ fn very_long_line_does_not_panic() {
     );
 }
 
+// The check for a block collection on the line of a `:` reads the value text:
+// long values with many properties, brackets or quotes end without a panic.
+#[rstest]
+#[case::unclosed_brackets(format!("a: {}\n", "[".repeat(200_000)))]
+#[case::many_anchors(format!("a: {}\n", "&x ".repeat(100_000)))]
+#[case::many_tags(format!("a: {}\n", "!t ".repeat(100_000)))]
+#[case::many_anchors_then_a_key(format!("a: {}q: v\n", "&x ".repeat(100_000)))]
+#[case::unclosed_double_quote(format!("a: \"{}\n", "x".repeat(200_000)))]
+#[case::escapes_in_a_double_quote(format!("a: \"{}\n", "\\\\".repeat(100_000)))]
+#[case::doubled_single_quotes(format!("a: '{}\n", "''".repeat(100_000)))]
+#[case::many_flow_sequences(format!("a: {}\n", "[x] ".repeat(100_000)))]
+#[case::flow_sequence_key(format!("a: [{}x] : 2\n", "x, ".repeat(100_000)))]
+#[case::long_alias_name(format!("a: *{}\n", "x".repeat(200_000)))]
+#[case::many_lines("a: [x]\n".repeat(50_000))]
+fn a_long_value_after_a_colon_is_read_in_bounded_time(#[case] input: String) {
+    let start = Instant::now();
+    let _result = load(&input);
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(30),
+        "took {elapsed:?}, expected < 30s"
+    );
+}
+
 /// Resolve `calls` offsets that lie at the end of the single-line `text`,
 /// going down one byte per call, and return how long that took. Offsets inside
 /// a multi-byte character answer column 0; the timing is what matters here.

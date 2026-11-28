@@ -743,7 +743,15 @@ fn nesting_depth_limit_exceeded_returns_error() {
 /// LC-E6: anchor count limit returns `LoadError::AnchorCountLimitExceeded`.
 #[test]
 fn anchor_count_limit_exceeded_returns_error() {
-    let yaml = "&a foo: &b bar: &c baz\n";
+    let yaml = "&a foo: &b bar\n&c baz: qux\n";
+    assert!(
+        LoaderBuilder::new()
+            .max_anchors(3)
+            .build()
+            .load(yaml)
+            .is_ok(),
+        "three anchors are within the limit of three"
+    );
     let result = LoaderBuilder::new().max_anchors(2).build().load(yaml);
     assert!(
         matches!(
@@ -752,6 +760,49 @@ fn anchor_count_limit_exceeded_returns_error() {
         ),
         "expected AnchorCountLimitExceeded(2), got: {result:?}"
     );
+}
+
+/// The shape of a loaded tree in flow notation: `{a: [x]}`, an alias as `*a`,
+/// an empty scalar as `~`.
+fn shape(node: &Node<Span>) -> String {
+    match node {
+        Node::Scalar { value, .. } if value.is_empty() => "~".to_owned(),
+        Node::Scalar { value, .. } => value.clone(),
+        Node::Alias { name, .. } => format!("*{name}"),
+        Node::Sequence { items, .. } => {
+            let items: Vec<_> = items.iter().map(shape).collect();
+            format!("[{}]", items.join(", "))
+        }
+        Node::Mapping { entries, .. } => {
+            let pairs: Vec<_> = entries
+                .iter()
+                .map(|(key, value)| format!("{}: {}", shape(key), shape(value)))
+                .collect();
+            format!("{{{}}}", pairs.join(", "))
+        }
+    }
+}
+
+/// A node on the line of a `:` is a value unless it starts a block collection
+/// ([194], [200]); the loader keeps the shape of the documents that load.
+#[rstest]
+#[case::flow_sequence_value("a: [x]\n", "{a: [x]}")]
+#[case::flow_mapping_value("a: {b: c}\n", "{a: {b: c}}")]
+#[case::alias_value("a: *z\n", "{a: *z}")]
+#[case::flow_sequence_value_and_a_comment("a: [x] # c\n", "{a: [x]}")]
+#[case::flow_key_in_an_item("- [x]: 2\n", "[{[x]: 2}]")]
+#[case::flow_key_in_an_explicit_value("? a\n: [x]: 2\n", "{a: {[x]: 2}}")]
+#[case::plain_key_in_an_explicit_value("? a\n: b: 2\n", "{a: {b: 2}}")]
+#[case::explicit_key_in_an_explicit_value("? a\n: ? b\n  : c\n", "{a: {b: c}}")]
+#[case::flow_key_below_a_key("a:\n  [x]: 2\n", "{a: {[x]: 2}}")]
+#[case::anchor_line_then_a_mapping("a: &x\n  b: c\n", "{a: {b: c}}")]
+#[case::question_mark_text_value("a: ?b\n", "{a: ?b}")]
+#[case::two_question_marks_value("a: ??\n", "{a: ??}")]
+#[case::explicit_key_in_an_item("- ? b\n", "[{b: ~}]")]
+fn a_node_on_the_line_of_a_colon_loads_as_a_value(#[case] input: &str, #[case] expected: &str) {
+    let docs = load(input).expect("load failed");
+    assert_eq!(docs.len(), 1, "{input:?}");
+    assert_eq!(shape(&docs[0].root), expected, "{input:?}");
 }
 
 /// LC-E8: multi-document YAML with explicit markers produces correct document count.

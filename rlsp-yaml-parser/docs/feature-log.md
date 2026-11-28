@@ -12,6 +12,26 @@ with existing infrastructure.
 
 ---
 
+### A Block Mapping or an Explicit Key on the Line of a Value Is an Error [completed]
+
+**Description:** A key of a mapping of its own, or an explicit key, on the line of a
+mapping value reports a syntax error at the start of the value, as `a: b: c` and `a: - b`
+already did: `a: [x] : 2`, `a: [x]: 2`, `a: {b: c}: d`, `a: *z : v`, `a: &x q: v`,
+`a: !t [q]: v`, `a: &x "q": v`, `a: ? b`, `a: &x ? v`, `: [x]: 2` and `: ? b` no longer
+load. Before, the parser loaded them as a mapping inside the value (`{a: {[x]: 2}}`);
+YAML 1.2.2 needs a line break before a block collection ([200]). The entry must start its
+own line: `a:` then `  [x]: 2` is unchanged, and so are a flow node as the value
+(`a: [x]`, `a: *z`, `a: [x] # c`) and a `?` that is text (`a: ?b`). libfyaml 1.0.0-rc2
+loads `: [x]: 2` and `: ? b`; the error stays (see `design-decisions.md`). Through
+`rlsp-yaml`, `a: [x] : 2` is one syntax diagnostic at the value.
+**Complexity:** Low
+**Comment:** One predicate in `line_mapping.rs` decides whether the text after a `:`
+starts a block collection; `consume_mapping_entry()` asks it in place of its two separate
+checks.
+**Tier:** 1
+
+---
+
 ### The Default Nesting Limit of the Loader Is 256 [completed]
 
 **Description:** `load()` and `LoaderOptions::default()` stop at 256 levels of

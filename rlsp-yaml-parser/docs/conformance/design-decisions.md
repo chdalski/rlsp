@@ -277,46 +277,74 @@ open and goes to the user.
 
 ---
 
-### [194] c-l-block-map-implicit-value — a block collection on the line of an empty key's `:`
+### [194] c-l-block-map-implicit-value — a block collection on the line of a `:`
 
 **Productions:** `c-l-block-map-implicit-value(n)` ([194]), `s-l+block-node(n,c)` ([196]),
+`s-l+flow-in-block(n)` ([197]: only `s-l-comments` follow a flow node),
 `s-l+block-collection(n,c)` ([200]: `s-l-comments` before the sequence or mapping),
-`c-ns-properties` ([96]).
+`c-ns-properties` ([96]), `ns-plain-first(c)` ([126]: `?b` is a plain scalar).
 
-**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6): reads a `:` line without a key as an
-entry with an empty key and accepts a block collection that starts on the same line: `: - b`
-is `{null: [b]}`, `a:` then `: - b` is `{a: null, null: [b]}`; so are `[x]:` then `: - a`,
-`a:` then `: b: c` (`{a: null, null: {b: c}}`), `a:` then `: : v` (`{a: null, null: {null:
-v}}`) and `: ? b`. It reads a property line below a nested entry with an empty key as the
-empty value's property (`*a :`, ` :`, ` &y` is `{*a: {null: &y null}}`). With a key before
-the `:` it rejects `a: - b`, `a: b: c` and `a: ? b`, and accepts `a: : v` (`{a: {null: v}}`).
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): reads a `:` line without
+a key as an entry with an empty key and accepts a block collection that starts on the same
+line: `: - b` is `{null: [b]}`, `a:` then `: - b` is `{a: null, null: [b]}`; so are `[x]:`
+then `: - a`, `a:` then `: b: c` (`{a: null, null: {b: c}}`), `a:` then `: : v` (`{a: null,
+null: {null: v}}`), `: ? b`, `: [x]: 2`, `: *z : 2`, `: &x q: v` and
+`: !t "q": 2` (a node that is the key of a mapping of its own, with or without
+properties). It reads a property line below a nested entry with an empty key as the empty
+value's property (`*a :`, ` :`, ` &y` is `{*a: {null: &y null}}`). With a key before the
+`:` it rejects all of these: `a: - b`, `a: b: c`, `a: ? b`, `a: [x]: 2`, `a: *z : 2`,
+`a: &x q: v`; and it accepts `a: : v` (`{a: {null: v}}`).
 
-**Parser behavior:** a syntax error for `: - b`, `: b: c` and `: : v`, with or without a
-key before them ("block node cannot appear as inline value; use a new line or a flow
-node"), and for a property line at a column the value cannot take (`*a :`, ` :`, ` &y`:
-"node property is not indented enough for this context"). The spec reads the `:` line
+**Parser behavior:** a syntax error, with or without a key before the `:`, for a block
+collection that starts on the line of the `:`: `a: - b`, `: - b`, `a: b: c`, `: : v`,
+`a: ? b`, `: ? b`, `a: [x] : 2`, `a: [x]: 2`, `a: {b: c}: d`, `a: *z : v`, `: [x]: 2`,
+`a: &x q: v`, `a: !t [q]: v` and `a: &x ? v` ("block node cannot appear as inline value;
+use a new line or a flow node", at the start of the value, its first property included).
+A property line at a column the value cannot take (`*a :`, ` :`, ` &y`) is an error too
+("node property is not indented enough for this context"). The spec reads the `:` line
 without a key as an implicit entry ([192] with `e-node` as key, [194]), whose value is an
 `s-l+block-node`: a block sequence or mapping there needs `s-l-comments` first ([200]), so
-it starts on a line below the `:`, as after `a:` with a key. `: ? b` and `a: ? b` load
-(libfyaml loads the first and rejects the second) although they put a block mapping on the
-`:` line as well: `consume_mapping_entry()` rejects only `- ` and a further `:` in the
-text after the `:`, not `? `. Before this change, a `:` line after an empty value made the
+it starts on a line below the `:`, as after `a:` with a key; a flow node as the value
+([197]) is followed by comments only, so `[x]` or `*z` before a `:` makes the line a
+mapping entry, not a value. Before this change, a `:` line after an empty value made the
 inputs above load with the wrong pairing (`a:` then `: - b` was `{a: [b]}`, `*a :`,
 ` :`, ` &y` was `{*a: &y null}`); now `a:` is `a: null` and the `:` line is an entry of its
-own, as in libfyaml, and the error is the spec's reading of the block collection.
+own, as in libfyaml, and the error is the spec's reading of the block collection. Before
+the check below, `a: [x] : 2`, `a: &x q: v` and `a: ? b` loaded (`{a: {[x]: 2}}`, ...)
+because `find_value_indicator_offset()` answers `None` for a text that starts with `[`,
+`{`, `*`, `&` or `!`, and nothing looked for a `?`.
+
+**The check:** `starts_block_collection()` in `src/event_iter/line_mapping.rs` decides, for
+the text after the `:` of an entry, whether it starts a block collection. It is true for
+a `-` followed by a blank, a tab or the line end, and, after the node properties
+(`skip_properties()`), for a `?` followed by a blank, a tab or the line end; and for a
+first node that is followed by a value indicator: an alias (`*a`) or a flow collection
+closed on the line (`after_first_node()`), then blanks and tabs, then `:` followed by a
+blank, a tab or the line end; a plain or quoted scalar with a value indicator in it
+(`find_value_indicator_offset()`). A `-` after properties (`a: !t - b`) is left to the
+property branches in `step.rs`, which report it with their own message; a first node
+followed by anything else (`a: [x] y`, `a: *z x`, `a: [x]]`, `a: [x]:2`) stays with the
+flow and alias handlers; a flow collection that is not closed on the line is a multi-line
+value. The `:` after `? a` (`? a` then `: b: 2`, `: [x]: 2`, `: - b`) is the explicit value
+of [189], whose compact node may start on its line ([199] `s-l+block-indented`); the check
+does not apply there.
 
 **libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
 "block sequence same line", "compact mapping value indicator", "empty key", "invalid nested
 block mapping", "null key colon", and "explicit value indicator"): no issue about a block
-collection on the line of an empty key's `:`; the one hit for "empty key" is about test
-failures on Alpine Linux.
+collection on the line of a `:`; the one hit for "empty key" is about test failures on
+Alpine Linux.
 
-**User decision:** pending; reported by the lead.
+**User decision:** keep the error; the specification decides, not libfyaml. `: [x]: 2` and
+`: ? b` are errors here by [192], [194] and [200], although libfyaml 1.0.0-rc2 loads them
+(with an empty key, every node start the check covers is the same case: `: [x]: 2`,
+`: *z : 2`, `: &x q: v`, `: ? b`).
 
 **Enforcement site:** `ConsumedMapping::InlineImplicitMappingError` in
 `consume_mapping_entry()` in `src/event_iter/block/mapping.rs` (block collection after
-the `:`); `consume_own_key_indicator()` and `handle_mapping_entry()` in the same file (the
-`:` line of an empty key is an entry of its own).
+the `:`, decided by `starts_block_collection()`); `consume_own_key_indicator()` and
+`handle_mapping_entry()` in the same file (the `:` line of an empty key is an entry of
+its own).
 
 ### [189] / [191] — a `:` after an explicit key that is a mapping with a value
 

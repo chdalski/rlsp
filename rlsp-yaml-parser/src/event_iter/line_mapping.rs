@@ -28,9 +28,55 @@ pub(in crate::event_iter) fn is_tab_indented_block_indicator(s: &str) -> bool {
     if s.starts_with('-') {
         return starts_with_block_sequence_indicator(s);
     }
-    s.strip_prefix('?').map_or_else(
-        || is_implicit_mapping_line(s),
-        |after| after.is_empty() || after.starts_with([' ', '\t']),
+    if s.starts_with('?') {
+        return starts_with_explicit_key_indicator(s);
+    }
+    is_implicit_mapping_line(s)
+}
+
+/// True when `s` starts with an explicit key indicator: a `?` followed by a
+/// space, a tab or the end of `s` ([126] `ns-plain-first` reads `?` that way:
+/// `?b` and `??` are plain scalar text).
+///
+/// `s` is a line without its indentation, so the `?` is its first byte.
+pub(in crate::event_iter) fn starts_with_explicit_key_indicator(s: &str) -> bool {
+    s.strip_prefix('?')
+        .is_some_and(|after| after.is_empty() || after.starts_with([' ', '\t']))
+}
+
+/// True when `inline`, the text on the line of a block mapping's `:`, starts a
+/// block collection: a block sequence entry (`- b`), an explicit key (`? b`,
+/// also after properties), or a node that is the implicit key of a mapping of
+/// its own (`b: c`, `"q": c`, `[x] : c`, `*a : c`, `&a b: c`).
+///
+/// A block collection needs a line break before it ([200] `s-l+block-collection`
+/// starts with `s-l-comments`), and a flow node as the value ([197]
+/// `s-l+flow-in-block`) is followed by comments only, so [194]
+/// `c-l-block-map-implicit-value` rejects all of these on the `:` line.
+///
+/// A value starts at its first property (`&a b: c` reports at `&`), and the
+/// properties belong to the node that follows them, so the explicit key and
+/// the first node are looked for after them; a `-` entry after properties
+/// (`!t - b`) is not decided here but by the property branches in `step.rs`,
+/// which report it with their own message.  The first node is an
+/// alias or a flow collection closed on this line, whose next token must then
+/// be a value indicator (`[x]: 2`, not `[x]:2`, `[x] y` or `[x]]`: those are
+/// errors the flow and alias handlers report), or a plain or quoted scalar
+/// with a value indicator after it.
+pub(in crate::event_iter) fn starts_block_collection(inline: &str) -> bool {
+    if starts_with_block_sequence_indicator(inline) {
+        return true;
+    }
+    let node = skip_properties(inline);
+    if starts_with_block_sequence_indicator(node) {
+        return false;
+    }
+    if starts_with_explicit_key_indicator(node) {
+        return true;
+    }
+    after_first_node(node).map_or_else(
+        || find_value_indicator_offset(node).is_some(),
+        starts_with_value_indicator,
     )
 }
 
@@ -311,7 +357,8 @@ mod tests {
     use super::{
         after_first_node, find_value_indicator_offset, inline_contains_mapping_key,
         is_implicit_key_line, is_implicit_mapping_line, is_tab_indented_block_indicator,
-        skip_properties, starts_with_block_sequence_indicator, starts_with_value_indicator,
+        skip_properties, starts_block_collection, starts_with_block_sequence_indicator,
+        starts_with_explicit_key_indicator, starts_with_value_indicator,
     };
     use rstest::rstest;
 
@@ -630,9 +677,157 @@ mod tests {
     #[case::explicit_key("? b", true)]
     #[case::bare_explicit_key("?", true)]
     #[case::question_text("?x", false)]
+    #[case::explicit_key_after_a_tab("?\tb", true)]
     #[case::implicit_key("k: v", true)]
     #[case::plain_text("text", false)]
     fn is_tab_indented_block_indicator_cases(#[case] line: &str, #[case] expected: bool) {
         assert_eq!(is_tab_indented_block_indicator(line), expected);
+    }
+
+    #[rstest]
+    #[case::bare_question_mark_at_the_end("?", true)]
+    #[case::question_mark_and_space("? b", true)]
+    #[case::question_mark_and_tab("?\tb", true)]
+    #[case::question_mark_and_trailing_space("? ", true)]
+    #[case::question_mark_then_text("?b", false)]
+    #[case::two_question_marks("??", false)]
+    #[case::question_mark_then_hash("?#c", false)]
+    #[case::empty_line("", false)]
+    #[case::question_mark_after_text("b ?", false)]
+    #[case::indented_question_mark_is_not_stripped(" ? b", false)]
+    #[case::sequence_indicator("- b", false)]
+    fn starts_with_explicit_key_indicator_cases(#[case] line: &str, #[case] expected: bool) {
+        assert_eq!(starts_with_explicit_key_indicator(line), expected);
+    }
+
+    #[rstest]
+    // A sequence entry.
+    #[case::sequence_entry("- b", true)]
+    #[case::bare_dash("-", true)]
+    #[case::dash_and_tab("-\tb", true)]
+    #[case::dash_and_trailing_space("- ", true)]
+    // An explicit key, also after properties.
+    #[case::explicit_key("? b", true)]
+    #[case::bare_explicit_key("?", true)]
+    #[case::explicit_key_and_trailing_space("? ", true)]
+    #[case::explicit_key_and_tab("?\tb", true)]
+    #[case::anchored_explicit_key("&x ? v", true)]
+    #[case::tagged_explicit_key("!t ? b", true)]
+    #[case::anchored_bare_explicit_key("&x ?", true)]
+    // A flow collection or an alias that is the key of a mapping of its own.
+    #[case::flow_sequence_key_after_a_space("[x] : 2", true)]
+    #[case::flow_sequence_key_after_a_tab("[x]\t: 2", true)]
+    #[case::flow_sequence_key_without_a_space("[x]: 2", true)]
+    #[case::flow_sequence_key_with_a_bare_colon("[x]:", true)]
+    #[case::flow_mapping_key("{b: c}: d", true)]
+    #[case::alias_key("*b : c", true)]
+    #[case::alias_key_without_a_value("*z :", true)]
+    #[case::alias_key_after_a_tab("*z\t: c", true)]
+    #[case::nested_flow_key("[[x]] : 2", true)]
+    #[case::flow_key_and_a_comment("[x] : 2 # c", true)]
+    #[case::flow_key_with_a_second_colon("[x]: 2: 3", true)]
+    #[case::flow_key_with_a_quoted_bracket("[\"]\"]: 2", true)]
+    #[case::flow_key_with_an_apostrophe("[it's] : 2", true)]
+    #[case::flow_key_with_a_quoted_bracket_after_an_apostrophe_start("['a]'] : 2", true)]
+    #[case::flow_key_with_multibyte_text("[\u{e9}] : 2", true)]
+    // Properties before the key.
+    #[case::anchored_flow_key("&x [q]: v", true)]
+    #[case::tagged_flow_key("!t [q]: v", true)]
+    #[case::anchor_and_tag_before_a_flow_key("&x !t [q]: v", true)]
+    #[case::tag_and_anchor_before_a_flow_key("!t &x [q]: v", true)]
+    #[case::anchored_plain_key("&x q: v", true)]
+    #[case::tagged_plain_key("!t q: v", true)]
+    #[case::anchored_quoted_key("&x \"q\": v", true)]
+    #[case::anchor_and_a_tab_before_a_flow_key("&x\t[q]: v", true)]
+    // A plain or quoted scalar that is the key of a mapping of its own.
+    #[case::plain_key("b: c", true)]
+    #[case::plain_key_without_a_value("b:", true)]
+    #[case::double_quoted_key("\"q\" : v", true)]
+    #[case::single_quoted_key("'q': v", true)]
+    #[case::single_quoted_key_with_an_escaped_quote("'it''s' : v", true)]
+    #[case::multibyte_double_quoted_key("\"\u{e9}\" : v", true)]
+    // A node that is a value.
+    #[case::flow_sequence("[x]", false)]
+    #[case::flow_mapping("{b: c}", false)]
+    #[case::double_quoted("\"q\"", false)]
+    #[case::single_quoted("'q'", false)]
+    #[case::alias("*z", false)]
+    #[case::plain("plain text", false)]
+    #[case::flow_sequence_with_a_pair("[x: 1]", false)]
+    #[case::flow_sequence_with_items("[x, y]", false)]
+    #[case::double_quoted_with_a_colon("\"q: v\"", false)]
+    #[case::single_quoted_with_a_colon("'q: v'", false)]
+    #[case::url("http://h:80", false)]
+    // A comment after the first node.
+    #[case::flow_sequence_and_a_comment("[x] # c", false)]
+    #[case::flow_sequence_and_spaces("[x]  ", false)]
+    #[case::flow_sequence_and_a_tab_comment("[x]\t# c", false)]
+    #[case::alias_and_a_comment("*z # c", false)]
+    #[case::flow_sequence_and_a_comment_with_a_colon("[x] #: 2", false)]
+    #[case::double_quoted_and_a_comment_with_a_colon("\"q\" # c: d", false)]
+    #[case::plain_and_a_comment_with_a_colon("plain # c: d", false)]
+    // The text after the first node is no value indicator.
+    #[case::alias_name_takes_the_colon("*z:", false)]
+    #[case::alias_name_takes_the_colon_and_a_value("*z: c", false)]
+    #[case::flow_sequence_and_a_glued_colon("[x]:2", false)]
+    #[case::quoted_and_a_glued_colon("\"q\":v", false)]
+    #[case::plain_and_a_glued_colon("plain:x", false)]
+    #[case::flow_sequence_and_a_bracket("[x]]", false)]
+    #[case::flow_sequence_and_text("[x] y", false)]
+    #[case::alias_and_text("*z x", false)]
+    #[case::two_flow_sequences("[x] [y]", false)]
+    #[case::quoted_and_text("\"q\" x", false)]
+    // A flow collection not closed on this line is a multi-line value.
+    #[case::unclosed_flow_sequence("[x", false)]
+    #[case::unclosed_flow_mapping("{b: c", false)]
+    #[case::unclosed_flow_sequence_after_a_comma("[x,", false)]
+    #[case::unclosed_flow_sequence_holding_a_colon("[x : 1", false)]
+    #[case::unclosed_nested_flow_sequence("[[x]", false)]
+    #[case::stray_closing_bracket("]", false)]
+    #[case::stray_closing_brace("}", false)]
+    #[case::two_stray_closing_brackets("]]", false)]
+    // Properties alone, or followed by a `-` entry, are left to the property branches.
+    #[case::anchor_alone("&x", false)]
+    #[case::tag_alone("!t", false)]
+    #[case::anchor_and_tag_alone("&x !t", false)]
+    #[case::anchor_and_a_comment("&x # c", false)]
+    #[case::anchor_and_a_trailing_tab("&x\t", false)]
+    #[case::anchored_sequence_entry("&x - b", false)]
+    #[case::tagged_sequence_entry("!t - b", false)]
+    #[case::tagged_bare_dash("!t -", false)]
+    #[case::tagged_empty_entry("!t - :", false)]
+    // `?` and `-` that are text.
+    #[case::question_mark_text("?b", false)]
+    #[case::two_question_marks("??", false)]
+    #[case::question_mark_and_a_hash("?#c", false)]
+    #[case::dash_text("-b", false)]
+    #[case::dash_and_a_hash("-#", false)]
+    #[case::two_dashes("-- b", false)]
+    #[case::anchored_question_mark_text("&x ?b", false)]
+    #[case::empty("", false)]
+    fn starts_block_collection_cases(#[case] inline: &str, #[case] expected: bool) {
+        assert_eq!(starts_block_collection(inline), expected, "{inline:?}");
+    }
+
+    // Long lines: the scan is linear and does not stop early on the wrong
+    // side of the line.
+    #[test]
+    fn starts_block_collection_reads_a_long_flow_key() {
+        let key = format!("[{}x] : 2", "x, ".repeat(10_000));
+        assert!(starts_block_collection(&key));
+    }
+
+    #[test]
+    fn starts_block_collection_reads_a_long_unclosed_flow_sequence_as_a_value() {
+        assert!(!starts_block_collection(&"[x, ".repeat(10_000)));
+    }
+
+    #[test]
+    fn starts_block_collection_reads_many_properties() {
+        assert!(starts_block_collection(&format!(
+            "{}q: v",
+            "&x ".repeat(10_000)
+        )));
+        assert!(!starts_block_collection(&"!t ".repeat(10_000)));
     }
 }

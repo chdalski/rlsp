@@ -12,7 +12,7 @@ use crate::event::{CollectionStyle, Event, ScalarStyle};
 use crate::event_iter::base::InlineProperties;
 use crate::event_iter::line_mapping::{
     find_value_indicator_offset, is_implicit_mapping_line, is_tab_indented_block_indicator,
-    starts_with_block_sequence_indicator, starts_with_value_indicator,
+    starts_block_collection, starts_with_explicit_key_indicator, starts_with_value_indicator,
 };
 use crate::event_iter::state::{
     CollectionEntry, ConsumedMapping, IterState, MappingPhase, PendingAnchor, PendingTag,
@@ -64,13 +64,7 @@ impl<'input> EventIter<'input> {
         };
 
         // Explicit key indicator: `? ` or `?` at EOL.
-        if let Some(after_q) = trimmed.strip_prefix('?')
-            && (after_q.is_empty()
-                || after_q.starts_with(' ')
-                || after_q.starts_with('\t')
-                || after_q.starts_with('\n')
-                || after_q.starts_with('\r'))
-        {
+        if starts_with_explicit_key_indicator(trimmed) {
             return Some((key_indent, key_pos));
         }
 
@@ -131,13 +125,9 @@ impl<'input> EventIter<'input> {
         // (e.g. `?foo: val`) is NOT an explicit key — `?foo` is an implicit key
         // that starts with `?`, just like `?foo: val` being a mapping entry where
         // the key is the plain scalar `?foo`.  This check must mirror the
-        // condition in peek_mapping_entry to keep consume and peek consistent.
+        // predicate peek_mapping_entry uses, to keep consume and peek consistent.
         if let Some(after_q) = trimmed.strip_prefix('?') {
-            let is_explicit_key = after_q.is_empty()
-                || after_q.starts_with(' ')
-                || after_q.starts_with('\t')
-                || after_q.starts_with('\n')
-                || after_q.starts_with('\r');
+            let is_explicit_key = starts_with_explicit_key_indicator(trimmed);
             if is_explicit_key {
                 let inline = after_q.trim_start_matches([' ', '\t']);
                 // A trailing comment (`# ...`) is not key content — treat as
@@ -290,21 +280,11 @@ impl<'input> EventIter<'input> {
         }
 
         if !value_content.is_empty() && !value_content.starts_with('#') {
-            // Detect illegal inline implicit mapping: if the inline value itself
-            // contains a value indicator (`:` followed by space/EOL), this is an
-            // attempt to start a block mapping inline (e.g. `a: b: c: d` or
-            // `a: 'b': c`).  Block mappings cannot appear inline — their entries
-            // must start on new lines.  Return an error before prepending the value.
-            if find_value_indicator_offset(value_content).is_some() {
-                return ConsumedMapping::InlineImplicitMappingError { pos: value_pos };
-            }
-
-            // Detect illegal inline block sequence: `key: - item` is invalid
-            // because a block sequence indicator (`-`) cannot appear as an
-            // inline value of a block mapping entry — the sequence must start
-            // on a new line.  After a tag or an anchor the same holds
-            // (`key: !t - item`); the property branches in `step.rs` refuse it.
-            if starts_with_block_sequence_indicator(value_content) {
+            // A block collection cannot start on the line of the `:`: its first
+            // line follows a line break ([200]).  Where the text is a mapping
+            // entry (`a: b: c`, `a: [x]: 2`), a sequence entry (`a: - b`) or an
+            // explicit key (`a: ? b`), report it at the start of the value.
+            if starts_block_collection(value_content) {
                 return ConsumedMapping::InlineImplicitMappingError { pos: value_pos };
             }
 

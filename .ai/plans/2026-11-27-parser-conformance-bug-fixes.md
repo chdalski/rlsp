@@ -41,7 +41,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 17: A tab after a token on its line is separation
 - [x] Task 18: A line keeps its indentation when its BOM is stripped
 - [x] Task 19: The value-indicator test and the first-node scan stand in one place
-- [ ] Task 20: A block mapping does not start on the line of its parent key's value
+- [x] Task 20: A block mapping does not start on the line of its parent key's value
 - [ ] Task 21: A block collection does not start on the `:` line of an alias or flow key
 - [ ] Task 22: The `:` after a flow key needs a blank or the line end after it
 - [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
@@ -208,30 +208,30 @@ it; a flow node as value ([197]) is followed by comments only. One predicate of
 node start, and the error is the one `a: b: c` reports, at the start of the value; a value
 starts at its first property.
 
-- [ ] `a: [x] : 2\n`, `a: [x]\t: 2\n`, `a: [q]: v\n`, `k: [x]: c\n`, `a: {b: c}: d\n`,
+- [x] `a: [x] : 2\n`, `a: [x]\t: 2\n`, `a: [q]: v\n`, `k: [x]: c\n`, `a: {b: c}: d\n`,
       `k: *b : c\n`, `a: *z :\n`, `a: &x [q]: v\n`, `a: !t [q]: v\n`, `a: &x q: v\n`,
       `a: !t q: v\n`, `a: &x "q": v\n`, `- a: [x]: 2\n`, `? a: [x]: 2\n`, `a:\n  b: [x]: 2\n`,
       `a: [x] : 2 # c\n`, and `: [x]: 2\n` are errors with the message of `a: b: c\n`, at the
       start of the value
-- [ ] `a: ? b\n`, `a: ?\n`, `a: ? \n`, `a: ?\tb\n`, `"a": ? v\n`, `: ? b\n`, `a: &x ? v\n`,
+- [x] `a: ? b\n`, `a: ?\n`, `a: ? \n`, `a: ?\tb\n`, `"a": ? v\n`, `: ? b\n`, `a: &x ? v\n`,
       and `a: !t ? b\n` are that error at the start of the value
-- [ ] `a: [x]\n`, `a: {b: c}\n`, `a: "q"\n`, `a: *z\n`, `a: [x] # c\n`, `- [x]: 2\n`,
+- [x] `a: [x]\n`, `a: {b: c}\n`, `a: "q"\n`, `a: *z\n`, `a: [x] # c\n`, `- [x]: 2\n`,
       `- *a : 2\n`, `- "q": 2\n`, `a:\n  - [x]: 2\n`, `? [x] : 2\n`, `? a\n: [x]: 2\n`,
       `? a\n: b: 2\n`, `[x]: 2\n`, `a:\n  [x]: 2\n`, `- a: [x]\n  b: 3\n`, `a: &x\n  b: c\n`,
       `a: !t [x]\n`, `a: ?b\n`, `a: ??\n`, `- ? b\n`, `? ? b\n`, and `? a\n: ? b\n  : c\n` load as
       before the task
-- [ ] An input that is an error before the task reports the same message at the same position
+- [x] An input that is an error before the task reports the same message at the same position
       after it, unless it holds a construct of the two error lists above before its present
       error (`a: [x]: 2\n  c: 3\n`, `a: [x]: 2\n- b\n`, `a: &x *z : v\n`), which then reports
       the error of this task; a differential run over the yaml-test-suite and the inputs of
       `tests/error_reporting.rs` shows it, and the review request reports it
-- [ ] `anchor_count_limit_exceeded_returns_error` (`tests/conformance/loader.rs`) tests the
+- [x] `anchor_count_limit_exceeded_returns_error` (`tests/conformance/loader.rs`) tests the
       limit with an input that is valid YAML
-- [ ] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` records that
+- [x] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` records that
       `: [x]: 2` and `: ? b` are errors here and load in libfyaml 1.0.0-rc2, with [192], [194],
       and [200]; its entry for [194] no longer says that `: ? b` or `a: ? b` load or that the
       user's decision is pending, and it names the check and every node start it covers
-- [ ] Through the server, `a: [x] : 2\n` gets one syntax diagnostic at the value
+- [x] Through the server, `a: [x] : 2\n` gets one syntax diagnostic at the value
 
 ### Task 21: A block collection does not start on the `:` line of an alias or flow key
 

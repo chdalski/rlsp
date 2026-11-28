@@ -145,7 +145,7 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
         "b: &z [1]\nb: *z\n",
     ),
     ("indented mapping in a sequence", "- a: 1\n  b: 2\n"),
-    ("null value of an explicit key", "a: ?\n"),
+    ("null value of an explicit key", "a:\n  ?\n"),
     ("empty explicit key and value", "k:\n  ? \n  : \n"),
     ("quoted bool word", "a: \"y\"\nb: \"1_000\"\nc: 'on'\n"),
     (

@@ -1125,6 +1125,144 @@ fn render_events_prints_the_notation_of_fy_tool(#[case] input: &str, #[case] exp
     "a: -b\n",
     "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL :-b\n-MAP\n-DOC\n-STR\n"
 )]
+// ---- Task 20 -----------------------------------------------------
+// A node on the line of a `:` that is not the key of a mapping of its own
+// stays a value; the inputs of `parse_events_reports_an_error_where_libfyaml_does`
+// below are the ones that are.
+#[case::flow_sequence_as_a_value(
+    "a: [x]\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+SEQ []\n=VAL :x\n-SEQ\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_mapping_as_a_value(
+    "a: {b: c}\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+MAP {}\n=VAL :b\n=VAL :c\n-MAP\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::double_quoted_value(
+    "a: \"q\"\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL \"q\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::alias_as_a_value("a: *z\n", "+STR\n+DOC\n+MAP\n=VAL :a\n=ALI *z\n-MAP\n-DOC\n-STR\n")]
+#[case::flow_sequence_value_and_a_comment(
+    "a: [x] # c\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+SEQ []\n=VAL :x\n-SEQ\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_value_and_a_tab_comment(
+    "a: [x]\t# c\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+SEQ []\n=VAL :x\n-SEQ\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_in_an_item(
+    "- [x]: 2\n",
+    "+STR\n+DOC\n+SEQ\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n-SEQ\n-DOC\n-STR\n"
+)]
+#[case::alias_key_in_an_item(
+    "- *a : 2\n",
+    "+STR\n+DOC\n+SEQ\n+MAP\n=ALI *a\n=VAL :2\n-MAP\n-SEQ\n-DOC\n-STR\n"
+)]
+#[case::quoted_key_in_an_item(
+    "- \"q\": 2\n",
+    "+STR\n+DOC\n+SEQ\n+MAP\n=VAL \"q\n=VAL :2\n-MAP\n-SEQ\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_in_a_nested_item(
+    "a:\n  - [x]: 2\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+SEQ\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n-SEQ\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_in_an_explicit_key(
+    "? [x] : 2\n",
+    "+STR\n+DOC\n+MAP\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n=VAL :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_in_an_explicit_value(
+    "? a\n: [x]: 2\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::plain_key_in_an_explicit_value(
+    "? a\n: b: 2\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+MAP\n=VAL :b\n=VAL :2\n-MAP\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_at_the_root(
+    "[x]: 2\n",
+    "+STR\n+DOC\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_key_on_the_line_of_a_parent_key(
+    "a:\n  [x]: 2\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_value_and_a_key_below(
+    "- a: [x]\n  b: 3\n",
+    "+STR\n+DOC\n+SEQ\n+MAP\n=VAL :a\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :b\n=VAL :3\n-MAP\n-SEQ\n-DOC\n-STR\n"
+)]
+#[case::anchor_line_then_a_mapping_in_a_value(
+    "a: &x\n  b: c\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+MAP &x\n=VAL :b\n=VAL :c\n-MAP\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::tagged_flow_sequence_as_a_value(
+    "a: !t [x]\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+SEQ [] <!t>\n=VAL :x\n-SEQ\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::question_mark_text_as_a_value(
+    "a: ?b\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL :?b\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::two_question_marks_as_a_value(
+    "a: ??\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL :??\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::explicit_key_in_an_item(
+    "- ? b\n",
+    "+STR\n+DOC\n+SEQ\n+MAP\n=VAL :b\n=VAL :\n-MAP\n-SEQ\n-DOC\n-STR\n"
+)]
+#[case::explicit_key_in_an_explicit_key(
+    "? ? b\n",
+    "+STR\n+DOC\n+MAP\n+MAP\n=VAL :b\n=VAL :\n-MAP\n=VAL :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::explicit_key_in_an_explicit_value(
+    "? a\n: ? b\n  : c\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+MAP\n=VAL :b\n=VAL :c\n-MAP\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::alias_name_ending_in_a_colon_as_a_value(
+    "a: *z:\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n=ALI *z:\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::anchor_alone_as_a_value(
+    "a: &x\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL &x :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::anchor_and_a_comment_as_a_value(
+    "a: &x # c\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL &x :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::tag_alone_as_a_value(
+    "a: !t\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL <!t> :\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::anchored_flow_key_in_an_explicit_value(
+    "? a\n: &x [q]: v\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+MAP\n+SEQ [] &x\n=VAL :q\n-SEQ\n=VAL :v\n-MAP\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::alias_key_in_an_explicit_value(
+    "? a\n: *z : v\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+MAP\n=ALI *z\n=VAL :v\n-MAP\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::quoted_key_in_an_explicit_value(
+    "? a\n: \"q\": v\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+MAP\n=VAL \"q\n=VAL :v\n-MAP\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::sequence_in_an_explicit_value(
+    "? a\n: - b\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+SEQ\n=VAL :b\n-SEQ\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::explicit_key_in_an_item_with_a_flow_key(
+    "- ? [x]: 2\n",
+    "+STR\n+DOC\n+SEQ\n+MAP\n+MAP\n+SEQ []\n=VAL :x\n-SEQ\n=VAL :2\n-MAP\n=VAL :\n-MAP\n-SEQ\n-DOC\n-STR\n"
+)]
+#[case::quoted_value_and_a_comment_with_a_colon(
+    "a: \"q\" # c: d\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL \"q\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::flow_sequence_value_and_a_comment_with_a_colon(
+    "a: [x] #: 2\n",
+    "+STR\n+DOC\n+MAP\n=VAL :a\n+SEQ []\n=VAL :x\n-SEQ\n-MAP\n-DOC\n-STR\n"
+)]
+#[case::dash_text_as_a_value("a: -b\n", "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL :-b\n-MAP\n-DOC\n-STR\n")]
 fn parse_events_matches_the_events_of_libfyaml(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(
         render_events(input).as_deref(),
@@ -1220,7 +1358,58 @@ fn parse_events_matches_the_events_of_libfyaml(#[case] input: &str, #[case] expe
 #[case::tag_then_a_sequence_entry_in_an_explicit_key("? !t - b\n")]
 #[case::anchor_then_a_sequence_entry("&a - b\n")]
 #[case::sequence_entry_in_a_value("a: - b\n")]
+// ---- Task 20 ------------------------------------------------------
+// A block collection on the line of a `:` ([194], [200]): a key of a mapping of
+// its own, a sequence entry or an explicit key.
+#[case::flow_sequence_key_in_a_value("a: [x] : 2\n")]
+#[case::flow_sequence_key_after_a_tab_in_a_value("a: [x]\t: 2\n")]
+#[case::flow_sequence_key_without_a_space_in_a_value("a: [q]: v\n")]
+#[case::flow_sequence_key_in_another_value("k: [x]: c\n")]
+#[case::flow_mapping_key_in_a_value("a: {b: c}: d\n")]
+#[case::alias_key_in_a_value("k: *b : c\n")]
+#[case::alias_key_without_a_value_in_a_value("a: *z :\n")]
+#[case::anchored_flow_key_in_a_value("a: &x [q]: v\n")]
+#[case::tagged_flow_key_in_a_value("a: !t [q]: v\n")]
+#[case::anchored_plain_key_in_a_value("a: &x q: v\n")]
+#[case::tagged_plain_key_in_a_value("a: !t q: v\n")]
+#[case::anchored_quoted_key_in_a_value("a: &x \"q\": v\n")]
+#[case::flow_key_in_a_value_of_an_item("- a: [x]: 2\n")]
+#[case::flow_key_in_a_value_of_an_explicit_key("? a: [x]: 2\n")]
+#[case::flow_key_in_a_nested_value("a:\n  b: [x]: 2\n")]
+#[case::flow_key_in_a_value_with_a_comment("a: [x] : 2 # c\n")]
+#[case::explicit_key_in_a_value("a: ? b\n")]
+#[case::bare_explicit_key_in_a_value("a: ?\n")]
+#[case::explicit_key_with_a_trailing_space_in_a_value("a: ? \n")]
+#[case::explicit_key_after_a_tab_in_a_value("a: ?\tb\n")]
+#[case::explicit_key_in_a_value_of_a_quoted_key("\"a\": ? v\n")]
+#[case::anchored_explicit_key_in_a_value("a: &x ? v\n")]
+#[case::tagged_explicit_key_in_a_value("a: !t ? b\n")]
+#[case::flow_key_in_a_value_then_an_indented_line("a: [x]: 2\n  c: 3\n")]
+#[case::flow_key_in_a_value_then_a_sequence_entry("a: [x]: 2\n- b\n")]
+#[case::anchored_alias_key_in_a_value("a: &x *z : v\n")]
 fn parse_events_reports_an_error_where_libfyaml_does(#[case] input: &str) {
+    let results: Vec<_> = parse_events(input).collect();
+    let first_error = results.iter().position(Result::is_err);
+    assert!(first_error.is_some(), "no error for {input:?}");
+    assert_eq!(
+        first_error,
+        Some(results.len() - 1),
+        "events after the error for {input:?}"
+    );
+    assert!(load(input).is_err(), "the loader reads {input:?}");
+}
+
+// The specification decides, not libfyaml: [194] `c-l-block-map-implicit-value`
+// takes a block node, and a block collection needs a line break before it
+// ([200]), also where the key is empty.  libfyaml 1.0.0-rc2 loads these; see
+// "Deviations from libfyaml" in `docs/conformance/design-decisions.md`.
+#[rstest]
+#[case::flow_key_after_an_empty_key(": [x]: 2\n")]
+#[case::flow_key_after_a_space_after_an_empty_key(": [x] : 2\n")]
+#[case::explicit_key_after_an_empty_key(": ? b\n")]
+#[case::alias_key_after_an_empty_key(": *z : 2\n")]
+#[case::anchored_plain_key_after_an_empty_key(": &x q: v\n")]
+fn parse_events_reports_an_error_where_libfyaml_loads_the_input(#[case] input: &str) {
     let results: Vec<_> = parse_events(input).collect();
     let first_error = results.iter().position(Result::is_err);
     assert!(first_error.is_some(), "no error for {input:?}");

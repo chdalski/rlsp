@@ -340,6 +340,35 @@ async fn a_syntax_error_after_an_astral_character_keeps_the_end_of_the_line_colu
     assert_eq!(published["end"]["character"], u32::MAX);
 }
 
+// A block collection on the line of a `:` is one syntax diagnostic at the start
+// of the value, counted in UTF-16 units (a character outside the BMP is two).
+#[rstest]
+#[case::flow_key_in_a_value("a: [x] : 2\n", 0, 3)]
+#[case::explicit_key_in_a_value("a: ? b\n", 0, 3)]
+#[case::flow_key_in_a_later_value("ok: 1\na: [x] : 2\nz: 3\n", 1, 3)]
+#[case::flow_key_after_a_multibyte_key("\u{e9}: [x] : 2\n", 0, 3)]
+#[case::flow_key_after_an_astral_key("{A}: [x] : 2\n", 0, 4)]
+#[tokio::test]
+async fn a_block_collection_on_the_line_of_a_colon_is_one_diagnostic_at_the_value(
+    #[case] template: &str,
+    #[case] line: u32,
+    #[case] character: u32,
+) {
+    let uri = "file:///test/utf16-inline-block-collection.yaml";
+    let (_service, mut published) =
+        open_collecting(&template.replace("{A}", ASTRAL), uri, None).await;
+
+    let diagnostics = first_publication(&mut published, uri).await;
+
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0]["range"]["start"]["line"], line);
+    assert_eq!(diagnostics[0]["range"]["start"]["character"], character);
+    assert_eq!(
+        diagnostics[0]["message"],
+        "block node cannot appear as inline value; use a new line or a flow node"
+    );
+}
+
 #[tokio::test]
 async fn the_stored_diagnostics_keep_internal_positions() {
     let uri = "file:///test/utf16-stored.yaml";

@@ -3304,10 +3304,67 @@ fn a_block_sequence_indicator_after_a_node_property_is_reported_at_the_dash(
     );
 }
 
+// A block collection cannot start on the line of the `:` ([194], [200]): a
+// sequence entry, an explicit key, or a node that is the key of a mapping of
+// its own.  The error stands at the start of the value, its first property
+// included; `column` is counted in characters, `byte_offset` in bytes.  The
+// loader reports the same error.
 #[rstest]
 #[case::dash_in_a_value("a: - b\n", 3, 1, 3)]
 #[case::bare_dash_in_a_value("a: -\n", 3, 1, 3)]
-fn a_block_sequence_indicator_as_an_inline_value_is_reported_at_the_dash(
+#[case::plain_key("a: b: c\n", 3, 1, 3)]
+#[case::quoted_key("a: 'q': v\n", 3, 1, 3)]
+#[case::flow_sequence_key_after_a_space("a: [x] : 2\n", 3, 1, 3)]
+#[case::flow_sequence_key_after_a_tab("a: [x]\t: 2\n", 3, 1, 3)]
+#[case::flow_sequence_key_without_a_space("a: [q]: v\n", 3, 1, 3)]
+#[case::flow_sequence_key_with_a_bare_colon("a: [x]:\n", 3, 1, 3)]
+#[case::flow_sequence_key_with_a_second_colon("a: [x]: 2: 3\n", 3, 1, 3)]
+#[case::flow_sequence_key_with_a_quoted_bracket("a: [\"]\"]: 2\n", 3, 1, 3)]
+#[case::flow_sequence_key_with_an_apostrophe("a: [it's] : 2\n", 3, 1, 3)]
+#[case::flow_mapping_key("a: {b: c}: d\n", 3, 1, 3)]
+#[case::alias_key("k: *b : c\n", 3, 1, 3)]
+#[case::alias_key_without_a_value("a: *z :\n", 3, 1, 3)]
+#[case::anchored_flow_key("a: &x [q]: v\n", 3, 1, 3)]
+#[case::tagged_flow_key("a: !t [q]: v\n", 3, 1, 3)]
+#[case::anchored_plain_key("a: &x q: v\n", 3, 1, 3)]
+#[case::tagged_plain_key("a: !t q: v\n", 3, 1, 3)]
+#[case::anchored_quoted_key("a: &x \"q\": v\n", 3, 1, 3)]
+#[case::properties_then_a_tab_then_a_key("a: &x\t[q]: v\n", 3, 1, 3)]
+#[case::key_and_a_comment("a: [x] : 2 # c\n", 3, 1, 3)]
+#[case::key_with_a_crlf_break("a: [x] : 2\r\n", 3, 1, 3)]
+#[case::tab_before_the_value("a:\t[x] : 2\n", 3, 1, 3)]
+#[case::spaces_before_the_value("a:   [x] : 2\n", 5, 1, 5)]
+#[case::multibyte_text_in_the_key("a: [é] : 2\n", 3, 1, 3)]
+#[case::explicit_key("a: ? b\n", 3, 1, 3)]
+#[case::bare_explicit_key("a: ?\n", 3, 1, 3)]
+#[case::explicit_key_with_a_trailing_space("a: ? \n", 3, 1, 3)]
+#[case::explicit_key_with_a_crlf_break("a: ?\r\n", 3, 1, 3)]
+#[case::explicit_key_after_a_tab("a: ?\tb\n", 3, 1, 3)]
+#[case::explicit_key_in_a_quoted_key_entry("\"a\": ? v\n", 5, 1, 5)]
+#[case::anchored_explicit_key("a: &x ? v\n", 3, 1, 3)]
+#[case::tagged_explicit_key("a: !t ? b\n", 3, 1, 3)]
+#[case::tagged_explicit_key_after_a_tab("a: !t\t? b\n", 3, 1, 3)]
+#[case::key_in_an_item("- a: [x]: 2\n", 5, 1, 5)]
+#[case::explicit_key_in_an_item("- a: ? b\n", 5, 1, 5)]
+#[case::key_in_an_explicit_key("? a: [x]: 2\n", 5, 1, 5)]
+#[case::explicit_key_in_an_explicit_key("? a: ? b\n", 5, 1, 5)]
+#[case::key_in_a_nested_item("- - a: [x]: 2\n", 7, 1, 7)]
+#[case::key_in_a_nested_mapping("a:\n  b: [x]: 2\n", 8, 2, 5)]
+#[case::explicit_key_in_a_nested_mapping("a:\n  b: ? c\n", 8, 2, 5)]
+#[case::key_on_a_later_line("a: 1\nb: [x]: 2\n", 8, 2, 3)]
+#[case::key_after_the_marker_line("---\na: [x]: 2\n", 7, 2, 3)]
+#[case::key_before_a_document_end("a: ? b\n---\nc: d\n", 3, 1, 3)]
+#[case::empty_key_and_a_flow_key(": [x]: 2\n", 2, 1, 2)]
+#[case::empty_key_and_an_explicit_key(": ? b\n", 2, 1, 2)]
+#[case::multibyte_key_and_a_flow_key("é: [x] : 2\n", 4, 1, 3)]
+#[case::multibyte_quoted_key_and_an_explicit_key("\"é\": ? b\n", 6, 1, 5)]
+// The error of an earlier-reported construct on a later line or after the
+// value does not hide it.
+#[case::indented_line_after_a_flow_key("a: [x]: 2\n  c: 3\n", 3, 1, 3)]
+#[case::sequence_entry_after_a_flow_key("a: [x]: 2\n- b\n", 3, 1, 3)]
+#[case::anchored_alias_key("a: &x *z : v\n", 3, 1, 3)]
+#[case::anchored_plain_key_with_a_second_colon("a: &x q: 2: 3\n", 3, 1, 3)]
+fn an_inline_block_collection_in_a_value_is_reported_at_the_start_of_the_value(
     #[case] input: &str,
     #[case] byte_offset: usize,
     #[case] line: usize,
@@ -3316,9 +3373,64 @@ fn a_block_sequence_indicator_as_an_inline_value_is_reported_at_the_dash(
     let err = first_error(input).expect("expected a parse error");
     assert_eq!(err.kind, ErrorKind::Syntax, "{input:?}");
     assert_eq!(
+        err.message, "block node cannot appear as inline value; use a new line or a flow node",
+        "{input:?}"
+    );
+    assert_eq!(
         (err.pos.byte_offset, err.pos.line, err.pos.column),
         (byte_offset, line, column),
         "{input:?}"
+    );
+    let load_err = load(input).expect_err("the loader reads the input");
+    assert_eq!(load_err.to_string(), err.to_string(), "{input:?}");
+}
+
+// The error is the last item of the stream: nothing follows it, and a later
+// document is not read.
+#[rstest]
+#[case::flow_key_between_entries("ok: 1\na: [x] : 2\nz: 3\n")]
+#[case::explicit_key_before_a_second_document("a: ? b\n---\nc: d\n")]
+fn an_inline_block_collection_in_a_value_ends_the_stream_with_one_error(#[case] input: &str) {
+    let items: Vec<_> = parse_events(input).collect();
+    assert!(
+        items.last().is_some_and(Result::is_err),
+        "{input:?}: {items:?}"
+    );
+    assert_eq!(items.iter().filter(|r| r.is_err()).count(), 1, "{input:?}");
+}
+
+// Constructs next to the rule keep their own message: a flow collection or an
+// alias followed by other text, an unclosed flow collection, a key whose `:`
+// has no blank after a quoted scalar, a `-` after a node property, and the
+// forms outside a block mapping value (after `---`, in a flow collection, a key
+// over several lines).
+#[rstest]
+#[case::text_after_a_flow_sequence("a: [x] y\n", "unexpected content after flow collection")]
+#[case::bracket_after_a_flow_sequence("a: [x]]\n", "unexpected content after flow collection")]
+#[case::text_after_an_alias("a: *z x\n", "unexpected content after alias")]
+#[case::colon_after_an_alias_name("a: *z: c\n", "unexpected content after alias")]
+#[case::colon_after_a_quoted_scalar("a: \"q\":v\n", "unexpected content after quoted scalar")]
+#[case::unclosed_flow_sequence("a: [x\n", "unterminated flow collection")]
+#[case::unclosed_flow_mapping("a: {b: c\n", "unterminated flow collection")]
+#[case::dash_after_an_anchor("a: &x - b\n", "block sequence indicator")]
+#[case::dash_after_a_tag("a: !t - :\n", "block sequence indicator")]
+#[case::flow_key_after_the_marker("--- a: [x]: 2\n", "invalid content after document-start marker")]
+#[case::flow_key_in_a_flow_mapping("{a: [x]: 2}\n", "missing comma in flow mapping")]
+#[case::multi_line_flow_key_in_a_value(
+    "a: [x,\n  y] : 2\n",
+    "multi-line flow collection cannot be used as an implicit mapping key"
+)]
+fn constructs_outside_the_inline_block_collection_rule_keep_their_message(
+    #[case] input: &str,
+    #[case] message: &str,
+) {
+    let err = first_error(input).expect("expected a parse error");
+    assert!(err.message.contains(message), "{input:?}: {}", err.message);
+    assert!(
+        !err.message
+            .contains("block node cannot appear as inline value"),
+        "{input:?}: {}",
+        err.message
     );
 }
 
