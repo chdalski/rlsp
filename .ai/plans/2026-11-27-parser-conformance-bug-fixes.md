@@ -39,7 +39,11 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 1: The rest of a physical line is built in one place
 - [x] Task 2: Positions after a flow line stand after its line break
 - [x] Task 17: A tab after a token on its line is separation
-- [ ] Task 18: A line keeps its indentation when its BOM is stripped
+- [x] Task 18: A line keeps its indentation when its BOM is stripped
+- [ ] Task 19: The value-indicator test and the first-node scan stand in one place
+- [ ] Task 20: A block mapping does not start on the line of its parent key's value
+- [ ] Task 21: A block collection does not start on the `:` line of an alias or flow key
+- [ ] Task 22: The `:` after a flow key needs a blank or the line end after it
 - [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
 - [ ] Task 4: The implicit key length limit applies where the specification sets it
 - [ ] Task 5: A reserved indicator in a flow collection gets the message of block context
@@ -144,7 +148,7 @@ loads though it is an error without the BOM. YAML 1.2.2 puts the BOM in the docu
 ([202], [3]), and indentation is spaces only ([63]). The indent is counted again where the BOM
 is stripped, with the count `scan_line` uses; positions and columns stay as they are.
 
-- [ ] For each input X of a table, `\uFEFF` + X yields the events of X, each with the span it
+- [x] For each input X of a table, `\uFEFF` + X yields the events of X, each with the span it
       has for X moved by three bytes, except `StreamStart` and an implicit `DocumentStart` at the
       start of the BOM's line, which keep the span they have for X; or it yields the error of X
       with its message, line, and column and its byte offset moved by three; and `load` gives
@@ -152,21 +156,127 @@ is stripped, with the count `scan_line` uses; positions and columns stay as they
       `  - a: 1\n    b: 2\n`, `  - a\n  - b\n`, `  - "k": v\n  c: d\n`, `  a:\n  b: 1\n`,
       `  a: 1\nb: 2\n`, `  a: |\n  x\n`, `  a: [x,\n  y]\n`, `  ? a\n  : b\n`,
       `  # c\n  a: 1\n`, ` \ta: 1\n`, and `a: 1\n`
-- [ ] For the same table, `a\n...\n\uFEFF` + X yields, after the events of `a` and its `...`,
+- [x] For the same table, `a\n...\n\uFEFF` + X yields, after the events of `a` and its `...`,
       the events or the error that `a\n...\n` + X yields after them, under the same comparison
-- [ ] For every input of the yaml-test-suite, valid or not, `\uFEFF` + input compares to the
+- [x] For every input of the yaml-test-suite, valid or not, `\uFEFF` + input compares to the
       input as the first criterion states, by a test of `tests/conformance/`; before the task
       three cases differ (2AUY, 93JH, F2C7)
-- [ ] After `signal_document_boundary`, the line `\uFEFF  k` has the indent 2: a line read from
+- [x] After `signal_document_boundary`, the line `\uFEFF  k` has the indent 2: a line read from
       the input has an `indent` equal to the number of leading spaces of its `content`, also
       after its BOM is stripped
-- [ ] The existing tests of the parser and of `rlsp-yaml` pass with their assertions unchanged
-- [ ] No comment in `src/lines.rs` gives a BOM as a reason why a line's indent is not its
+- [x] The existing tests of the parser and of `rlsp-yaml` pass with their assertions unchanged
+- [x] No comment in `src/lines.rs` gives a BOM as a reason why a line's indent is not its
       column; a reader of the entries for [3] in `docs/conformance/bnf-§5.md` and for [202] in
       `docs/conformance/bnf-§9.md` finds that a BOM does not change the indentation of its
       line; and `docs/conformance/prose.md` no longer says that `scan_line` strips the BOM
-- [ ] Through the server, `\uFEFF  a: 1\n  b: 2\n` gets no diagnostic and the document symbols
+- [x] Through the server, `\uFEFF  a: 1\n  b: 2\n` gets no diagnostic and the document symbols
       `a` and `b` (`rlsp-yaml/tests/lsp_lifecycle/`)
+
+### Task 19: The value-indicator test and the first-node scan stand in one place
+
+This task runs after Task 17. The test "a `:` followed by a blank, a tab, or the end of the
+line" is written out twice (`is_value_indicator_line` in `src/event_iter/block/mapping.rs` and
+the alias branch of `src/event_iter/step.rs`), and `is_implicit_key_line`
+(`src/event_iter/line_mapping.rs`) holds its own copy of the property loop of `skip_properties`
+and its own skip over an alias or a closed flow collection. Tasks 20 to 22 need the same test
+and the same skip. Each stands once in `line_mapping.rs`, and the three places call it.
+Behavior is unchanged.
+
+- [ ] The value-indicator test and the skip over a line's first alias or flow collection each
+      stand in one function of `src/event_iter/line_mapping.rs`, and `is_implicit_key_line` skips
+      properties through `skip_properties`
+- [ ] `is_implicit_key_line_cases` and `skip_properties_returns_the_node_after_its_properties`
+      (`src/event_iter/line_mapping.rs`), `tests/error_reporting.rs`, and
+      `tests/conformance/libfyaml_events.rs` pass with their assertions unchanged
+- [ ] A differential run of the parser before and after the task over the yaml-test-suite inputs
+      and the inputs of `tests/error_reporting.rs` shows the same events, spans, and errors, and
+      the review request reports it
+
+### Task 20: A block mapping does not start on the line of its parent key's value
+
+This task runs after Task 19. `consume_mapping_entry` (`src/event_iter/block/mapping.rs`)
+rejects a value that is itself a mapping entry (`a: b: c`, `a: "q": v`) or a sequence entry
+(`a: - v`), but its test, `find_value_indicator_offset`, gives no answer for a value that starts
+with `[`, `{`, `*`, `&`, or `!`, and none for a `?` before a blank, a tab, or the line end (the
+explicit-key indicator; [126] makes `?b` a plain scalar): `a: [x] : 2` loads `{a: {[x]: 2}}`,
+and `a: ? b` loads. YAML 1.2.2 [194] `c-l-block-map-implicit-value` takes a block node or an empty
+node, and a block collection ([196] → [198], [200]) needs `s-l-comments`, a line break, before
+it; a flow node as value ([197]) is followed by comments only. One predicate of
+`src/event_iter/line_mapping.rs` answers "this value text starts a block collection" for every
+node start, and the error is the one `a: b: c` reports, at the start of the value; a value
+starts at its first property.
+
+- [ ] `a: [x] : 2\n`, `a: [x]\t: 2\n`, `a: [q]: v\n`, `k: [x]: c\n`, `a: {b: c}: d\n`,
+      `k: *b : c\n`, `a: *z :\n`, `a: &x [q]: v\n`, `a: !t [q]: v\n`, `a: &x q: v\n`,
+      `a: !t q: v\n`, `a: &x "q": v\n`, `- a: [x]: 2\n`, `? a: [x]: 2\n`, `a:\n  b: [x]: 2\n`,
+      `a: [x] : 2 # c\n`, and `: [x]: 2\n` are errors with the message of `a: b: c\n`, at the
+      start of the value
+- [ ] `a: ? b\n`, `a: ?\n`, `a: ? \n`, `a: ?\tb\n`, `"a": ? v\n`, `: ? b\n`, `a: &x ? v\n`,
+      and `a: !t ? b\n` are that error at the start of the value
+- [ ] `a: [x]\n`, `a: {b: c}\n`, `a: "q"\n`, `a: *z\n`, `a: [x] # c\n`, `- [x]: 2\n`,
+      `- *a : 2\n`, `- "q": 2\n`, `a:\n  - [x]: 2\n`, `? [x] : 2\n`, `? a\n: [x]: 2\n`,
+      `? a\n: b: 2\n`, `[x]: 2\n`, `a:\n  [x]: 2\n`, `- a: [x]\n  b: 3\n`, `a: &x\n  b: c\n`,
+      `a: !t [x]\n`, `a: ?b\n`, `a: ??\n`, `- ? b\n`, `? ? b\n`, and `? a\n: ? b\n  : c\n` load as
+      before the task
+- [ ] An input that is an error before the task reports the same message at the same position
+      after it, unless it holds a construct of the two error lists above before its present
+      error (`a: [x]: 2\n  c: 3\n`, `a: [x]: 2\n- b\n`, `a: &x *z : v\n`), which then reports
+      the error of this task; a differential run over the yaml-test-suite and the inputs of
+      `tests/error_reporting.rs` shows it, and the review request reports it
+- [ ] `anchor_count_limit_exceeded_returns_error` (`tests/conformance/loader.rs`) tests the
+      limit with an input that is valid YAML
+- [ ] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` records that
+      `: [x]: 2` and `: ? b` are errors here and load in libfyaml 1.0.0-rc2, with [192], [194],
+      and [200]; its entry for [194] no longer says that `: ? b` or `a: ? b` load or that the
+      user's decision is pending, and it names the check and every node start it covers
+- [ ] Through the server, `a: [x] : 2\n` gets one syntax diagnostic at the value
+
+### Task 21: A block collection does not start on the `:` line of an alias or flow key
+
+This task runs after Task 20. When the key of a block mapping is an alias or a flow collection,
+its value passes through `consume_own_key_indicator` and `consume_explicit_value_line`
+(`src/event_iter/block/mapping.rs`), where no check for a block collection runs: `[a]: - v`,
+`*a : k: v`, and `[a]: [q]: v` load, while `a: - v` and `a: k: v` are errors. YAML 1.2.2 [194]
+with [200] decides them as it decides the plain key. The value of such a key is tested with the
+predicate of Task 20. The value after the `:` of an explicit key (`? a\n: - b`) stays allowed:
+[191] `l-block-map-explicit-value` takes `s-l+block-indented` ([185]), which holds compact
+collections.
+
+- [ ] `*a : - v\n`, `[a]: - v\n`, `*a :\t- x\n`, `[x]:\t- x\n`, `[x]\t:\t- a\n`,
+      `- [a]: - v\n`, `*a : k: v\n`, `[a]: k: v\n`, `[a]: [q]: v\n`, `[x]\t: a\t: 3\n`,
+      `[x]\t: [y]\t: 3\n`, `*a : *b : c\n`, `[a]: "q": v\n`, `*a : &x k: v\n`,
+      `[a]: !t k: v\n`, `*a : ? v\n`, `*a : ?\n`, `[a]: ? v\n`, `*a : : b\n`, and `[a]: : b\n` are
+      errors
+      with the message of `a: b: c\n`, at the start of the value
+- [ ] `? a\n: - b\n`, `? a\n: k: v\n`, `? [x]\n: - b\n`, `[x]: 2\n`, `*a : 2\n`, `[x]: [y]\n`,
+      `[x]: |\n  t\n`, `[x]:\n  - a\n`, and `*a :\n  k: v\n` load as before the task
+- [ ] An input that is an error before the task reports the same message at the same position
+      after it, unless it holds a construct of the error list above before its present error
+      (`*a : - v\n- b\n`, `[a]: k: v\n  c: 3\n`), which then reports the error of this task; a
+      differential run over the yaml-test-suite and the inputs of `tests/error_reporting.rs`
+      shows it, and the review request reports it
+- [ ] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` records that
+      `*a : : b` and `[a]: : b` are errors here, as `a: : b` is, and load in libfyaml 1.0.0-rc2
+
+### Task 22: The `:` after a flow key needs a blank or the line end after it
+
+This task runs after Task 19. After a flow collection that is the key of a block mapping, the
+flow handler (`src/event_iter/flow.rs`) takes any `:` as the key's indicator: `[x]:2` loads the
+value `:2`, and `{a: b} :&a c` loads. YAML 1.2.2 §8.2.2 says that in block mappings the value
+is never adjacent to the `:`, and [194] with [197] and [79] puts a separation or the line end
+after it; the alias branch (`src/event_iter/step.rs`) already asks for the blank
+(`a: *z :x` is an error). The flow handler uses the value-indicator test of Task 19.
+
+- [ ] `[x]:2\n`, `[a] :v\n`, `[a]\t :v\n`, `{a: b} :&a c\n`, `{"a" : b, c: [d]} :: e\n`,
+      `[x]:# c\n`, and `a: [x]:2\n` are errors that report "unexpected content after flow
+      collection" at the text after the collection (`[x]:2\n` at line 1, column 3)
+- [ ] `[x]: 2\n`, `[x]:\n`, `[x]:\t2\n`, `[x]: # c\n`, `[x] : 2\n`, `{a: b}: c\n`, `- [x]: 2\n`,
+      and `? [x] : 2\n` load as before the task
+- [ ] `[a,\n b]:c\n` is the error it is before the task, with its message and position
+- [ ] The doc comment of `consume_own_key_indicator` no longer says that `[x]:2` is left alone,
+      the header comment of `tests/conformance/libfyaml_events.rs` no longer says that `[x]:2`
+      loads, and the entry for [197] in `docs/conformance/bnf-§8.md` says that the `:` of a flow
+      key needs a blank or the line end after it
 
 ### Task 3: A `:` in a flow plain scalar is content only before a safe character
 
@@ -474,8 +584,8 @@ results that 1.0.0-rc2 no longer gives say what holds now.
 - **The specification decides, not libfyaml:** follows from the run rule for parser bugs. Under
   it these tasks make an error of documents that load before them: Task 7 (a BOM after a
   directive), Task 9 (a BOM in a comment, a block scalar line, or a plain continuation line;
-  libfyaml loads all of them), Task 11 (`- >\n    \t\n  x\n`), and Task 14 (a value at its
-  mapping's column). Task 10 and Task 11 change loaded values, and Task 15 the resolved type of
+  libfyaml loads all of them), Task 11 (`- >\n    \t\n  x\n`), Task 14 (a value at its
+  mapping's column), and Tasks 20 to 22 (see "Block collections on the line of a `:`"). Task 10 and Task 11 change loaded values, and Task 15 the resolved type of
   `-0` under `Schema::Json`.
 - **Flow line indentation is left out:** a closing `]` or `}`, or an item, at or below the column
   of the enclosing block key is forbidden by [197], [81], and [69], and the parser rejects it
@@ -498,8 +608,15 @@ results that 1.0.0-rc2 no longer gives say what holds now.
   non-printable character or a BOM in an implicit key ([1], [27], [34]: `\x07b: 2` and
   `  \uFEFFk: v` load); a continuation line that starts with a tab ([69]: `a: w\n\tx\n` loads
   `w x`); a pair in a flow sequence whose key runs over an empty line ([154]: `[a\n\n b: 1]`
-  loads); `: ? b` and `a: ? b` ([194]); and the tag tests that reject `!%20invalid` and `!t!%00`
-  ([39]).
+  loads); and the tag tests that reject `!%20invalid` and `!t!%00` ([39]).
+- **Block collections on the line of a `:`:** Tasks 19 to 22 fall under "Found bugs", from the
+  review of Task 17, which made the tab forms of these inputs load as their blank forms do. They
+  make errors of documents that load before them: a mapping entry or an explicit key on the
+  line of a parent key's value (`a: [x] : 2`, `a: &x q: v`, `a: ? b`), a block collection on
+  the `:` line of an alias or flow key (`[a]: - v`, `*a : k: v`), and a flow key whose `:` has
+  no blank after it (`[x]:2`). Between Task 17 and these tasks, the tab forms load. The root
+  forms `!t ? b` and `&a ? b`, and properties that stay on a flow key instead of its mapping
+  (`&y\n[x]: v`), are other causes and stay under Open decisions.
 - **Marker line with a tag or a quoted key:** `--- "a": 1`, `--- 'a': 1`, and `--- !t a: b` load,
   though [207] with [200] puts no block mapping on the marker line. Task 12 leaves them: the
   user's decision on them is open in `.ai/backlog.md`, and Task 12 changes the anchor branch
@@ -536,3 +653,8 @@ results that 1.0.0-rc2 no longer gives say what holds now.
 - Consolidating the parser's duplicate tests
 - The selection-range, validator, schema, document-symbol, and formatter bugs of
   `.ai/backlog.md`
+
+## Task Notes
+
+- **Task 9:** The comment check covers the comment of a directive line too: `%YAML 1.2 # x\uFEFF\n---\nk\n`
+  is the error of the task at the BOM

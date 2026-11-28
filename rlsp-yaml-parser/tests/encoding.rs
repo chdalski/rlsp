@@ -691,6 +691,160 @@ fn load_returns_one_document_after_a_bom_only_line(#[case] input: &str) {
 }
 
 // ===========================================================================
+// A line keeps its indentation when its BOM is stripped
+// ===========================================================================
+//
+// [202] puts the BOM in the document prefix and [63] makes the indentation of
+// a line its leading spaces, so a BOM before an indented line does not change
+// what the line means.  `tests/conformance/bom_prefix.rs` compares the whole
+// table of inputs and the yaml-test-suite with and without the BOM; these
+// cases state the results themselves.
+
+#[rstest]
+#[case::mapping(
+    "\u{FEFF}  a: 1\n  b: 2\n",
+    &[
+        "StreamStart 0..0",
+        "DocumentStart explicit=false version=None 0..0",
+        "MappingStart 5..5",
+        "Scalar a 5..6",
+        "Scalar 1 8..9",
+        "Scalar b 12..13",
+        "Scalar 2 15..16",
+        "MappingEnd 17..17",
+        "DocumentEnd explicit=false 17..17",
+        "StreamEnd 17..17",
+    ],
+)]
+#[case::sequence_of_two_items(
+    "\u{FEFF}  - a\n  - b\n",
+    &[
+        "StreamStart 0..0",
+        "DocumentStart explicit=false version=None 0..0",
+        "SequenceStart 5..5",
+        "Scalar a 7..8",
+        "Scalar b 13..14",
+        "SequenceEnd 15..15",
+        "DocumentEnd explicit=false 15..15",
+        "StreamEnd 15..15",
+    ],
+)]
+#[case::second_document(
+    "a\n...\n\u{FEFF}  k: 1\n  j: 2\n",
+    &[
+        "StreamStart 0..0",
+        "DocumentStart explicit=false version=None 0..0",
+        "Scalar a 0..1",
+        "DocumentEnd explicit=true 2..5",
+        "DocumentStart explicit=false version=None 6..6",
+        "MappingStart 11..11",
+        "Scalar k 11..12",
+        "Scalar 1 14..15",
+        "Scalar j 18..19",
+        "Scalar 2 21..22",
+        "MappingEnd 23..23",
+        "DocumentEnd explicit=false 23..23",
+        "StreamEnd 23..23",
+    ],
+)]
+fn parse_events_reads_an_indented_line_after_a_bom_as_without_it(
+    #[case] input: &str,
+    #[case] expected: &[&str],
+) {
+    assert_eq!(events_with_spans(input), expected, "{input:?}");
+}
+
+#[test]
+fn load_reads_an_indented_first_line_after_a_bom() {
+    let docs = rlsp_yaml_parser::load("\u{FEFF}  a: 1\n  b: 2\n").expect("load must succeed");
+    assert_eq!(docs.len(), 1);
+    let rlsp_yaml_parser::Node::Mapping { entries, .. } = &docs[0].root else {
+        panic!("expected a mapping, got {:?}", docs[0].root);
+    };
+    let keys: Vec<_> = entries
+        .iter()
+        .map(|(key, _)| match key {
+            rlsp_yaml_parser::Node::Scalar { value, loc, .. } => {
+                (value.as_str(), (loc.start, loc.end))
+            }
+            other => panic!("expected a scalar key, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(keys, [("a", (5, 6)), ("b", (12, 13))]);
+}
+
+#[test]
+fn load_reads_an_indented_sequence_after_a_bom_as_two_items() {
+    let docs = rlsp_yaml_parser::load("\u{FEFF}  - a\n  - b\n").expect("load must succeed");
+    let rlsp_yaml_parser::Node::Sequence { items, .. } = &docs[0].root else {
+        panic!("expected a sequence, got {:?}", docs[0].root);
+    };
+    assert_eq!(items.len(), 2);
+}
+
+#[rstest]
+#[case::sequence_item_left_by_a_mapping_line("\u{FEFF}  - \"k\": v\n  c: d\n")]
+#[case::second_line_less_indented("\u{FEFF}  a: 1\nb: 2\n")]
+#[case::tab_in_the_indentation("\u{FEFF} \ta: 1\n")]
+fn a_document_that_is_an_error_without_the_bom_is_one_with_it(#[case] input: &str) {
+    assert!(has_parse_error(input), "events of {input:?}");
+    assert!(rlsp_yaml_parser::load(input).is_err(), "load of {input:?}");
+}
+
+#[rstest]
+#[case::double_bom_at_stream_start("\u{FEFF}\u{FEFF}  k: v\n  j: 1\n")]
+#[case::double_bom_before_the_end_marker("\u{FEFF}\u{FEFF}\n---\nk\n")]
+fn a_second_bom_in_the_prefix_stays_an_error(#[case] input: &str) {
+    assert!(has_parse_error(input), "events of {input:?}");
+    assert!(rlsp_yaml_parser::load(input).is_err(), "load of {input:?}");
+}
+
+#[rstest]
+// The kept deviation on the number of BOMs of a prefix: after a comment line a
+// second BOM is stripped too, and the indent is counted after each strip.
+#[case::double_bom_after_a_comment("# c\n\u{FEFF}\u{FEFF}k: v\n")]
+#[case::double_bom_after_a_comment_before_an_indented_line("# c\n\u{FEFF}\u{FEFF}  k: v\n  j: 1\n")]
+// The kept deviation on a BOM in an implicit key.
+#[case::bom_in_an_implicit_key("  \u{FEFF}k: v\n")]
+fn a_kept_deviation_on_the_bom_loads_as_before(#[case] input: &str) {
+    assert!(!has_parse_error(input), "events of {input:?}");
+    assert_eq!(
+        rlsp_yaml_parser::load(input)
+            .expect("load must succeed")
+            .len(),
+        1,
+        "documents of {input:?}"
+    );
+}
+
+#[test]
+fn a_bom_line_with_very_many_blanks_loads() {
+    let blanks = " ".repeat(100_000);
+    let input = format!("\u{FEFF}{blanks}a: 1\n{blanks}b: 2\n");
+    // Both lines hold 100 000 blanks, so the document is the mapping `a`, `b`.
+    let docs = rlsp_yaml_parser::load(&input).expect("load must succeed");
+    assert_eq!(docs.len(), 1);
+    let rlsp_yaml_parser::Node::Mapping { entries, .. } = &docs[0].root else {
+        panic!("expected a mapping, got {:?}", docs[0].root);
+    };
+    let keys: Vec<_> = entries
+        .iter()
+        .map(|(key, _)| match key {
+            rlsp_yaml_parser::Node::Scalar { value, .. } => value.as_str(),
+            other => panic!("expected a scalar key, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(keys, ["a", "b"]);
+}
+
+#[test]
+fn many_bom_lines_of_blanks_before_an_indented_document_load() {
+    let input = format!("{}  a: 1\n  b: 2\n", "\u{FEFF}  \n".repeat(2000));
+    let docs = rlsp_yaml_parser::load(&input).expect("load must succeed");
+    assert_eq!(docs.len(), 1);
+}
+
+// ===========================================================================
 // parse_events() — valid multibyte content
 // ===========================================================================
 

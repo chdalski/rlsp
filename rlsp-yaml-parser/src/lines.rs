@@ -89,11 +89,12 @@ impl<'input> Line<'input> {
     /// `pos` is where `content` starts in the input.  `indent` is the indent
     /// the rest has as a node: the rest of `- k: v` after the dash starts at
     /// indent 2, as if two spaces led it.  It is the caller's to give because
-    /// it is not always `pos.column`: a byte order mark moves the column of
-    /// every position in the first line, and the indent of the line ignores
-    /// it.  `break_type` is the terminator the rest carries: the break of the
-    /// physical line it is cut from, or `Eof` where that line has none.  The
-    /// position after the rest is then the position after the physical line.
+    /// it is not always `pos.column`: after the explicit `:` of an alias or
+    /// flow key, and after a quoted key, the indent of the rest is not its
+    /// column.  `break_type` is the terminator the rest carries: the break of
+    /// the physical line it is cut from, or `Eof` where that line has none.
+    /// The position after the rest is then the position after the physical
+    /// line.
     #[must_use]
     pub const fn rest_of_line(
         content: &'input str,
@@ -132,6 +133,12 @@ fn detect_break(s: &str) -> (BreakType, &str) {
     (BreakType::Eof, s)
 }
 
+/// The indent of a line: the number of its leading `SPACE` characters.  Tabs
+/// do not count (YAML 1.2.2 [63] `s-indent`).
+fn indent_of(content: &str) -> usize {
+    content.chars().take_while(|&ch| ch == ' ').count()
+}
+
 /// Scan one line from `remaining`, starting at `pos`.
 ///
 /// Returns `Some((line, rest))` or `None` if `remaining` is empty.
@@ -150,8 +157,7 @@ fn scan_line(remaining: &str, pos: Pos) -> Option<(Line<'_>, &str)> {
     // Try CRLF first (must be checked before bare CR).
     let (break_type, after_break) = detect_break(after_content);
 
-    // Count leading SPACE characters only (tabs do not count).
-    let indent = content.chars().take_while(|&ch| ch == ' ').count();
+    let indent = indent_of(content);
 
     // `offset` is the byte offset of `content` within the original input.
     let offset = pos.byte_offset;
@@ -366,7 +372,8 @@ impl<'input> LineBuffer<'input> {
     /// the start of any document prefix.
     ///
     /// If `next` starts with U+FEFF, content, offset, and byte position are
-    /// advanced past the 3-byte UTF-8 encoding.  Only the first BOM is stripped;
+    /// advanced past the 3-byte UTF-8 encoding, and the indent is counted
+    /// again on the rest of the line.  Only the first BOM is stripped;
     /// a second consecutive BOM in the same line is left as illegal content.
     ///
     /// Rationale: a BOM inside document body content (not at a document boundary)
@@ -384,6 +391,10 @@ impl<'input> LineBuffer<'input> {
             next.offset += bom_len;
             next.pos.byte_offset += bom_len;
             // Column is unchanged: BOM is zero-width in column terms.
+            // The indent is counted again: `scan_line` counted it with the
+            // BOM at the start of the line, and the BOM is no part of it
+            // (it belongs to the document prefix, [202]).
+            next.indent = indent_of(next.content);
         }
         // Invalidate lookahead that may have peeked the unstripped BOM line.
         self.lookahead.clear();
@@ -872,22 +883,6 @@ mod tests {
     }
 
     #[test]
-    fn bom_stripped_from_first_line_via_boundary_signal() {
-        // signal_document_boundary() strips the BOM from the primed first line,
-        // advancing offset and pos.byte_offset past the 3-byte BOM.
-        let input = "\u{FEFF}foo\n";
-        let mut buf = LineBuffer::new(input);
-        buf.signal_document_boundary();
-        let Some(line) = buf.peek_next() else {
-            unreachable!("expected a line");
-        };
-        assert_eq!(line.content, "foo");
-        // BOM is U+FEFF = 3 bytes in UTF-8
-        assert_eq!(line.offset, 3);
-        assert_eq!(line.pos.byte_offset, 3);
-    }
-
-    #[test]
     fn bom_not_stripped_on_non_boundary_mid_content_line() {
         // A BOM in a non-first, non-boundary line is preserved as data —
         // `signal_document_boundary` was never called, so it is an error.
@@ -898,22 +893,8 @@ mod tests {
             unreachable!("expected second");
         };
         assert_eq!(second.content, "\u{FEFF}bar");
-    }
-
-    #[test]
-    fn bom_stripped_after_document_boundary_signal() {
-        // After signal_document_boundary(), the primed next line has its
-        // leading BOM stripped.
-        let input = "foo\n\u{FEFF}bar\n";
-        let mut buf = LineBuffer::new(input);
-        buf.consume_next(); // consume "foo"; primes "\u{FEFF}bar"
-        buf.signal_document_boundary();
-        let Some(second) = buf.peek_next() else {
-            unreachable!("expected second");
-        };
-        assert_eq!(second.content, "bar");
-        assert_eq!(second.offset, 4 + 3); // "foo\n" = 4 bytes + 3-byte BOM
-        assert_eq!(second.pos.byte_offset, 4 + 3);
+        // The line is not counted again either: the BOM stands at its start.
+        assert_eq!(second.indent, 0);
     }
 
     #[test]
@@ -944,34 +925,76 @@ mod tests {
         );
     }
 
-    #[test]
-    fn bom_stripped_line_offset_correct_after_boundary_signal() {
-        // After signal_document_boundary(), offset and pos.byte_offset advance
-        // past the 3-byte BOM.
-
-        // Stream start: signal strips BOM from the primed first line.
-        let input = "\u{FEFF}key: value\n";
+    // The BOM belongs to the document prefix ([202]) and the indent of a line
+    // is its leading spaces ([63]), so the line keeps the indent it has
+    // without the BOM.
+    #[rstest]
+    #[case::first_line("\u{FEFF}foo\n", false, "foo", 0, 3)]
+    #[case::key_value_line("\u{FEFF}key: value\n", false, "key: value", 0, 3)]
+    #[case::line_after_a_consumed_line("foo\n\u{FEFF}bar\n", true, "bar", 0, 4 + 3)]
+    #[case::line_after_the_end_marker("...\n\u{FEFF}key: value\n", true, "key: value", 0, 4 + 3)]
+    #[case::spaces_after_the_bom("\u{FEFF}  k", false, "  k", 2, 3)]
+    #[case::no_spaces("\u{FEFF}k", false, "k", 0, 3)]
+    #[case::tab_after_the_bom("\u{FEFF}\tk", false, "\tk", 0, 3)]
+    #[case::space_then_tab("\u{FEFF} \tk", false, " \tk", 1, 3)]
+    #[case::only_spaces("\u{FEFF}   ", false, "   ", 3, 3)]
+    #[case::only_the_bom("\u{FEFF}", false, "", 0, 3)]
+    #[case::bom_line_with_a_break("\u{FEFF}\n", false, "", 0, 3)]
+    #[case::crlf("\u{FEFF}  k\r\n", false, "  k", 2, 3)]
+    #[case::second_bom_stays("\u{FEFF}\u{FEFF}  k", false, "\u{FEFF}  k", 0, 3)]
+    #[case::after_the_end_marker("...\n\u{FEFF}  k", true, "  k", 2, 4 + 3)]
+    #[case::no_bom("  k", false, "  k", 2, 0)]
+    fn indent_after_boundary_signal(
+        #[case] input: &str,
+        #[case] consume_first: bool,
+        #[case] content: &str,
+        #[case] indent: usize,
+        #[case] offset: usize,
+    ) {
         let mut buf = LineBuffer::new(input);
+        if consume_first {
+            buf.consume_next();
+        }
         buf.signal_document_boundary();
         let Some(line) = buf.peek_next() else {
-            unreachable!("expected line");
+            unreachable!("expected a line");
         };
-        assert_eq!(line.offset, 3);
-        assert_eq!(line.pos.byte_offset, 3);
-        assert_eq!(line.content, "key: value");
+        assert_eq!(line.content, content);
+        assert_eq!(line.indent, indent);
+        assert_eq!(line.offset, offset);
+        assert_eq!(line.pos.byte_offset, offset);
+        assert_eq!(buf.peek_next_indent(), Some(indent));
+    }
 
-        // Inter-document: signal strips BOM from the line after "...".
-        let input2 = "...\n\u{FEFF}key: value\n";
-        let mut buf2 = LineBuffer::new(input2);
-        buf2.consume_next(); // consume "..."
-        buf2.signal_document_boundary();
-        let Some(line2) = buf2.peek_next() else {
-            unreachable!("expected line2");
+    #[test]
+    fn signalling_twice_keeps_the_indent_of_a_bom_line() {
+        let mut buf = LineBuffer::new("\u{FEFF}  k");
+        buf.signal_document_boundary();
+        buf.signal_document_boundary();
+        let Some(line) = buf.peek_next() else {
+            unreachable!("expected a line");
         };
-        // "...\n" is 4 bytes; BOM is 3 bytes → content starts at offset 7.
-        assert_eq!(line2.offset, 4 + 3);
-        assert_eq!(line2.pos.byte_offset, 4 + 3);
-        assert_eq!(line2.content, "key: value");
+        assert_eq!((line.content, line.indent, line.offset), ("  k", 2, 3));
+    }
+
+    #[test]
+    fn a_line_read_from_the_input_has_the_indent_of_its_leading_spaces() {
+        let input = "  a\n\u{FEFF}  b\n\u{FEFF}\u{FEFF}  c\n";
+        let mut buf = LineBuffer::new(input);
+        // Stream start and the next line after a boundary signal, as the
+        // lexer reads the document prefix.
+        for _ in 0..3 {
+            buf.signal_document_boundary();
+            let Some(line) = buf.consume_next() else {
+                unreachable!("expected a line");
+            };
+            assert_eq!(
+                line.indent,
+                line.content.chars().take_while(|&c| c == ' ').count(),
+                "{:?}",
+                line.content
+            );
+        }
     }
 
     // -----------------------------------------------------------------------

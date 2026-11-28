@@ -40,7 +40,7 @@ handling at document-prefix positions.
 ### Implementation sites
 
 - **Encoding detection:** `detect_encoding()` in `src/encoding.rs`
-- **BOM stripping:** `scan_line()` (stream-start) and `signal_document_boundary()` (per-doc prefix) in `src/lines.rs`
+- **BOM stripping:** `signal_document_boundary()` in `src/lines.rs`, at stream start and at every document prefix; it counts the indent of the line again after the strip
 
 ### Fixed finding: L1 — double BOM at stream start
 

@@ -11,6 +11,8 @@
 //   plain_scalar_comments — no plain scalar holds a comment, both APIs
 //   libfyaml_events — inputs that once lost text, against `fy-tool` 0.9.6
 //   stream_end_position — `StreamEnd` stands after the last byte of the input
+//   bom_prefix — a BOM before a line leaves the line's indentation, and so the
+//                document, as it is without the BOM
 
 #![expect(
     clippy::unwrap_used,
@@ -19,6 +21,7 @@
     reason = "test code"
 )]
 
+pub mod bom_prefix;
 pub mod comment_events;
 pub mod comment_storage;
 pub mod libfyaml_events;

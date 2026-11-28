@@ -785,6 +785,12 @@ to LF. BOM is also accepted (stripped) at document-prefix positions
 within a multi-document stream, implementing the `c-byte-order-mark?`
 component of `l-document-prefix` (§9.1.1) via `signal_document_boundary()`
 in `lines.rs`.
+A BOM does not change the indentation of its line: `\uFEFF  a: 1\n  b: 2\n`
+loads as a mapping, `\uFEFF  - a\n  - b\n` as a sequence of two items, and
+`\uFEFF  - "k": v\n  c: d\n` and `\uFEFF  a: 1\nb: 2\n` are errors, each as
+without the BOM. Before, each took the line for one at column 0:
+`\uFEFF  a: 1\n  b: 2\n` was an error, `\uFEFF  - a\n  - b\n` loaded the one
+scalar `a - b`, and the last two loaded.
 **Complexity:** Medium
 **Comment:** UTF-32 BOM detection precedes UTF-16 because the UTF-32
 LE BOM (`FF FE 00 00`) is a prefix of the UTF-16 LE BOM (`FF FE`).

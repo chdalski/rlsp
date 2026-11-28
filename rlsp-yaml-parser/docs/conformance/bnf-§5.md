@@ -55,8 +55,8 @@ BNF: `c-byte-order-mark ::= xFEFF`
 
 - **Verdict:** Strict-conformant
 - **Spec (§5.2):** "Byte order marks may appear at the start of any document, however all documents in the same stream must use the same character encoding."
-- **Implementation:** `decode()` in `encoding.rs` (BOM at byte-stream level); `signal_document_boundary()` in `lines.rs` (strips leading BOM at document-prefix positions); `step_in_document()` in `event_iter/step.rs` (BOM mid-document rejected)
-- **Tests:** `rlsp-yaml-parser/tests/encoding.rs` (multiple BOM-related test cases); `parse_events_rejects_double_bom_at_document_prefix`
+- **Implementation:** `decode()` in `encoding.rs` (BOM at byte-stream level); `signal_document_boundary()` in `lines.rs` (strips leading BOM at document-prefix positions and counts the indent of the rest of the line again, so a BOM does not change the indentation of its line, [63]); `step_in_document()` in `event_iter/step.rs` (BOM mid-document rejected)
+- **Tests:** `rlsp-yaml-parser/tests/encoding.rs` (multiple BOM-related test cases, among them `parse_events_reads_an_indented_line_after_a_bom_as_without_it`); `tests/conformance/bom_prefix.rs`; `parse_events_rejects_double_bom_at_document_prefix`
 
 ### [4] c-sequence-entry
 

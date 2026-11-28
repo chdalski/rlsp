@@ -128,3 +128,68 @@ async fn should_return_document_symbols_for_valid_yaml() {
     assert!(result_str.contains("name"), "symbols should contain 'name'");
     assert!(result_str.contains("age"), "symbols should contain 'age'");
 }
+
+/// The names and selection starts of the document symbols of `text`, and the diagnostics of the
+/// server for it with the severity ERROR, as `(line, character)` of their start.
+async fn symbol_names_and_errors(
+    text: &str,
+    uri: &str,
+) -> (Vec<(String, (u32, u32))>, Vec<(u32, u32)>) {
+    let mut service = open(text, uri).await;
+    let errors = service
+        .inner()
+        .get_diagnostics(uri)
+        .expect("diagnostics should exist")
+        .iter()
+        .filter(|d| d.severity == Some(tower_lsp::lsp_types::DiagnosticSeverity::ERROR))
+        .map(|d| (d.range.start.line, d.range.start.character))
+        .collect();
+    let resp = send(&mut service, document_symbol_request(2, uri)).await;
+    let result = resp
+        .expect("documentSymbol should return a response")
+        .result()
+        .expect("documentSymbol should have a result")
+        .clone();
+    let names = result
+        .as_array()
+        .map(|symbols| {
+            symbols
+                .iter()
+                .filter_map(|symbol| {
+                    let start = symbol.pointer("/selectionRange/start")?;
+                    Some((
+                        symbol.get("name")?.as_str()?.to_owned(),
+                        (
+                            u32::try_from(start.get("line")?.as_u64()?).ok()?,
+                            u32::try_from(start.get("character")?.as_u64()?).ok()?,
+                        ),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (names, errors)
+}
+
+// YAML 1.2.2 [202] puts the BOM in the document prefix and [63] makes the
+// indentation of a line its spaces, so the BOM does not change the indentation
+// of the first line.
+#[tokio::test]
+async fn should_open_a_document_with_an_indented_first_line_after_a_bom() {
+    let (names, errors) =
+        symbol_names_and_errors("\u{FEFF}  a: 1\n  b: 2\n", "file:///test/bom-indent.yaml").await;
+    assert_eq!(errors, Vec::<(u32, u32)>::new());
+    // The BOM is one UTF-16 code unit of the first line (LSP 3.17, "Position").
+    assert_eq!(names, [("a".to_owned(), (0, 3)), ("b".to_owned(), (1, 2))]);
+}
+
+#[tokio::test]
+async fn should_report_an_error_for_a_bom_line_whose_later_line_leaves_the_sequence() {
+    let (_, errors) = symbol_names_and_errors(
+        "\u{FEFF}  - \"k\": v\n  c: d\n",
+        "file:///test/bom-indent-error.yaml",
+    )
+    .await;
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0], (1, 2), "{errors:?}");
+}
