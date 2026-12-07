@@ -542,40 +542,76 @@ fn parse_events_skips_a_line_that_holds_only_a_bom(#[case] input: &str, #[case] 
     assert_eq!(events_with_spans(input), expected, "input {input:?}");
 }
 
-#[test]
-fn parse_events_pins_bom_between_directive_and_directives_end_marker_as_kept_deviation() {
-    // [209] l-directive-document allows no l-document-prefix between the
-    // directive and `---`, so a BOM there is not valid YAML 1.2.2.  The parser
-    // accepts it today; the plan's Decisions entry "Kept deviations" keeps that
-    // behavior for a later plan of the parser's conformance bugs.
+// [209] l-directive-document is directive lines followed by
+// l-explicit-document: between a directive and `---` stand comment and blank
+// lines only, no l-document-prefix and so no BOM.  The line that starts with
+// the BOM is reported where `---` must be, and nothing of the document is
+// yielded.
+#[rstest]
+#[case::bom_before_the_marker("%YAML 1.2\n\u{FEFF}---\nk\n", (10, 2))]
+#[case::bom_before_a_comment("%YAML 1.2\n\u{FEFF}# c\n---\nk\n", (10, 2))]
+#[case::bom_line_after_a_comment("%YAML 1.2\n# c\n\u{FEFF}\n---\nk\n", (14, 3))]
+#[case::bom_before_a_second_directive("%YAML 1.2\n\u{FEFF}%TAG !e! tag:x,1:\n---\nk\n", (10, 2))]
+#[case::bom_before_the_marker_after_a_blank_line("%YAML 1.2\n  \n\u{FEFF}---\nk\n", (13, 3))]
+#[case::bom_before_the_marker_after_a_comment("%YAML 1.2\n# c\n\u{FEFF}---\nk\n", (14, 3))]
+fn bom_between_a_directive_and_the_directives_end_marker_is_an_error_at_the_bom(
+    #[case] input: &str,
+    #[case] (byte_offset, line): (usize, usize),
+) {
+    let items: Vec<_> = rlsp_yaml_parser::parse_events(input).collect();
+
+    let (error, before) = items.split_last().expect("items");
+    let error = error.as_ref().expect_err("the last item is the error");
     assert_eq!(
-        events_with_spans("%YAML 1.2\n\u{FEFF}---\nk\n"),
-        [
-            "StreamStart 0..0",
-            "DocumentStart explicit=true version=Some((1, 2)) 13..16",
-            "Scalar k 17..18",
-            "DocumentEnd explicit=false 19..19",
-            "StreamEnd 19..19",
-        ]
+        error.message,
+        "directives must be followed by a '---' document-start marker"
     );
+    assert_eq!(
+        (error.pos.byte_offset, error.pos.line, error.pos.column),
+        (byte_offset, line, 0),
+        "{input:?}"
+    );
+    assert!(
+        before
+            .iter()
+            .all(|item| matches!(item, Ok((Event::StreamStart | Event::Comment { .. }, _)))),
+        "{input:?}: {before:?}"
+    );
+    assert!(rlsp_yaml_parser::load(input).is_err(), "load of {input:?}");
+}
+
+// A directive's scope ends with its document: the BOM after `...` starts a
+// new prefix ([202], [211]) and is skipped, and a BOM after the directive of
+// the second document is the error of [209] again.
+#[rstest]
+#[case::bom_before_the_marker("%YAML 1.2\n---\nk\n...\n\u{FEFF}---\nj\n")]
+#[case::bom_before_a_directive("%YAML 1.2\n---\nk\n...\n\u{FEFF}%YAML 1.2\n---\nj\n")]
+fn bom_after_the_end_of_a_directive_document_starts_a_new_prefix(#[case] input: &str) {
+    assert!(!has_parse_error(input), "events of {input:?}");
+    assert_eq!(rlsp_yaml_parser::load(input).expect("load").len(), 2);
 }
 
 #[test]
-fn parse_events_pins_bom_only_line_after_directive_and_comment_as_kept_deviation() {
-    // Same deviation from [209] as above, reached through a comment line that
-    // follows the directive: the parser has always accepted it, and the plan's
-    // Decisions entry "Kept deviations" keeps that behavior.
-    assert_eq!(
-        events_with_spans("%YAML 1.2\n# c\n\u{FEFF}\n---\nk\n"),
-        [
-            "StreamStart 0..0",
-            "Comment  c 10..13",
-            "DocumentStart explicit=true version=Some((1, 2)) 18..21",
-            "Scalar k 22..23",
-            "DocumentEnd explicit=false 24..24",
-            "StreamEnd 24..24",
-        ]
-    );
+fn bom_after_the_directive_of_a_second_document_is_an_error_at_the_bom() {
+    let input = "%YAML 1.2\n---\nk\n...\n%YAML 1.2\n\u{FEFF}---\nj\n";
+
+    let error = rlsp_yaml_parser::parse_events(input)
+        .find_map(Result::err)
+        .expect("error");
+
+    assert_eq!((error.pos.byte_offset, error.pos.line), (30, 6));
+    assert!(rlsp_yaml_parser::load(input).is_err());
+}
+
+// A BOM before the directive is the prefix of its document and stays valid.
+#[rstest]
+#[case::bom_before_the_directive("\u{FEFF}%YAML 1.2\n---\nk\n")]
+#[case::bom_line_before_the_directive("\u{FEFF}\n%YAML 1.2\n---\nk\n")]
+#[case::comment_between_directive_and_marker("%YAML 1.2\n# c\n---\nk\n")]
+#[case::second_prefix_before_the_directive("# c\n\u{FEFF}%YAML 1.2\n---\nk\n")]
+fn directive_document_without_a_bom_after_its_directive_loads(#[case] input: &str) {
+    assert!(!has_parse_error(input), "events of {input:?}");
+    assert_eq!(rlsp_yaml_parser::load(input).expect("load").len(), 1);
 }
 
 #[test]

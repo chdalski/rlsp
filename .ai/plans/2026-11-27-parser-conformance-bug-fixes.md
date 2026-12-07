@@ -50,7 +50,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
 - [x] Task 5: A reserved indicator in a flow collection gets the message of block context
 - [x] Task 6: A document without a node yields an empty scalar
-- [ ] Task 7: A BOM after a directive is an error
+- [x] Task 7: A BOM after a directive is an error
 - [ ] Task 23: A `%YAML` directive line may end in white space
 - [ ] Task 8: A BOM before a `---` marker ends the open document
 - [ ] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
@@ -501,11 +501,11 @@ followed by `l-explicit-document`, with no place for a BOM or a document prefix 
 
 Review path: Security-Hybrid
 
-- [ ] `%YAML 1.2\n\uFEFF---\nk\n`, `%YAML 1.2\n\uFEFF# c\n---\nk\n`, and
+- [x] `%YAML 1.2\n\uFEFF---\nk\n`, `%YAML 1.2\n\uFEFF# c\n---\nk\n`, and
       `%YAML 1.2\n# c\n\uFEFF\n---\nk\n` are errors at the BOM
-- [ ] `\uFEFF%YAML 1.2\n---\nk\n`, `\uFEFF\n%YAML 1.2\n---\nk\n`, and `%YAML 1.2\n# c\n---\nk\n`
+- [x] `\uFEFF%YAML 1.2\n---\nk\n`, `\uFEFF\n%YAML 1.2\n---\nk\n`, and `%YAML 1.2\n# c\n---\nk\n`
       load one document, as before the task
-- [ ] The tests of `tests/encoding.rs` that pin the first criterion's inputs as loading assert
+- [x] The tests of `tests/encoding.rs` that pin the first criterion's inputs as loading assert
       the error and name [209]
 
 ### Task 23: A `%YAML` directive line may end in white space

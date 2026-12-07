@@ -142,10 +142,9 @@ impl<'input> Lexer<'input> {
     /// reject two BOM lines in a row.
     ///
     /// After a directive, [209] `l-directive-document` allows no prefix before
-    /// `---`, so a BOM-only line there stays an error: the BOM is stripped only
-    /// after the blank lines, as the next line itself.  That keeps accepting a
-    /// BOM directly before `---` (`%YAML 1.2\n\u{FEFF}---`), a deviation the
-    /// parser keeps for a later plan of its conformance bugs.
+    /// `---`, so no BOM is stripped there: a line that starts with one is
+    /// neither blank, nor a comment, a directive, or the marker, and the
+    /// caller reports it as the line that stands where `---` must be.
     pub fn skip_blank_lines_between_docs(&mut self, after_directive: bool) -> Pos {
         loop {
             if !after_directive {
@@ -155,15 +154,11 @@ impl<'input> Lexer<'input> {
                 .buf
                 .peek_next()
                 .is_some_and(|line| is_blank_not_comment(line));
-            if skip {
-                if let Some(line) = self.buf.consume_next() {
-                    self.current_pos = pos_after_line(&line);
-                }
-            } else {
-                if after_directive {
-                    self.buf.signal_document_boundary();
-                }
+            if !skip {
                 return self.current_pos;
+            }
+            if let Some(line) = self.buf.consume_next() {
+                self.current_pos = pos_after_line(&line);
             }
         }
     }

@@ -12,6 +12,22 @@ with existing infrastructure.
 
 ---
 
+### A Byte Order Mark After a Directive Is an Error [completed]
+
+**Description:** Between a directive and the `---` of its document stand comment and blank
+lines only (YAML 1.2.2 [209]). A byte order mark there is an error at the mark:
+`%YAML 1.2\n\uFEFF---\nk\n` no longer loads, nor does a mark before a comment line, before
+a second directive, or alone on a line after a comment. A mark before the first directive
+of a document (`\uFEFF%YAML 1.2\n---\nk\n`) stays valid. libfyaml 1.0.0-rc2 reports these
+inputs as errors too.
+
+**Complexity:** Low
+**Comment:** The error is the one for a directive without a `---`: "directives must be
+followed by a '---' document-start marker".
+**Tier:** 3
+
+---
+
 ### A Document Without Content Has an Empty Scalar [completed]
 
 **Description:** A document that consists of its `---` marker alone has the empty node
