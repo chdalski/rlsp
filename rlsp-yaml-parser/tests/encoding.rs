@@ -614,12 +614,25 @@ fn directive_document_without_a_bom_after_its_directive_loads(#[case] input: &st
     assert_eq!(rlsp_yaml_parser::load(input).expect("load").len(), 1);
 }
 
+// [211] l-yaml-stream allows, after a document and without a `...`, a
+// c-byte-order-mark, comment lines, and an l-explicit-document: the BOM line
+// ends the open document.  `tests/conformance/bom_before_marker.rs` holds the
+// other forms.
 #[test]
-fn parse_events_pins_bom_between_documents_without_end_marker_as_kept_deviation() {
-    // [211] l-yaml-stream allows a BOM there, but the plan's Decisions entry
-    // "Kept deviations" keeps the error for a later plan of the parser's
-    // conformance bugs.
-    assert!(has_parse_error("a\n\u{FEFF}\n---\nb\n"));
+fn bom_line_before_the_directives_end_marker_ends_the_open_document() {
+    assert_eq!(
+        events_with_spans("a\n\u{FEFF}\n---\nb\n"),
+        [
+            "StreamStart 0..0",
+            "DocumentStart explicit=false version=None 0..0",
+            "Scalar a 0..1",
+            "DocumentEnd explicit=false 6..6",
+            "DocumentStart explicit=true version=None 6..9",
+            "Scalar b 10..11",
+            "DocumentEnd explicit=false 12..12",
+            "StreamEnd 12..12",
+        ]
+    );
 }
 
 #[rstest]

@@ -346,6 +346,13 @@ into the key without an error, as before; its text is kept, so nothing is lost, 
 not yet checked against [1]. That gap is open (see the user decision below). `- \0b: 1`
 differs from libfyaml too, which rejects NUL while the parser loads it.
 
+The same reading makes libfyaml differ on a BOM before the `---` of the next document
+([211] `l-yaml-stream`: a `c-byte-order-mark` and an `l-explicit-document` may follow a
+document without a `...`). The parser ends the open document there: `a`, then a BOM before
+`---`, then `b` is two documents. libfyaml 1.0.0-rc2 takes the BOM and the dashes as text of
+the scalar `a` (one document), and reports an error after a mapping (`a: 1`, then the BOM
+before `---`).
+
 **libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
 "non-printable", "c-printable", "control character", and "printable"): no issue about
 accepting non-printable characters in a plain scalar; the hits cover anchor names and the

@@ -304,7 +304,7 @@ impl<'input> LineBuffer<'input> {
     ///
     /// Walks the lines in input order: the rest of the prepend queue, the
     /// primed `next` line, then `remaining`.
-    fn peek_first_line_after_next_where(
+    pub(crate) fn peek_first_line_after_next_where(
         &self,
         is_wanted: impl Fn(&Line<'input>) -> bool,
     ) -> Option<Line<'input>> {

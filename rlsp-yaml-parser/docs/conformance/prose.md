@@ -29,7 +29,7 @@ handling at document-prefix positions.
 | 1 | BOM at stream start accepted as encoding signal | SC |
 | 2 | Five required encodings supported (UTF-8, UTF-16-LE/BE, UTF-32-LE/BE) | SC |
 | 3 | Encoding is presentation; same content across encodings yields same parse | SC |
-| 4 | BOM accepted at document prefix; rejected mid-document and post-`---` | SC |
+| 4 | BOM accepted at document prefix; rejected mid-document and post-`---`, except the BOM before the `---` of the next document, which ends the open document | SC |
 | 5 | BOM-less encoding detection per §5.2 detection table | Non-conformant (NC1) |
 | 6 | Truncated and invalid byte sequences rejected with typed errors | SC |
 | 7 | BOM allowed inside quoted scalars (JSON compatibility) | SC |
@@ -40,7 +40,7 @@ handling at document-prefix positions.
 ### Implementation sites
 
 - **Encoding detection:** `detect_encoding()` in `src/encoding.rs`
-- **BOM stripping:** `signal_document_boundary()` in `src/lines.rs`, at stream start and at every document prefix; it counts the indent of the line again after the strip
+- **BOM stripping:** `signal_document_boundary()` in `src/lines.rs`, at stream start, at every document prefix, and for the BOM before a `---` that ends an open document (`step_in_document()` in `src/event_iter/step.rs`); it counts the indent of the line again after the strip
 
 ### Fixed finding: L1 — double BOM at stream start
 

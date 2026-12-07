@@ -32,6 +32,14 @@ impl<'input> EventIter<'input> {
             || self.pending_collection_tag.is_some()
     }
 
+    /// True when the open document has something that the next line could
+    /// end: its `---` marker, a node, or the properties of one.  A bare
+    /// document without any of them was opened by the very line the step is
+    /// looking at, so that line cannot end it.
+    pub(crate) const fn open_document_can_end(&self) -> bool {
+        self.document_is_explicit || self.document_has_node || self.has_pending_properties()
+    }
+
     /// Take the properties of the node that is about to be emitted (YAML 1.2.2
     /// §6.9, production [96]).
     ///
@@ -127,6 +135,7 @@ impl<'input> EventIter<'input> {
             directive_scope: DirectiveScope::default(),
             root_node_emitted: false,
             document_has_node: true,
+            document_is_explicit: false,
             property_origin_indent: None,
         }
     }
@@ -501,7 +510,10 @@ impl<'input> EventIter<'input> {
     /// out first.
     fn with_empty_root(&mut self, event: (Event<'input>, Span)) -> (Event<'input>, Span) {
         match event.0 {
-            Event::DocumentStart { .. } => self.document_has_node = false,
+            Event::DocumentStart { explicit, .. } => {
+                self.document_has_node = false;
+                self.document_is_explicit = explicit;
+            }
             Event::Scalar { .. }
             | Event::Alias { .. }
             | Event::SequenceStart { .. }

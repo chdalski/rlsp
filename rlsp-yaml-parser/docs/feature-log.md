@@ -12,6 +12,24 @@ with existing infrastructure.
 
 ---
 
+### A Byte Order Mark Before `---` Ends the Open Document [completed]
+
+**Description:** After a document, a byte order mark, comment lines, and the `---` of the
+next document may follow without a `...` (YAML 1.2.2 [211]).
+- A mark at the start of a line, followed on that line or after blank and comment lines by
+  a `---` marker, ends the open document: `a: 1\n\uFEFF---\nb: 2\n` loads two documents.
+  Before, it was the error "invalid character U+FEFF in document".
+- A mark at the start of any other line of an open document stays that error: before
+  content (`a: 1\n\uFEFFb: 2\n`), before `...`, before the end of the input, and a second
+  mark.
+
+**Complexity:** Low
+**Comment:** libfyaml 1.0.0-rc2 reads the mark as text of a plain scalar and so differs on
+these inputs; the conformance notes record that difference under [1] `c-printable`.
+**Tier:** 3
+
+---
+
 ### A `%YAML` Directive Line May End in White Space [completed]
 
 **Description:** Spaces and tabs between the version of a `%YAML` directive and the line

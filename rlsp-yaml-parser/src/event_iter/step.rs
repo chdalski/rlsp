@@ -79,6 +79,18 @@ impl<'input> EventIter<'input> {
         // This check runs before mapping/sequence/flow detection so that a
         // BOM-prefixed line (e.g. `\u{FEFF}key: val`) is not mistakenly parsed
         // as a valid mapping entry.
+        //
+        // The one BOM that may stand at the start of a line while a document
+        // is open is the one before the `---` of the next document ([211]
+        // `l-yaml-stream`: a `c-byte-order-mark`, comment lines, and an
+        // `l-explicit-document` follow a document without a `...`).  It is
+        // stripped, and the step runs again on the line without it.  A bare
+        // document that this very line opened is no document to end: the BOM
+        // is then a second one in the prefix, which stays an error.
+        if self.open_document_can_end() && self.lexer.bom_line_leads_to_directives_end() {
+            self.lexer.strip_bom_before_directives_end();
+            return StepResult::Continue;
+        }
         if let Some(line) = self.lexer.peek_next_line()
             && line.content.starts_with('\u{FEFF}')
         {

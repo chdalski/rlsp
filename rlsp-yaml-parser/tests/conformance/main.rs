@@ -12,6 +12,7 @@
 //   libfyaml_events — inputs that once lost text, against `fy-tool` 0.9.6
 //   stream_end_position — `StreamEnd` stands after the last byte of the input
 //   yaml_directive — white space at the end of a `%YAML` directive line
+//   bom_before_marker — a BOM before a `---` marker ends the open document
 //   bom_prefix — a BOM before a line leaves the line's indentation, and so the
 //                document, as it is without the BOM
 //   adjacent_value — a value glued to its `:` in a flow collection needs a
@@ -29,6 +30,7 @@
 )]
 
 pub mod adjacent_value;
+pub mod bom_before_marker;
 pub mod bom_prefix;
 pub mod comment_events;
 pub mod comment_storage;

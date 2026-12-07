@@ -433,6 +433,50 @@ impl<'input> Lexer<'input> {
         self.buf.peek_first_content_line_after_next()
     }
 
+    /// True when the next line starts with a BOM that stands before the
+    /// `---` of the next document: on the BOM's line, or after blank and
+    /// comment lines only.
+    ///
+    /// [211] `l-yaml-stream` takes, after a document and without a `...`, a
+    /// `c-byte-order-mark`, `l-comment` lines, and an `l-explicit-document`.
+    /// The lines are judged as the document step judges them once the BOM is
+    /// stripped ([`is_blank_or_comment`], [`is_marker`]), so a `true` here
+    /// means those lines are consumed as blank and comment lines and the
+    /// marker line ends the document.  The rest of a physical line is no line
+    /// start and gives `false`, as does a second BOM, any other content, and
+    /// the end of the input.  Nothing is consumed; the scan stops at the
+    /// first line that is neither blank nor a comment.
+    #[must_use]
+    pub fn bom_line_leads_to_directives_end(&self) -> bool {
+        if self.buf.is_next_synthetic() {
+            return false;
+        }
+        let Some(line) = self.buf.peek_next() else {
+            return false;
+        };
+        let Some(after_bom) = line.content.strip_prefix('\u{FEFF}') else {
+            return false;
+        };
+        let first = Line {
+            content: after_bom,
+            ..line.clone()
+        };
+        let first_node_line = if is_blank_or_comment(&first) {
+            self.buf
+                .peek_first_line_after_next_where(|line| !is_blank_or_comment(line))
+        } else {
+            Some(first)
+        };
+        first_node_line.is_some_and(|line| is_marker(line.content, b'-'))
+    }
+
+    /// Strip the BOM from the start of the next line, which
+    /// [`Self::bom_line_leads_to_directives_end`] found to start the prefix
+    /// of the next document.
+    pub fn strip_bom_before_directives_end(&mut self) {
+        self.buf.signal_document_boundary();
+    }
+
     /// Peek at the first line that is neither blank nor a comment, the next
     /// line included, without consuming anything.
     ///
@@ -787,6 +831,84 @@ mod tests {
         let mut lex = make_lexer("---\nnext");
         lex.consume_marker_line(false);
         assert!(lex.buf.peek_next().is_some_and(|l| l.content == "next"));
+    }
+
+    // [211]: the BOM that may start a line of an open document is the one
+    // before the `---` of the next document, on its line or after blank and
+    // comment lines.
+    #[rstest]
+    #[case::marker_on_the_bom_line("\u{FEFF}---\nb\n", true)]
+    #[case::marker_with_content_on_the_bom_line("\u{FEFF}--- b\n", true)]
+    #[case::blank_line_then_marker("\u{FEFF}\n---\n", true)]
+    #[case::blanks_then_marker("\u{FEFF} \t\n\n---\n", true)]
+    #[case::comment_then_marker("\u{FEFF}# c\n---\n", true)]
+    #[case::comment_lines_then_marker("\u{FEFF}\n# c\n  # d\n\n---\n", true)]
+    #[case::content_on_the_bom_line("\u{FEFF}b\n---\n", false)]
+    #[case::content_before_the_marker("\u{FEFF}\nb\n---\n", false)]
+    #[case::end_of_input("\u{FEFF}", false)]
+    #[case::blank_lines_then_end_of_input("\u{FEFF}\n\n", false)]
+    #[case::comment_then_end_of_input("\u{FEFF}# c\n", false)]
+    #[case::second_bom_on_the_line("\u{FEFF}\u{FEFF}---\n", false)]
+    #[case::second_bom_on_the_marker_line("\u{FEFF}\n\u{FEFF}---\n", false)]
+    #[case::document_end_marker("\u{FEFF}...\n", false)]
+    #[case::indented_marker("\u{FEFF} ---\n", false)]
+    #[case::dashes_that_are_no_marker("\u{FEFF}---x\n", false)]
+    #[case::directive("\u{FEFF}%YAML 1.2\n---\n", false)]
+    #[case::no_bom("---\n", false)]
+    #[case::no_line("", false)]
+    fn bom_line_leads_to_directives_end_judges_the_lines_after_the_bom(
+        #[case] input: &'static str,
+        #[case] expected: bool,
+    ) {
+        let lexer = Lexer::new(input);
+
+        assert_eq!(lexer.bom_line_leads_to_directives_end(), expected);
+    }
+
+    #[test]
+    fn bom_line_leads_to_directives_end_consumes_nothing() {
+        let input = "\u{FEFF}\n# c\n---\nb\n";
+        let mut lexer = Lexer::new(input);
+        let mut untouched = Lexer::new(input);
+
+        assert!(lexer.bom_line_leads_to_directives_end());
+
+        while let Some(expected) = untouched.peek_next_line().cloned() {
+            assert_eq!(lexer.peek_next_line(), Some(&expected));
+            lexer.consume_line();
+            untouched.consume_line();
+        }
+        assert!(lexer.at_eof());
+    }
+
+    // The rest of a physical line is no start of a line, whatever line
+    // follows it.
+    #[test]
+    fn bom_line_leads_to_directives_end_is_false_behind_a_rest_of_line() {
+        let mut lexer = Lexer::new("\u{FEFF}---\n");
+        assert!(lexer.bom_line_leads_to_directives_end());
+
+        lexer.prepend_inline_line(Line::rest_of_line(
+            "\u{FEFF}---",
+            Pos::ORIGIN,
+            0,
+            BreakType::Lf,
+        ));
+
+        assert!(!lexer.bom_line_leads_to_directives_end());
+    }
+
+    #[test]
+    fn strip_bom_before_directives_end_leaves_the_marker_line() {
+        let mut lexer = Lexer::new("\u{FEFF}---\nb\n");
+
+        lexer.strip_bom_before_directives_end();
+
+        assert!(lexer.is_directives_end());
+        assert_eq!(
+            lexer.peek_next_line().map(|line| line.pos.byte_offset),
+            Some(3)
+        );
     }
 
     #[rstest]

@@ -147,6 +147,10 @@ struct EventIter<'input> {
     /// node, and gets the empty node of YAML 1.2.2 [208] and [106] (see
     /// `with_empty_root`).
     document_has_node: bool,
+    /// Whether the open document started with a `---` marker.  A bare document
+    /// exists only through its content ([207] `l-bare-document`), so one
+    /// without a node yet has nothing that a line could end.
+    document_is_explicit: bool,
     /// When a tag or anchor appears inline on a physical line (e.g. `!!str &a key:`),
     /// the key content is prepended as a synthetic line with the key's column as its
     /// indent.  This field records the indent of the ORIGINAL physical line so that

@@ -52,7 +52,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 6: A document without a node yields an empty scalar
 - [x] Task 7: A BOM after a directive is an error
 - [x] Task 23: A `%YAML` directive line may end in white space
-- [ ] Task 8: A BOM before a `---` marker ends the open document
+- [x] Task 8: A BOM before a `---` marker ends the open document
 - [ ] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
 - [ ] Task 10: An escaped line break keeps the empty lines after it
 - [ ] Task 11: A block scalar detects its indentation from its first non-empty line
@@ -546,14 +546,14 @@ before any other content stays the error it is ([27] excludes it from content).
 
 Review path: Security-Hybrid
 
-- [ ] `a: 1\n\uFEFF---\nb: 2\n`, `a\n\uFEFF\n---\nb\n`, and `a: 1\n\uFEFF# c\n---\nb: 2\n` load
+- [x] `a: 1\n\uFEFF---\nb: 2\n`, `a\n\uFEFF\n---\nb\n`, and `a: 1\n\uFEFF# c\n---\nb: 2\n` load
       two documents with the values they hold without the BOM, and the second document's start
       event stands at its `---`
-- [ ] `a: 1\n\uFEFFb: 2\n` and `a: 1\n\uFEFF\nb: 2\n` are the errors they are before the task
-- [ ] `a\n\uFEFF...\n` is the error it is before the task (see Non-Goals)
-- [ ] The test of `tests/encoding.rs` that pins `a\n\uFEFF\n---\nb\n` as an error asserts the two
+- [x] `a: 1\n\uFEFFb: 2\n` and `a: 1\n\uFEFF\nb: 2\n` are the errors they are before the task
+- [x] `a\n\uFEFF...\n` is the error it is before the task (see Non-Goals)
+- [x] The test of `tests/encoding.rs` that pins `a\n\uFEFF\n---\nb\n` as an error asserts the two
       documents and names [211]
-- [ ] `docs/conformance/bnf-§5.md` and row 4 of `docs/conformance/prose.md`, which say a BOM
+- [x] `docs/conformance/bnf-§5.md` and row 4 of `docs/conformance/prose.md`, which say a BOM
       inside a document is rejected, name the BOM before a `---` marker as the exception
 
 ### Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
