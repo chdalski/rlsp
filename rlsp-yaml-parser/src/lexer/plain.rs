@@ -9,8 +9,8 @@ use crate::pos::{Pos, Span};
 
 use super::{Lexer, is_blank_or_comment, is_marker};
 use crate::chars::{
-    find_non_c_printable, is_c_flow_indicator, is_c_indicator, is_ns_char,
-    non_printable_error_message,
+    find_non_c_printable, find_non_nb_char, is_c_flow_indicator, is_c_indicator, is_ns_char,
+    non_nb_char_error_message, non_printable_error_message,
 };
 use crate::lines::pos_after_line;
 
@@ -220,11 +220,12 @@ impl<'input> Lexer<'input> {
                 self.plain_scalar_suffix_error = Some(comment_error);
                 return result.zip(last_content).map(content_end);
             }
-            // Check for non-c-printable bytes in the suffix that stopped the scan.
+            // A character that is no `nb-char` ([27]) in the suffix that stopped
+            // the scan is an error: a plain scalar holds `ns-char` ([34]) only.
             // `after_cont` is a suffix of `trimmed`; compute its byte offset within
             // `next.content` by counting bytes from the end of `trimmed`.
-            if !self.input_all_printable
-                && let Some((bad_byte_i, bad_ch)) = find_non_c_printable(after_cont.as_bytes())
+            if !self.input_all_nb_char
+                && let Some((bad_byte_i, bad_ch)) = find_non_nb_char(after_cont.as_bytes())
             {
                 // Byte offset of `after_cont[0]` within `next.content`:
                 //   leading_ws = next.content.len() - trimmed.len()
@@ -245,7 +246,7 @@ impl<'input> Lexer<'input> {
                 self.current_pos = pos_after_line(&consumed);
                 self.plain_scalar_suffix_error = Some(Error::invalid_character(
                     bad_pos,
-                    non_printable_error_message(bad_ch, "plain scalar"),
+                    non_nb_char_error_message(bad_ch, "plain scalar"),
                 ));
                 return result.zip(last_content).map(content_end);
             }

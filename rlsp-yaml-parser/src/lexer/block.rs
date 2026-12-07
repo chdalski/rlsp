@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::chars::{find_non_c_printable, non_printable_error_message};
+use crate::chars::{find_non_nb_char, non_nb_char_error_message};
 use crate::error::Error;
 use crate::event::Chomp;
 use crate::lines::BreakType;
@@ -222,11 +222,11 @@ impl<'input> Lexer<'input> {
                 out.extend(std::iter::repeat_n('\n', trailing_newlines));
                 trailing_newlines = 0;
 
-                // Validate c-printable before consuming the line so we can report
-                // the correct position.  LF/CR are already stripped by the line
-                // splitter; BOM at the content start is checked elsewhere.
-                if !self.input_all_printable
-                    && let Some((bad_i, bad_ch)) = find_non_c_printable(after_indent.as_bytes())
+                // The line's text is `nb-char*` ([171]).  It is checked before
+                // the line is consumed so that the position is the character's.
+                // LF/CR are already stripped by the line splitter.
+                if !self.input_all_nb_char
+                    && let Some((bad_i, bad_ch)) = find_non_nb_char(after_indent.as_bytes())
                 {
                     let after_indent_offset = next.content.len() - after_indent.len();
                     let bad_col = crate::pos::column_at(next.content, after_indent_offset + bad_i);
@@ -241,7 +241,7 @@ impl<'input> Lexer<'input> {
                     self.current_pos = pos_after_line(&consumed);
                     return Some(Err(Error::invalid_character(
                         bad_pos,
-                        non_printable_error_message(bad_ch, "block scalar"),
+                        non_nb_char_error_message(bad_ch, "block scalar"),
                     )));
                 }
 
@@ -448,9 +448,9 @@ impl<'input> Lexer<'input> {
                 }
                 trailing_newlines = 0;
 
-                // Validate c-printable before consuming.
-                if !self.input_all_printable
-                    && let Some((bad_i, bad_ch)) = find_non_c_printable(after_indent.as_bytes())
+                // The line's text is `nb-char*` ([175]); checked before consuming.
+                if !self.input_all_nb_char
+                    && let Some((bad_i, bad_ch)) = find_non_nb_char(after_indent.as_bytes())
                 {
                     let after_indent_offset = next.content.len() - after_indent.len();
                     let bad_col = crate::pos::column_at(next.content, after_indent_offset + bad_i);
@@ -466,7 +466,7 @@ impl<'input> Lexer<'input> {
                     return (
                         Err(Error::invalid_character(
                             bad_pos,
-                            non_printable_error_message(bad_ch, "block scalar"),
+                            non_nb_char_error_message(bad_ch, "block scalar"),
                         )),
                         0,
                     );

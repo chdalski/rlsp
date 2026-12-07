@@ -96,7 +96,7 @@ BNF: `l-nb-literal-text(n) ::= l-empty(n,BLOCK-IN)* s-indent(n) nb-char+`
 
 - **Verdict:** Strict-conformant
 - **Spec (§8.1.2):** "Inside literal scalars, all (indented) characters are considered to be content, including white space characters. Note that all line break characters are normalized."
-- **Implementation:** Content line detection in `lexer/block.rs` — `indent >= content_indent` and non-empty after stripping indent prefix; leading blank lines (`l-empty`) accumulated before first real content
+- **Implementation:** Content line detection in `lexer/block.rs` — `indent >= content_indent` and non-empty after stripping indent prefix; leading blank lines (`l-empty`) accumulated before first real content; the text of a line is `nb-char*`, so a character outside c-printable or a byte order mark in it is an `InvalidCharacter` error at the character (`find_non_nb_char()` in `chars.rs`; libfyaml loads the mark, see "[1] c-printable" in `design-decisions.md`)
 - **Tests:** `tests/yaml-test-suite/src/DWX9.yaml`; `block.rs` unit tests H-C (clip content collection)
 
 ### [172] b-nb-literal-next(n)
@@ -132,7 +132,7 @@ BNF: `s-nb-folded-text(n) ::= s-indent(n) ns-char nb-char*`
 
 - **Verdict:** Strict-conformant
 - **Spec (§8.1.3):** "Folding allows long lines to be broken anywhere a single space character separates two non-space characters."
-- **Implementation:** `is_content_line()` in `lexer/block.rs` — content line requires `indent >= content_indent` and non-whitespace content
+- **Implementation:** `is_content_line()` in `lexer/block.rs` — content line requires `indent >= content_indent` and non-whitespace content; the text of a line is `nb-char*`, checked as for [171]
 - **Tests:** `tests/yaml-test-suite/src/7T8X.yaml` (Spec Example 8.10. Folded Lines)
 
 ### [176] l-nb-folded-lines(n)

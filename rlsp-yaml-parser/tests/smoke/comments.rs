@@ -1254,7 +1254,6 @@ fn comment_text_is_the_rest_of_the_line(#[case] input: &str, #[case] expected: &
 #[case::line_separator("\u{2028}")]
 #[case::accented("é")]
 #[case::emoji("😀")]
-#[case::bom("\u{FEFF}")]
 fn printable_characters_are_accepted_in_a_comment_after_a_node(
     #[case] ch: &str,
     #[values(

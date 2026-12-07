@@ -272,9 +272,8 @@ BNF: `nb-char ::= c-printable - b-char - c-byte-order-mark`
 
 - **Verdict:** Lenient for implicit keys; see "[1] c-printable" in `design-decisions.md`
 - **Spec (§5.4):** "All other characters, including the form feed (x0C), are considered to be non-break characters."
-- **Implementation:** The line splitter in `lines.rs` treats only `['\n', '\r']` as break characters; `find_non_c_printable()` in `chars.rs` enforces c-printable where [1] does (see its entry), which transitively enforces nb-char on non-break positions
-- **Tests:** No direct test; transitively covered by all indentation-sensitive yaml-test-suite cases
-- **Note:** Previously Lenient — same root cause as [1] c-printable. Fixed together with [1] in commit `666e2f2`.
+- **Implementation:** The line splitter in `lines.rs` treats only `['\n', '\r']` as break characters; `find_non_nb_char()` in `chars.rs` finds the first character of a line's text that is outside c-printable or is the byte order mark; comment text (`lexer/comment.rs`, [75]), block scalar lines (`lexer/block.rs`, [171], [175]), and the continuation lines of a plain scalar (`lexer/plain.rs`, [34]) reject it with `InvalidCharacter`. The first line of a plain scalar and a line start reject the byte order mark on their own paths. A quoted scalar takes `nb-json` ([2]) and keeps the mark
+- **Tests:** `chars.rs` unit test `find_non_nb_char_finds_the_first_character_that_is_no_nb_char`; `tests/conformance/bom_in_text.rs`
 
 ### [28] b-break
 

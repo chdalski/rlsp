@@ -160,6 +160,44 @@ pub fn find_non_nb_json(bytes: &[u8]) -> Option<(usize, char)> {
     None
 }
 
+/// Find the first character of `bytes` that is no `nb-char` ([27]): one
+/// outside `c-printable` ([1]), or the byte order mark U+FEFF ([3]).
+///
+/// Comment text ([75]), block scalar text ([171], [175]), and plain scalar
+/// text ([34] `ns-char`) take `nb-char`; a quoted scalar takes `nb-json` and
+/// so keeps the mark.  `bytes` is the content of one line, so the line breaks
+/// that `nb-char` also excludes do not occur.  Returns `(byte_offset, char)`;
+/// the offset is on a character boundary.
+#[must_use]
+pub fn find_non_nb_char(bytes: &[u8]) -> Option<(usize, char)> {
+    // The mark's three bytes start with a UTF-8 lead byte, so a match is a
+    // whole character.
+    let bom = memchr::memmem::find(bytes, "\u{FEFF}".as_bytes()).map(|at| (at, '\u{FEFF}'));
+    match (find_non_c_printable(bytes), bom) {
+        (Some(non_printable), Some(bom)) => Some(if bom.0 < non_printable.0 {
+            bom
+        } else {
+            non_printable
+        }),
+        (non_printable, bom) => non_printable.or(bom),
+    }
+}
+
+/// Build the error message for a character that is no `nb-char`, as
+/// [`find_non_nb_char`] finds it, in the given `context`.
+///
+/// The byte order mark is printable, so it gets the wording the parser uses
+/// for it everywhere else; every other character gets
+/// [`non_printable_error_message`].
+#[must_use]
+pub fn non_nb_char_error_message(ch: char, context: &str) -> String {
+    if ch == '\u{FEFF}' {
+        format!("invalid character U+FEFF in {context}")
+    } else {
+        non_printable_error_message(ch, context)
+    }
+}
+
 /// Build the standard error message for a non-printable character found in the
 /// given `context`.
 ///
@@ -717,6 +755,44 @@ mod tests {
         let input = "foo\u{86}bar";
         let result = find_non_c_printable(input.as_bytes());
         assert_eq!(result, Some((3, '\u{86}')));
+    }
+
+    // -----------------------------------------------------------------------
+    // find_non_nb_char
+    // -----------------------------------------------------------------------
+
+    #[rstest]
+    #[case::bom_at_the_start("\u{FEFF}ab", Some((0, '\u{FEFF}')))]
+    #[case::bom_in_the_middle("a\u{FEFF}b", Some((1, '\u{FEFF}')))]
+    #[case::bom_at_the_end("ab\u{FEFF}", Some((2, '\u{FEFF}')))]
+    #[case::bom_after_a_multibyte_character("日\u{FEFF}", Some((3, '\u{FEFF}')))]
+    #[case::non_printable_before_a_bom("a\x01\u{FEFF}", Some((1, '\x01')))]
+    #[case::bom_before_a_non_printable("a\u{FEFF}\x01", Some((1, '\u{FEFF}')))]
+    #[case::fffe("a\u{FFFE}", Some((1, '\u{FFFE}')))]
+    #[case::ffff("a\u{FFFF}", Some((1, '\u{FFFF}')))]
+    #[case::del("a\x7f", Some((1, '\x7f')))]
+    #[case::neighbour_fefe_is_no_bom("a\u{FEFE}b", None)]
+    #[case::neighbour_febf_is_no_bom("a\u{FEBF}b", None)]
+    #[case::nel_line_separator_and_tab("a\u{85}\u{2028}\tb", None)]
+    #[case::plain_text("hello 日本 😀", None)]
+    #[case::empty("", None)]
+    fn find_non_nb_char_finds_the_first_character_that_is_no_nb_char(
+        #[case] text: &str,
+        #[case] expected: Option<(usize, char)>,
+    ) {
+        assert_eq!(find_non_nb_char(text.as_bytes()), expected);
+    }
+
+    #[test]
+    fn non_nb_char_error_message_names_the_bom_as_an_invalid_character() {
+        assert_eq!(
+            non_nb_char_error_message('\u{FEFF}', "comment"),
+            "invalid character U+FEFF in comment"
+        );
+        assert_eq!(
+            non_nb_char_error_message('\x01', "comment"),
+            non_printable_error_message('\x01', "comment")
+        );
     }
 
     #[test]

@@ -75,6 +75,15 @@ pub struct Lexer<'input> {
     /// skipped — valid YAML never contains non-printable bytes, so the
     /// common case pays no per-scalar validation overhead.
     pub(super) input_all_printable: bool,
+    /// `true` when every character of the input is an `nb-char` or a line
+    /// break: [`Self::input_all_printable`] holds, and no byte order mark
+    /// stands after the start of the input.
+    ///
+    /// When `true`, the `find_non_nb_char` checks of comment text, block scalar
+    /// lines, and plain scalar continuation lines are skipped.  A mark at the
+    /// very start of the input does not clear the flag: it is the stream's
+    /// prefix, and none of those texts can start there.
+    pub(super) input_all_nb_char: bool,
     /// The last line content whose characters [`Self::set_current_pos_after`]
     /// counted, with their number.  The flow reader gives the lexer the rest of
     /// its line again after every quoted scalar; each rest is a suffix of the one
@@ -87,6 +96,7 @@ impl<'input> Lexer<'input> {
     /// Create a new `Lexer` over the given input.
     #[must_use]
     pub fn new(input: &'input str) -> Self {
+        let input_all_printable = find_non_c_printable(input.as_bytes()).is_none();
         Self {
             buf: LineBuffer::new(input),
             current_pos: Pos::ORIGIN,
@@ -94,7 +104,12 @@ impl<'input> Lexer<'input> {
             pending_multiline_tail: None,
             plain_scalar_suffix_error: None,
             marker_inline_error: None,
-            input_all_printable: find_non_c_printable(input.as_bytes()).is_none(),
+            input_all_printable,
+            input_all_nb_char: input_all_printable
+                && !input
+                    .strip_prefix('\u{FEFF}')
+                    .unwrap_or(input)
+                    .contains('\u{FEFF}'),
             counted_content: None,
         }
     }
@@ -831,6 +846,25 @@ mod tests {
         let mut lex = make_lexer("---\nnext");
         lex.consume_marker_line(false);
         assert!(lex.buf.peek_next().is_some_and(|l| l.content == "next"));
+    }
+
+    // A BOM at the very start is the stream's prefix and reaches no text
+    // check; any later one, and any non-printable character, clears the flag.
+    #[rstest]
+    #[case::plain_text("a: b", true)]
+    #[case::bom_at_the_start_only("\u{FEFF}a: b", true)]
+    #[case::bom_alone("\u{FEFF}", true)]
+    #[case::empty("", true)]
+    #[case::bom_after_the_first_character("a\u{FEFF}: b", false)]
+    #[case::second_bom_after_the_first("\u{FEFF}\u{FEFF}a", false)]
+    #[case::bom_at_the_end("\u{FEFF}a\u{FEFF}", false)]
+    #[case::non_printable("a\x01", false)]
+    #[case::non_printable_after_a_start_bom("\u{FEFF}a\x01", false)]
+    fn input_all_nb_char_holds_without_a_bom_after_the_start(
+        #[case] input: &'static str,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(Lexer::new(input).input_all_nb_char, expected);
     }
 
     // [211]: the BOM that may start a line of an open document is the one

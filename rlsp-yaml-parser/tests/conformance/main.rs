@@ -13,6 +13,7 @@
 //   stream_end_position — `StreamEnd` stands after the last byte of the input
 //   yaml_directive — white space at the end of a `%YAML` directive line
 //   bom_before_marker — a BOM before a `---` marker ends the open document
+//   bom_in_text — a BOM is no content of a comment, a block scalar, or a plain scalar
 //   bom_prefix — a BOM before a line leaves the line's indentation, and so the
 //                document, as it is without the BOM
 //   adjacent_value — a value glued to its `:` in a flow collection needs a
@@ -31,6 +32,7 @@
 
 pub mod adjacent_value;
 pub mod bom_before_marker;
+pub mod bom_in_text;
 pub mod bom_prefix;
 pub mod comment_events;
 pub mod comment_storage;

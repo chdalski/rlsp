@@ -148,8 +148,11 @@ and U+FFFE in a comment body at every position (`# \x01`, `a: v # \x01`, `a: "q"
 `k: # \x01`, `- # \x01`, `a: | # \x01`, `--- # \x01`, `... # \x01`, `%YAML 1.2 # \x01`,
 `[a, # \x01`), and accepts a comment of any length (5000 bytes). It rejects NUL, at the
 stream level, before it reaches the scanner.
+libfyaml 1.0.0-rc2 also accepts a byte order mark in a comment body (`# c\uFEFFd`,
+`k: v # c\uFEFFd`).
 
-**Parser behavior:** rejects every character outside `c-printable` in a comment body at
+**Parser behavior:** rejects every character outside `c-printable`, and the byte order
+mark U+FEFF ([27] `nb-char` excludes it), in a comment body at
 every position that reads a comment, NUL included (`InvalidCharacter`), and rejects a
 comment body longer than `MAX_COMMENT_LEN` bytes (a syntax error at the `#`) at every
 position. The spec allows only `nb-char` in a comment, and `nb-char` is `c-printable`
@@ -345,6 +348,14 @@ An implicit key (`\x07b: 2`, `a:` then `  \x07b: 2`, `- \0b: 1`) still takes the
 into the key without an error, as before; its text is kept, so nothing is lost, but it is
 not yet checked against [1]. That gap is open (see the user decision below). `- \0b: 1`
 differs from libfyaml too, which rejects NUL while the parser loads it.
+
+The byte order mark is an error in every text that takes `nb-char` ([27]) or `ns-char`
+([34]): in a plain scalar on its first line and on a continuation line
+(`a: b`, then `  c\uFEFFd`), in a line of a literal or folded block scalar ([171]
+`l-nb-literal-text`, [175] `s-nb-folded-text`: `k: |`, then `  a\uFEFFb`), and in a comment
+([75], see its entry). libfyaml 1.0.0-rc2 loads all of them with the mark in the value, or
+in the comment it drops. A quoted scalar takes `nb-json` ([2]) and keeps the mark in both
+parsers.
 
 The same reading makes libfyaml differ on a BOM before the `---` of the next document
 ([211] `l-yaml-stream`: a `c-byte-order-mark` and an `l-explicit-document` may follow a

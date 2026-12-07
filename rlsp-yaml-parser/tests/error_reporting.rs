@@ -3159,7 +3159,7 @@ fn stray_token_error_points_at_its_first_byte(
 #[case::document_end_marker("... # {}\n")]
 fn invalid_character_in_trailing_comment_is_one_error_at_its_position(
     #[case] template: &str,
-    #[values('\0', '\x01', '\x07', '\x7f', '\u{80}', '\u{FFFE}')] bad: char,
+    #[values('\0', '\x01', '\x07', '\x7f', '\u{80}', '\u{FFFE}', '\u{FEFF}')] bad: char,
 ) {
     let input = template.replace("{}", &bad.to_string());
     let items: Vec<_> = parse_events(&input).collect();
@@ -3178,8 +3178,8 @@ fn invalid_character_in_trailing_comment_is_one_error_at_its_position(
         (err.pos.line, err.pos.column, err.pos.byte_offset),
         (1, input[..byte_offset].chars().count(), byte_offset)
     );
-    let expected_message = if bad == '\0' {
-        "invalid character U+0000 in comment".to_owned()
+    let expected_message = if matches!(bad, '\0' | '\u{FEFF}') {
+        format!("invalid character U+{:04X} in comment", u32::from(bad))
     } else {
         format!(
             "non-printable character U+{:04X} is not allowed in comment",
@@ -3258,8 +3258,9 @@ fn hash_without_preceding_space_stays_in_the_scalar(#[case] input: &str, #[case]
 // directive and in a flow collection
 // ---------------------------------------------------------------------------
 
-// A comment holding a character outside c-printable is one error at that
-// character's position, and no Comment event carries the character.
+// A comment holding a character that is no nb-char ([75], [27]: outside
+// c-printable, or the byte order mark) is one error at that character's
+// position, and no Comment event carries the character.
 #[rstest]
 #[case::double_quoted_value("a: \"q\" # {}\n")]
 #[case::single_quoted_value("a: 'q' # {}\n")]
@@ -3298,7 +3299,7 @@ fn hash_without_preceding_space_stays_in_the_scalar(#[case] input: &str, #[case]
 #[case::multibyte_before("日本: \"é\" # {}\n")]
 fn invalid_character_in_a_comment_is_one_error_at_its_position(
     #[case] template: &str,
-    #[values('\0', '\x01', '\x07', '\x7f', '\u{80}', '\u{FFFE}')] bad: char,
+    #[values('\0', '\x01', '\x07', '\x7f', '\u{80}', '\u{FFFE}', '\u{FEFF}')] bad: char,
 ) {
     let input = template.replace("{}", &bad.to_string());
     let items: Vec<_> = parse_events(&input).collect();

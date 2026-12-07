@@ -53,7 +53,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 7: A BOM after a directive is an error
 - [x] Task 23: A `%YAML` directive line may end in white space
 - [x] Task 8: A BOM before a `---` marker ends the open document
-- [ ] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
+- [x] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
 - [ ] Task 10: An escaped line break keeps the empty lines after it
 - [ ] Task 11: A block scalar detects its indentation from its first non-empty line
 - [ ] Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
@@ -568,17 +568,17 @@ The checks of comment text, block scalar lines, and the continuation lines of a 
 
 Review path: Security-Hybrid
 
-- [ ] `# c\uFEFFd\nk: v\n`, `k: v # c\uFEFFd\n`, `k: |\n  a\uFEFFb\n`, `k: >\n  a\uFEFFb\n`, and
+- [x] `# c\uFEFFd\nk: v\n`, `k: v # c\uFEFFd\n`, `k: |\n  a\uFEFFb\n`, `k: >\n  a\uFEFFb\n`, and
       `a: b\n  c\uFEFFd\n` are errors of the kind `InvalidCharacter` at the BOM
-- [ ] `k: "a\uFEFFb"\n` and `k: 'a\uFEFFb'\n` load the value with the BOM, as before the task
+- [x] `k: "a\uFEFFb"\n` and `k: 'a\uFEFFb'\n` load the value with the BOM, as before the task
       (YAML 1.2.2 §5.2 allows a BOM inside quoted scalars), and `a: x\uFEFFy\n` stays the error
       it is
-- [ ] Every other character that these checks accept or reject before the task gets the same
+- [x] Every other character that these checks accept or reject before the task gets the same
       verdict after it, shown by the existing character tables of `tests/smoke/char_validation.rs`
       and `tests/smoke/comments.rs` passing with only their BOM cases changed
-- [ ] The entry for [75] in `docs/conformance/bnf-§6.md` says what the check enforces and holds
+- [x] The entry for [75] in `docs/conformance/bnf-§6.md` says what the check enforces and holds
       no claim that an earlier commit fixed it
-- [ ] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` says, in its entries
+- [x] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` says, in its entries
       for [75] and [1], that a BOM in a comment, in a block scalar line, and in a plain
       continuation line is an error here and loads in libfyaml 1.0.0-rc2, with the productions
       [27], [34], [75], [171], and [175]

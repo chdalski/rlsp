@@ -12,6 +12,26 @@ with existing infrastructure.
 
 ---
 
+### A Byte Order Mark Is No Text of a Comment, Block Scalar, or Plain Scalar [completed]
+
+**Description:** A byte order mark (U+FEFF) is no `nb-char` (YAML 1.2.2 [27]), so comment
+text ([75]), block scalar lines ([171], [175]), and plain scalars ([34]) cannot hold it.
+- A mark in a comment (`# c\uFEFFd`, also after a value, a marker, or a directive), in a
+  line of a literal or folded block scalar (`k: |\n  a\uFEFFb\n`), and in a continuation
+  line of a plain scalar (`a: b\n  c\uFEFFd\n`) is the error "invalid character U+FEFF in
+  comment / block scalar / plain scalar" at the mark.
+- Before, the comment and the block scalar loaded with the mark, and the plain scalar
+  loaded as `b c` and lost the text after the mark.
+- A quoted scalar keeps a mark (`"a\uFEFFb"`), and a mark at the start of a document
+  prefix is still accepted.
+
+**Complexity:** Low
+**Comment:** libfyaml 1.0.0-rc2 loads all three forms; the conformance notes record the
+difference under [75] and [1].
+**Tier:** 3
+
+---
+
 ### A Byte Order Mark Before `---` Ends the Open Document [completed]
 
 **Description:** After a document, a byte order mark, comment lines, and the `---` of the

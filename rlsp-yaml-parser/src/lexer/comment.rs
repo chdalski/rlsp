@@ -2,7 +2,7 @@
 
 use memchr::memchr;
 
-use crate::chars::{find_non_c_printable, non_printable_error_message};
+use crate::chars::{find_non_nb_char, non_nb_char_error_message};
 use crate::error::Error;
 use crate::limits::MAX_COMMENT_LEN;
 use crate::pos::{Pos, Span, advance_within_line};
@@ -59,9 +59,9 @@ impl<'input> Lexer<'input> {
             ));
         }
 
-        // Validate c-printable on the comment body.
-        if !self.input_all_printable
-            && let Some((bad_i, bad_ch)) = find_non_c_printable(text.as_bytes())
+        // The comment body is `nb-char*` ([75]).
+        if !self.input_all_nb_char
+            && let Some((bad_i, bad_ch)) = find_non_nb_char(text.as_bytes())
         {
             let bad_char_count = text[..bad_i].chars().count();
             let bad_pos = Pos {
@@ -71,7 +71,7 @@ impl<'input> Lexer<'input> {
             };
             return Err(Error::invalid_character(
                 bad_pos,
-                non_printable_error_message(bad_ch, "comment"),
+                non_nb_char_error_message(bad_ch, "comment"),
             ));
         }
 
@@ -127,15 +127,15 @@ impl<'input> Lexer<'input> {
             ));
         }
 
-        // NUL keeps its specific message; the general c-printable check is
-        // skipped when the whole input is known to be printable.
+        // NUL keeps its specific message; the general `nb-char` check ([75])
+        // is skipped when the whole input is known to hold nothing else.
         let bad = memchr(b'\0', text.as_bytes())
             .map(|i| (i, '\0'))
             .or_else(|| {
-                if self.input_all_printable {
+                if self.input_all_nb_char {
                     None
                 } else {
-                    find_non_c_printable(text.as_bytes())
+                    find_non_nb_char(text.as_bytes())
                 }
             });
         if let Some((bad_i, bad_ch)) = bad {
@@ -148,7 +148,7 @@ impl<'input> Lexer<'input> {
             let message = if bad_ch == '\0' {
                 "invalid character U+0000 in comment".to_owned()
             } else {
-                non_printable_error_message(bad_ch, "comment")
+                non_nb_char_error_message(bad_ch, "comment")
             };
             return Err(Error::invalid_character(bad_pos, message));
         }
@@ -566,7 +566,6 @@ mod tests {
     #[case::multibyte_after_hash_counts_chars("# 日本語", " 日本語", 10, 7, 21, 12)]
     #[case::multibyte_before_hash_without_space_is_skipped("é#x #y", "y", 15, 11, 17, 13)]
     #[case::tab_and_nel_are_printable("# a\tb\u{85}c", " a\tb\u{85}c", 10, 7, 18, 14)]
-    #[case::bom_in_body_is_printable("# a\u{FEFF}b", " a\u{FEFF}b", 10, 7, 17, 13)]
     fn suffix_with_comment_returns_body_and_span(
         #[case] suffix: &str,
         #[case] text: &str,
@@ -634,6 +633,14 @@ mod tests {
         13,
         10
     )]
+    #[case::bom("# a\u{FEFF}b", "invalid character U+FEFF in comment", 13, 10)]
+    #[case::bom_before_a_control("# \u{FEFF}\x01", "invalid character U+FEFF in comment", 12, 9)]
+    #[case::control_before_a_bom(
+        "# \x01\u{FEFF}",
+        "non-printable character U+0001 is not allowed in comment",
+        12,
+        9
+    )]
     #[case::control_after_multibyte(
         "  # 日本\x01",
         "non-printable character U+0001 is not allowed in comment",
@@ -655,15 +662,16 @@ mod tests {
         assert_eq!(err.pos, pos(byte_offset, column));
     }
 
-    // `input_all_printable` is the lexer's fast-path proof that no character
-    // needs checking; it skips the c-printable scan but never the NUL check.
+    // `input_all_nb_char` is the lexer's fast-path proof that no character
+    // needs checking; it skips the `nb-char` scan but never the NUL check.
     #[rstest]
     #[case::c0_control("# a\x01")]
     #[case::del("# a\x7f")]
     #[case::fffe("# a\u{FFFE}")]
-    fn suffix_comment_skips_c_printable_scan_when_input_is_all_printable(#[case] suffix: &str) {
+    #[case::bom("# a\u{FEFF}")]
+    fn suffix_comment_skips_the_nb_char_scan_when_input_is_all_nb_char(#[case] suffix: &str) {
         let mut lex = make_lexer(suffix);
-        lex.input_all_printable = true;
+        lex.input_all_nb_char = true;
         assert!(matches!(
             lex.comment_in_suffix(suffix, SUFFIX_START),
             Ok(Some(_))
@@ -671,9 +679,9 @@ mod tests {
     }
 
     #[test]
-    fn suffix_comment_rejects_nul_even_when_input_is_all_printable() {
+    fn suffix_comment_rejects_nul_even_when_input_is_all_nb_char() {
         let mut lex = make_lexer("# a\0");
-        lex.input_all_printable = true;
+        lex.input_all_nb_char = true;
         assert!(lex.comment_in_suffix("# a\0", SUFFIX_START).is_err());
     }
 
