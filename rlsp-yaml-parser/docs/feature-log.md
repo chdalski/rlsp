@@ -12,6 +12,27 @@ with existing infrastructure.
 
 ---
 
+### An Anchored Flow Collection or Quoted Scalar Loads on the `---` Line [completed]
+
+**Description:** After an anchor on the `---` line, only a line that is a mapping key is
+rejected (YAML 1.2.2 [208], [197], [161]). Before, any `:` followed by a space on the line was
+taken for a key, also inside a flow collection, a quoted scalar or a comment.
+- `--- &a {a: 1}`, `--- &a [a: 1]`, `--- &a "x: y"` and `--- &a x # c: d` load a root node
+  with the anchor `a`. Before, they were the error "invalid content after document-start
+  marker '---'".
+- `--- &a key: value` and `--- &a {a: 1}: v` stay that error: a block mapping cannot start on
+  the `---` line.
+- After an anchor on the `---` line, a property glued to what follows it (`--- &a[x]`,
+  `--- &a !t"x"`) is now that error too: a node's content is separated from its properties.
+  Before, such a line loaded when it held no `:` followed by a space.
+
+**Complexity:** Low
+**Comment:** libfyaml 1.0.0-rc2 loads the first group and rejects the second; it also loads
+`--- &a[x]`.
+**Tier:** 3
+
+---
+
 ### A Block Scalar Takes Its Indentation From Its First Non-Empty Line [completed]
 
 **Description:** Without an indentation indicator, the content indentation of a literal

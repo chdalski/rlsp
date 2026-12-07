@@ -6,9 +6,9 @@
 //! The lexer is lazy — it never buffers the whole input.  It advances through
 //! the [`LineBuffer`] one line at a time, driven by the state machine.
 
-use crate::chars::{find_non_c_printable, is_ns_anchor_char};
+use crate::chars::find_non_c_printable;
 use crate::error::Error;
-use crate::event_iter::line_mapping::is_implicit_key_line;
+use crate::event_iter::line_mapping::{is_implicit_key_line, property_glued_to_content};
 use crate::lines::{BreakType, Line, LineBuffer, pos_after_line};
 use crate::pos::{Pos, Span};
 
@@ -333,10 +333,13 @@ impl<'input> Lexer<'input> {
     /// - `-`, `?` or `:` followed by a space, a tab or the end of the line
     ///   (`--- - a`, `--- ?`): the indicator of a block collection, which
     ///   cannot start on the marker line ([126] `ns-plain-first`);
-    /// - a plain scalar, flow collection or alias followed by more content that
-    ///   makes the line an implicit mapping key (`--- x: 1`, `--- [x]: v`,
-    ///   `--- *a b`): a block mapping cannot start on the marker line and a
-    ///   document holds one node.
+    /// - a plain scalar, flow collection or alias, also after an anchor, followed
+    ///   by more content that makes the line an implicit mapping key
+    ///   (`--- x: 1`, `--- [x]: v`, `--- *a b`, `--- &a x: 1`): a block mapping
+    ///   cannot start on the marker line and a document holds one node;
+    /// - after an anchor, a property glued to what follows it (`--- &a[x]`,
+    ///   `--- &a !t"x"`): a node's content is separated from its properties
+    ///   ([161]).
     ///
     /// Errors are stored in [`Self::marker_inline_error`]; the content of an
     /// invalid block-scalar header, an anchor before a block mapping entry and
@@ -357,8 +360,9 @@ impl<'input> Lexer<'input> {
             }
             valid
         } else if first_byte == Some(b'&') {
-            // Anchor — reject if a block mapping entry follows (CXX2).
-            let valid = !anchor_followed_by_block_mapping(inline);
+            // Anchor — reject if the line is an implicit key (CXX2): a block
+            // mapping cannot start on the marker line.
+            let valid = !property_glued_to_content(inline) && !is_implicit_key_line(inline);
             if !valid {
                 self.marker_inline_error = Some(Error::syntax(
                     inline_start,
@@ -587,38 +591,6 @@ impl<'input> Lexer<'input> {
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
-
-/// Returns `true` when `inline` starts with `&<anchor-name>` followed (after
-/// optional spaces/tabs) by non-comment content that contains a block mapping
-/// value indicator (`: `, `:\t`, or trailing `:`).
-///
-/// Used by [`Lexer::consume_marker_line`] to reject `--- &anchor key: val`
-/// (block mapping entries cannot appear inline on the document-start line).
-fn anchor_followed_by_block_mapping(inline: &str) -> bool {
-    let after_amp = &inline[1..]; // caller ensures inline starts with '&'
-    let name_end = after_amp
-        .char_indices()
-        .take_while(|&(_, ch)| is_ns_anchor_char(ch))
-        .last()
-        .map_or(0, |(i, ch)| i + ch.len_utf8());
-    let after_name = after_amp[name_end..].trim_start_matches([' ', '\t']);
-    !after_name.is_empty()
-        && !after_name.starts_with('#')
-        && contains_block_mapping_indicator(after_name)
-}
-
-fn contains_block_mapping_indicator(content: &str) -> bool {
-    let bytes = content.as_bytes();
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == b':' {
-            let next = bytes.get(i + 1).copied();
-            if matches!(next, None | Some(b' ' | b'\t' | b'\n' | b'\r')) {
-                return true;
-            }
-        }
-    }
-    false
-}
 
 /// True when `line` is blank (empty or whitespace-only) but NOT a comment.
 ///

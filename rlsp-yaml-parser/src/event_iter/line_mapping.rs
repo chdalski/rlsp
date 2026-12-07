@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MIT
 
+use crate::chars::is_ns_anchor_char;
+use crate::pos::Pos;
+
+use super::properties::scan_tag;
+
 /// True when `trimmed` (content after stripping leading spaces) represents
 /// an implicit mapping key: it contains `: `, `:\t`, or ends with `:`.
 pub(in crate::event_iter) fn is_implicit_mapping_line(trimmed: &str) -> bool {
@@ -91,6 +96,51 @@ pub(in crate::event_iter) fn skip_properties(inline: &str) -> &str {
         rest = rest[token_end..].trim_start_matches([' ', '\t']);
     }
     rest
+}
+
+/// True when one of the properties that start `inline` is followed by a
+/// character other than a space or a tab (`&a[x]`, `&a !t"x"`).
+///
+/// A node needs white space between its properties and its content (YAML
+/// 1.2.2 [161]).  The anchor and tag scanners end a property at the first
+/// character that cannot be part of it, while [`skip_properties`] ends it at
+/// white space only: it takes `&a[x]:` for one property, so that
+/// [`is_implicit_key_line`] misses the key in `&a[x]: v`.  A caller that must
+/// not miss a key rejects a line this function reports.
+///
+/// A property the scanners reject (an anchor without a name, an invalid tag)
+/// is not reported: the scanner gives its own error.
+pub fn property_glued_to_content(inline: &str) -> bool {
+    let mut rest = inline;
+    loop {
+        let token_len = if let Some(after_amp) = rest.strip_prefix('&') {
+            let name_len: usize = after_amp
+                .chars()
+                .take_while(|&ch| is_ns_anchor_char(ch))
+                .map(char::len_utf8)
+                .sum();
+            if name_len == 0 {
+                return false;
+            }
+            1 + name_len
+        } else if let Some(after_bang) = rest.strip_prefix('!') {
+            let Ok((_, tag_len)) = scan_tag(after_bang, rest, Pos::ORIGIN) else {
+                return false;
+            };
+            1 + tag_len
+        } else {
+            return false;
+        };
+        let after_token = rest.get(token_len..).unwrap_or("");
+        let after_separation = after_token.trim_start_matches([' ', '\t']);
+        if after_separation.is_empty() {
+            return false;
+        }
+        if after_separation.len() == after_token.len() {
+            return true;
+        }
+        rest = after_separation;
+    }
 }
 
 /// Like `find_value_indicator_offset`, but skips any leading anchor (`&name`)

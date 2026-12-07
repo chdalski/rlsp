@@ -56,7 +56,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
 - [x] Task 10: An escaped line break keeps the empty lines after it
 - [x] Task 11: A block scalar detects its indentation from its first non-empty line
-- [ ] Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
+- [x] Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
 - [ ] Task 13: One rule decides what may start at a block mapping's column
 - [ ] Task 14: A value at its mapping's column is an error
 - [ ] Task 15: `-0` resolves to an integer in the JSON schema
@@ -633,13 +633,15 @@ branch decides with the rule the plain and flow branches of the same function us
 
 Review path: Security-Hybrid
 
-- [ ] `--- &a {a: 1}\n`, `--- &a [a: 1]\n`, `--- &a !t {a: 1}\n`, `--- &a {a: *a}\n`, and
+- [x] `--- &a {a: 1}\n`, `--- &a [a: 1]\n`, `--- &a !t {a: 1}\n`, `--- &a {a: *a}\n`, and
       `--- &a "x: y"\n` load one document whose root has the anchor `a`
-- [ ] `--- &anchor a: b\n` and `--- &a {a: 1}: v\n` stay errors
-- [ ] `--- "a": 1\n`, `--- 'a': 1\n`, and `--- !t a: b\n` load as before the task (see Decisions,
+- [x] `--- &anchor a: b\n` and `--- &a {a: 1}: v\n` stay errors
+- [x] `--- "a": 1\n`, `--- 'a': 1\n`, and `--- !t a: b\n` load as before the task (see Decisions,
       "Marker line with a tag or a quoted key")
-- [ ] The anchor branch decides with `is_implicit_key_line` after `skip_properties`, and no
+- [x] The anchor branch decides with `is_implicit_key_line` after `skip_properties`, and no
       separate search of the line for `: ` remains
+- [x] `--- &a[x]: v\n`, `--- &a{a: 1}\n`, and `--- &a[x]\n` are errors (see Decisions, "Anchor
+      glued to a flow collection on the marker line")
 
 ### Task 13: One rule decides what may start at a block mapping's column
 
@@ -826,6 +828,16 @@ Review path: Reviewer-only
   though [207] with [200] puts no block mapping on the marker line. Task 12 leaves them: the
   user's decision on them is open in `.ai/backlog.md`, and Task 12 changes the anchor branch
   only.
+- **Anchor glued to a flow collection on the marker line:** Task 12 rejects `--- &a[x]` and
+  `--- &a{a: 1}` (gate demand of the security engineer's pre-implementation assessment on the
+  running task): `is_implicit_key_line` ends a property at white space, the anchor scanner at the
+  flow indicator, so `--- &a[x]: v` would pass as no key and open a block mapping. [161] wants a
+  separation between properties and content. `--- &a[x]` loaded before the task; on a later line
+  the glued form still loads (`.ai/backlog.md`). The same holds for every other character after
+  the name that is no space or tab: `--- &a,b` and `--- &a]` stay errors and now carry the
+  marker-line message. A tag after the anchor is held to the same rule (review finding):
+  `--- &a !t"x": v` stays an error, and `--- &a !t"x"`, which loaded before the task, is an
+  error now.
 - **BOM in block scalars:** Task 9 rejects it though no earlier decision named block scalars;
   follows from the run rule that the specification decides, and from the decisions recorded in
   `docs/conformance/design-decisions.md` for comments ([75]) and plain scalars ([1]).

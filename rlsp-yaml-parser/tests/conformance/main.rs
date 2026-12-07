@@ -8,6 +8,7 @@
 //   loader  — loader AST (`load`) conformance (Task 2)
 //   comment_events — every comment is an `Event::Comment`
 //   comment_storage — every comment event is stored in the loader AST
+//   marker_line_anchor — a node with an anchor on the `---` line
 //   plain_scalar_comments — no plain scalar holds a comment, both APIs
 //   libfyaml_events — inputs that once lost text, against `fy-tool` 0.9.6
 //   stream_end_position — `StreamEnd` stands after the last byte of the input
@@ -45,6 +46,7 @@ pub mod escaped_line_break;
 pub mod event_tree;
 pub mod libfyaml_events;
 pub mod loader;
+pub mod marker_line_anchor;
 pub mod plain_scalar_comments;
 pub mod stream;
 pub mod stream_end_position;
