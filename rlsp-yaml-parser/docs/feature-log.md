@@ -12,6 +12,25 @@ with existing infrastructure.
 
 ---
 
+### A Document Without Content Has an Empty Scalar [completed]
+
+**Description:** A document that consists of its `---` marker alone has the empty node
+(YAML 1.2.2 [208], [106]).
+- `parse_events` yields an empty plain scalar for it, with a zero-width span at the
+  document's end, before the `DocumentEnd` event: `---\n---\n` yields one at offset 4 and
+  one at offset 8. Before, such a document had no node event. The events of every valid
+  yaml-test-suite case now equal the case's event tree.
+- `load` returns the same documents as before. The root of such a document, a null
+  scalar, has the span of that event; before, its span was 0..0.
+- An input without a document (empty, a comment only) still yields no document.
+
+**Complexity:** Low
+**Comment:** A consumer of `parse_events` that counted on a `DocumentEnd` directly after
+the `DocumentStart` of an empty document now sees the scalar between them.
+**Tier:** 2
+
+---
+
 ### A Value Glued to a `:` in a Flow Collection Needs a JSON-like Key [completed]
 
 **Description:** Inside a flow collection, a value may stand directly after the `:` only

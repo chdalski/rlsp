@@ -32,8 +32,8 @@ BNF: `e-node ::= e-scalar`
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.2):** "Both the node's properties and node content are optional. This allows for a completely empty node."
-- **Implementation:** `empty_scalar_event()` in `lib.rs` — `e-node` collapses to `e-scalar`; emitted at all sites listed for [105]; the value of a block-mapping key that is followed by a `:` line (`a:` then `: c`) is an `e-node`, emitted by `handle_mapping_entry()` in `event_iter/block/mapping.rs` while the mapping is in `Value` phase
-- **Tests:** `tests/yaml-test-suite/src/FRK4.yaml` (Spec Example 7.3. Completely Empty Flow Nodes)
+- **Implementation:** `empty_scalar_event()` in `lib.rs` — `e-node` collapses to `e-scalar`; emitted at all sites listed for [105]; the value of a block-mapping key that is followed by a `:` line (`a:` then `: c`) is an `e-node`, emitted by `handle_mapping_entry()` in `event_iter/block/mapping.rs` while the mapping is in `Value` phase; the node of a document without content ([208]) is an `e-node`, emitted by `with_empty_root()` in `event_iter/base.rs`
+- **Tests:** `tests/yaml-test-suite/src/FRK4.yaml` (Spec Example 7.3. Completely Empty Flow Nodes); `rlsp-yaml-parser/tests/conformance/empty_document.rs`
 
 ### [107] nb-double-char
 

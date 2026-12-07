@@ -31,6 +31,15 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Document Without Content Is Reported Where It Stands [completed]
+
+**Date:** 2026-12-07
+**Description:** A document that consists of its `---` marker alone has an empty root. The server placed that root at the start of the file, whichever document it belonged to: in `a: 1` followed by `---`, the outline's "Document 2" symbol and a schema diagnostic for the empty document ("expected object, got null") pointed at line 1. Both now point at the empty document itself, at its end. With a schema, completion on the `---` line of such a document offered the missing keys of the document before it; it now offers nothing there, as on every other `---` line. Hover and selection ranges give the same answers as before.
+**Complexity:** Low
+**Tier:** 2
+
+---
+
 ### Comments Before a Parse Error Keep Their Highlighting [completed]
 
 **Date:** 2026-11-26

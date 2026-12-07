@@ -496,7 +496,7 @@ impl<'opt> LoadState<'opt> {
                         version,
                         tag_directives,
                     },
-                    _,
+                    start,
                 )) => {
                     let doc_explicit_start = explicit;
                     let doc_version = version;
@@ -506,15 +506,18 @@ impl<'opt> LoadState<'opt> {
                     // Comments after `---` and before the root.
                     let doc_comments = consume_leading_comments(&mut stream)?;
 
-                    // Parse root node (may be absent for empty documents).
-                    let mut root = empty_scalar();
-                    if is_document_end(stream.peek()) {
-                        // Empty document — the root is an empty scalar.
-                        apply_schema_to_node(&mut root, self.options.schema, &self.line_index)?;
-                    } else {
-                        self.parse_node(&mut stream, &mut root)
-                            .map_err(|error| *error)?;
+                    // The root node.  The parser gives every document one: a
+                    // document without content has the empty scalar.
+                    match stream.peek() {
+                        Some(Ok((Event::DocumentEnd { .. } | Event::StreamEnd, at))) => {
+                            return Err(self.missing_root(*at));
+                        }
+                        None => return Err(self.missing_root(start)),
+                        _ => {}
                     }
+                    let mut root = empty_scalar();
+                    self.parse_node(&mut stream, &mut root)
+                        .map_err(|error| *error)?;
                     attach_line_comment(&mut stream, &mut root, &self.line_index)?;
 
                     // Comments that no node inherited come first, in source
@@ -966,6 +969,17 @@ impl<'opt> LoadState<'opt> {
         }
     }
 
+    /// The error for a document that ends without a node event.  The parser
+    /// emits the empty scalar for a document without content, so such a stream
+    /// is no parser output; making up a root here would hide that.
+    fn missing_root(&self, at: Span) -> LoadError {
+        LoadError::Parse {
+            pos: span_start_to_pos(at.start, &self.line_index),
+            message: "document without a root node".into(),
+            kind: ErrorKind::Syntax,
+        }
+    }
+
     /// The error for a node event that has no place in the document: one after
     /// the root, or one outside any document.  The parser emits such a stream
     /// only for input it should have rejected; skipping the node would drop its
@@ -1198,14 +1212,6 @@ impl<'opt> LoadState<'opt> {
         }
         Ok(depth)
     }
-}
-
-/// Return `true` if the peeked item signals end of document (or stream).
-const fn is_document_end(peeked: Option<&std::result::Result<(Event<'_>, Span), Error>>) -> bool {
-    matches!(
-        peeked,
-        None | Some(Ok((Event::DocumentEnd { .. } | Event::StreamEnd, _)))
-    )
 }
 
 /// Convert a `Span.start` byte offset to a `Pos` with accurate line/column.
@@ -1876,6 +1882,33 @@ mod tests {
         assert_syntax_error(&load_events(events));
     }
 
+    /// The parser gives every document a node.  A stream that has a document
+    /// without one is no parser output, and the loader does not make up its
+    /// root.
+    #[rstest]
+    #[case::document_end_after_the_start(vec![
+        Event::StreamStart,
+        document_start(),
+        Event::DocumentEnd { explicit: false },
+        Event::StreamEnd,
+    ])]
+    #[case::comment_only(vec![
+        Event::StreamStart,
+        document_start(),
+        Event::Comment { text: " c" },
+        Event::DocumentEnd { explicit: false },
+        Event::StreamEnd,
+    ])]
+    #[case::stream_end_after_the_start(vec![
+        Event::StreamStart,
+        document_start(),
+        Event::StreamEnd,
+    ])]
+    #[case::nothing_after_the_start(vec![Event::StreamStart, document_start()])]
+    fn a_document_without_a_node_is_an_error(#[case] events: Vec<Event<'static>>) {
+        assert_syntax_error(&load_events(events));
+    }
+
     /// The new checks reject node events only: a stream with one root per
     /// document still loads.
     #[rstest]
@@ -1892,6 +1925,7 @@ mod tests {
     #[case::empty_document_then_another(vec![
         Event::StreamStart,
         document_start(),
+        scalar_of(""),
         Event::DocumentEnd { explicit: false },
         document_start(),
         scalar_of("b"),

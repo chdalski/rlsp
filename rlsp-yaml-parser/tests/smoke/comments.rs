@@ -152,6 +152,7 @@ fn comment_inside_empty_explicit_document() {
                 tag_directives: vec![]
             },
             Event::Comment { text: " inside" },
+            empty_scalar(),
             Event::DocumentEnd { explicit: true },
             Event::StreamEnd,
         ]

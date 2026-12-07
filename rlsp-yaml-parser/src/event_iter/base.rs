@@ -126,6 +126,7 @@ impl<'input> EventIter<'input> {
             pending_collection_tag_loc: None,
             directive_scope: DirectiveScope::default(),
             root_node_emitted: false,
+            document_has_node: true,
             property_origin_indent: None,
         }
     }
@@ -490,6 +491,45 @@ impl<'input> EventIter<'input> {
     }
 }
 
+impl<'input> EventIter<'input> {
+    /// Give a document without a node its empty node.
+    ///
+    /// Every event passes here on its way out.  A document that ends without
+    /// a node event is completed by the empty node (YAML 1.2.2 [208]
+    /// `l-explicit-document`, [106] `e-node`): the `DocumentEnd` goes back to
+    /// the front of the queue, and an empty plain scalar at its start comes
+    /// out first.
+    fn with_empty_root(&mut self, event: (Event<'input>, Span)) -> (Event<'input>, Span) {
+        match event.0 {
+            Event::DocumentStart { .. } => self.document_has_node = false,
+            Event::Scalar { .. }
+            | Event::Alias { .. }
+            | Event::SequenceStart { .. }
+            | Event::MappingStart { .. } => self.document_has_node = true,
+            Event::DocumentEnd { .. } if !self.document_has_node => {
+                self.document_has_node = true;
+                let at = event.1.start;
+                self.queue.push_front(event);
+                return (
+                    Event::Scalar {
+                        value: std::borrow::Cow::Borrowed(""),
+                        style: ScalarStyle::Plain,
+                        meta: None,
+                    },
+                    Span { start: at, end: at },
+                );
+            }
+            Event::DocumentEnd { .. }
+            | Event::StreamStart
+            | Event::StreamEnd
+            | Event::SequenceEnd
+            | Event::MappingEnd
+            | Event::Comment { .. } => {}
+        }
+        event
+    }
+}
+
 impl<'input> Iterator for EventIter<'input> {
     type Item = Result<(Event<'input>, Span), Error>;
 
@@ -498,7 +538,7 @@ impl<'input> Iterator for EventIter<'input> {
         loop {
             // Drain the event queue first.
             if let Some(event) = self.queue.pop_front() {
-                return Some(Ok(event));
+                return Some(Ok(self.with_empty_root(event)));
             }
             // The queue is empty: the held error comes next, and ends the stream.
             if let Some(error) = self.pending_error.take() {
@@ -517,7 +557,7 @@ impl<'input> Iterator for EventIter<'input> {
 
             match step {
                 StepResult::Continue => {}
-                StepResult::Yield(Ok(event)) => return Some(Ok(event)),
+                StepResult::Yield(Ok(event)) => return Some(Ok(self.with_empty_root(event))),
                 // An error ends the stream, but the events queued before it
                 // come first: it is held until the queue is drained.
                 StepResult::Yield(Err(error)) => {

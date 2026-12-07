@@ -17,6 +17,7 @@ fn bare_dash_no_newline_yields_doc_start_and_implicit_end() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -35,6 +36,7 @@ fn bare_dash_with_lf_yields_same_sequence_as_no_newline() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -53,6 +55,7 @@ fn explicit_end_marker_yields_explicit_doc_end() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: true },
             Event::StreamEnd,
         ]
@@ -71,6 +74,7 @@ fn explicit_end_with_lf_yields_explicit_doc_end() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: true },
             Event::StreamEnd,
         ]
@@ -93,12 +97,14 @@ fn two_docs_adjacent_markers_both_have_implicit_end() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::DocumentStart {
                 explicit: true,
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -117,12 +123,14 @@ fn two_docs_explicit_ends() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: true },
             Event::DocumentStart {
                 explicit: true,
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: true },
             Event::StreamEnd,
         ]
@@ -141,12 +149,14 @@ fn two_docs_blank_lines_between_markers() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::DocumentStart {
                 explicit: true,
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -199,6 +209,7 @@ fn comment_before_marker_is_emitted() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -217,6 +228,7 @@ fn blank_lines_before_marker_are_skipped() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -236,6 +248,7 @@ fn comment_between_start_and_end_marker() {
                 tag_directives: vec![]
             },
             Event::Comment { text: " comment" },
+            empty_scalar(),
             Event::DocumentEnd { explicit: true },
             Event::StreamEnd,
         ]
@@ -254,6 +267,7 @@ fn blank_lines_between_start_and_end_marker() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: true },
             Event::StreamEnd,
         ]
@@ -282,6 +296,7 @@ fn orphan_document_end_then_real_document() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -304,6 +319,7 @@ fn crlf_terminated_marker_is_recognised() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -322,6 +338,7 @@ fn bare_cr_terminated_marker_is_recognised() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -344,6 +361,7 @@ fn bom_before_directives_end_marker_is_stripped_correctly() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -466,8 +484,8 @@ fn doc_start_explicit_span_start_byte_offset_is_zero() {
 #[test]
 fn doc_end_explicit_span_covers_three_bytes() {
     let results = parse_to_vec("---\n...\n");
-    let Some(Ok((Event::DocumentEnd { explicit: true }, span))) = results.get(2) else {
-        unreachable!("expected explicit DocumentEnd as third event");
+    let Some(Ok((Event::DocumentEnd { explicit: true }, span))) = results.get(3) else {
+        unreachable!("expected explicit DocumentEnd as fourth event");
     };
     assert_eq!(
         span.end - span.start,
@@ -480,8 +498,8 @@ fn doc_end_explicit_span_covers_three_bytes() {
 fn doc_end_explicit_span_start_byte_offset_is_four() {
     // "---\n" = 4 bytes, so `...` starts at byte offset 4.
     let results = parse_to_vec("---\n...\n");
-    let Some(Ok((Event::DocumentEnd { explicit: true }, span))) = results.get(2) else {
-        unreachable!("expected explicit DocumentEnd as third event");
+    let Some(Ok((Event::DocumentEnd { explicit: true }, span))) = results.get(3) else {
+        unreachable!("expected explicit DocumentEnd as fourth event");
     };
     assert_eq!(span.start, 4);
 }
@@ -489,8 +507,8 @@ fn doc_end_explicit_span_start_byte_offset_is_four() {
 #[test]
 fn doc_end_implicit_span_is_zero_width() {
     let results = parse_to_vec("---\n");
-    let Some(Ok((Event::DocumentEnd { explicit: false }, span))) = results.get(2) else {
-        unreachable!("expected implicit DocumentEnd as third event");
+    let Some(Ok((Event::DocumentEnd { explicit: false }, span))) = results.get(3) else {
+        unreachable!("expected implicit DocumentEnd as fourth event");
     };
     assert_eq!(
         span.start, span.end,
@@ -632,6 +650,7 @@ fn bare_doc_followed_by_explicit_doc() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -754,6 +773,7 @@ fn yaml_directive_before_explicit_doc_carries_version() {
                 version: Some((1, 2)),
                 tag_directives: vec![],
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]
@@ -772,6 +792,7 @@ fn yaml_directive_with_explicit_end_carries_version() {
                 version: Some((1, 2)),
                 tag_directives: vec![],
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: true },
             Event::StreamEnd,
         ]
@@ -791,6 +812,7 @@ fn unknown_directive_before_explicit_doc_is_skipped() {
                 version: None,
                 tag_directives: vec![]
             },
+            empty_scalar(),
             Event::DocumentEnd { explicit: false },
             Event::StreamEnd,
         ]

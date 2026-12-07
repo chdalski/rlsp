@@ -49,7 +49,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 25: A value glued to a `:` in a flow collection needs a JSON-like key
 - [x] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
 - [x] Task 5: A reserved indicator in a flow collection gets the message of block context
-- [ ] Task 6: A document without a node yields an empty scalar
+- [x] Task 6: A document without a node yields an empty scalar
 - [ ] Task 7: A BOM after a directive is an error
 - [ ] Task 23: A `%YAML` directive line may end in white space
 - [ ] Task 8: A BOM before a `---` marker ends the open document
@@ -469,25 +469,29 @@ checks of completion (`src/completion/cursor_location.rs`) read the root's span.
 
 Review path: Security-Hybrid
 
-- [ ] `---\n---\n` yields an empty plain scalar at 4..4 in its first document and at 8..8 in its
+- [x] `---\n---\n` yields an empty plain scalar at 4..4 in its first document and at 8..8 in its
       second; `---\n` yields it at 4..4, `---\n...\n` at 4..4 before the document end at 4..7,
       `a\n---\n` at 6..6 in its second document, and `--- # c\n` at 8..8 after the comment
-- [ ] `load` returns for these inputs the same number of documents as before the task, each
+- [x] `load` returns for these inputs the same number of documents as before the task, each
       empty one with a null scalar root whose span is the span of that event
-- [ ] An empty input, `\n`, and `# c\n` yield no document, as before the task
-- [ ] For every valid case of the yaml-test-suite (`tests/yaml-test-suite/src/` at the repository
+- [x] An empty input, `\n`, and `# c\n` yield no document, as before the task
+- [x] For every valid case of the yaml-test-suite (`tests/yaml-test-suite/src/` at the repository
       root) that has a `tree` field, the events of `parse_events` (kind, anchor, tag, style, and
-      value) equal that field: 302 of 302 cases, by a test of `tests/conformance/` that compares
-      them; before the task 294 match
-- [ ] The loader has no branch of its own that makes up the root of a document without a node
-- [ ] Tests that assert the event list of such a document assert it with the scalar; the review
+      value) equal that field: 308 of 308 cases, counting the cases that inherit the field (see
+      Decisions), by a test of `tests/conformance/` that compares them; before the task 296
+      match
+- [x] The loader has no branch of its own that makes up the root of a document without a node
+- [x] Tests that assert the event list of such a document assert it with the scalar; the review
       request names them
-- [ ] Through the server, the "Document 2" symbol of `a: 1\n---\n` has its range at (2,0), the
+- [x] Through the server, the "Document 2" symbol of `a: 1\n---\n` has its range at (2,0), the
       position of the empty root, where it stands at (0,0) before the task; the selection chain
       and the hover at (0,0) of that input are those of `a: 1\n`; and completion at every
-      position of `---\n...\n` and of `a: 1\n---\n` gives the same items as before the task
-      (`rlsp-yaml/tests/lsp_lifecycle/`)
-- [ ] Every other test of `rlsp-yaml` passes with its assertions unchanged
+      position of `---\n...\n` and of `a: 1\n---\n` gives the same items as before the task,
+      except on the `---` line of a document without content when a schema applies: there it
+      gives no items, where it gave the missing keys of the document before it (see Decisions;
+      with a schema that has the properties `a`, `b`, `c`, the `---` line of `a: 1\n---\n` below
+      the schema modeline gave `b` and `c`) (`rlsp-yaml/tests/lsp_lifecycle/`)
+- [x] Every other test of `rlsp-yaml` passes with its assertions unchanged
 
 ### Task 7: A BOM after a directive is an error
 
@@ -841,6 +845,27 @@ Review path: Reviewer-only
   node from 0..0 to the document's end, so its "Document N" symbol in the server moves from the
   start of the file to that document; follows from [208], which puts the empty node after the
   marker.
+- **What moves with an empty document's root (Task 6):** everything the server reports at the
+  root's span moves with it. Besides the "Document N" symbol, that is a schema diagnostic for
+  the empty document (`a: 1\n---\n` with a schema that wants an object: "expected object, got
+  null" moves from (0,0) to the empty document's end) and the position of a load error for it
+  (the JSON schema's "plain scalar does not match any type pattern"). Follows from the decision
+  on the position of an empty document's root; found by the Security Engineer at Task 6.
+- **No completion on the `---` line of an empty document (Task 6):** with a schema, completion
+  on the `---` line that starts a document without content gives no items. Before, it gave the
+  missing keys of the document before it, because the empty root at 0..0 kept the server from
+  seeing that line as a marker line (`locate_cursor` in
+  `rlsp-yaml/src/completion/cursor_location.rs`, whose contract is no completion on a `---` or
+  `...` line). Decided by the user on 2026-12-07 after the Reviewer found it at Task 6; the
+  server code is unchanged.
+- **Event trees the suite inherits (Task 6):** a yaml-test-suite entry without a `tree` field
+  takes the field of the entry before it, like `yaml`. The test of Task 6 compares these cases
+  too: 308 valid cases, of which 302 have a field of their own; before the task 296 of the 308
+  match (294 of the 302).
+- **A stream without a root node is a loader error (Task 6):** the loader reports "document
+  without a root node" for an event stream whose document has no node event, also when the
+  stream ends right after the document start. `parse_events` yields no such stream; demanded by
+  the Security Engineer at Task 6.
 - **No test consolidation task:** the duplicate parser tests that `.ai/backlog.md` lists under
   Tests stay there; this plan removes only tests its own rows replace.
 

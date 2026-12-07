@@ -58,6 +58,15 @@ fn event_variants(input: &str) -> Vec<Event<'_>> {
         .collect()
 }
 
+/// The node of a document without content (YAML 1.2.2 [208], [106]).
+fn empty_scalar() -> Event<'static> {
+    Event::Scalar {
+        value: "".into(),
+        style: rlsp_yaml_parser::ScalarStyle::Plain,
+        meta: None,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Shared helper
 // ---------------------------------------------------------------------------

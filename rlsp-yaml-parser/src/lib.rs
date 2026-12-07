@@ -142,6 +142,11 @@ struct EventIter<'input> {
     /// `foo:\n  bar\ninvalid` where `invalid` appears after the root mapping
     /// closes.  Reset to `false` at each document boundary.
     root_node_emitted: bool,
+    /// `false` between the `DocumentStart` of a document and its first node
+    /// event.  A document that reaches its `DocumentEnd` in that state has no
+    /// node, and gets the empty node of YAML 1.2.2 [208] and [106] (see
+    /// `with_empty_root`).
+    document_has_node: bool,
     /// When a tag or anchor appears inline on a physical line (e.g. `!!str &a key:`),
     /// the key content is prepended as a synthetic line with the key's column as its
     /// indent.  This field records the indent of the ORIGINAL physical line so that

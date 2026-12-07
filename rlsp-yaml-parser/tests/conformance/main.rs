@@ -17,6 +17,8 @@
 //                    JSON-like key
 //   continuation_line_key — the key of a single pair in a flow sequence on a
 //                           continuation line
+//   empty_document — a document without content has an empty scalar
+//   event_tree — the events of every valid suite case equal its `tree` field
 
 #![expect(
     clippy::unwrap_used,
@@ -30,6 +32,8 @@ pub mod bom_prefix;
 pub mod comment_events;
 pub mod comment_storage;
 pub mod continuation_line_key;
+pub mod empty_document;
+pub mod event_tree;
 pub mod libfyaml_events;
 pub mod loader;
 pub mod plain_scalar_comments;
@@ -161,8 +165,6 @@ pub fn parse_test_metadata(content: &str) -> Vec<TestEntry> {
                     fail,
                 });
             }
-            // Reset tree per-entry (it is not inherited like yaml/name).
-            inherited.tree = None;
         };
 
     let parse_field = |line: &str,
