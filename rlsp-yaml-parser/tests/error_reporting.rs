@@ -801,6 +801,46 @@ fn events_queued_before_an_error_come_before_it(#[case] input: &str, #[case] exp
     "[a\n: 1]",
     &["SequenceStart Flow 0..0", "Scalar a 1..2", "Err Syntax 2:0"],
 )]
+#[case::colon_before_a_control_byte_ends_the_scalar_before_it(
+    "[a:\x01b]",
+    &["SequenceStart Flow 0..0", "Scalar a 1..2", "Err Syntax 1:2"],
+)]
+#[case::colon_before_a_bom_ends_the_scalar_before_it(
+    "[a:\u{FEFF}b]",
+    &["SequenceStart Flow 0..0", "Scalar a 1..2", "Err Syntax 1:2"],
+)]
+#[case::colon_before_del_ends_the_scalar_before_it(
+    "[a:\x7Fb]",
+    &["SequenceStart Flow 0..0", "Scalar a 1..2", "Err Syntax 1:2"],
+)]
+#[case::colon_before_a_c1_control_ends_the_scalar_before_it(
+    "[a:\u{80}b]",
+    &["SequenceStart Flow 0..0", "Scalar a 1..2", "Err Syntax 1:2"],
+)]
+#[case::a_key_before_a_control_byte_ends_before_the_colon(
+    "{a:\x01b: 1}",
+    &["MappingStart Flow 0..0", "Scalar a 1..2", "Err Syntax 1:2"],
+)]
+#[case::a_key_before_a_bom_ends_before_the_colon(
+    "{a:\u{FEFF}b: 1}",
+    &["MappingStart Flow 0..0", "Scalar a 1..2", "Err Syntax 1:2"],
+)]
+#[case::colon_before_a_control_byte_on_a_continuation_line(
+    "[a\n:\x01b]",
+    &["SequenceStart Flow 0..0", "Scalar a 1..2", "Err Syntax 2:0"],
+)]
+#[case::colon_before_a_bom_on_a_continuation_line(
+    "[a\n:\u{FEFF}]",
+    &["SequenceStart Flow 0..0", "Scalar a 1..2", "Err Syntax 2:0"],
+)]
+#[case::colon_before_a_control_byte_at_the_start_of_an_entry(
+    "[:\x01]",
+    &["SequenceStart Flow 0..0", "Err Syntax 1:1"],
+)]
+#[case::colon_before_a_control_byte_at_the_start_of_a_key(
+    "{:\x01}",
+    &["MappingStart Flow 0..0", "Err Syntax 1:1"],
+)]
 fn flow_pair_events_before_an_error(#[case] input: &str, #[case] expected: &[&str]) {
     let mut items = vec![
         "StreamStart 0..0".to_owned(),
@@ -808,6 +848,46 @@ fn flow_pair_events_before_an_error(#[case] input: &str, #[case] expected: &[&st
     ];
     items.extend(expected.iter().map(|item| (*item).to_owned()));
     assert_eq!(brief(input), items);
+}
+
+/// A `:` before a character that is no `ns-plain-safe` character of flow
+/// context (YAML 1.2.2 [129], [130]) is no content of the plain scalar; the
+/// flow collection reports it as an invalid character, as it does for a `:`
+/// glued to a flow collection (`[a:[b]]`, [147], [148]).
+#[rstest]
+#[case::control_byte_in_a_sequence("[a:\x01b]", 2, 2)]
+#[case::bom_in_a_sequence("[a:\u{FEFF}b]", 2, 2)]
+#[case::del_in_a_sequence("[a:\x7Fb]", 2, 2)]
+#[case::c1_control_in_a_sequence("[a:\u{80}b]", 2, 2)]
+#[case::control_byte_in_a_mapping("{a:\x01b: 1}", 2, 2)]
+#[case::bom_in_a_mapping("{a:\u{FEFF}b: 1}", 2, 2)]
+#[case::at_the_start_of_an_entry("[:\x01]", 1, 1)]
+#[case::flow_sequence_after_the_colon("[a:[b]]", 2, 2)]
+#[case::flow_mapping_after_the_colon_in_a_mapping("{a:[b]}", 2, 2)]
+#[case::flow_mapping_after_the_colon_in_a_sequence("[a:{b: 1}]", 2, 2)]
+fn a_colon_that_is_no_scalar_content_is_named_by_the_flow_error(
+    #[case] input: &str,
+    #[case] byte_offset: usize,
+    #[case] column: usize,
+) {
+    let message = "invalid character ':' inside flow collection";
+    let err = first_error(input).expect("parse error");
+    assert_eq!(err.message, message, "{input:?}");
+    assert_eq!(
+        (err.pos.byte_offset, err.pos.line, err.pos.column),
+        (byte_offset, 1, column),
+        "{input:?}"
+    );
+    match rlsp_yaml_parser::load(input) {
+        Err(LoadError::Parse {
+            pos,
+            message: loaded,
+            ..
+        }) => {
+            assert_eq!((pos, loaded.as_str()), (err.pos, message), "{input:?}");
+        }
+        other => panic!("{input:?}: expected LoadError::Parse, got {other:?}"),
+    }
 }
 
 /// Nesting deeper than `MAX_COLLECTION_DEPTH` is an error after the events of

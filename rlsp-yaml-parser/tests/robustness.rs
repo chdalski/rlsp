@@ -1761,8 +1761,34 @@ fn scalar_count_within_budget(input: &str) -> usize {
     200_000
 )]
 #[case::plain_items(plain_items_line(200_000, |n| format!("item{n}")), 200_000)]
+#[case::plain_items_with_colons(plain_items_line(200_000, |n| format!("a:b{n}:c")), 200_000)]
+#[case::plain_items_with_colons_before_multi_byte_chars(
+    plain_items_line(200_000, |n| format!("a:é{n}:日")),
+    200_000
+)]
 fn many_items_on_one_flow_line_are_linear(#[case] input: String, #[case] scalars: usize) {
     assert_eq!(scalar_count_within_budget(&input), scalars);
+}
+
+/// A long flow plain scalar of colons (and multi-byte characters after them)
+/// that ends in a `:` before a character that is no `ns-char`: the scan decodes
+/// one character per `:` and ends at the last one, so the time stays linear
+/// and the error comes from the flow collection.
+#[rstest]
+#[case::colons(":")]
+#[case::letters_and_colons("a:")]
+#[case::multi_byte_chars_and_colons("é:")]
+fn a_long_flow_plain_scalar_of_colons_ends_in_one_error(#[case] unit: &str) {
+    let input = format!("[a{}:{}]", unit.repeat(100_000), '\u{FEFF}');
+    let start = Instant::now();
+    let error = parse_events(&input).find_map(Result::err);
+    let elapsed = start.elapsed();
+    assert!(elapsed < FLOW_LINE_BUDGET, "took {elapsed:?}");
+    let error = error.expect("parse error");
+    assert_eq!(
+        error.message,
+        "invalid character ':' inside flow collection"
+    );
 }
 
 /// The content events of `input` in a compact form: `[`, `]`, `{`, `}`,

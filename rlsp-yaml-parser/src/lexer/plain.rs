@@ -8,7 +8,10 @@ use crate::lines::LineBuffer;
 use crate::pos::{Pos, Span};
 
 use super::{Lexer, is_blank_or_comment, is_marker};
-use crate::chars::{find_non_c_printable, is_c_indicator, is_ns_char, non_printable_error_message};
+use crate::chars::{
+    find_non_c_printable, is_c_flow_indicator, is_c_indicator, is_ns_char,
+    non_printable_error_message,
+};
 use crate::lines::pos_after_line;
 
 impl<'input> Lexer<'input> {
@@ -368,10 +371,14 @@ pub fn ns_plain_first_block(ch: char, rest: &str) -> bool {
 }
 
 /// `ns-plain-safe(c)` for block context: any `ns-char`.
-///
-/// In flow context this would additionally exclude flow indicators (Task 13).
 const fn ns_plain_safe_block(ch: char) -> bool {
     is_ns_char(ch)
+}
+
+/// `ns-plain-safe(c)` for flow context: any `ns-char` that is not a flow
+/// indicator (YAML 1.2.2 [129]).
+const fn ns_plain_safe_flow(ch: char) -> bool {
+    is_ns_char(ch) && !is_c_flow_indicator(ch)
 }
 
 /// `ns-plain-char(c)` for block context: characters allowed in the body of a plain scalar.
@@ -488,8 +495,8 @@ pub fn scan_plain_line_block(content: &str) -> &str {
 /// has been stripped).
 ///
 /// Flow plain scalars (YAML 1.2 §7.3.3) cannot contain flow indicators
-/// (`,`, `[`, `]`, `{`, `}`) or a `:` that is followed by a space, tab, or
-/// flow indicator.  This function returns the longest prefix of `content` that
+/// (`,`, `[`, `]`, `{`, `}`) or a `:` that is not followed by an
+/// `ns-plain-safe(flow)` character ([130]).  This function returns the longest prefix of `content` that
 /// is a valid flow plain scalar, trimmed of trailing whitespace.
 ///
 /// This is `pub(crate)` so the flow parser in `lib.rs` can call it without
@@ -515,7 +522,7 @@ pub fn scan_plain_line_flow(content: &str) -> &str {
             let Some(ch) = content.get(pos..).and_then(|s| s.chars().next()) else {
                 break;
             };
-            if !ns_plain_safe_block(ch) {
+            if !ns_plain_safe_flow(ch) {
                 break;
             }
             pos += ch.len_utf8();
@@ -530,14 +537,16 @@ pub fn scan_plain_line_flow(content: &str) -> &str {
             b',' | b'[' | b']' | b'{' | b'}' | 0x00..=0x1F | 0x7F => break,
             // `#` after whitespace starts a comment.
             b'#' if prev_was_ws => break,
-            // `:` terminates when followed by space, tab, flow indicator, or
-            // end-of-content; any other next character makes it content.
-            b':' if matches!(
-                bytes.get(pos + 1).copied(),
-                None | Some(b' ' | b'\t' | b',' | b'[' | b']' | b'{' | b'}')
-            ) =>
-            {
-                break;
+            // `:` is content only before an `ns-plain-safe(flow)` character
+            // ([130]); before anything else, or at the end, it ends the scalar.
+            // `pos + 1` follows an ASCII byte, so it is a char boundary.
+            b':' => {
+                let next = content.get(pos + 1..).and_then(|s| s.chars().next());
+                if !next.is_some_and(ns_plain_safe_flow) {
+                    break;
+                }
+                committed_end = pos + 1;
+                prev_was_ws = false;
             }
             _ => {
                 committed_end = pos + 1;
@@ -660,6 +669,24 @@ mod tests {
     #[case::flow_indicator_after_colon_and_multibyte_ends_there("a:é]", "a:é")]
     #[case::comma_after_multibyte_hides_a_later_colon("é,:", "é")]
     #[case::colon_before_nel_is_content("a:\u{85}b", "a:\u{85}b")]
+    #[case::colon_before_nel_at_end_is_content("a:\u{85}", "a:\u{85}")]
+    #[case::colon_after_nel_at_end_terminates("a:\u{85}:", "a:\u{85}")]
+    #[case::colon_before_first_c1_control_terminates("a:\u{80}b", "a")]
+    #[case::colon_before_last_c1_control_before_nel_terminates("a:\u{84}b", "a")]
+    #[case::colon_before_c1_control_after_nel_terminates("a:\u{86}b", "a")]
+    #[case::colon_before_last_c1_control_terminates("a:\u{9F}b", "a")]
+    #[case::colon_before_bom_terminates("a:\u{FEFF}b", "a")]
+    #[case::colon_before_fffe_terminates("a:\u{FFFE}b", "a")]
+    #[case::colon_before_ffff_terminates("a:\u{FFFF}b", "a")]
+    #[case::colon_before_bom_after_cjk_terminates("日:\u{FEFF}", "日")]
+    #[case::colon_before_nbsp_is_content("a:\u{A0}b", "a:\u{A0}b")]
+    #[case::colon_before_line_separator_is_content("a:\u{2028}b", "a:\u{2028}b")]
+    #[case::colon_before_paragraph_separator_is_content("a:\u{2029}b", "a:\u{2029}b")]
+    #[case::colon_before_last_bmp_char_below_surrogates_is_content("a:\u{D7FF}b", "a:\u{D7FF}b")]
+    #[case::colon_before_first_char_above_surrogates_is_content("a:\u{E000}b", "a:\u{E000}b")]
+    #[case::colon_before_replacement_char_is_content("a:\u{FFFD}b", "a:\u{FFFD}b")]
+    #[case::colon_before_first_supplementary_char_is_content("a:\u{10000}b", "a:\u{10000}b")]
+    #[case::colon_before_last_char_is_content("a:\u{10FFFF}b", "a:\u{10FFFF}b")]
     fn scan_plain_line_flow_multibyte_cases(#[case] input: &str, #[case] expected: &str) {
         assert_eq!(scan_plain_line_flow(input), expected);
     }
@@ -1042,87 +1069,114 @@ mod tests {
     #[case::comment_hides_a_later_comma("a #b,c", "a")]
     #[case::control_byte_hides_a_later_colon("a\u{1}:b", "a")]
     #[case::line_break_hides_a_later_colon("a\n:b", "a")]
+    #[case::colon_before_control_byte_terminates("a:\u{1}b", "a")]
+    #[case::colon_before_control_byte_at_end_terminates("a:\u{1}", "a")]
+    #[case::colon_before_nul_terminates("a:\0b", "a")]
+    #[case::colon_before_last_c0_control_terminates("a:\u{1F}b", "a")]
+    #[case::colon_before_del_terminates("a:\u{7F}b", "a")]
+    #[case::colon_before_line_feed_terminates("a:\nb", "a")]
+    #[case::colon_before_carriage_return_terminates("a:\rb", "a")]
+    #[case::colon_before_crlf_terminates("a:\r\nb", "a")]
+    #[case::colon_after_space_before_control_byte_terminates("a :\u{1}", "a")]
+    #[case::colon_before_control_byte_after_inner_space_terminates("a b:\u{1}c", "a b")]
+    #[case::second_colon_before_control_byte_terminates("a:b:\u{1}", "a:b")]
+    #[case::double_colon_before_control_byte_keeps_the_first("a::\u{1}", "a:")]
+    #[case::control_byte_after_colon_hides_a_later_colon("a:\u{1}:b", "a")]
+    #[case::colon_before_control_byte_at_start_is_empty(":\u{1}", "")]
+    #[case::colon_before_bom_at_start_is_empty(":\u{FEFF}", "")]
+    #[case::colon_before_hash_is_content("a:#", "a:#")]
+    #[case::colon_before_single_quote_is_content("a:'", "a:'")]
+    #[case::colon_before_double_quote_is_content("a:\"", "a:\"")]
     fn scan_plain_line_flow_cases(#[case] input: &str, #[case] expected: &str) {
         assert_eq!(scan_plain_line_flow(input), expected);
     }
 
     // -----------------------------------------------------------------------
-    // Group SPF-D: scan_plain_line_flow against the scan that searched the rest
-    // of the line with memchr2 for each scalar
+    // ns_plain_safe_flow
     // -----------------------------------------------------------------------
 
-    /// The scan before it handled `:` and `#` in its byte loop: a verbatim
-    /// copy that shows the new scan ends every scalar where this one did.
-    fn scan_plain_line_flow_reference(content: &str) -> &str {
-        let bytes = content.as_bytes();
-        let len = bytes.len();
-        let mut pos = 0;
-        let mut committed_end: usize = 0;
-        let mut prev_was_ws = false;
-
-        while pos < len {
-            // Use memchr2 to jump ahead to the next `:` or `#`. Flow indicators
-            // (`,`, `[`, `]`, `{`, `}`) are checked byte-by-byte in the segment
-            // loop since they're simple ASCII terminators.
-            let candidate =
-                memchr2(b':', b'#', bytes.get(pos..).unwrap_or_default()).map(|off| pos + off);
-
-            let end = candidate.unwrap_or(len);
-            while pos < end {
-                let Some(&b) = bytes.get(pos) else { break };
-                if b >= 0x80 {
-                    let Some(ch) = content.get(pos..).and_then(|s| s.chars().next()) else {
-                        break;
-                    };
-                    let ch_len = ch.len_utf8();
-                    if !ns_plain_safe_block(ch) {
-                        return &content[..committed_end];
-                    }
-                    committed_end = pos + ch_len;
-                    prev_was_ws = false;
-                    pos += ch_len;
-                } else {
-                    match b {
-                        b' ' | b'\t' => {
-                            prev_was_ws = true;
-                            pos += 1;
-                        }
-                        // Flow indicators, line breaks, NUL, control bytes, and DEL
-                        // all terminate the plain scalar.
-                        b',' | b'[' | b']' | b'{' | b'}' | 0x00..=0x1F | 0x7F => {
-                            return &content[..committed_end];
-                        }
-                        _ => {
-                            committed_end = pos + 1;
-                            prev_was_ws = false;
-                            pos += 1;
-                        }
-                    }
-                }
-            }
-
-            let Some(hit) = candidate else { break };
-            let Some(&b) = bytes.get(hit) else { break };
-            if b == b'#' {
-                if prev_was_ws {
-                    break;
-                }
-            } else {
-                // b == b':'
-                // In flow context, `:` terminates when followed by space, tab,
-                // flow indicator, or end-of-content.
-                match bytes.get(hit + 1).copied() {
-                    None | Some(b' ' | b'\t' | b',' | b'[' | b']' | b'{' | b'}') => break,
-                    // Non-ASCII next char: ns_plain_safe_block is true for all
-                    // valid non-ASCII ns-chars, so `:` is content — fall through.
-                    Some(_) => {}
-                }
-            }
-            committed_end = hit + 1;
-            prev_was_ws = false;
-            pos = hit + 1;
+    #[test]
+    fn ns_plain_safe_flow_matches_the_spec_definition() {
+        for ch in char::MIN..=char::MAX {
+            assert_eq!(
+                ns_plain_safe_flow(ch),
+                is_ns_char(ch) && !",[]{}".contains(ch),
+                "char: {ch:?}"
+            );
         }
+    }
 
+    #[rstest]
+    #[case::letter('a', true)]
+    #[case::colon(':', true)]
+    #[case::hash('#', true)]
+    #[case::bang('!', true)]
+    #[case::tilde('~', true)]
+    #[case::nel('\u{85}', true)]
+    #[case::nbsp('\u{A0}', true)]
+    #[case::line_separator('\u{2028}', true)]
+    #[case::paragraph_separator('\u{2029}', true)]
+    #[case::e_acute('é', true)]
+    #[case::last_before_surrogates('\u{D7FF}', true)]
+    #[case::first_after_surrogates('\u{E000}', true)]
+    #[case::replacement_char('\u{FFFD}', true)]
+    #[case::first_supplementary('\u{10000}', true)]
+    #[case::last_char('\u{10FFFF}', true)]
+    #[case::space(' ', false)]
+    #[case::tab('\t', false)]
+    #[case::line_feed('\n', false)]
+    #[case::carriage_return('\r', false)]
+    #[case::comma(',', false)]
+    #[case::open_bracket('[', false)]
+    #[case::close_bracket(']', false)]
+    #[case::open_brace('{', false)]
+    #[case::close_brace('}', false)]
+    #[case::nul('\0', false)]
+    #[case::soh('\u{1}', false)]
+    #[case::last_c0_control('\u{1F}', false)]
+    #[case::del('\u{7F}', false)]
+    #[case::first_c1_control('\u{80}', false)]
+    #[case::last_c1_control_before_nel('\u{84}', false)]
+    #[case::first_c1_control_after_nel('\u{86}', false)]
+    #[case::last_c1_control('\u{9F}', false)]
+    #[case::bom('\u{FEFF}', false)]
+    #[case::fffe('\u{FFFE}', false)]
+    #[case::ffff('\u{FFFF}', false)]
+    fn ns_plain_safe_flow_cases(#[case] ch: char, #[case] expected: bool) {
+        assert_eq!(ns_plain_safe_flow(ch), expected);
+    }
+
+    // -----------------------------------------------------------------------
+    // Group SPF-D: scan_plain_line_flow against a character-by-character
+    // reading of YAML 1.2.2 [129] and [130]
+    // -----------------------------------------------------------------------
+
+    /// The flow plain scalar prefix of `content` by the specification text:
+    /// no bytes, no `memchr2`, and none of the predicates under test.
+    fn scan_plain_line_flow_oracle(content: &str) -> &str {
+        let is_safe = |ch: char| is_ns_char(ch) && !",[]{}".contains(ch);
+        let mut committed_end = 0;
+        let mut prev_was_ws = false;
+        let mut chars = content.char_indices().peekable();
+        while let Some((at, ch)) = chars.next() {
+            let ch_end = at + ch.len_utf8();
+            match ch {
+                ' ' | '\t' => prev_was_ws = true,
+                '#' if prev_was_ws => break,
+                ':' => {
+                    if !chars.peek().is_some_and(|&(_, next)| is_safe(next)) {
+                        break;
+                    }
+                    committed_end = ch_end;
+                    prev_was_ws = false;
+                }
+                _ if is_safe(ch) => {
+                    committed_end = ch_end;
+                    prev_was_ws = false;
+                }
+                _ => break,
+            }
+        }
         &content[..committed_end]
     }
 
@@ -1149,17 +1203,17 @@ mod tests {
     #[rstest]
     #[case::ascii_alphabet_up_to_length_seven(&['a', ' ', '\t', ':', '#', ',', 'é', '\u{1}'], 7)]
     #[case::wide_alphabet_up_to_length_four(
-        &['a', ' ', '\t', ':', '#', ',', '[', ']', '{', '}', 'é', '日', '😀', '\u{1}', '\u{85}', '\u{FEFF}', '\n'],
+        &['a', ' ', '\t', ':', '#', ',', '[', ']', '{', '}', 'é', '日', '😀', '\u{1}', '\u{85}', '\u{FEFF}', '\n', '\r', '\u{7F}', '\u{80}', '\u{A0}', '\u{2028}', '\u{FFFE}'],
         4
     )]
-    fn scan_plain_line_flow_ends_where_the_memchr2_scan_did(
+    fn scan_plain_line_flow_matches_the_spec_oracle(
         #[case] alphabet: &[char],
         #[case] max_len: usize,
     ) {
         for input in all_strings(alphabet, max_len) {
             assert_eq!(
                 scan_plain_line_flow(&input),
-                scan_plain_line_flow_reference(&input),
+                scan_plain_line_flow_oracle(&input),
                 "input: {input:?}"
             );
         }

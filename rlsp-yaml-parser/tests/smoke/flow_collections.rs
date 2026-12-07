@@ -1505,6 +1505,51 @@ fn flow_sequence_entries_with_one_colon_are_single_pairs(
     assert_eq!((starts, ends), (mappings, mappings), "{input:?}");
 }
 
+/// The scalar values of a loaded tree in document order.
+fn loaded_scalars(node: &Node, out: &mut Vec<String>) {
+    match node {
+        Node::Scalar { value, .. } => out.push(value.clone()),
+        Node::Sequence { items, .. } => {
+            for item in items {
+                loaded_scalars(item, out);
+            }
+        }
+        Node::Mapping { entries, .. } => {
+            for (key, value) in entries {
+                loaded_scalars(key, out);
+                loaded_scalars(value, out);
+            }
+        }
+        Node::Alias { .. } => {}
+    }
+}
+
+/// A `:` is content of a flow plain scalar before an `ns-char` that is no
+/// flow indicator (YAML 1.2.2 [129], [130]).
+#[rstest]
+#[case::letter("[a:b]", vec!["a:b"])]
+#[case::nel("[a:\u{85}b]", vec!["a:\u{85}b"])]
+#[case::nbsp("[a:\u{A0}b]", vec!["a:\u{A0}b"])]
+#[case::line_separator("[a:\u{2028}b]", vec!["a:\u{2028}b"])]
+#[case::second_colon("[a::b]", vec!["a::b"])]
+#[case::two_byte_char("[a:é]", vec!["a:é"])]
+#[case::hash("[a:#b]", vec!["a:#b"])]
+#[case::key_before_a_letter("{a:b: 1}", vec!["a:b", "1"])]
+#[case::key_before_nel("{a:\u{85}b: 1}", vec!["a:\u{85}b", "1"])]
+fn a_colon_before_an_ns_char_stays_inside_a_flow_plain_scalar(
+    #[case] input: &str,
+    #[case] expected: Vec<&str>,
+) {
+    let events = evs(input);
+    assert_eq!(scalar_values(&events), expected, "{input:?}");
+    let docs = rlsp_yaml_parser::load(input).expect("loads");
+    let mut loaded = Vec::new();
+    for doc in &docs {
+        loaded_scalars(&doc.root, &mut loaded);
+    }
+    assert_eq!(loaded, expected, "{input:?}");
+}
+
 // -----------------------------------------------------------------------
 // Properties before a comma or a closing delimiter are an empty node
 // -----------------------------------------------------------------------

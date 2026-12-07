@@ -176,6 +176,35 @@ rule and one length limit to every position that reads a comment.
 
 ---
 
+### [129], [130] ns-plain-safe(flow) — a `:` before a character that is no `ns-char`
+
+**Productions:** `ns-plain-safe-in` ([129]: `ns-char - c-flow-indicator`), `ns-plain-char(c)`
+([130]: `c-mapping-value` only before `ns-plain-safe(c)`), `ns-char` ([34]).
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): reads a `:` before a control
+byte, DEL, a C1 control other than U+0085, or the byte order mark as content of a flow
+plain scalar: `[a:\x01b]`, `[a:\uFEFFb]`, `[a:\x7Fb]`, `[a:\u0080b]` load a scalar
+`a:` plus that character plus `b`, and `{a:\x01b: 1}` loads the key `a:\x01b`.
+
+**Parser behavior:** rejects them. A flow plain scalar ends before such a `:`, and the flow
+collection reports the `:` as an invalid character (`invalid character ':' inside flow
+collection`, at the `:`). The spec allows a `:` inside a plain scalar only before an
+`ns-plain-safe(c)` character, and control bytes, DEL, C1 controls other than U+0085 and the
+byte order mark are no `ns-char` ([34], [1]), so libfyaml is the wrong side on the
+character set.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"plain scalar colon flow", "control character plain scalar", and "c-printable"): no issue
+about this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `ns_plain_safe_flow()` and `scan_plain_line_flow()` in
+`src/lexer/plain.rs`.
+
+---
+
 ### [69] s-flow-line-prefix — a tab between the indentation and a property or alias
 
 **Productions:** `s-flow-line-prefix(n)` ([69]: `s-indent(n) s-separate-in-line?`),

@@ -44,7 +44,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 20: A block mapping does not start on the line of its parent key's value
 - [x] Task 21: A block collection does not start on the `:` line of an alias or flow key
 - [x] Task 22: The `:` after a flow key needs a blank or the line end after it
-- [ ] Task 3: A `:` in a flow plain scalar is content only before a safe character
+- [x] Task 3: A `:` in a flow plain scalar is content only before a safe character
 - [ ] Task 4: The implicit key length limit applies where the specification sets it
 - [ ] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
 - [ ] Task 5: A reserved indicator in a flow collection gets the message of block context
@@ -291,14 +291,14 @@ as a value indicator before a blank, a line end, `,`, `]`, or `}`, and reports a
 after a plain scalar as an invalid character, as it does for `[a:[b]]` (an error by [147], which
 gives a plain key's `:` an empty value unless a separation follows).
 
-- [ ] `[a:\x01b]`, `[a:\uFEFFb]`, and `{a:\x01b: 1}` yield the scalar `a` at 1..2 where they
+- [x] `[a:\x01b]`, `[a:\uFEFFb]`, and `{a:\x01b: 1}` yield the scalar `a` at 1..2 where they
       yield `a:` at 1..3 before the task, and then the error the flow loop reports for
       `[a:[b]]`: "invalid character ':' inside flow collection" at byte 2
-- [ ] `[a:[b]]`, `{a:[b]}`, and `[a:{b: 1}]` are the errors they are before the task
-- [ ] `[a:b]`, `[a:\u0085b]`, `[a::b]`, `[a:é]`, and `{a:b: 1}` yield the same scalars as before
+- [x] `[a:[b]]`, `{a:[b]}`, and `[a:{b: 1}]` are the errors they are before the task
+- [x] `[a:b]`, `[a:\u0085b]`, `[a::b]`, `[a:é]`, and `{a:b: 1}` yield the same scalars as before
       the task
-- [ ] `load` returns the same result as before the task for each of these inputs
-- [ ] A differential run over the yaml-test-suite inputs shows the same events for every input,
+- [x] `load` returns the same result as before the task for each of these inputs
+- [x] A differential run over the yaml-test-suite inputs shows the same events for every input,
       and the review request reports it
 
 ### Task 4: The implicit key length limit applies where the specification sets it

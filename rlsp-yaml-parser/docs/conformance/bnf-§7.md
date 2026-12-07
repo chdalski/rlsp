@@ -306,7 +306,7 @@ BNF: `ns-plain-safe(FLOW-OUT) ::= ns-plain-safe-out` / `ns-plain-safe(FLOW-IN) :
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.3.3):** "Plain scalars must never contain the `: ` and ` #` character combinations. In addition, inside flow collections, plain scalars must not contain the `[`, `]`, `{`, `}` and `,` characters."
-- **Implementation:** `ns_plain_safe_block()` in `lexer/plain.rs` — any `ns-char` for block/BLOCK-KEY context; `scan_plain_line_flow()` in `lexer/plain.rs` additionally stops at `,`, `[`, `]`, `{`, `}`
+- **Implementation:** `ns_plain_safe_block()` in `lexer/plain.rs` — any `ns-char` for block/BLOCK-KEY context; `ns_plain_safe_flow()` for flow context ([129]), which `scan_plain_line_flow()` applies to every character and to the character after a `:`
 - **Tests:** `tests/yaml-test-suite/src/DBG4.yaml`
 
 ### [128] ns-plain-safe-out
@@ -325,8 +325,8 @@ BNF: `ns-plain-safe-in ::= ns-char - c-flow-indicator`
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.3.3):** "Inside flow collections, plain scalars must not contain the `[`, `]`, `{`, `}` and `,` characters."
-- **Implementation:** `scan_plain_line_flow()` in `lexer/plain.rs` — terminates at `,`, `[`, `]`, `{`, `}` in addition to block-context terminators
-- **Tests:** `tests/yaml-test-suite/src/DBG4.yaml`
+- **Implementation:** `ns_plain_safe_flow()` in `lexer/plain.rs` — `is_ns_char()` without `is_c_flow_indicator()`; `scan_plain_line_flow()` terminates at a character it rejects
+- **Tests:** `tests/yaml-test-suite/src/DBG4.yaml`; `plain.rs` unit tests `ns_plain_safe_flow_matches_the_spec_definition`, `ns_plain_safe_flow_cases`
 
 ### [130] ns-plain-char(c)
 
@@ -334,8 +334,8 @@ BNF: `ns-plain-char(c) ::= ( ns-plain-safe(c) - c-mapping-value - c-comment ) | 
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.3.3):** "Plain scalars must never contain the `: ` and ` #` character combinations."
-- **Implementation:** `ns_plain_char_block()` in `lexer/plain.rs` — `#` allowed only when NOT preceded by whitespace; `:` allowed only when followed by `ns_plain_safe_block()`; `scan_plain_line_flow()` uses same logic but starts with `prev_was_ws = false`, because its callers in `event_iter/flow.rs` never pass a `#` that starts a comment: the whitespace/comment skip before a flow node (`ch == '#' && prev_was_ws`) consumes it as a comment, and the continuation check (`is_ns_plain_char_continuation`) excludes `#`. `scan_plain_line_block()` starts with `prev_was_ws = true`, so a `#` at offset 0 — the start of a continuation line, which follows no `ns-char` — is not content and the scan returns an empty slice: a comment line ends the plain scalar
-- **Tests:** `tests/yaml-test-suite/src/DBG4.yaml`; `plain.rs` unit tests `scan_plain_line_block_cases`; `tests/smoke/comments.rs` `comment_line_after_plain_scalar_is_a_comment`; `tests/conformance/plain_scalar_comments.rs` (no plain scalar in the suite or in the comment-line inputs holds a comment, through `parse_events()` and `load()`)
+- **Implementation:** `ns_plain_char_block()` in `lexer/plain.rs` — `#` allowed only when NOT preceded by whitespace; `:` allowed only when followed by `ns_plain_safe_block()`; `scan_plain_line_flow()` uses the same logic with `ns_plain_safe_flow()`: a `:` is content only before an `ns-plain-safe(flow)` character, so before a control byte, DEL, a C1 control other than U+0085, the byte order mark, or a line break it ends the scalar and the flow loop in `event_iter/flow.rs` reports it as an invalid character (`[a:\x01b]`; libfyaml reads `a:\x01b` as a scalar, see `design-decisions.md`). It starts with `prev_was_ws = false`, because its callers in `event_iter/flow.rs` never pass a `#` that starts a comment: the whitespace/comment skip before a flow node (`ch == '#' && prev_was_ws`) consumes it as a comment, and the continuation check (`is_ns_plain_char_continuation`) excludes `#`. `scan_plain_line_block()` starts with `prev_was_ws = true`, so a `#` at offset 0 — the start of a continuation line, which follows no `ns-char` — is not content and the scan returns an empty slice: a comment line ends the plain scalar
+- **Tests:** `tests/yaml-test-suite/src/DBG4.yaml`; `plain.rs` unit tests `scan_plain_line_block_cases`, `scan_plain_line_flow_cases`, `scan_plain_line_flow_multibyte_cases`, `scan_plain_line_flow_matches_the_spec_oracle`; `tests/smoke/flow_collections.rs` `a_colon_before_an_ns_char_stays_inside_a_flow_plain_scalar`; `tests/error_reporting.rs` `a_colon_that_is_no_scalar_content_is_named_by_the_flow_error`, `flow_pair_events_before_an_error`; `tests/robustness.rs` `a_long_flow_plain_scalar_of_colons_ends_in_one_error`; `tests/smoke/comments.rs` `comment_line_after_plain_scalar_is_a_comment`; `tests/conformance/plain_scalar_comments.rs` (no plain scalar in the suite or in the comment-line inputs holds a comment, through `parse_events()` and `load()`)
 
 ### [131] ns-plain(n,c)
 
