@@ -1166,7 +1166,8 @@ impl<'input> EventIter<'input> {
 
     /// The one rule for a line at the column of the innermost open block
     /// collection: at a sequence's column only an entry may start, at a
-    /// mapping's column only a key.  Returns the error for a line that breaks
+    /// mapping's column only a key — also while the mapping waits for the
+    /// value of a key.  Returns the error for a line that breaks
     /// the rule and `None` for every other line.
     ///
     /// The callers have closed the collections the line dedents out of, and
@@ -1223,6 +1224,20 @@ impl<'input> EventIter<'input> {
                     ColumnLine::Scalar => MAPPING_COLUMN_ERROR,
                 }
             }
+            Some(&CollectionEntry::Mapping(col, MappingPhase::Value, _)) if line_indent == col => {
+                match line {
+                    // The key has no value; the line is the next entry.
+                    ColumnLine::Key => return None,
+                    // A value on a line of its own is indented more than
+                    // its mapping ([197] `s-l+flow-in-block` and [199] with
+                    // `s-separate(n+1,c)`); only a block sequence may sit at
+                    // the mapping's column ([201] `seq-space`), and its
+                    // entries never get here.
+                    ColumnLine::Node | ColumnLine::Scalar => {
+                        return Some(self.stray_content_error(VALUE_AT_MAPPING_COLUMN_ERROR));
+                    }
+                }
+            }
             _ => return None,
         };
         Some(match line {
@@ -1248,6 +1263,9 @@ impl<'input> EventIter<'input> {
 
 const MAPPING_COLUMN_ERROR: &str =
     "invalid content at block mapping indent level: expected mapping key";
+
+const VALUE_AT_MAPPING_COLUMN_ERROR: &str =
+    "a mapping value on a line of its own must be indented more than its key";
 
 /// What a line at the column of an open block collection holds, for
 /// [`EventIter::check_collection_column`].

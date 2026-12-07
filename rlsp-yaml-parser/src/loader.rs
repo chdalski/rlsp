@@ -2228,7 +2228,7 @@ mod tests {
         &[("z", &["# c"][..])]
     )]
     #[case::scalar_in_sequence_mapping_reaches_next_item(
-        "- a:\n  # c\n  v\n- z\n",
+        "- a:\n  # c\n   v\n- z\n",
         &[("z", &["# c"][..])]
     )]
     #[case::scalar_at_document_end_does_not_leak_into_next_document(
@@ -2266,7 +2266,7 @@ mod tests {
         &[("z", &["# c"][..])]
     )]
     #[case::alias_in_sequence_mapping_reaches_next_item(
-        "- &x 1\n- a:\n  # c\n  *x\n- z\n",
+        "- &x 1\n- a:\n  # c\n   *x\n- z\n",
         &[("z", &["# c"][..])]
     )]
     #[case::alias_at_document_end_no_node_receives_comment("x: &x 1\na:\n  # c\n  *x\n", &[])]
@@ -2291,11 +2291,11 @@ mod tests {
         &[("1", &["# c"][..]), ("b", &["# tail"][..])]
     )]
     #[case::flow_mapping_in_sequence_mapping_ends_after_value(
-        "- x\n- a:\n  # c\n  {k: v}\n- z\n",
+        "- x\n- a:\n  # c\n   {k: v}\n- z\n",
         &[("k", &["# c"][..])]
     )]
     #[case::flow_sequence_in_sequence_mapping(
-        "- a:\n  # c\n  [1]\n- z\n",
+        "- a:\n  # c\n   [1]\n- z\n",
         &[("1", &["# c"][..])]
     )]
     #[case::empty_flow_mapping_comment_goes_to_next_key(
@@ -2307,7 +2307,7 @@ mod tests {
         &[("b", &["# c"][..])]
     )]
     #[case::empty_flow_sequence_in_sequence_mapping_goes_to_next_item(
-        "- a:\n  # c\n  []\n- z\n",
+        "- a:\n  # c\n   []\n- z\n",
         &[("z", &["# c"][..])]
     )]
     #[case::same_line_comment_after_key_is_not_leading_comment(

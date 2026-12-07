@@ -1597,7 +1597,8 @@ fn block_mappings_with_properties(levels: usize) -> String {
 fn block_sequences_and_mappings_in_turn(levels: usize) -> String {
     (0..levels.div_ceil(2))
         .map(|depth| format!("{}- a:\n", "  ".repeat(depth)))
-        .chain([format!("{}x\n", "  ".repeat(levels.div_ceil(2)))])
+        // The scalar is indented one space past the column of its mapping.
+        .chain([format!("{} x\n", "  ".repeat(levels.div_ceil(2)))])
         .collect()
 }
 

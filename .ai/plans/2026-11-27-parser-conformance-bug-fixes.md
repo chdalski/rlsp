@@ -58,7 +58,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 11: A block scalar detects its indentation from its first non-empty line
 - [x] Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
 - [x] Task 13: One rule decides what may start at a block mapping's column
-- [ ] Task 14: A value at its mapping's column is an error
+- [x] Task 14: A value at its mapping's column is an error
 - [ ] Task 15: `-0` resolves to an integer in the JSON schema
 - [ ] Task 16: The conformance docs name the remaining differences from libfyaml
 - [ ] Push to `main` and confirm the full CI matrix is green
@@ -673,17 +673,17 @@ next line at the mapping's own column is taken as that value: `a:\nw\n` loads `{
 
 Review path: Security-Hybrid
 
-- [ ] `a:\nw\n`, `a:\n"w"\n`, `a:\n'w'\n`, `a:\n[w]\n`, `a:\n{w: 1}\n`, `a:\n&x w\n`,
+- [x] `a:\nw\n`, `a:\n"w"\n`, `a:\n'w'\n`, `a:\n[w]\n`, `a:\n{w: 1}\n`, `a:\n&x w\n`,
       `a:\n!t w\n`, `a:\n*x\n`, `a:\n|\n x\n`, `? a\n:\nw\n`, and `k:\n  a:\n  w\n` are errors at
       the node on the mapping's column
-- [ ] `a:\n- w\n`, `a:\n w\n`, `a:\nb: 1\n` (two keys), and `k:\n  a:\n   w\n` load as before the
+- [x] `a:\n- w\n`, `a:\n w\n`, `a:\nb: 1\n` (two keys), and `k:\n  a:\n   w\n` load as before the
       task
-- [ ] `?\n!!str\nb: 1\n` gives the result it gives before the task (see Non-Goals)
-- [ ] Tests whose input holds such a value by accident keep what they test with a corrected
+- [x] `?\n!!str\nb: 1\n` gives the result it gives before the task (see Non-Goals)
+- [x] Tests whose input holds such a value by accident keep what they test with a corrected
       input (the value indented, or the builder `block_sequences_and_mappings_in_turn` of
       `rlsp-yaml/tests/formatter_keeps_data.rs` emitting valid YAML); tests that pin such an
       input as loading assert the error; the review request names each changed test
-- [ ] Through the server, `a:\nw\n` gets one syntax diagnostic at line 1
+- [x] Through the server, `a:\nw\n` gets one syntax diagnostic at line 1
 
 ### Task 15: `-0` resolves to an integer in the JSON schema
 

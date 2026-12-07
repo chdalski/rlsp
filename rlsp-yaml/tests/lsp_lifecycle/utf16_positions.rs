@@ -369,6 +369,32 @@ async fn a_block_collection_on_the_line_of_a_colon_is_one_diagnostic_at_the_valu
     );
 }
 
+// A value at the column of its mapping is one syntax diagnostic at the value.
+#[rstest]
+#[case::plain_value("a:\nw\n", 1, 0)]
+#[case::value_in_a_nested_mapping_after_an_astral_key("{A}:\n  a:\n  w\n", 2, 2)]
+#[tokio::test]
+async fn a_value_at_the_column_of_its_mapping_is_one_diagnostic_at_the_value(
+    #[case] template: &str,
+    #[case] line: u32,
+    #[case] character: u32,
+) {
+    let uri = "file:///test/value-at-mapping-column.yaml";
+    let (_service, mut published) =
+        open_collecting(&template.replace("{A}", ASTRAL), uri, None).await;
+
+    let diagnostics = first_publication(&mut published, uri).await;
+
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0]["code"], "yamlSyntax");
+    assert_eq!(diagnostics[0]["range"]["start"]["line"], line);
+    assert_eq!(diagnostics[0]["range"]["start"]["character"], character);
+    assert_eq!(
+        diagnostics[0]["message"],
+        "a mapping value on a line of its own must be indented more than its key"
+    );
+}
+
 #[tokio::test]
 async fn the_stored_diagnostics_keep_internal_positions() {
     let uri = "file:///test/utf16-stored.yaml";

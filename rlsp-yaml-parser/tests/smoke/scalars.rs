@@ -520,8 +520,6 @@ fn plain_text_at_column_zero_under_a_collection_is_an_error(#[case] input: &str)
 }
 
 #[rstest]
-#[case::value_on_the_next_line("a:\nw\n", &["a", "w"])]
-#[case::value_with_indented_continuation("a:\nw\n x\n", &["a", "w x"])]
 #[case::value_on_the_key_line("a: w\n x\n", &["a", "w x"])]
 #[case::value_with_tab_continuation("a: w\n\tx\n", &["a", "w x"])]
 #[case::indented_value_with_shallower_continuation("a:\n  w\n x\n", &["a", "w x"])]

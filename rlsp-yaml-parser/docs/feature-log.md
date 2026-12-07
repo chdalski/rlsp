@@ -12,6 +12,24 @@ with existing infrastructure.
 
 ---
 
+### A Mapping Value on a Line of Its Own Is Indented More Than Its Key [completed]
+
+**Description:** When the value of a block mapping key stands on a later line, it is
+indented more than the mapping (YAML 1.2.2 [194], [197], [199]). Only a block sequence may
+start at the mapping's column ([201]).
+- A scalar, a flow collection, an alias or a block scalar at the column of its key is now the
+  error "a mapping value on a line of its own must be indented more than its key": a line `a:`
+  followed by a line `w` at the same column. Before, it loaded as `{a: w}`.
+- The fix for such a document is to indent the value by at least one space.
+- A block sequence at the key's column (`a:` then `- w`), a value indented by one space, and
+  a next key at the column load as before.
+
+**Complexity:** Low
+**Comment:** libfyaml 1.0.0-rc2 rejects these documents too.
+**Tier:** 3
+
+---
+
 ### An Anchored Flow Collection or Quoted Scalar Loads on the `---` Line [completed]
 
 **Description:** After an anchor on the `---` line, only a line that is a mapping key is

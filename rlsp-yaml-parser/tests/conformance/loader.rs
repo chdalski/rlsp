@@ -764,7 +764,7 @@ fn anchor_count_limit_exceeded_returns_error() {
 
 /// The shape of a loaded tree in flow notation: `{a: [x]}`, an alias as `*a`,
 /// an empty scalar as `~`.
-fn shape(node: &Node<Span>) -> String {
+pub fn shape(node: &Node<Span>) -> String {
     match node {
         Node::Scalar { value, .. } if value.is_empty() => "~".to_owned(),
         Node::Scalar { value, .. } => value.clone(),

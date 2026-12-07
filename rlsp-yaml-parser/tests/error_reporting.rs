@@ -2285,8 +2285,6 @@ fn assert_well_formed(input: &str) {
     "- a: 1\n  {x: 1}: 2\n",
     "+S +M :a :1 +M :x :1 -M :2 -M -S"
 )]
-#[case::flow_value_at_mapping_column_after_empty_value("a:\n[x]\n", "+M :a +S :x -S -M")]
-#[case::alias_value_at_mapping_column("a:\n*y\n", "+M :a *y -M")]
 #[case::deep_flow_key_after_entry(
     "a: 1\n[[[[x]]]]: 1\n",
     "+M :a :1 +S +S +S +S :x -S -S -S -S :1 -M"
@@ -2296,8 +2294,6 @@ fn assert_well_formed(input: &str) {
 #[case::quoted_bracket_in_flow_key("a: 1\n['a]']: 1\n", "+M :a :1 +S :a] -S :1 -M")]
 #[case::plain_key_after_tagged_empty_value("a: !!str\nb: 1\n", "+M :a !!str,: :b :1 -M")]
 #[case::alias_key_after_tagged_empty_value("a: !!str\n*z : 2\n", "+M :a !!str,: *z :2 -M")]
-#[case::flow_value_with_anchor_at_mapping_column("a: &y\n[x]\n", "+M :a +S,&y :x -S -M")]
-#[case::flow_value_with_tag_at_mapping_column("a: !!str\n[x]\n", "+M :a +S,!!str :x -S -M")]
 #[case::anchored_tagged_flow_seq_key_after_entry(
     "a: 1\n&k !!seq [x]: 2\n",
     "+M :a :1 +S,&k,!!seq :x -S :2 -M"
@@ -2359,14 +2355,6 @@ fn assert_well_formed(input: &str) {
 #[case::anchored_empty_value_before_tagged_flow_key(
     "a: &y\n!!seq [x]: 2\n",
     "+M :a &y,: +S,!!seq :x -S :2 -M"
-)]
-#[case::anchor_then_tag_on_flow_value_at_mapping_column(
-    "a: &y\n!!seq [x]\n",
-    "+M :a +S,&y,!!seq :x -S -M"
-)]
-#[case::tag_then_anchor_on_flow_value_at_mapping_column(
-    "a: !!str\n&k [x]\n",
-    "+M :a +S,&k,!!str :x -S -M"
 )]
 #[case::tag_before_alias_key_opens_root_mapping("!!str\n*y : 2\n", "+M,!!str *y :2 -M")]
 #[case::anchor_and_tag_before_alias_key_open_root_mapping(
@@ -2884,7 +2872,7 @@ fn bad_comment_below_a_bare_dash_is_reported_after_the_events_before_it(
     "x: &y 1\n*y :\n  : v\n",
     "+M :x &y,:1 *y +M : :v -M -M"
 )]
-#[case::colon_without_space_after_two_colon_lines("[x]:\n:\n:v\n", "+M +S :x -S : : ::v -M")]
+#[case::colon_without_space_after_two_colon_lines("[x]:\n:\n :v\n", "+M +S :x -S : : ::v -M")]
 #[case::anchored_empty_key_then_indented_colon_line(
     "a: 1\n&k :\n  : v\n",
     "+M :a :1 &k,: +M : :v -M -M"
@@ -2938,7 +2926,7 @@ fn colon_line_after_empty_value_is_an_entry_of_its_own(
 #[case::explicit_alias_key_with_colon("? *a :\n: v\n", "+M +M *a : -M :v -M")]
 #[case::explicit_alias_key_with_colon_and_value("? *a : 1\n: v\n", "+M +M *a :1 -M :v -M")]
 #[case::anchored_empty_value_keeps_its_anchor("a: &y\nb: v\n", "+M :a &y,: :b :v -M")]
-#[case::colon_without_space_is_scalar_content("[x]:\n:v\n", "+M +S :x -S ::v -M")]
+#[case::colon_without_space_is_scalar_content("[x]:\n :v\n", "+M +S :x -S ::v -M")]
 #[case::alias_key_with_literal_value("*a : |\n  t\n", "+M *a :t\\n -M")]
 #[case::colon_line_as_explicit_key_content_after_empty_key(
     ":\n? : :c\n",
