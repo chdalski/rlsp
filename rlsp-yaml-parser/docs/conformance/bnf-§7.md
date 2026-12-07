@@ -170,8 +170,8 @@ BNF: `s-double-escaped(n) ::= s-white* c-escape b-non-content l-empty(n,FLOW-IN)
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.3.1):** "It is also possible to escape the line break character. In this case, the escaped line break is excluded from the content and any trailing white space characters that precede the escaped line break are preserved."
-- **Implementation:** Escaped-newline handling in `try_consume_double_quoted()` in `lexer/quoted.rs` — `\` at end of line with optional trailing whitespace consumed; newline excluded from value; leading whitespace on next line preserved
-- **Tests:** `tests/yaml-test-suite/src/NP9H.yaml` (Spec Example 7.5. Double Quoted Line Breaks)
+- **Implementation:** `collect_double_quoted_continuations()` in `lexer/quoted.rs` — a `\` at the end of a line escapes the break: the white space before the `\` stays in the value, the break does not, each empty line that follows is a line feed (`l-empty` ends in `b-as-line-feed`), and the leading white space of the next line with content is dropped
+- **Tests:** `tests/yaml-test-suite/src/NP9H.yaml` (Spec Example 7.5. Double Quoted Line Breaks); `tests/conformance/escaped_line_break.rs`
 
 ### [113] s-double-break(n)
 

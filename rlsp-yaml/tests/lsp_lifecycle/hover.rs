@@ -384,3 +384,36 @@ async fn should_show_the_docs_of_an_item_beyond_a_draft_07_tuple() {
         "got: {result_str}"
     );
 }
+
+// The empty line after an escaped line break is a line feed of the value
+// (YAML 1.2.2 [112]); hover shows the value the parser loaded.
+#[tokio::test]
+async fn should_show_the_line_feed_of_an_empty_line_after_an_escaped_line_break() {
+    let (mut service, socket) = LspService::new(Backend::new);
+    tokio::spawn(socket.for_each(|_| async {}));
+    send(&mut service, initialize_request(1)).await;
+    send(&mut service, initialized_notification()).await;
+    let uri = "file:///test/hover.yaml";
+    send(
+        &mut service,
+        did_open_notification(uri, "k: \"a\\\n\n  b\"\n"),
+    )
+    .await;
+
+    let resp = send(&mut service, hover_request(2, uri, 0, 4)).await;
+
+    let result = resp
+        .expect("a response")
+        .result()
+        .expect("a result")
+        .clone();
+    assert_eq!(
+        result,
+        json!({
+            "contents": {
+                "kind": "markdown",
+                "value": "**Path:** `k`\n\n**Type:** scalar\n\n**Value:** `a\nb`\n"
+            }
+        })
+    );
+}

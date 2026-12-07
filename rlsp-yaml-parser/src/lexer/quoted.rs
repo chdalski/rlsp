@@ -446,18 +446,19 @@ impl<'input> Lexer<'input> {
                 continue;
             }
 
-            // Non-blank continuation line: apply fold separator.
-            // If line_continuation is true (`\<LF>` ended the prior line),
-            // the break is suppressed — no separator and leading whitespace
-            // on this line (already stripped into `trimmed`) is discarded.
-            if !line_continuation {
-                if pending_blanks > 0 {
-                    // Blank lines → literal newlines (N blank lines → N newlines).
-                    owned.extend(std::iter::repeat_n('\n', pending_blanks));
-                } else {
-                    // Normal fold: single newline between non-blank lines → space.
-                    owned.push(' ');
-                }
+            // Non-blank continuation line: the line break before it and the
+            // empty lines since then become their content.  Each empty line
+            // is a line feed, after a folded break ([73] `b-l-trimmed`) and
+            // after an escaped one alike ([112] `s-double-escaped` holds
+            // `l-empty(n,FLOW-IN)*`, and [70] `l-empty` ends in
+            // `b-as-line-feed`).  Without an empty line, a folded break is a
+            // space and an escaped break (`line_continuation`) is nothing.
+            // The leading white space of this line (already stripped into
+            // `trimmed`) is no content.
+            if pending_blanks > 0 {
+                owned.extend(std::iter::repeat_n('\n', pending_blanks));
+            } else if !line_continuation {
+                owned.push(' ');
             }
             pending_blanks = 0;
 

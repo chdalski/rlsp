@@ -21,6 +21,7 @@
 //   continuation_line_key — the key of a single pair in a flow sequence on a
 //                           continuation line
 //   empty_document — a document without content has an empty scalar
+//   escaped_line_break — empty lines after an escaped line break are line feeds
 //   event_tree — the events of every valid suite case equal its `tree` field
 
 #![expect(
@@ -38,6 +39,7 @@ pub mod comment_events;
 pub mod comment_storage;
 pub mod continuation_line_key;
 pub mod empty_document;
+pub mod escaped_line_break;
 pub mod event_tree;
 pub mod libfyaml_events;
 pub mod loader;

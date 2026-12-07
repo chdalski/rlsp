@@ -12,6 +12,23 @@ with existing infrastructure.
 
 ---
 
+### An Escaped Line Break Keeps the Empty Lines After It [completed]
+
+**Description:** In a double-quoted scalar, a `\` at the end of a line escapes the line
+break. The empty lines that follow are line feeds of the value (YAML 1.2.2 [112]).
+- `"a\` followed by an empty line and `b"` loads `a\nb`; two empty lines load `a\n\nb`.
+  Before, the empty lines were dropped and the value was `ab`.
+- An escaped line break without an empty line still joins the lines: `ab`.
+- The line feeds count towards the scalar length limit, so a scalar of more than 1 MiB of
+  empty lines after an escaped break is now the error "scalar exceeds maximum allowed
+  length"; before, it loaded as an empty value.
+
+**Complexity:** Low
+**Comment:** libfyaml 1.0.0-rc2 gives the same values.
+**Tier:** 3
+
+---
+
 ### A Byte Order Mark Is No Text of a Comment, Block Scalar, or Plain Scalar [completed]
 
 **Description:** A byte order mark (U+FEFF) is no `nb-char` (YAML 1.2.2 [27]), so comment

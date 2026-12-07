@@ -54,7 +54,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 23: A `%YAML` directive line may end in white space
 - [x] Task 8: A BOM before a `---` marker ends the open document
 - [x] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
-- [ ] Task 10: An escaped line break keeps the empty lines after it
+- [x] Task 10: An escaped line break keeps the empty lines after it
 - [ ] Task 11: A block scalar detects its indentation from its first non-empty line
 - [ ] Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
 - [ ] Task 13: One rule decides what may start at a block mapping's column
@@ -592,12 +592,12 @@ empty line is a line feed of the value.
 
 Review path: Security-Hybrid
 
-- [ ] `k: "a\` + `\n\n  b"\n` loads `a\nb`, the same with two empty lines loads `a\n\nb`, and the
+- [x] `k: "a\` + `\n\n  b"\n` loads `a\nb`, the same with two empty lines loads `a\n\nb`, and the
       same with an empty line of two blanks loads `a\nb`
-- [ ] `k: "a\` + `\n  b"\n` loads `ab`, and `k: "a\n\n  b"\n` without the escape loads `a\nb`, as
+- [x] `k: "a\` + `\n  b"\n` loads `ab`, and `k: "a\n\n  b"\n` without the escape loads `a\nb`, as
       before the task
-- [ ] The span of each scalar is the same as before the task
-- [ ] Through the server, hover on the value of the first input shows `a\nb`
+- [x] The span of each scalar is the same as before the task
+- [x] Through the server, hover on the value of the first input shows `a\nb`
       (`rlsp-yaml/tests/lsp_lifecycle/`)
 
 ### Task 11: A block scalar detects its indentation from its first non-empty line
