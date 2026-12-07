@@ -162,13 +162,16 @@ impl<'input> EventIter<'input> {
             ));
         }
 
-        // Pre-validate: every character in the parameter must be ns-char ([85]).
+        // Pre-validate: every character of a parameter must be ns-char ([85]).
         // Stop at the first comment character (`#`) since trailing comments are allowed.
+        // The blanks and tabs between and after the parameters are no part of
+        // them: [82] `l-directive` ends in `s-l-comments`, which takes white
+        // space ([66]: space and tab, nothing else) before the line break.
         let param_body = params.trim_start_matches([' ', '\t']);
         let param_body = param_body.find('#').map_or(param_body, |pos| {
             param_body[..pos].trim_end_matches([' ', '\t'])
         });
-        for ch in param_body.chars() {
+        for ch in param_body.split([' ', '\t']).flat_map(str::chars) {
             if !is_ns_char(ch) {
                 return Err(Error::invalid_character(
                     dir_pos,

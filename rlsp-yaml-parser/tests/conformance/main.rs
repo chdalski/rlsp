@@ -11,6 +11,7 @@
 //   plain_scalar_comments — no plain scalar holds a comment, both APIs
 //   libfyaml_events — inputs that once lost text, against `fy-tool` 0.9.6
 //   stream_end_position — `StreamEnd` stands after the last byte of the input
+//   yaml_directive — white space at the end of a `%YAML` directive line
 //   bom_prefix — a BOM before a line leaves the line's indentation, and so the
 //                document, as it is without the BOM
 //   adjacent_value — a value glued to its `:` in a flow collection needs a
@@ -39,6 +40,7 @@ pub mod loader;
 pub mod plain_scalar_comments;
 pub mod stream;
 pub mod stream_end_position;
+pub mod yaml_directive;
 
 // ---- Test-case data model ---------------------------------------------------
 

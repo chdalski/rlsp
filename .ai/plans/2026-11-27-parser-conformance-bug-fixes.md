@@ -51,7 +51,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 5: A reserved indicator in a flow collection gets the message of block context
 - [x] Task 6: A document without a node yields an empty scalar
 - [x] Task 7: A BOM after a directive is an error
-- [ ] Task 23: A `%YAML` directive line may end in white space
+- [x] Task 23: A `%YAML` directive line may end in white space
 - [ ] Task 8: A BOM before a `---` marker ends the open document
 - [ ] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
 - [ ] Task 10: An escaped line break keeps the empty lines after it
@@ -520,18 +520,18 @@ directives do.
 
 Review path: Security-Hybrid
 
-- [ ] `%YAML 1.2 \n---\nk\n`, `%YAML 1.2\t\n---\nk\n`, `%YAML 1.2  \t \n---\nk\n`, and
+- [x] `%YAML 1.2 \n---\nk\n`, `%YAML 1.2\t\n---\nk\n`, `%YAML 1.2  \t \n---\nk\n`, and
       `%YAML 1.2 \r\n---\r\nk\r\n` load one document with the version 1.2
-- [ ] `%YAML 1.2 x\n---\nk\n` is an error whose message names the trailing content `x`, and
+- [x] `%YAML 1.2 x\n---\nk\n` is an error whose message names the trailing content `x`, and
       `%YAML 1.2 \x01\n---\nk\n` is an error that names U+0001, both at the position they
       report before the task; `%YAML 1.2 \n` without a `---` reports that a directive must be
       followed by `---`
-- [ ] `%YAML 1.2 # c\n---\nk\n`, `%YAML 1.2\n---\nk\n`, `%TAG ! tag:x \n---\n!a k\n`, and
+- [x] `%YAML 1.2 # c\n---\nk\n`, `%YAML 1.2\n---\nk\n`, `%TAG ! tag:x \n---\n!a k\n`, and
       `%FOO a b \n---\nk\n` load as before the task, and `%YAML 1.2#c\n---\nk\n` and
       `%YAML 1.2\x0C\n---\nk\n` are the errors they are before the task
-- [ ] The directive tests of `tests/smoke/directives.rs` and `tests/error_reporting.rs` pass
+- [x] The directive tests of `tests/smoke/directives.rs` and `tests/error_reporting.rs` pass
       with their assertions unchanged, and yaml-test-suite case H7TQ stays an error
-- [ ] A reader of the entry for [82] in `docs/conformance/bnf-§6.md` finds that white space
+- [x] A reader of the entry for [82] in `docs/conformance/bnf-§6.md` finds that white space
       before the line break belongs to the directive line, and the entries for [84] and [85]
       name functions that exist
 

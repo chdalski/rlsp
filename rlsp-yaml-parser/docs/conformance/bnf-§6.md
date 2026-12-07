@@ -189,8 +189,8 @@ BNF: `l-directive ::= c-directive ( ns-yaml-directive | ns-tag-directive | ns-re
 
 - **Verdict:** Strict-conformant
 - **Spec (§6.8):** "Directives are instructions to the YAML processor. There is no way to define private directives. Directives are a presentation detail and must not be used to convey content information."
-- **Implementation:** `parse_directive()` in `event_iter/directives.rs` — dispatches on directive name; `is_directive_line()` in `lexer.rs`; a directive is valid only before `---` or after `...`, so a `%` that starts a line inside a document is a syntax error (`try_consume_scalar()` in `event_iter/base.rs`, see `design-decisions.md`; libfyaml skips the line with a warning); the `s-l-comments` part: `consume_preamble_between_docs()` reads the comment on the directive line with `comment_in_suffix()` and queues it as an `Event::Comment`, for `%YAML`, `%TAG` and reserved directives alike
-- **Tests:** `rlsp-yaml-parser/tests/smoke/directives.rs`; `rlsp-yaml-parser/tests/smoke/comments.rs` (cases `yaml_directive`, `tag_directive`, `reserved_directive`); `rlsp-yaml-parser/tests/smoke/scalars.rs` (`percent_at_the_start_of_a_line_in_a_document_is_an_error`, `percent_error_points_at_the_percent`)
+- **Implementation:** `parse_directive()` in `event_iter/directives.rs` — dispatches on directive name; `is_directive_line()` in `lexer.rs`; a directive is valid only before `---` or after `...`, so a `%` that starts a line inside a document is a syntax error (`try_consume_scalar()` in `event_iter/base.rs`, see `design-decisions.md`; libfyaml skips the line with a warning); the `s-l-comments` part: `consume_preamble_between_docs()` reads the comment on the directive line with `comment_in_suffix()` and queues it as an `Event::Comment`, for `%YAML`, `%TAG` and reserved directives alike; the white space before the line break ([77] `s-b-comment`, [66] `s-white`: spaces and tabs) belongs to the directive line with or without a comment, so `%YAML 1.2 ` with a space or tab at its end loads — the parameter checks test the parameters and skip the white space around them
+- **Tests:** `rlsp-yaml-parser/tests/smoke/directives.rs`; `rlsp-yaml-parser/tests/smoke/comments.rs` (cases `yaml_directive`, `tag_directive`, `reserved_directive`); `rlsp-yaml-parser/tests/conformance/yaml_directive.rs` (white space at the end of the line); `rlsp-yaml-parser/tests/smoke/scalars.rs` (`percent_at_the_start_of_a_line_in_a_document_is_an_error`, `percent_error_points_at_the_percent`)
 
 ### [83] ns-reserved-directive
 
@@ -208,8 +208,8 @@ BNF: `ns-directive-name ::= ns-char+`
 
 - **Verdict:** Strict-conformant
 - **Spec (§6.8):** "Each directive is specified on a separate non-indented line starting with the `%` indicator, followed by the directive name."
-- **Implementation:** `parse_directive()` in `event_iter/directives.rs` — `find([' ', '\t'])` extracts the name, then `validate_directive_name()` checks each character against `is_ns_char`
-- **Tests:** `rlsp-yaml-parser/tests/smoke/directives.rs`; `rlsp-yaml-parser/tests/conformance/directives.rs`
+- **Implementation:** `parse_directive()` in `event_iter/directives.rs` — `find([' ', '\t'])` extracts the name, and the function checks each of its characters against `is_ns_char`
+- **Tests:** `rlsp-yaml-parser/tests/smoke/directives.rs`
 - **Note:** Previously Lenient — directive name was extracted by whitespace split without per-character validation. Fixed in commit `51cdfdd` (`fix(rlsp-yaml-parser): validate directive names and parameters against ns-char`).
 
 ### [85] ns-directive-parameter
@@ -218,8 +218,8 @@ BNF: `ns-directive-parameter ::= ns-char+`
 
 - **Verdict:** Strict-conformant
 - **Spec (§6.8):** "Each directive is specified on a separate non-indented line starting with the `%` indicator, followed by the directive name and a list of parameters."
-- **Implementation:** `validate_directive_param()` in `event_iter/directives.rs` — validates each character of directive parameters against `is_ns_char`
-- **Tests:** `rlsp-yaml-parser/tests/smoke/directives.rs`; `rlsp-yaml-parser/tests/conformance/directives.rs`
+- **Implementation:** each directive checks the characters of its parameters against `is_ns_char`, in `event_iter/directives.rs`: `parse_yaml_directive()` for `%YAML` (the parameters are the text before a comment, split at spaces and tabs), `parse_tag_directive()` for `%TAG`, and `parse_directive()` for a reserved directive
+- **Tests:** `rlsp-yaml-parser/tests/smoke/directives.rs`; `rlsp-yaml-parser/tests/conformance/yaml_directive.rs`
 - **Note:** Previously Lenient — same root cause as [84]. Fixed in commit `51cdfdd`.
 
 ### [86] ns-yaml-directive

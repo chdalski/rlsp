@@ -12,6 +12,21 @@ with existing infrastructure.
 
 ---
 
+### A `%YAML` Directive Line May End in White Space [completed]
+
+**Description:** Spaces and tabs between the version of a `%YAML` directive and the line
+break belong to the directive line (YAML 1.2.2 [82], [77]). `%YAML 1.2 \n---\nk\n`, with a
+space or a tab after the version, now loads; before, it was the error "directive parameter
+contains non-printable character U+0020". Content after the version is still an error:
+`%YAML 1.2 x` reports the trailing content `x`, and a control character reports its code
+point.
+
+**Complexity:** Low
+**Comment:** `%TAG` and reserved directive lines already took white space at their end.
+**Tier:** 2
+
+---
+
 ### A Byte Order Mark After a Directive Is an Error [completed]
 
 **Description:** Between a directive and the `---` of its document stand comment and blank

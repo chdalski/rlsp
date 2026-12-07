@@ -27,6 +27,7 @@ share a parent line with one sub-item each.
 - The actions in `.github/workflows/vscode-extension.yml` are pinned to mutable major tags, not commit SHAs, including the publish job that uses `VSCE_PAT`; pre-existing, security Medium; glob override plan Task 2 security review.
 - `match_schemastore` in `rlsp-yaml/src/schema.rs` caps no path length, so a catalog pattern runs against a path of any length; pre-existing, security Low; server bug-fix plan Task 11 security review.
 - Alias expansion uses about 5 KB of stack per level in a debug build, so with `max_nesting_depth(512)` an alias of an anchor about 450 levels deep overflows a 2 MiB stack before the limit applies; the default is safe and the option's docs ask for a stack to match (`expand_node`, `rlsp-yaml-parser/src/loader.rs`); hardening, security Medium, pre-existing (probe at 1054502b: n=300 loads, n=450 overflows); parser robustness plan Task 9 security review.
+- The `%YAML` errors "unexpected trailing content" and "expected 'major.minor'" echo the rest of the directive line without a length cap (`parse_yaml_directive` in `rlsp-yaml-parser/src/event_iter/directives.rs`); the text is escaped and grows only with the line; hardening note of the Security Engineer at Task 23 of the parser conformance plan
 
 ## Bugs
 
@@ -59,6 +60,7 @@ share a parent line with one sub-item each.
 - The 1024-character limit of an implicit key in a flow sequence leaves out the key's properties: `[&<600 chars> <600 chars> : c]` loads, though [154] counts them ("at most 1024 characters altogether"); the key's start is taken at the scalar, not at its properties (`rlsp-yaml-parser/src/event_iter/flow.rs`); parser conformance plan design review of 2026-11-28.
 - In a flow sequence, a value that starts with `:` after the glued `:` of a JSON-like key is rejected: `x: ["a"::b]\n` and `[[x]::b]\n` report "missing comma in flow sequence", though [149] with [126] makes `:b` a plain scalar, libfyaml 1.0.0-rc2 loads both as the key with the value `:b`, and the flow mapping forms `{"a"::b}` and `{[x]::b}` load here; site: the `in_implicit_map` check in the sequence arm of the `:` branch in `rlsp-yaml-parser/src/event_iter/flow.rs`; pre-existing (probe at 1e3e8de1: errors at byte 8 and byte 4); parser conformance plan Task 25 review.
 - The 1024-character limit for the implicit key of a single pair in a flow sequence (§7.4.3, [154] "at most 1024 characters altogether") does not count the key's properties, and a key of properties only is not checked: `[!q… : b]\n` with a tag of 1100 characters loads; site: the length check below the single-line check in the `:` branch of `rlsp-yaml-parser/src/event_iter/flow.rs`, which counts from `key.start_byte`; pre-existing (probe on `parse_events` at 14c61f67: loads); parser conformance plan Task 24 security assessment and review.
+- A reserved directive takes a form feed inside a parameter: `%FOO a\x0Cb\n---\nk\n` loads although U+000C is no `ns-char` ([85]); the reserved-directive arm of `parse_directive` (`rlsp-yaml-parser/src/event_iter/directives.rs`) splits with `split_ascii_whitespace`, which also splits at form feed (`parse_tag_directive` splits the same way, but its handle and prefix checks still reject it); pre-existing; review of Task 23 of the parser conformance plan
 
 ## Tests
 
@@ -183,6 +185,7 @@ share a parent line with one sub-item each.
 - Comments in `rlsp-yaml-parser/src` still name a task of the plan that first built the parser ("Task 14", "Task 17", "Task 18 will distinguish…"): `event.rs`, `lexer.rs`, `lines.rs`, `event_iter/step.rs`, and test-group headers in `lexer/block.rs` and `lexer/quoted.rs` (`grep -rnE "[Tt]ask [0-9]+" rlsp-yaml-parser/src`); no defect; parser conformance plan Task 5 review.
 - The message "'<ch>' cannot start a plain scalar (YAML 1.2 §7.3.3 [126])" is built in two places, `rlsp-yaml-parser/src/event_iter/flow.rs` and `src/event_iter/base.rs`; tests pin both texts; no defect; parser conformance plan Task 5 review.
 - The loader keeps a made-up empty scalar when `MappingEnd`, `SequenceEnd`, `DocumentEnd`, or the stream end stands where a node must be (`begin_node` in `rlsp-yaml-parser/src/loader.rs` returns `Children::Absent`); `parse_events` yields no such stream for the yaml-test-suite, so this is hardening against other event sources, the pattern Task 6 of the parser conformance plan removed for the root (review of that task; same lines at its baseline)
+- `parse_yaml_directive` (`rlsp-yaml-parser/src/event_iter/directives.rs`): the `trim_start_matches` and the `trim_end_matches` after the `#` cut no longer change the result now that the check splits at blanks; review of Task 23 of the parser conformance plan
 
 ## Documentation
 
