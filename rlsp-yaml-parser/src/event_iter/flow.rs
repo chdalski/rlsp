@@ -2363,16 +2363,15 @@ impl<'input> EventIter<'input> {
                     }
                 }
 
-                // Reserved indicators — task 19 will handle directives.
-                // `!` (tags), `&`/`*` (anchors/aliases) are handled above.
-                // Silently skipping remaining reserved indicators would mangle
-                // YAML structure, so we error early here.
+                // `%`, `@`, and `` ` `` are indicators that start no plain scalar
+                // (YAML 1.2.2 [126] `ns-plain-first`) and no other node.  Block
+                // context reports the same message (`base.rs`).
                 if matches!(ch, '%' | '@' | '`') {
                     let err_pos = abs_pos(cur_base_pos, cur_content, pos_in_line);
                     self.state = IterState::Done;
                     return StepResult::Yield(Err(Error::syntax(
                         err_pos,
-                        format!("indicator '{ch}' inside flow collection is not yet supported"),
+                        format!("'{ch}' cannot start a plain scalar (YAML 1.2 §7.3.3 [126])"),
                     )));
                 }
 

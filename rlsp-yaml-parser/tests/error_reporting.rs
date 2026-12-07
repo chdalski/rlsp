@@ -890,6 +890,75 @@ fn a_colon_that_is_no_scalar_content_is_named_by_the_flow_error(
     }
 }
 
+/// `%`, `@`, and `` ` `` start no plain scalar (YAML 1.2.2 [126]
+/// `ns-plain-first`).  A flow collection reports them with the message of
+/// block context, and the stream ends with that error.
+#[rstest]
+#[case::percent_at_the_start_of_a_sequence("[%a]\n", '%', 1, 1, 1)]
+#[case::at_sign_at_the_start_of_a_mapping("{@a: 1}\n", '@', 1, 1, 1)]
+#[case::backtick_at_the_start_of_a_sequence("[`a]\n", '`', 1, 1, 1)]
+#[case::percent_in_a_later_entry("[a, %b]\n", '%', 4, 1, 4)]
+#[case::at_sign_as_a_value("{a: @b}\n", '@', 4, 1, 4)]
+#[case::backtick_in_a_value_of_a_block_mapping("x: [a, `b]\n", '`', 7, 1, 7)]
+#[case::percent_on_a_continuation_line_after_a_multi_byte_entry("[é,\n  %a]\n", '%', 7, 2, 2)]
+fn reserved_indicator_in_a_flow_collection_cannot_start_a_plain_scalar(
+    #[case] input: &str,
+    #[case] indicator: char,
+    #[case] byte_offset: usize,
+    #[case] line: usize,
+    #[case] column: usize,
+) {
+    let message = format!("'{indicator}' cannot start a plain scalar (YAML 1.2 §7.3.3 [126])");
+    let mut events = parse_events(input);
+    let err = events.find_map(Result::err).expect("parse error");
+    assert!(
+        events.next().is_none(),
+        "{input:?}: an item after the error"
+    );
+    assert_eq!(
+        (err.kind, err.message.as_str()),
+        (ErrorKind::Syntax, message.as_str()),
+        "{input:?}"
+    );
+    assert_eq!(
+        (err.pos.byte_offset, err.pos.line, err.pos.column),
+        (byte_offset, line, column),
+        "{input:?}"
+    );
+    match rlsp_yaml_parser::load(input) {
+        Err(LoadError::Parse {
+            pos,
+            message: loaded,
+            ..
+        }) => {
+            assert_eq!((pos, loaded), (err.pos, message), "{input:?}");
+        }
+        other => panic!("{input:?}: expected LoadError::Parse, got {other:?}"),
+    }
+}
+
+/// A `,` is reserved too, but in a flow collection it separates entries: an
+/// entry it leaves empty has its own message.
+#[rstest]
+#[case::second_comma(
+    "[a,,]\n",
+    "invalid empty entry: consecutive commas in flow collection",
+    3
+)]
+#[case::leading_comma("[,a]\n", "invalid leading comma in flow collection", 1)]
+fn comma_without_an_entry_keeps_its_own_message(
+    #[case] input: &str,
+    #[case] message: &str,
+    #[case] byte_offset: usize,
+) {
+    let err = first_error(input).expect("parse error");
+    assert_eq!(
+        (err.message.as_str(), err.pos.byte_offset),
+        (message, byte_offset),
+        "{input:?}"
+    );
+}
+
 /// Nesting deeper than `MAX_COLLECTION_DEPTH` is an error after the events of
 /// the collections that still fit.
 #[rstest]

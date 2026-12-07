@@ -48,7 +48,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 4: The implicit key length limit applies where the specification sets it
 - [x] Task 25: A value glued to a `:` in a flow collection needs a JSON-like key
 - [x] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
-- [ ] Task 5: A reserved indicator in a flow collection gets the message of block context
+- [x] Task 5: A reserved indicator in a flow collection gets the message of block context
 - [ ] Task 6: A document without a node yields an empty scalar
 - [ ] Task 7: A BOM after a directive is an error
 - [ ] Task 23: A `%YAML` directive line may end in white space
@@ -449,9 +449,9 @@ that production (`src/event_iter/base.rs`).
 
 Review path: Security-Hybrid
 
-- [ ] The three inputs report an error whose message says the character cannot start a plain
+- [x] The three inputs report an error whose message says the character cannot start a plain
       scalar and names [126], at the position and with the kind they have before the task
-- [ ] No message of the parser says "not yet supported", and the comment at that place names the
+- [x] No message of the parser says "not yet supported", and the comment at that place names the
       rule, not a later task
 
 ### Task 6: A document without a node yields an empty scalar
