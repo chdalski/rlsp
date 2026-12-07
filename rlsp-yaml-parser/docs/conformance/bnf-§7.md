@@ -489,8 +489,8 @@ BNF: `c-ns-flow-map-separate-value(n,c) ::= c-mapping-value [ lookahead ≠ ns-p
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.2):** "The `:` character can be used inside plain scalars, as long as it is not followed by white space. This allows for unquoted URLs and timestamps."
-- **Implementation:** `:` in Value phase in `event_iter/flow.rs` checked for trailing space/flow-indicator via `ns_plain_safe_block()` lookahead; `:x` treated as plain-scalar content not a separator
-- **Tests:** `tests/yaml-test-suite/src/4ABK.yaml`; `tests/yaml-test-suite/src/DFF7.yaml`
+- **Implementation:** The `:` branch of `read_flow_collection()` in `event_iter/flow.rs` takes a `:` as a value indicator when a blank, a tab, a line end, `,`, `]`, or `}` follows it. After a plain scalar or an alias no other `:` is one: `scan_plain_line_flow()` (`lexer/plain.rs`) reads `:x` as plain-scalar content when `x` is `ns-plain-safe(c)`, and the flow loop reports the `:` of `[a:[b]]`, `{a:[b]}`, and `{*a :[b]}` as an invalid character, and `{*a :b}` as a missing comma
+- **Tests:** `tests/yaml-test-suite/src/4ABK.yaml`; `tests/yaml-test-suite/src/DFF7.yaml`; `rlsp-yaml-parser/tests/conformance/adjacent_value.rs`
 
 ### [148] c-ns-flow-map-json-key-entry(n,c)
 
@@ -498,8 +498,8 @@ BNF: `c-ns-flow-map-json-key-entry(n,c) ::= c-flow-json-node(n,c) ( ( s-separate
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.2):** "To ensure JSON compatibility, if a key inside a flow mapping is JSON-like, YAML allows the following value to be specified adjacent to the `:`."
-- **Implementation:** Quoted scalar as key in `FlowFrame::Mapping` Key phase in `event_iter/flow.rs`; `:` without mandatory preceding space allowed immediately after closing `"` or `'`
-- **Tests:** `tests/yaml-test-suite/src/C2DT.yaml` (Spec Example 7.18. Flow Mapping Adjacent Values)
+- **Implementation:** A quoted scalar or a flow collection as key in `FlowFrame::Mapping` in `event_iter/flow.rs`, with or without properties. `json_like_node_before()` reads from the last event whether the key is JSON-like; only then may the value stand adjacent to the `:`. The key and the `:` may stand on different lines
+- **Tests:** `tests/yaml-test-suite/src/C2DT.yaml` (Spec Example 7.18. Flow Mapping Adjacent Values); `rlsp-yaml-parser/tests/conformance/adjacent_value.rs`
 
 ### [149] c-ns-flow-map-adjacent-value(n,c)
 
@@ -507,8 +507,8 @@ BNF: `c-ns-flow-map-adjacent-value(n,c) ::= c-mapping-value ( ( s-separate(n,c)?
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.2):** "To ensure JSON compatibility, if a key inside a flow mapping is JSON-like, YAML allows the following value to be specified adjacent to the `:`."
-- **Implementation:** `:` in Value phase after a JSON-like key in `event_iter/flow.rs` — space before value is optional; value may be omitted → `empty_scalar_event()`
-- **Tests:** `tests/yaml-test-suite/src/C2DT.yaml`
+- **Implementation:** `:` after a JSON-like key (`json_like_node_before()` in `event_iter/flow.rs`), in the Value phase of a flow mapping and in a single pair of a flow sequence — space before value is optional; value may be omitted → `empty_scalar_event()`
+- **Tests:** `tests/yaml-test-suite/src/C2DT.yaml`; `rlsp-yaml-parser/tests/conformance/adjacent_value.rs`
 
 ### [150] ns-flow-pair(n,c)
 
@@ -526,8 +526,8 @@ BNF: `ns-flow-pair-entry(n,c) ::= ns-flow-pair-yaml-key-entry(n,c) | c-ns-flow-m
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.3):** "A more compact notation is usable inside flow sequences."
-- **Implementation:** Dispatch within `FlowFrame::Sequence` in `event_iter/flow.rs` after `:` detected — plain/alias key, empty-key, or quoted-JSON key
-- **Tests:** `tests/yaml-test-suite/src/9MMW.yaml`
+- **Implementation:** Dispatch within `FlowFrame::Sequence` in `event_iter/flow.rs` after `:` detected — plain/alias key, empty-key, or JSON-like key (a quoted scalar or a flow collection)
+- **Tests:** `tests/yaml-test-suite/src/9MMW.yaml`; `rlsp-yaml-parser/tests/conformance/adjacent_value.rs`
 
 ### [152] ns-flow-pair-yaml-key-entry(n,c)
 
@@ -544,8 +544,8 @@ BNF: `c-ns-flow-pair-json-key-entry(n,c) ::= c-s-implicit-json-key(FLOW-KEY) c-n
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.3):** "A more compact notation is usable inside flow sequences."
-- **Implementation:** Quoted scalar as key in sequence entry, adjacent `:` separator in `event_iter/flow.rs`
-- **Tests:** `tests/yaml-test-suite/src/9MMW.yaml`
+- **Implementation:** A quoted scalar or a flow collection as key in a sequence entry. `pair_key_takes_adjacent_value()` in `event_iter/flow.rs` takes a `:` with no separation after it as the pair's value indicator only after such a key, under the line rule of [155]
+- **Tests:** `tests/yaml-test-suite/src/9MMW.yaml`; `rlsp-yaml-parser/tests/conformance/adjacent_value.rs`
 
 ### [154] ns-s-implicit-yaml-key(c)
 
@@ -562,7 +562,7 @@ BNF: `c-s-implicit-json-key(c) ::= c-flow-json-node(0,c) s-separate-in-line? /* 
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.3):** "To limit the amount of lookahead required, the `:` indicator must appear at most 1024 Unicode characters beyond the start of the key."
-- **Implementation:** Quoted JSON-key start byte recorded at flow `:` detection in `event_iter/flow.rs`; shared 1024-char check covers both plain and quoted implicit keys of a single pair in a flow sequence, not the entries of a flow mapping ([148]). In block context a quoted key followed by text before the `:` is rejected by `consume_mapping_entry()` in `event_iter/block/mapping.rs` (`QuotedKeyError`)
+- **Implementation:** Quoted JSON-key start byte recorded at flow `:` detection in `event_iter/flow.rs`; shared 1024-char check covers both plain and quoted implicit keys of a single pair in a flow sequence, not the entries of a flow mapping ([148]). For a value adjacent to the `:`, `pair_key_takes_adjacent_value()` tests the single line: a flow collection as key starts, with its properties, on the line of the `:`, and a quoted key ends on it; a key after `?` has no such rule ([150], [143]). For a `:` with a separation after it the check compares the line of the last token with the line of the `:`. A quoted key that spans lines, properties on the line before a quoted key, and a multi-line flow collection before a separated `:` load (kept deviations, open under the user's decision on multi-line implicit keys). In block context a quoted key followed by text before the `:` is rejected by `consume_mapping_entry()` in `event_iter/block/mapping.rs` (`QuotedKeyError`)
 - **Tests:** `rlsp-yaml-parser/tests/implicit_key_length.rs` (groups A–N, H5–H8, P, and R); `rlsp-yaml-parser/tests/error_reporting.rs` (Group H)
 
 ### [156] ns-flow-yaml-content(n,c)

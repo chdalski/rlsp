@@ -46,7 +46,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 22: The `:` after a flow key needs a blank or the line end after it
 - [x] Task 3: A `:` in a flow plain scalar is content only before a safe character
 - [x] Task 4: The implicit key length limit applies where the specification sets it
-- [ ] Task 25: A value glued to a `:` in a flow collection needs a JSON-like key
+- [x] Task 25: A value glued to a `:` in a flow collection needs a JSON-like key
 - [ ] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
 - [ ] Task 5: A reserved indicator in a flow collection gets the message of block context
 - [ ] Task 6: A document without a node yields an empty scalar
@@ -346,51 +346,51 @@ Decisions, "Adjacent values").
 
 Review path: Security-Hybrid
 
-- [ ] `x: [a:[b]]\n`, `- [a:[b]]\n`, `x: [a:{b: 1}]\n`, `--- [a:[b]]\n`, `x: !t [a:[b]]\n`,
+- [x] `x: [a:[b]]\n`, `- [a:[b]]\n`, `x: [a:{b: 1}]\n`, `--- [a:[b]]\n`, `x: !t [a:[b]]\n`,
       `["q", a:[b]]\n`, `x: [a\t:[b]]\n`, `x: [a:[b]] # c\n`, `x: [*a :[b]]\n`, and
       `{*a :[b]}\n` are the error "invalid character ':' inside flow collection" at their `:`;
       `x: [*a :b]\n` is the error "missing comma in flow sequence" at its `:`, as `[*a :b]\n`
       is before the task; `{*a :b}\n` and `x: {*a :b}\n` are the error "missing comma in flow
       mapping" at their `:`
-- [ ] `[[x]:2]\n`, `[{a: 1}:2]\n`, `[x, {a: b}:c]\n`, `[[x]:[y]]\n`, `[[x]:"y"]\n`,
+- [x] `[[x]:2]\n`, `[{a: 1}:2]\n`, `[x, {a: b}:c]\n`, `[[x]:[y]]\n`, `[[x]:"y"]\n`,
       `[[x]:2, [y]:3]\n`, `[&a [x]:2]\n`, `[!t [x]:2]\n`, `[? [x]:2]\n`, `[ [x] :2 ]\n`,
       `[[x]\t:2]\n`, `[\n[x]:2]\n`, `x: [\n [x]:2]\n`, `k: [\n  [x]:2\n  ]\n`,
       `[[x]:2 # c\n]\n`, and `[? [a,\n b]:v]\n` load a sequence whose entry is a single pair
       with the flow collection as key, with the events libfyaml 1.0.0-rc2 yields for them
-- [ ] `[ [a,\n "b"]:v ]\n`, `x: [ [a,\n "b"]:v ]\n`, and `[ {a: 1,\n "b": 2}:v ]\n`, which
+- [x] `[ [a,\n "b"]:v ]\n`, `x: [ [a,\n "b"]:v ]\n`, and `[ {a: 1,\n "b": 2}:v ]\n`, which
       load before the task, are the error `[ [a,\n b]:v ]\n` is: "missing comma in flow
       sequence" at their `:`
-- [ ] `[[x]:2]\n` yields the events of its pair at the positions `x: [[x]:2]\n` yields them,
+- [x] `[[x]:2]\n` yields the events of its pair at the positions `x: [[x]:2]\n` yields them,
       moved by 3 bytes
-- [ ] `[a:[b]]\n`, `{a:[b]}\n`, `x: {a:[b]}\n`, `[a:{b: 1}]\n`, `[[x]\n:2]\n`, `["a"\n:b]\n`,
+- [x] `[a:[b]]\n`, `{a:[b]}\n`, `x: {a:[b]}\n`, `[a:{b: 1}]\n`, `[[x]\n:2]\n`, `["a"\n:b]\n`,
       `x: ["a"\n :b]\n`, `[ [a,\n b]:v ]\n`, `x: [ [a,\n b]:v ]\n`, `[&a\n [x]:2]\n`,
       `[!t\n [x]:2]\n`, `x: [&a\n [x]:2]\n`, and `["a":#c\n]\n` are the errors they are
       before the task, with their message and position
-- [ ] `x: [a:b]\n`, `[a:"b"]\n`, `["a":b]\n`, `x: ["a":[b]]\n`, `{"a":b}\n`, `{[x]:2}\n`,
+- [x] `x: [a:b]\n`, `[a:"b"]\n`, `["a":b]\n`, `x: ["a":[b]]\n`, `{"a":b}\n`, `{[x]:2}\n`,
       `x: [[x]:2]\n`, `{*a : b}\n`, `[*a : b]\n`, `[&x :b]\n`, `{&x :b}\n`, `[a:\n[b]]\n`,
       `{"a"\n:b}\n`, `{[x] # c\n:2}\n`, `[[x]: #c\n 2]\n`, `[ [a,\n b] : v ]\n`,
       `[ [a,\n "b"] : v ]\n`, `[&a\n [x] : 2]\n`, `["a\n b":v]\n`, `[&a\n "q":v]\n`, and
       `[? [a,\n "b"]:v]\n` give the results they give before the task (from
       `[ [a,\n b] : v ]\n` on, all but the last are kept deviations, see Decisions)
-- [ ] An input that is an error before the task and after it reports the same message at the
+- [x] An input that is an error before the task and after it reports the same message at the
       same position, unless the task changes how its glued `:` is read and another error of the
       entry then shows. That holds for `[[x]:#c\n 2]\n`, for a flow sequence at the root whose
       single pair has a flow sequence of 1100 characters as key and a glued value, and for
       `x: [a:\x01[b]]\n`; each then reports the error of its sibling form, which is
       `x: [[x]:#c\n 2]\n`, the same pair after `x: `, and `[a:\x01b]\n`
-- [ ] `load` returns the verdict of `parse_events` for each input of these criteria
-- [ ] A differential run over the yaml-test-suite inputs shows no changed result. It runs each
+- [x] `load` returns the verdict of `parse_events` for each input of these criteria
+- [x] A differential run over the yaml-test-suite inputs shows no changed result. It runs each
       input as it is, on its own lines under `x:` and under `-`, and on the line of `x: ` and
       of `- `. The review request reports it
-- [ ] `docs/feature-log.md` records that a value glued to the `:` of a plain or alias key in a
+- [x] `docs/feature-log.md` records that a value glued to the `:` of a plain or alias key in a
       flow collection is an error, with one input for the flow sequence and one for the flow
       mapping, and that a value glued to a flow collection that starts on an earlier line is
       one (`[ [a,\n "b"]:v ]`)
-- [ ] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` has one entry for
+- [x] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` has one entry for
       `[a:[b]]`, `{a:[b]}`, `x: [a:[b]]`, `x: [*a :b]`, and `{*a :b}`, rejected here and loaded
       by libfyaml 1.0.0-rc2 ([147], [152], [145]), which says what was found in libfyaml's issue
       tracker for it, or that nothing was
-- [ ] A reader of the entries for [147], [148], [149], [151], [153], and [155] in
+- [x] A reader of the entries for [147], [148], [149], [151], [153], and [155] in
       `docs/conformance/bnf-§7.md` finds which keys take an adjacent value, flow collections
       among them, what the flow loop tests for it, and for which keys it tests that the key
       starts on the line of its `:`; no entry names a check the code does not make

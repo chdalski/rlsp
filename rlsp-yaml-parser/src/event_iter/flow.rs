@@ -25,6 +25,105 @@ use crate::lines::BreakType;
 use crate::pos::{Pos, Span};
 use crate::{EventIter, empty_scalar_event, zero_span};
 
+/// A JSON-like node (YAML 1.2.2 [157] `c-flow-json-content`).  Only after such
+/// a key may the value stand adjacent to the `:` ([148], [149], [153]): the
+/// `:` of a plain scalar or an alias needs a separation before its value
+/// ([147]).
+#[derive(Clone, Copy)]
+enum JsonLikeNode {
+    /// A single- or double-quoted scalar that ends at this byte offset.
+    Quoted { end: usize },
+    /// A flow sequence or flow mapping.
+    Collection,
+}
+
+/// The JSON-like node that the last event ends, if it ends one.  Comments
+/// between the node and this point are skipped.
+fn json_like_node_before(events: &[(Event<'_>, Span)]) -> Option<JsonLikeNode> {
+    let (event, span) = events
+        .iter()
+        .rev()
+        .find(|(event, _)| !matches!(event, Event::Comment { .. }))?;
+    match event {
+        Event::SequenceEnd | Event::MappingEnd => Some(JsonLikeNode::Collection),
+        Event::Scalar {
+            style: ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted,
+            ..
+        } => Some(JsonLikeNode::Quoted {
+            end: span.end as usize,
+        }),
+        Event::Scalar { .. }
+        | Event::StreamStart
+        | Event::StreamEnd
+        | Event::DocumentStart { .. }
+        | Event::DocumentEnd { .. }
+        | Event::SequenceStart { .. }
+        | Event::MappingStart { .. }
+        | Event::Alias { .. }
+        | Event::Comment { .. } => None,
+    }
+}
+
+/// The byte offset where a node starts, its properties included.
+fn node_start_with_properties(event: &Event<'_>, span: Span) -> usize {
+    let property_starts = match event {
+        Event::Scalar { meta, .. }
+        | Event::SequenceStart { meta, .. }
+        | Event::MappingStart { meta, .. } => meta
+            .as_deref()
+            .map_or([None, None], |meta| [meta.anchor_loc, meta.tag_loc]),
+        Event::StreamStart
+        | Event::StreamEnd
+        | Event::DocumentStart { .. }
+        | Event::DocumentEnd { .. }
+        | Event::SequenceEnd
+        | Event::MappingEnd
+        | Event::Alias { .. }
+        | Event::Comment { .. } => [None, None],
+    };
+    property_starts
+        .into_iter()
+        .flatten()
+        .map(|location| location.start)
+        .fold(span.start, u32::min) as usize
+}
+
+/// Whether the `:` at `colon_byte`, which has no separation after it, is the
+/// value indicator of a single pair in a flow sequence whose key is the entry
+/// that starts at `events[key_start_idx]`.
+///
+/// The key must be JSON-like.  After a `?` that is all ([150] with [143] reads
+/// the entry as one of a flow mapping, [148]).  Without it the key is an
+/// implicit key ([153], [155] `c-s-implicit-json-key`): a flow collection
+/// stands with its properties on the line of the `:`, and a quoted scalar ends
+/// on that line.  The lines a quoted key may span before that are a kept
+/// deviation (`docs/conformance/design-decisions.md`).
+fn pair_key_takes_adjacent_value(
+    input: &str,
+    events: &[(Event<'_>, Span)],
+    key_start_idx: usize,
+    explicit: bool,
+    colon_byte: usize,
+) -> bool {
+    let Some(key) = json_like_node_before(events) else {
+        return false;
+    };
+    if explicit {
+        return true;
+    }
+    let on_the_line_of_the_colon = |from: usize| {
+        input
+            .get(from..colon_byte)
+            .is_some_and(|text| !text.contains(['\n', '\r']))
+    };
+    match key {
+        JsonLikeNode::Quoted { end } => on_the_line_of_the_colon(end),
+        JsonLikeNode::Collection => events.get(key_start_idx).is_some_and(|(event, span)| {
+            on_the_line_of_the_colon(node_start_with_properties(event, *span))
+        }),
+    }
+}
+
 /// What an entry of a flow sequence has become when its `,` or the closing `]`
 /// arrives (see `FlowFrame::Sequence`).
 #[derive(Clone, Copy)]
@@ -1525,34 +1624,45 @@ impl<'input> EventIter<'input> {
                 let next_ch = cur_content[pos_in_line + 1..].chars().next();
                 // `:` is a value separator when:
                 //   (a) followed by whitespace, delimiter, or EOL (standard case)
-                //   (b) in a flow sequence with a synthetic current line (adjacent
-                //       `:` from JSON-like key — YAML 1.2 §7.4.2)
-                //   (c) in a flow mapping in Value phase — the key was already
-                //       emitted, so `:` can be adjacent to the value (YAML 1.2
-                //       §7.4.2 `c-ns-flow-map-separator` allows non-whitespace after
-                //       the separator colon) — but not after a plain key, whose
-                //       next line starts with `:x` as text ([130] `ns-plain-char`)
+                //   (b) in a flow sequence, adjacent to its value after a
+                //       JSON-like key that stands on the line of the `:`
+                //       (YAML 1.2.2 [153], [155]; see
+                //       `pair_key_takes_adjacent_value`)
+                //   (c) in a flow mapping in Value phase, adjacent to its value
+                //       after a JSON-like key ([148], [149]).  After a plain
+                //       scalar or an alias the `:` needs a separation ([147]),
+                //       and `:x` on the line after a plain key is text ([130]
+                //       `ns-plain-char`)
                 let is_standard_sep =
                     next_ch.is_none_or(|c| matches!(c, ' ' | '\t' | ',' | ']' | '}' | '\n' | '\r'));
                 let is_adjacent_json_sep = !is_standard_sep
-                    && matches!(
-                        flow_stack.last(),
-                        Some(FlowFrame::Sequence {
-                            has_value: true,
-                            ..
-                        })
-                    )
-                    && self.lexer.is_next_line_synthetic();
+                    && if let Some(FlowFrame::Sequence {
+                        has_value: true,
+                        key_start_idx,
+                        explicit_pair,
+                        ..
+                    }) = flow_stack.last()
+                    {
+                        pair_key_takes_adjacent_value(
+                            self.input,
+                            events,
+                            *key_start_idx,
+                            explicit_pair.is_some(),
+                            cur_base_pos.byte_offset + pos_in_line,
+                        )
+                    } else {
+                        false
+                    };
                 let is_mapping_value_phase = !is_standard_sep
                     && matches!(
                         flow_stack.last(),
                         Some(FlowFrame::Mapping {
                             phase: FlowMappingPhase::Value,
                             after_colon: false,
-                            last_was_plain: false,
                             ..
                         })
-                    );
+                    )
+                    && json_like_node_before(events).is_some();
                 let is_value_sep =
                     is_standard_sep || is_adjacent_json_sep || is_mapping_value_phase;
                 if is_value_sep {

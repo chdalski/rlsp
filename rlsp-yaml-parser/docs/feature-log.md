@@ -12,6 +12,33 @@ with existing infrastructure.
 
 ---
 
+### A Value Glued to a `:` in a Flow Collection Needs a JSON-like Key [completed]
+
+**Description:** Inside a flow collection, a value may stand directly after the `:` only
+when the key is a quoted scalar or a flow collection (YAML 1.2.2 [148], [149], [153]).
+- A value glued to the `:` of a plain or alias key is an error. In a flow sequence,
+  `x: [a:[b]]`, `- [a:{b: 1}]`, and `x: [*a :b]` no longer load; the same inputs at the
+  document root (`[a:[b]]`) were errors before. In a flow mapping, `{*a :b}` and
+  `{*a :[b]}` no longer load. libfyaml 1.0.0-rc2 loads all of them. `x: [a:b]` is still
+  the one scalar `a:b`.
+- A single pair in a flow sequence whose key is a flow collection takes a glued value
+  wherever it stands: `[[x]:2]` and `[{a: 1}:2]` load. Before, they loaded only after
+  `x: `, `- `, or a quoted scalar on the line. A pair whose key follows `?` takes a glued
+  value even when the key ends on a later line: `[? [a,\n b]:v]` and `[? "a"\n:b]` load,
+  and before they were errors.
+- A value glued to a flow collection that is the key of a single pair in a flow sequence,
+  without `?`, and that starts on an earlier line than its `:` is an error ([155]).
+  `[ [a,\n b]:v ]` was one before; `[ [a,\n "b"]:v ]` loaded and no longer does.
+  libfyaml rejects both. The entries of a flow mapping have no such rule:
+  `{ [a,\n b]:v }` loads.
+**Complexity:** Low
+**Comment:** The parser took a glued `:` in a flow sequence from where the text of the
+line came from, and in a flow mapping after every key that was no plain scalar. It now
+asks whether the key is JSON-like.
+**Tier:** 1
+
+---
+
 ### The `:` After a Flow Key Needs a Blank or the Line End [completed]
 
 **Description:** When the key of a block mapping is a flow collection, its `:` needs a

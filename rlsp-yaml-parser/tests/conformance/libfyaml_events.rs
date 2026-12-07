@@ -101,7 +101,11 @@ fn line(event: &Event<'_>) -> Option<String> {
 
 /// The events of `input` as `fy-tool --testsuite` prints them, one per line; the
 /// first error of the parser instead.
-fn render_events(input: &str) -> Result<String, String> {
+///
+/// # Errors
+///
+/// The message of the first error that `parse_events` reports for `input`.
+pub fn render_events(input: &str) -> Result<String, String> {
     let mut out = String::new();
     for event in parse_events(input) {
         let (event, _) = event.map_err(|e| e.to_string())?;

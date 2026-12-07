@@ -205,6 +205,36 @@ specification, not libfyaml, settles this.
 
 ---
 
+### [147] c-ns-flow-map-separate-value — a value glued to the `:` of a plain or alias key
+
+**Productions:** `c-ns-flow-map-separate-value(n,c)` ([147]: after the `:`, a separation
+before the node, or an empty node), reached from `ns-flow-map-yaml-key-entry` ([145]) and
+`ns-flow-pair-yaml-key-entry` ([152]) for a key that is an `ns-flow-yaml-node` ([159]: an
+alias, plain content, or properties alone). Only a JSON-like key ([157], [160]) takes
+`c-ns-flow-map-adjacent-value` ([148], [149], [153]).
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): loads `[a:[b]]`, `{a:[b]}`,
+`x: [a:[b]]`, `x: [*a :b]`, and `{*a :b}` as a pair of the key and the glued value.
+
+**Parser behavior:** rejects them. After a plain scalar or an alias, a `:` is a value
+indicator only before a blank, a tab, a line end, `,`, `]`, or `}`. A `:` before `[` or
+`{` is reported as `invalid character ':' inside flow collection`; `:b` after an alias
+starts a plain scalar, which lacks its comma (`missing comma in flow sequence`, `missing
+comma in flow mapping`). After the `:` of a plain key the value would be empty ([147]),
+and the node that follows lacks the `,` that [138] and [141] require.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"adjacent value", "JSON-like key", "flow mapping colon", and "alias key flow"): no issue
+about this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `json_like_node_before()` and `pair_key_takes_adjacent_value()` in
+`src/event_iter/flow.rs`.
+
+---
+
 ### [154], [155], [193] — an implicit key of more than 1024 characters
 
 **Productions:** `ns-s-implicit-yaml-key(c)` ([154]) and `c-s-implicit-json-key(c)` ([155]),

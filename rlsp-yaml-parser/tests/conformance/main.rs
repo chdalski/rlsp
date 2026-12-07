@@ -13,6 +13,8 @@
 //   stream_end_position — `StreamEnd` stands after the last byte of the input
 //   bom_prefix — a BOM before a line leaves the line's indentation, and so the
 //                document, as it is without the BOM
+//   adjacent_value — a value glued to its `:` in a flow collection needs a
+//                    JSON-like key
 
 #![expect(
     clippy::unwrap_used,
@@ -21,6 +23,7 @@
     reason = "test code"
 )]
 
+pub mod adjacent_value;
 pub mod bom_prefix;
 pub mod comment_events;
 pub mod comment_storage;
