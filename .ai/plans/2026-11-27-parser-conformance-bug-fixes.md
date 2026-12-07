@@ -310,6 +310,8 @@ key of a block mapping ([193]); the entries of a flow mapping ([145], [148]) car
 `docs/conformance/design-decisions.md` ("BNF-trace Analysis: §7.3.x vs §7.4.2 Implicit Keys")
 reads the single-line rule.
 
+Review path: Security-Hybrid
+
 - [ ] A flow mapping whose key is a flow sequence of 1200 characters, and one whose key is a
       plain scalar of 1100 characters, load with that key
 - [ ] A single pair in a flow sequence whose key is over 1024 characters stays the error it is,
@@ -334,6 +336,8 @@ takes an entry with an empty key, which has no implicit key and so no single-lin
 and [138] allow a line break before an entry. It is one cause: for a key that is neither a
 scalar nor a collection, the record does not hold the key's line. The three branches record
 their line, and the check leaves out an entry with an empty key.
+
+Review path: Security-Hybrid
 
 - [ ] `[\n  *a :\n]\n`, `k: [\n  *a :\n  ]\n`, `[\n  *a : b\n]\n`, `[x,\n  *a : 1]\n`,
       `[ # c\n  *a : b]\n`, `[\n  &x : b\n]\n`, `[x,\n  &x : b]\n`, `[\n  !t : b\n]\n`,
@@ -371,6 +375,8 @@ supported", which claims a missing feature. YAML 1.2.2 [126] `ns-plain-first` le
 scalar start with these indicators; block context reports "cannot start a plain scalar" with
 that production (`src/event_iter/base.rs`).
 
+Review path: Security-Hybrid
+
 - [ ] The three inputs report an error whose message says the character cannot start a plain
       scalar and names [126], at the position and with the kind they have before the task
 - [ ] No message of the parser says "not yet supported", and the comment at that place names the
@@ -388,6 +394,8 @@ loaded root of such a document moves with it, from the span 0..0 to the span of 
 `rlsp-yaml`, the "Document N" symbols (`src/analysis/symbols.rs`), the choice of the document for
 selection ranges (`src/analysis/selection.rs`), hover (`src/hover.rs`), and the marker-line
 checks of completion (`src/completion/cursor_location.rs`) read the root's span.
+
+Review path: Security-Hybrid
 
 - [ ] `---\n---\n` yields an empty plain scalar at 4..4 in its first document and at 8..8 in its
       second; `---\n` yields it at 4..4, `---\n...\n` at 4..4 before the document end at 4..7,
@@ -415,6 +423,8 @@ After a directive line the lexer still strips a BOM from the next line (`src/lex
 `%YAML 1.2\n\uFEFF---\nk\n` loads. YAML 1.2.2 [209] `l-directive-document` is directive lines
 followed by `l-explicit-document`, with no place for a BOM or a document prefix between them.
 
+Review path: Security-Hybrid
+
 - [ ] `%YAML 1.2\n\uFEFF---\nk\n`, `%YAML 1.2\n\uFEFF# c\n---\nk\n`, and
       `%YAML 1.2\n# c\n\uFEFF\n---\nk\n` are errors at the BOM
 - [ ] `\uFEFF%YAML 1.2\n---\nk\n`, `\uFEFF\n%YAML 1.2\n---\nk\n`, and `%YAML 1.2\n# c\n---\nk\n`
@@ -431,6 +441,8 @@ YAML 1.2.2 [82] `l-directive` ends in `s-l-comments`, and [77] `s-b-comment` wit
 blanks and tabs before the line break with or without a comment. The check tests the
 parameters and skips the white space around them, as the checks of `%TAG` and of reserved
 directives do.
+
+Review path: Security-Hybrid
 
 - [ ] `%YAML 1.2 \n---\nk\n`, `%YAML 1.2\t\n---\nk\n`, `%YAML 1.2  \t \n---\nk\n`, and
       `%YAML 1.2 \r\n---\r\nk\r\n` load one document with the version 1.2
@@ -456,6 +468,8 @@ BOM (`src/event_iter/step.rs`), so `a: 1\n\uFEFF---\nb: 2\n` is an error. YAML 1
 that line or after blank and comment lines by a `---` marker, ends the open document; a BOM
 before any other content stays the error it is ([27] excludes it from content).
 
+Review path: Security-Hybrid
+
 - [ ] `a: 1\n\uFEFF---\nb: 2\n`, `a\n\uFEFF\n---\nb\n`, and `a: 1\n\uFEFF# c\n---\nb: 2\n` load
       two documents with the values they hold without the BOM, and the second document's start
       event stands at its `---`
@@ -475,6 +489,8 @@ The checks of comment text, block scalar lines, and the continuation lines of a 
 `nb-char` ([27]), which excludes it. So `# c\uFEFFd`, `k: |\n  a\uFEFFb\n`, and
 `k: >\n  a\uFEFFb\n` load, and `a: b\n  c\uFEFFd\n` loads the value `b c` and drops `d`, while
 `a: x\uFEFFy\n` is already an error.
+
+Review path: Security-Hybrid
 
 - [ ] `# c\uFEFFd\nk: v\n`, `k: v # c\uFEFFd\n`, `k: |\n  a\uFEFFb\n`, `k: >\n  a\uFEFFb\n`, and
       `a: b\n  c\uFEFFd\n` are errors of the kind `InvalidCharacter` at the BOM
@@ -498,6 +514,8 @@ escaped line break: `k: "a\` followed by a line break, an empty line, and `  b"`
 1.2.2 [112] `s-double-escaped` is the escape, the break, then `l-empty(n,FLOW-IN)*`, and each
 empty line is a line feed of the value.
 
+Review path: Security-Hybrid
+
 - [ ] `k: "a\` + `\n\n  b"\n` loads `a\nb`, the same with two empty lines loads `a\n\nb`, and the
       same with an empty line of two blanks loads `a\nb`
 - [ ] `k: "a\` + `\n  b"\n` loads `ab`, and `k: "a\n\n  b"\n` without the escape loads `a\nb`, as
@@ -515,6 +533,8 @@ the parent's indentation plus one when no line has content: `- >\n    \t\n` load
 non-empty line, and [70] `l-empty` in block context is a line of indentation spaces only, so a
 line that holds a tab is not empty; with no non-empty line, the content indentation is the
 number of spaces of the longest line. Both scanners use one detection function.
+
+Review path: Security-Hybrid
 
 - [ ] `- >\n    \t\n` and `- |\n    \t\n` load `\t\n`
 - [ ] `- >+\n    \n  \n` and `- |+\n    \n  \n` load `\n\n`
@@ -535,6 +555,8 @@ the marker line; a block mapping cannot start there ([200] needs a line break fi
 branch decides with the rule the plain and flow branches of the same function use
 (`is_implicit_key_line` after `skip_properties`).
 
+Review path: Security-Hybrid
+
 - [ ] `--- &a {a: 1}\n`, `--- &a [a: 1]\n`, `--- &a !t {a: 1}\n`, `--- &a {a: *a}\n`, and
       `--- &a "x: y"\n` load one document whose root has the anchor `a`
 - [ ] `--- &anchor a: b\n` and `--- &a {a: 1}: v\n` stay errors
@@ -552,6 +574,8 @@ that start with `[`, `{`, `*`, `&`, or `!`. They differ in one case: after an ex
 plain-scalar path calls `check_node_line_position`, and that one difference stays as a named
 exception. Behavior is unchanged.
 
+Review path: Security-Hybrid
+
 - [ ] The plain-scalar path holds no copy of the column rule
 - [ ] `plain_text_at_column_zero_under_a_collection_is_an_error` and its neighbours in
       `tests/smoke/scalars.rs`, and the stray-content and column rows of
@@ -568,6 +592,8 @@ next line at the mapping's own column is taken as that value: `a:\nw\n` loads `{
 1.2.2 [194] → [196] → [197] puts a value on a later line at more than the mapping's indentation
 (`s-separate(n+1,c)`), and only a block sequence may stand at the mapping's column ([201]
 `seq-space`).
+
+Review path: Security-Hybrid
 
 - [ ] `a:\nw\n`, `a:\n"w"\n`, `a:\n'w'\n`, `a:\n[w]\n`, `a:\n{w: 1}\n`, `a:\n&x w\n`,
       `a:\n!t w\n`, `a:\n*x\n`, `a:\n|\n x\n`, `? a\n:\nw\n`, and `k:\n  a:\n  w\n` are errors at
@@ -589,6 +615,8 @@ under `Schema::Json`. The tag resolution table of §10.2.2 matches integers with
 `-? ( 0 | [1-9] [0-9]* )`, first match wins, and Example 10.8 lists `-0` among the integers.
 `rlsp-yaml` resolves with the core schema only, where `-0` is an integer already.
 
+Review path: Security-Hybrid
+
 - [ ] Under `Schema::Json`, `-0` resolves to `!!int`, and `-0.0`, `-0e0`, `+0`, `-00`, and `-`
       resolve as before the task
 - [ ] The tests of `src/schema.rs` and `tests/schema_resolution.rs` that pin `-0` as a float
@@ -607,6 +635,8 @@ the specification and libfyaml 1.0.0-rc2 does not, or where both now agree. A di
 stays is recorded in `docs/conformance/design-decisions.md` under "Deviations from libfyaml"
 (`rlsp-yaml-parser/CLAUDE.md`), and the tests and docs that still describe libfyaml 0.9.6
 results that 1.0.0-rc2 no longer gives say what holds now.
+
+Review path: Reviewer-only
 
 - [ ] "Deviations from libfyaml" has an entry, with the deciding production and one input, for
       each of: `{?}` and `[?]` rejected here ([126], [142]); `- \ta: 1` rejected here ([185]);
@@ -652,6 +682,12 @@ results that 1.0.0-rc2 no longer gives say what holds now.
   after a flow collection used as a key, and the end-of-input errors inside a flow collection,
   to where their plain-key and root forms stand; they had the same cause, and the differential
   run of the task found them.
+- **Review paths:** the open tasks carry a `Review path:` line since the team setup changed
+  after Task 3. Every task that changes parser code is Security-Hybrid, the two refactors
+  among them (Task 13 and the shared function of Task 11), because the parser reads untrusted
+  input; Task 16 changes only docs and tests of existing behavior and is Reviewer-only. No task
+  meets an escalation trigger of `risk-assessment.md`. The tasks committed before the change
+  ran under the earlier setup and carry no line.
 - **The specification decides, not libfyaml:** follows from the run rule for parser bugs. Under
   it these tasks make an error of documents that load before them: Task 7 (a BOM after a
   directive), Task 9 (a BOM in a comment, a block scalar line, or a plain continuation line;
