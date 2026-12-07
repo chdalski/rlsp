@@ -480,8 +480,8 @@ BNF: `c-ns-flow-map-empty-key-entry(n,c) ::= e-node c-ns-flow-map-separate-value
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.2):** "Note that the value may be completely empty since its existence is indicated by the `:`."
-- **Implementation:** `:` at start of key position in `FlowFrame::Mapping` in `event_iter/flow.rs` → `empty_scalar_event()` pushed for empty key, then value consumed
-- **Tests:** `tests/yaml-test-suite/src/4ABK.yaml`; `tests/yaml-test-suite/src/DFF7.yaml`
+- **Implementation:** `:` at start of key position in `FlowFrame::Mapping` in `event_iter/flow.rs` → `empty_scalar_event()` pushed for empty key, then value consumed. As the entry of a flow sequence ([151]) it has no implicit key and so no single-line rule: the `:` starts the entry on its own line
+- **Tests:** `tests/yaml-test-suite/src/4ABK.yaml`; `tests/yaml-test-suite/src/DFF7.yaml`; `rlsp-yaml-parser/tests/conformance/continuation_line_key.rs`
 
 ### [147] c-ns-flow-map-separate-value(n,c)
 
@@ -526,8 +526,8 @@ BNF: `ns-flow-pair-entry(n,c) ::= ns-flow-pair-yaml-key-entry(n,c) | c-ns-flow-m
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.3):** "A more compact notation is usable inside flow sequences."
-- **Implementation:** Dispatch within `FlowFrame::Sequence` in `event_iter/flow.rs` after `:` detected — plain/alias key, empty-key, or JSON-like key (a quoted scalar or a flow collection)
-- **Tests:** `tests/yaml-test-suite/src/9MMW.yaml`; `rlsp-yaml-parser/tests/conformance/adjacent_value.rs`
+- **Implementation:** Dispatch within `FlowFrame::Sequence` in `event_iter/flow.rs` after `:` detected — plain/alias key, empty-key, or JSON-like key (a quoted scalar or a flow collection). The single-line check of [154] applies to the first and the last; an entry with an empty key in a flow sequence has no such rule, wherever its `:` stands ([146])
+- **Tests:** `tests/yaml-test-suite/src/9MMW.yaml`; `rlsp-yaml-parser/tests/conformance/adjacent_value.rs`; `rlsp-yaml-parser/tests/conformance/continuation_line_key.rs`
 
 ### [152] ns-flow-pair-yaml-key-entry(n,c)
 
@@ -553,8 +553,8 @@ BNF: `ns-s-implicit-yaml-key(c) ::= ns-flow-yaml-node(0,c) s-separate-in-line? /
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.3):** "To limit the amount of lookahead required, the `:` indicator must appear at most 1024 Unicode characters beyond the start of the key. In addition, the key is restricted to a single line."
-- **Implementation:** Single-line restriction and 1024-Unicode-character limit both enforced in `event_iter/flow.rs` for the key of a single pair in a flow sequence; plain YAML-key and quoted JSON-key forms share the same check. The entries of a flow mapping ([145], [148]) have no length limit. The key's start offset and its `?` flag are kept per open flow collection (`key_stack`, one `FlowKey` per `FlowFrame`), so the `:` of an implicit key inside a key does not end the exemption of an explicit `? ` key around it (`{ ? {a: 1, b: <1100 characters>}: v }` is valid), and a collection or alias in key position starts the key. A flow collection that is a block-mapping key has its own `:` consumed at the end of `read_flow_collection()` through `consume_own_key_indicator()` (`event_iter/block/mapping.rs`) when the `:` stands on the key's line
-- **Tests:** `rlsp-yaml-parser/tests/implicit_key_length.rs` (groups A–N, H5–H8, P, and R)
+- **Implementation:** Single-line restriction and 1024-Unicode-character limit both enforced in `event_iter/flow.rs` for the key of a single pair in a flow sequence; plain YAML-key and quoted JSON-key forms share the same check. The single-line check compares the line of the `:` with the line of the key's last token: a scalar, a flow collection's end, an alias, or the first property of a key that has no content yet (`[\n &x !t : b]` is valid; `[\n &x\n !t : b]` is an error). The entries of a flow mapping ([145], [148]) have no length limit. The key's start offset and its `?` flag are kept per open flow collection (`key_stack`, one `FlowKey` per `FlowFrame`), so the `:` of an implicit key inside a key does not end the exemption of an explicit `? ` key around it (`{ ? {a: 1, b: <1100 characters>}: v }` is valid), and a collection or alias in key position starts the key. A flow collection that is a block-mapping key has its own `:` consumed at the end of `read_flow_collection()` through `consume_own_key_indicator()` (`event_iter/block/mapping.rs`) when the `:` stands on the key's line
+- **Tests:** `rlsp-yaml-parser/tests/implicit_key_length.rs` (groups A–N, H5–H8, P, and R); `rlsp-yaml-parser/tests/conformance/continuation_line_key.rs`
 
 ### [155] c-s-implicit-json-key(c)
 

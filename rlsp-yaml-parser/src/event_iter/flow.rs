@@ -429,8 +429,9 @@ impl<'input> EventIter<'input> {
         // The physical line number where the outermost flow collection opened.
         // Used to detect multi-line flow keys (C2SP).
         let start_line = first_line.pos.line;
-        // The physical line number of the most recent emitted value (scalar or
-        // inner-collection close).  Used to detect multi-line implicit keys (DK4H):
+        // The physical line number of the most recent token that can be or start a
+        // key: a scalar, an inner-collection close, an alias, the first property of
+        // a node, or the `:` of an empty key.  Used to detect multi-line implicit keys (DK4H):
         // a `:` value separator on a different line than the preceding key is invalid.
         let mut last_token_line = first_line.pos.line;
         // Saved from `first_line` for use after the loop (where `first_line` is
@@ -1680,7 +1681,21 @@ impl<'input> EventIter<'input> {
                     //
                     // Exception: when a `?` explicit-key indicator was seen in this sequence
                     // (`explicit_key_in_seq`), the key may span multiple lines.
+                    //
+                    // An empty key ([151], [146]) has no token: its `:` starts the entry,
+                    // so the entry starts on the line of the `:`.
                     let in_sequence = matches!(flow_stack.last(), Some(FlowFrame::Sequence { .. }));
+                    let key_is_empty = matches!(
+                        flow_stack.last(),
+                        Some(FlowFrame::Sequence {
+                            has_value: false,
+                            ..
+                        })
+                    ) && pending_flow_tag.is_none()
+                        && pending_flow_anchor.is_none();
+                    if key_is_empty {
+                        last_token_line = cur_base_pos.line;
+                    }
                     if in_sequence && cur_base_pos.line != last_token_line && !explicit_key_in_seq {
                         let colon_pos = abs_pos(cur_base_pos, cur_content, pos_in_line);
                         self.state = IterState::Done;
@@ -1957,6 +1972,11 @@ impl<'input> EventIter<'input> {
                                 )));
                             }
                         }
+                        // The first property starts the node, so a key starts on its
+                        // line ([154]).
+                        if pending_flow_anchor.is_none() {
+                            last_token_line = cur_base_pos.line;
+                        }
                         // Skip any whitespace after the tag.
                         while pos_in_line < cur_content.len() {
                             match cur_content[pos_in_line..].chars().next() {
@@ -1999,6 +2019,11 @@ impl<'input> EventIter<'input> {
                         pending_flow_anchor_loc = Some(Span::from_pos(amp_pos, anchor_end));
                         pending_flow_anchor = Some(name);
                         pos_in_line += 1 + name.len();
+                        // The first property starts the node, so a key starts on its
+                        // line ([154]).
+                        if pending_flow_tag.is_none() {
+                            last_token_line = cur_base_pos.line;
+                        }
                         // Skip any whitespace after the anchor name.
                         while pos_in_line < cur_content.len() {
                             match cur_content[pos_in_line..].chars().next() {
@@ -2049,6 +2074,7 @@ impl<'input> EventIter<'input> {
                         };
                         let alias_span = Span::from_pos(star_pos, alias_end);
                         events.push((Event::Alias { name }, alias_span));
+                        last_token_line = cur_base_pos.line;
                         pos_in_line += 1 + name.len();
                         if in_key_position(flow_stack.last())
                             && let Some(key) = key_stack.last_mut()

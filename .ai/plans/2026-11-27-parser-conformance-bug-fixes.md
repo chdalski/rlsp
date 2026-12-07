@@ -47,7 +47,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 3: A `:` in a flow plain scalar is content only before a safe character
 - [x] Task 4: The implicit key length limit applies where the specification sets it
 - [x] Task 25: A value glued to a `:` in a flow collection needs a JSON-like key
-- [ ] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
+- [x] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
 - [ ] Task 5: A reserved indicator in a flow collection gets the message of block context
 - [ ] Task 6: A document without a node yields an empty scalar
 - [ ] Task 7: A BOM after a directive is an error
@@ -411,32 +411,32 @@ their line, and the check leaves out an entry with an empty key.
 
 Review path: Security-Hybrid
 
-- [ ] `[\n  *a :\n]\n`, `k: [\n  *a :\n  ]\n`, `[\n  *a : b\n]\n`, `[x,\n  *a : 1]\n`,
+- [x] `[\n  *a :\n]\n`, `k: [\n  *a :\n  ]\n`, `[\n  *a : b\n]\n`, `[x,\n  *a : 1]\n`,
       `[ # c\n  *a : b]\n`, `[\n  &x : b\n]\n`, `[x,\n  &x : b]\n`, `[\n  !t : b\n]\n`,
       `[\n &x !t : b]\n`, `[\n  : b\n]\n`, `[x,\n  : b]\n`, `[\n :\n]\n`, and `[ # c\n : b]\n`
       load a sequence whose entry on the continuation line is a single pair, with the events
       libfyaml 1.0.0-rc2 yields for them
-- [ ] `[\n  *a\n  : b]\n`, `[*a\n : b]\n`, `[\n  a\n  : b]\n`, `[[a]\n : b]\n`,
+- [x] `[\n  *a\n  : b]\n`, `[*a\n : b]\n`, `[\n  a\n  : b]\n`, `[[a]\n : b]\n`,
       `[\n &x\n : b]\n`, and `[\n !t\n : b]\n` are the errors they are before the task, with
       their message and position
-- [ ] `[\n  a :\n]\n`, `[\n  "a" :\n]\n`, `[\n  [a] : b]\n`, `[\n  &x a : b]\n`,
+- [x] `[\n  a :\n]\n`, `[\n  "a" :\n]\n`, `[\n  [a] : b]\n`, `[\n  &x a : b]\n`,
       `{\n  *a : b\n}\n`, `[ [a,\n b] : v ]\n`, `[\n "a\n b" : c]\n`, `["a"\n : b]\n`, and
       `[\n &x\n a : b]\n` give the results they give before the task (the last four are kept
       deviations, see Decisions)
-- [ ] `h5_flow_seq_single_line_restriction_fires_before_length_check` and
+- [x] `h5_flow_seq_single_line_restriction_fires_before_length_check` and
       `h8_flow_seq_overlong_multiline_key_fires_single_line_error_not_length_error`
       (`tests/implicit_key_length.rs`) and
       `explicit_key_in_flow_sequence_suppresses_multiline_key_error`
       (`tests/smoke/flow_collections.rs`) pass with their assertions unchanged
-- [ ] An input that is an error before the task reports the same message at the same position
+- [x] An input that is an error before the task reports the same message at the same position
       after it, unless its key is one of the first criterion's kinds and the single-line error
       stood before another error of the entry (`[\n *a : b : c]\n`, `[\n *a : b\n : c]\n`,
       `[\n : : b]\n`), which then reports that other error
-- [ ] A differential run over the yaml-test-suite inputs, and over those inputs with a line
+- [x] A differential run over the yaml-test-suite inputs, and over those inputs with a line
       break added after every `[` and `,`, shows that every changed result is an error that now
       loads with a key of the first criterion's kinds, or an error of the kind the previous
       criterion excepts, and the review request reports it
-- [ ] A reader of the entries for [146], [151], and [154] in `docs/conformance/bnf-§7.md` finds
+- [x] A reader of the entries for [146], [151], and [154] in `docs/conformance/bnf-§7.md` finds
       what the single-line check compares and that an entry with an empty key in a flow sequence
       has no such rule
 

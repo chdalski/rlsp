@@ -15,6 +15,8 @@
 //                document, as it is without the BOM
 //   adjacent_value — a value glued to its `:` in a flow collection needs a
 //                    JSON-like key
+//   continuation_line_key — the key of a single pair in a flow sequence on a
+//                           continuation line
 
 #![expect(
     clippy::unwrap_used,
@@ -27,6 +29,7 @@ pub mod adjacent_value;
 pub mod bom_prefix;
 pub mod comment_events;
 pub mod comment_storage;
+pub mod continuation_line_key;
 pub mod libfyaml_events;
 pub mod loader;
 pub mod plain_scalar_comments;
