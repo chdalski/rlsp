@@ -205,7 +205,7 @@ stated as outcomes, not as a procedure.
 - Are the criteria outcomes rather than steps? A task
   checkbox that dictates *how* (which file to edit, which
   function to change, in what order) is a step, not a
-  criterion — flag it. The developer owns the how; the
+  criterion — flag it. The implementor owns the how; the
   compiler and tests confirm the sites were covered. This
   applies to Task checkboxes only — the Steps section is a
   procedure by design.
@@ -316,7 +316,7 @@ plan-format.md.
 
 A plan should address one cohesive feature or change.
 When a plan bundles work across separate domains,
-codebases, or sub-projects, the developer
+codebases, or sub-projects, the implementor
 context-switches during execution and scope boundaries
 blur — tasks from one concern leak into another.
 
@@ -336,7 +336,7 @@ different layers.
 
 When a split is appropriate, each resulting plan should
 list the other's scope in a Non-Goals section so the
-developer knows the boundary at implementation time.
+implementor knows the boundary at implementation time.
 
 ## 12. Program-Level Consolidation
 
@@ -345,7 +345,7 @@ program, accumulated cruft in that file is a structural
 risk no individual plan catches — each plan optimizes
 locally, and cleanup is always "a future plan." The
 plan-reviewer is the only role with visibility across
-sibling plans in the queue.
+sibling plans in the plans directory.
 
 - Read the plan's Tasks section to identify the primary
   files being modified.
