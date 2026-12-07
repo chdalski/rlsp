@@ -3,9 +3,5 @@
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
   },
   "autoMemoryEnabled": false,
-  "plansDirectory": ".ai/plans/",
-  "enabledPlugins": {
-    "rust-analyzer-lsp@claude-plugins-official": true,
-    "typescript-lsp@claude-plugins-official": true
-  }
+  "plansDirectory": ".ai/plans/"
 }

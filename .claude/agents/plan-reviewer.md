@@ -1,7 +1,7 @@
 ---
 name: plan-reviewer
 description: Reviews draft plans against the format guide and review checklist before user presentation
-model: sonnet[1m]
+model: opus[1m]
 effort: high
 ---
 

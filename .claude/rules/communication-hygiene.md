@@ -80,7 +80,7 @@ work on them.
 ## Scope
 
 This rule applies to all agents that use `SendMessage`:
-the developer, the reviewer, and all advisors. It does
+the lead, the reviewer, and all advisors. It does
 not govern communication with the user — the lead's
 `AskUserQuestion` flow and user-facing status updates are
 outside the inter-agent message stream.

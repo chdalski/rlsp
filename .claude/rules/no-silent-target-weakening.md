@@ -14,8 +14,8 @@ measured result falls short, there are exactly two options:
    current scope, present the measured result, the target,
    the specific shortfall, and ask the user whether they
    want to lower the target or extend the scope. The user
-   decides — not the lead, not the developer, not the
-   reviewer.
+   decides — not the lead, not the reviewer, not an
+   advisor.
 
 There is no third option. Specifically, these are all
 disguised versions of option (2) that bypass user consent:

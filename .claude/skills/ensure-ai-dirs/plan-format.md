@@ -76,7 +76,7 @@ contradict earlier ones.
   task adds, changes, or promises to keep unchanged, name
   it here; name the sections that apply in each task that
   rests on them. Every later check works from Context:
-  the developer researches what it names, tests are
+  the implementor researches what it names, tests are
   derived from it, and the reviews compare against it
   — a specification left out is checked by nobody. A
   prior project listed its protocol specification in
@@ -84,7 +84,7 @@ contradict earlier ones.
   named it nowhere, and protocol violations passed every
   gate for months.
 
-Context orients the developer; it is not a change
+Context orients the implementor; it is not a change
 inventory. Name the key files, types, and systems the work
 centers on and why they matter — enough to start in the
 right place. Do not
@@ -102,7 +102,7 @@ affected readers only for that kind of change.
 Context holds only what applies to the whole plan, and
 each specification the Specifications bullet requires. A
 fact that one task needs goes in that task's description — the
-developer and the reviewer work one task at a time, and
+implementor and the reviewer work one task at a time, and
 every plan-wide sentence is read again for every task.
 State facts as they are now ("labels of the form
 `1. Observe` render as an error in the book; `Step 1:
@@ -155,10 +155,10 @@ checklist obscures status rather than revealing it.
      done — not a procedure for doing it. If a checkbox says
      *how* (which file to edit, which function to change, in
      what order), it is a step: rewrite it as the outcome
-     that step produces, or drop it. The developer owns the
+     that step produces, or drop it. The implementor owns the
      how; the plan owns the what. Enumerated steps presume
      the author knows the implementation better than the
-     developer will, and go stale the moment code shifts. -->
+     implementor will, and go stale the moment code shifts. -->
 
 <!-- agent: Criteria must be concrete and verifiable —
      replace hedge words ("should," "many," "improves")
@@ -174,13 +174,13 @@ checklist obscures status rather than revealing it.
      than a forgotten side effect. -->
 
 <!-- agent: Do NOT write a number as a criterion when the
-     developer cannot reproduce the environment it applies to,
+     implementor cannot reproduce the environment it applies to,
      such as throughput on bare metal while agents run in a
      container, not even as an expectation. Such a number
      stalls the task for reasons unrelated to the code.
-     Criteria for this work are what the developer can verify:
+     Criteria for this work are what the implementor can verify:
      build, tests, the code change itself. The user measures
-     afterwards. Numbers the developer can measure stay hard. -->
+     afterwards. Numbers the implementor can measure stay hard. -->
 
 <!-- agent: Do NOT use fixed numeric thresholds (line
      counts, file sizes, ratios) as hard acceptance
@@ -201,9 +201,15 @@ checklist obscures status rather than revealing it.
 Vertical task slices decomposed from the steps above. Each
 task is a committable unit of work. Give it a one- or
 two-sentence description of what it achieves and why —
-plus any fact only this task needs (see Context) — then
-a list of acceptance criteria — the conditions that must
-hold when it is done.
+plus any fact only this task needs (see Context) — a
+`Review path:` line, then a list of acceptance criteria —
+the conditions that must hold when it is done.
+
+The review path is `Reviewer-only` or `Security-Hybrid`, as
+classified by `risk-assessment.md`. It tells the implementor
+whether the Security Engineer gates apply to the task, and
+lets the user see that classification when approving the
+plan.
 
 ```markdown
 ### Task 2: Name the repository ports after their data source
@@ -212,6 +218,8 @@ Rename the two repository ports so their names state which
 database each reads, not their implementation history.
 Behavior is unchanged.
 
+Review path: Reviewer-only
+
 - [ ] Each port's name identifies its data source; no
       reference to an old name remains
 - [ ] Mocks and adapters use the new names consistently
@@ -219,7 +227,7 @@ Behavior is unchanged.
 ```
 
 Describe the outcome, not the edits: "no reference to the
-old name remains" is verifiable and lets the developer find
+old name remains" is verifiable and lets the implementor find
 every site, while "rename the trait in ports.rs, change the
 generic parameter in service.rs…" is the implementation —
 which the compiler verifies, not the plan.
@@ -328,8 +336,8 @@ user can overrule it at approval.
 
 Work that is explicitly excluded from this plan's scope.
 Include this section when adjacent work exists that the
-developer might reasonably attempt — without an explicit
-boundary, the developer pattern-matches against visible
+implementor might reasonably attempt — without an explicit
+boundary, the implementor pattern-matches against visible
 context and pulls related-but-excluded work into the
 current plan's tasks.
 
