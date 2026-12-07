@@ -226,7 +226,8 @@ impl<'input> EventIter<'input> {
         }
 
         /// The key being read in one open flow collection, for the YAML 1.2
-        /// §7.4.3 limit on implicit keys.  Each open collection has its own: a
+        /// §7.4.3 limit on the implicit key of a single pair in a flow
+        /// sequence.  Each open collection has its own: a
         /// key can hold collections that read keys of their own, and their `:`
         /// and `?` must not change what the outer key is.
         #[derive(Clone, Copy)]
@@ -347,7 +348,8 @@ impl<'input> EventIter<'input> {
         let mut flow_stack: Vec<FlowFrame> = Vec::new();
         // The key being read in each open collection, one entry per `flow_stack`
         // entry.  `self.input[start_byte..colon_byte]` is counted against the
-        // YAML 1.2 §7.4.3 limit of 1024 characters for an implicit key.
+        // YAML 1.2 §7.4.3 limit of 1024 characters for the implicit key of a
+        // single pair in a flow sequence.
         let mut key_stack: Vec<FlowKey> = Vec::new();
         // Set to the indent of the enclosing block mapping to open when this
         // flow collection is used as an implicit complex mapping key
@@ -1578,20 +1580,17 @@ impl<'input> EventIter<'input> {
                                 .into(),
                         )));
                     }
-                    // YAML 1.2 §7.4.3: implicit flow keys are limited to 1024 Unicode
-                    // characters. The check applies to both [154] plain YAML-key and
-                    // [155] quoted JSON-key forms. Explicit `?`-introduced keys are exempt.
+                    // YAML 1.2 §7.4.3: the implicit key of a single pair in a flow
+                    // sequence is limited to 1024 Unicode characters, for both the [154]
+                    // YAML-key and the [155] JSON-key form. Explicit `?`-introduced keys
+                    // are exempt, and the entries of a flow mapping ([145], [148]) carry
+                    // no limit.
                     let has_key = matches!(
                         flow_stack.last(),
-                        Some(
-                            FlowFrame::Sequence {
-                                has_value: true,
-                                ..
-                            } | FlowFrame::Mapping {
-                                has_value: true,
-                                ..
-                            }
-                        )
+                        Some(FlowFrame::Sequence {
+                            has_value: true,
+                            ..
+                        })
                     );
                     let key_of_frame = key_stack.last().copied();
                     if has_key

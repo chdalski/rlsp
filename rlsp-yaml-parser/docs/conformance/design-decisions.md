@@ -205,6 +205,33 @@ specification, not libfyaml, settles this.
 
 ---
 
+### [154], [155], [193] — an implicit key of more than 1024 characters
+
+**Productions:** `ns-s-implicit-yaml-key(c)` ([154]) and `c-s-implicit-json-key(c)` ([155]),
+both "At most 1024 characters altogether"; §7.4.3: "the `:` indicator must appear at most
+1024 Unicode characters beyond the start of the key".
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): loads `[<1100 characters>: v]`
+and a pair whose key is a flow sequence of 1200 characters. It also loads a block mapping
+whose implicit key has 1100 characters, which [193] limits in the same way (§8.2.2).
+
+**Parser behavior:** rejects them at the `:` (`implicit flow key exceeds 1024 Unicode
+characters`; for the block key, the message of the block mapping). The entries of a flow
+mapping ([145], [148]) carry no limit in the specification, and both parsers load
+`{<1100 characters>: v}`.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"1024", "implicit key length", "simple key", and "key too long"): no issue about this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** the `:` branch of `read_flow_collection()` in
+`src/event_iter/flow.rs`; `consume_mapping_entry()` in `src/event_iter/block/mapping.rs` for
+the block key.
+
+---
+
 ### [69] s-flow-line-prefix — a tab between the indentation and a property or alias
 
 **Productions:** `s-flow-line-prefix(n)` ([69]: `s-indent(n) s-separate-in-line?`),

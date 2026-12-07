@@ -45,7 +45,8 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 21: A block collection does not start on the `:` line of an alias or flow key
 - [x] Task 22: The `:` after a flow key needs a blank or the line end after it
 - [x] Task 3: A `:` in a flow plain scalar is content only before a safe character
-- [ ] Task 4: The implicit key length limit applies where the specification sets it
+- [x] Task 4: The implicit key length limit applies where the specification sets it
+- [ ] Task 25: A value glued to a `:` in a flow collection needs a JSON-like key
 - [ ] Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
 - [ ] Task 5: A reserved indicator in a flow collection gets the message of block context
 - [ ] Task 6: A document without a node yields an empty scalar
@@ -312,20 +313,91 @@ reads the single-line rule.
 
 Review path: Security-Hybrid
 
-- [ ] A flow mapping whose key is a flow sequence of 1200 characters, and one whose key is a
+- [x] A flow mapping whose key is a flow sequence of 1200 characters, and one whose key is a
       plain scalar of 1100 characters, load with that key
-- [ ] A single pair in a flow sequence whose key is over 1024 characters stays the error it is,
+- [x] A single pair in a flow sequence whose key is over 1024 characters stays the error it is,
       for a plain key and for a flow sequence as key
-- [ ] The tests of `tests/implicit_key_length.rs` pass with their assertions unchanged, except
+- [x] The tests of `tests/implicit_key_length.rs` pass with their assertions unchanged, except
       those that assert the error for a flow mapping entry; the review request names each such
       test and its new assertion
-- [ ] The entries of `docs/feature-log.md` on the implicit key limit say that it applies to the
+- [x] The entries of `docs/feature-log.md` on the implicit key limit say that it applies to the
       implicit key of a block mapping and to the key of a single pair in a flow sequence, and no
       entry says it applies to the entries of a flow mapping
 
+### Task 25: A value glued to a `:` in a flow collection needs a JSON-like key
+
+This task runs after Task 4 and before Task 24. In a flow sequence, the flow loop
+(`src/event_iter/flow.rs`) takes a `:` with no separation after it as the `:` of a single pair
+when the text it reads is the rest of a line that the parser handed back to the lexer. That says
+where the text comes from, not what the key is. So `x: [a:[b]]` loads, because the text after
+`x: ` is such a rest, while `[a:[b]]` at the document root is an error; and `[[x]:2]` at the
+root is an error, because a root line is no such rest, while `x: [[x]:2]` loads. In a flow
+mapping the loop takes such a `:` after every key that is no plain scalar, an alias among them:
+`{*a :b}` loads. YAML 1.2.2 allows a value adjacent to the `:` only after a JSON-like key
+([148], [149], [153]), which is a quoted scalar or a flow collection, with or without
+properties ([157], [160]). After a plain scalar or an alias ([159]) the `:` needs a separation
+before its value ([147], with [145] and [152]), and the key of a single pair in a flow sequence
+stands on the line of its `:` ([155]). It is one cause: the test for an adjacent value does not
+ask what kind of node the key is. Both arms of the test ask it through one function that reads
+the key's kind from the last event. For a flow collection as the key of a single pair, the task
+tests the whole of [155] on the glued form: the key, with its properties, starts on the line of
+its `:`, unless a `?` introduces it ([150], [143]). A quoted key keeps the results it has (see
+Decisions, "Adjacent values").
+
+Review path: Security-Hybrid
+
+- [ ] `x: [a:[b]]\n`, `- [a:[b]]\n`, `x: [a:{b: 1}]\n`, `--- [a:[b]]\n`, `x: !t [a:[b]]\n`,
+      `["q", a:[b]]\n`, `x: [a\t:[b]]\n`, `x: [a:[b]] # c\n`, `x: [*a :[b]]\n`, and
+      `{*a :[b]}\n` are the error "invalid character ':' inside flow collection" at their `:`;
+      `x: [*a :b]\n` is the error "missing comma in flow sequence" at its `:`, as `[*a :b]\n`
+      is before the task; `{*a :b}\n` and `x: {*a :b}\n` are the error "missing comma in flow
+      mapping" at their `:`
+- [ ] `[[x]:2]\n`, `[{a: 1}:2]\n`, `[x, {a: b}:c]\n`, `[[x]:[y]]\n`, `[[x]:"y"]\n`,
+      `[[x]:2, [y]:3]\n`, `[&a [x]:2]\n`, `[!t [x]:2]\n`, `[? [x]:2]\n`, `[ [x] :2 ]\n`,
+      `[[x]\t:2]\n`, `[\n[x]:2]\n`, `x: [\n [x]:2]\n`, `k: [\n  [x]:2\n  ]\n`,
+      `[[x]:2 # c\n]\n`, and `[? [a,\n b]:v]\n` load a sequence whose entry is a single pair
+      with the flow collection as key, with the events libfyaml 1.0.0-rc2 yields for them
+- [ ] `[ [a,\n "b"]:v ]\n`, `x: [ [a,\n "b"]:v ]\n`, and `[ {a: 1,\n "b": 2}:v ]\n`, which
+      load before the task, are the error `[ [a,\n b]:v ]\n` is: "missing comma in flow
+      sequence" at their `:`
+- [ ] `[[x]:2]\n` yields the events of its pair at the positions `x: [[x]:2]\n` yields them,
+      moved by 3 bytes
+- [ ] `[a:[b]]\n`, `{a:[b]}\n`, `x: {a:[b]}\n`, `[a:{b: 1}]\n`, `[[x]\n:2]\n`, `["a"\n:b]\n`,
+      `x: ["a"\n :b]\n`, `[ [a,\n b]:v ]\n`, `x: [ [a,\n b]:v ]\n`, `[&a\n [x]:2]\n`,
+      `[!t\n [x]:2]\n`, `x: [&a\n [x]:2]\n`, and `["a":#c\n]\n` are the errors they are
+      before the task, with their message and position
+- [ ] `x: [a:b]\n`, `[a:"b"]\n`, `["a":b]\n`, `x: ["a":[b]]\n`, `{"a":b}\n`, `{[x]:2}\n`,
+      `x: [[x]:2]\n`, `{*a : b}\n`, `[*a : b]\n`, `[&x :b]\n`, `{&x :b}\n`, `[a:\n[b]]\n`,
+      `{"a"\n:b}\n`, `{[x] # c\n:2}\n`, `[[x]: #c\n 2]\n`, `[ [a,\n b] : v ]\n`,
+      `[ [a,\n "b"] : v ]\n`, `[&a\n [x] : 2]\n`, `["a\n b":v]\n`, `[&a\n "q":v]\n`, and
+      `[? [a,\n "b"]:v]\n` give the results they give before the task (from
+      `[ [a,\n b] : v ]\n` on, all but the last are kept deviations, see Decisions)
+- [ ] An input that is an error before the task and after it reports the same message at the
+      same position, unless the task changes how its glued `:` is read and another error of the
+      entry then shows. That holds for `[[x]:#c\n 2]\n`, for a flow sequence at the root whose
+      single pair has a flow sequence of 1100 characters as key and a glued value, and for
+      `x: [a:\x01[b]]\n`; each then reports the error of its sibling form, which is
+      `x: [[x]:#c\n 2]\n`, the same pair after `x: `, and `[a:\x01b]\n`
+- [ ] `load` returns the verdict of `parse_events` for each input of these criteria
+- [ ] A differential run over the yaml-test-suite inputs shows no changed result. It runs each
+      input as it is, on its own lines under `x:` and under `-`, and on the line of `x: ` and
+      of `- `. The review request reports it
+- [ ] `docs/feature-log.md` records that a value glued to the `:` of a plain or alias key in a
+      flow collection is an error, with one input for the flow sequence and one for the flow
+      mapping, and that a value glued to a flow collection that starts on an earlier line is
+      one (`[ [a,\n "b"]:v ]`)
+- [ ] "Deviations from libfyaml" in `docs/conformance/design-decisions.md` has one entry for
+      `[a:[b]]`, `{a:[b]}`, `x: [a:[b]]`, `x: [*a :b]`, and `{*a :b}`, rejected here and loaded
+      by libfyaml 1.0.0-rc2 ([147], [152], [145]), which says what was found in libfyaml's issue
+      tracker for it, or that nothing was
+- [ ] A reader of the entries for [147], [148], [149], [151], [153], and [155] in
+      `docs/conformance/bnf-§7.md` finds which keys take an adjacent value, flow collections
+      among them, what the flow loop tests for it, and for which keys it tests that the key
+      starts on the line of its `:`; no entry names a check the code does not make
+
 ### Task 24: An alias, a property, or an empty key on a continuation line is a single-line key
 
-This task runs after Task 4. For a single pair in a flow sequence, the flow loop
+This task runs after Task 25. For a single pair in a flow sequence, the flow loop
 (`src/event_iter/flow.rs`) checks that the key stands on the line of its `:` by comparing that
 line with the line of the last token it recorded. The alias, anchor, and tag branches record no
 line, and an empty key has no token, so for such a key the record still holds the line of the
@@ -642,8 +714,8 @@ Review path: Reviewer-only
       each of: `{?}` and `[?]` rejected here ([126], [142]); `- \ta: 1` rejected here ([185]);
       `? \ta\n: \tb` loaded here ([185], [197]); `{ [a,\n b] : v }` loaded here ([148]);
       `k: [a\nb]` rejected here ([69]); `--- :` and `--- : a` rejected here ([200], [207]);
-      `[a:[b]]` and `{a:[b]}` rejected here ([147], [148]); `%TAG ! tag:x,` loaded here
-      ([95], [39])
+      `%TAG ! tag:x,` loaded here ([95], [39]). The entry of Task 25 covers `[a:[b]]` and
+      `{a:[b]}`
 - [ ] Each entry says what was found in libfyaml's issue tracker for it, or that nothing was
 - [ ] A test pins each of these inputs with the verdict the entry gives, once
 - [ ] The entries for [208], [209], and [211] in `docs/conformance/bnf-§9.md` describe the
@@ -692,7 +764,7 @@ Review path: Reviewer-only
   it these tasks make an error of documents that load before them: Task 7 (a BOM after a
   directive), Task 9 (a BOM in a comment, a block scalar line, or a plain continuation line;
   libfyaml loads all of them), Task 11 (`- >\n    \t\n  x\n`), Task 14 (a value at its
-  mapping's column), and Tasks 20 to 22 (see "Block collections on the line of a `:`"). Task 10 and Task 11 change loaded values, and Task 15 the resolved type of
+  mapping's column), Tasks 20 to 22 (see "Block collections on the line of a `:`"), and Task 25 (see "Adjacent values"). Task 10 and Task 11 change loaded values, and Task 15 the resolved type of
   `-0` under `Schema::Json`.
 - **Flow line indentation is left out:** a closing `]` or `}`, or an item, at or below the column
   of the enclosing block key is forbidden by [197], [81], and [69], and the parser rejects it
@@ -730,6 +802,22 @@ Review path: Reviewer-only
   kept deviation on multi-line implicit keys as it is ([153], [154], [155]): a key that really
   spans lines loads or fails as before, and a quoted key that ends its line before its `:`
   (`["a"\n : b]`) and properties on the line before their key (`[\n &x\n a : b]`) still load.
+- **Adjacent values:** Task 25 falls under "Found bugs", from the review of Task 3. It takes the
+  root form `[[x]:2]` with it, which the review of Task 22 found, because the design report
+  shows one cause for both. On the user's decision of 2026-12-07 it also covers the alias key of
+  a flow mapping (`{*a :b}`), which the design report for the task found and which "Found bugs"
+  would send to the backlog: it is the other arm of the same test. Under "The specification
+  decides" the task makes errors of documents that load before it, and libfyaml 1.0.0-rc2 loads
+  them: a value glued to the `:` of a plain or alias key in a flow sequence, wherever the text
+  of the pair is the rest of a line (after `x: `, `- `, `--- `, `? `, a property, or a quoted
+  scalar on the line), and in a flow mapping after an alias key. For a flow collection as the
+  key of a single pair, the glued form gets the whole of [155]: the key with its properties
+  starts on the line of its `:`, unless a `?` introduces it. So `[ [a,\n b]:v ]` and
+  `[&a\n [x]:2]` stay errors, and `[ [a,\n "b"]:v ]`, which loads before the task because a
+  quoted scalar stands before the `]`, becomes one; libfyaml rejects all three. Follows from
+  "The specification decides". The spaced forms (`[ [a,\n b] : v ]`, `[&a\n [x] : 2]`) and a
+  quoted key that spans lines or has its properties on the line before it (`["a\n b":v]`,
+  `[&a\n "q":v]`) load as before; they are kept deviations.
 - **Marker line with a tag or a quoted key:** `--- "a": 1`, `--- 'a': 1`, and `--- !t a: b` load,
   though [207] with [200] puts no block mapping on the marker line. Task 12 leaves them: the
   user's decision on them is open in `.ai/backlog.md`, and Task 12 changes the anchor branch
@@ -771,3 +859,10 @@ Review path: Reviewer-only
 
 - **Task 9:** The comment check covers the comment of a directive line too: `%YAML 1.2 # x\uFEFF\n---\nk\n`
   is the error of the task at the BOM
+- **Task 25:** The check that the key starts on the line of its `:` belongs to the single pair
+  of a flow sequence only: `{ [a,\n b]:v }\n`, `x: { [a,\n b]:v }\n`, `[{ [a,\n b]:v }]\n`,
+  and `{&a\n [x]:2}\n` load before the task and keep loading ([148] has no single-line rule).
+  The `?` exception covers properties and a key on the next line: `[?\n [a,\n b]:v]\n` and
+  `[? &a\n [x]:2]\n` load after the task, as in libfyaml 1.0.0-rc2. The feature-log sentence
+  on the multi-line key names its scope: the key of a single pair in a flow sequence, without
+  `?`, that starts on an earlier line than its `:`.

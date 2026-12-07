@@ -553,8 +553,8 @@ BNF: `ns-s-implicit-yaml-key(c) ::= ns-flow-yaml-node(0,c) s-separate-in-line? /
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.3):** "To limit the amount of lookahead required, the `:` indicator must appear at most 1024 Unicode characters beyond the start of the key. In addition, the key is restricted to a single line."
-- **Implementation:** Single-line restriction and 1024-Unicode-character limit both enforced in `event_iter/flow.rs`; plain YAML-key and quoted JSON-key forms share the same check. The key's start offset and its `?` flag are kept per open flow collection (`key_stack`, one `FlowKey` per `FlowFrame`), so the `:` of an implicit key inside a key does not end the exemption of an explicit `? ` key around it (`{ ? {a: 1, b: <1100 characters>}: v }` is valid), and a collection or alias in key position starts the key. A flow collection that is a block-mapping key has its own `:` consumed at the end of `read_flow_collection()` through `consume_own_key_indicator()` (`event_iter/block/mapping.rs`) when the `:` stands on the key's line
-- **Tests:** `rlsp-yaml-parser/tests/implicit_key_length.rs` (groups A–N, H5–H8, and P)
+- **Implementation:** Single-line restriction and 1024-Unicode-character limit both enforced in `event_iter/flow.rs` for the key of a single pair in a flow sequence; plain YAML-key and quoted JSON-key forms share the same check. The entries of a flow mapping ([145], [148]) have no length limit. The key's start offset and its `?` flag are kept per open flow collection (`key_stack`, one `FlowKey` per `FlowFrame`), so the `:` of an implicit key inside a key does not end the exemption of an explicit `? ` key around it (`{ ? {a: 1, b: <1100 characters>}: v }` is valid), and a collection or alias in key position starts the key. A flow collection that is a block-mapping key has its own `:` consumed at the end of `read_flow_collection()` through `consume_own_key_indicator()` (`event_iter/block/mapping.rs`) when the `:` stands on the key's line
+- **Tests:** `rlsp-yaml-parser/tests/implicit_key_length.rs` (groups A–N, H5–H8, P, and R)
 
 ### [155] c-s-implicit-json-key(c)
 
@@ -562,8 +562,8 @@ BNF: `c-s-implicit-json-key(c) ::= c-flow-json-node(0,c) s-separate-in-line? /* 
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.4.3):** "To limit the amount of lookahead required, the `:` indicator must appear at most 1024 Unicode characters beyond the start of the key."
-- **Implementation:** Quoted JSON-key start byte recorded at flow `:` detection in `event_iter/flow.rs`; shared 1024-char check covers both plain and quoted implicit keys. In block context a quoted key followed by text before the `:` is rejected by `consume_mapping_entry()` in `event_iter/block/mapping.rs` (`QuotedKeyError`)
-- **Tests:** `rlsp-yaml-parser/tests/implicit_key_length.rs` (groups A–N, H5–H8, and P); `rlsp-yaml-parser/tests/error_reporting.rs` (Group H)
+- **Implementation:** Quoted JSON-key start byte recorded at flow `:` detection in `event_iter/flow.rs`; shared 1024-char check covers both plain and quoted implicit keys of a single pair in a flow sequence, not the entries of a flow mapping ([148]). In block context a quoted key followed by text before the `:` is rejected by `consume_mapping_entry()` in `event_iter/block/mapping.rs` (`QuotedKeyError`)
+- **Tests:** `rlsp-yaml-parser/tests/implicit_key_length.rs` (groups A–N, H5–H8, P, and R); `rlsp-yaml-parser/tests/error_reporting.rs` (Group H)
 
 ### [156] ns-flow-yaml-content(n,c)
 

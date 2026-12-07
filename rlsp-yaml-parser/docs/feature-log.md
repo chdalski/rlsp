@@ -442,13 +442,28 @@ the repository load as before.
 
 ---
 
+### A Flow Mapping Entry Has No Key Length Limit [completed]
+
+**Description:** A key of more than 1024 characters in a flow mapping loads:
+`{<1100 characters>: v}` and `{[a, a, …]: v}` were rejected with "implicit flow key
+exceeds 1024 Unicode characters". The key of a single pair in a flow sequence
+(`[<1100 characters>: v]`) and the implicit key of a block mapping keep the limit.
+libfyaml 1.0.0-rc2 loads all of these.
+**Complexity:** Low
+**Comment:** YAML 1.2.2 sets the limit for the key of a single pair in a flow
+sequence ([154], [155]) and for the implicit key of a block mapping ([193]). The
+entries of a flow mapping ([145], [148]) carry none.
+**Tier:** 1
+
+---
+
 ### An Explicit Flow Key Keeps Its Exemption From the Key Length Limit [completed]
 
 **Description:** An explicit key in a flow collection (`? K`) has no length limit.
 Before, a `:` inside the key ended the exemption, so `{ ? {a: 1, b: <1100
 characters>}: v }` was rejected with "implicit flow key exceeds 1024 Unicode
-characters". It loads now, as it does in libfyaml 0.9.6. Implicit keys keep the
-limit.
+characters". It loads now, as it does in libfyaml 0.9.6. The implicit key of a
+single pair in a flow sequence keeps the limit.
 **Complexity:** Low
 **Comment:** The parser tracked the current key in one variable for all open flow
 collections; each open collection now has its own.
@@ -822,16 +837,17 @@ their output is predictable; hex escapes are not.
 
 ### Implicit Mapping Key Length Limit [completed]
 
-**Description:** Implicit mapping keys (those without a leading `?` indicator) are
-capped at 1024 Unicode characters in both flow context (YAML 1.2 §7.4.3) and block
-context (§8.2.2). A key whose `:` value indicator appears more than 1024 characters
-from the key start is rejected with a parse error. Explicit `?`-introduced keys are
-not subject to this limit.
+**Description:** The implicit key of a block mapping (YAML 1.2 §8.2.2) and the key
+of a single pair in a flow sequence (`[key: value]`, §7.4.3) are capped at 1024
+Unicode characters. A key whose `:` value indicator appears more than 1024 characters
+from the key start is rejected with a parse error. Explicit `?`-introduced keys and
+the entries of a flow mapping (`{key: value}`) are not subject to this limit.
 **Complexity:** Low
 **Comment:** The spec mandates this limit to bound parser lookahead. Enforcement
-closes four previously-Lenient conformance entries ([154], [155], [192], [193]) and
-brings the parser to full conformance on this point. Only implicit keys are affected;
-explicit key content remains unrestricted.
+closes four previously-Lenient conformance entries ([154], [155], [192], [193]). Only
+these implicit keys are affected; explicit key content remains unrestricted. The
+limit first applied to the entries of a flow mapping too; see "A Flow Mapping Entry
+Has No Key Length Limit".
 **Tier:** 1
 
 ### Encoding Detection and Decoding [completed]

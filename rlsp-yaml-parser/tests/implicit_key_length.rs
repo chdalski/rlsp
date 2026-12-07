@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 //
-// Tests for the YAML 1.2 §8.2.2 / §7.4.3 limit: implicit mapping keys must
-// not exceed 1024 Unicode characters.  Groups A–G cover block context;
-// groups H–N cover flow context (both §7.4.3 [154] and [155]).
+// Tests for the YAML 1.2 §8.2.2 / §7.4.3 limit: an implicit key must not
+// exceed 1024 Unicode characters.  Groups A–G cover block context; the groups
+// from H on cover flow context, where the limit holds for the key of a single
+// pair in a flow sequence ([154], [155]) and not for the entries of a flow
+// mapping ([145], [148]).
 
 #![expect(missing_docs, reason = "test code")]
 
-use rlsp_yaml_parser::{load, parse_events};
+use rlsp_yaml_parser::{Event, Node, load, parse_events};
 use rstest::rstest;
 
 // ---------------------------------------------------------------------------
@@ -25,6 +27,19 @@ fn first_error_message(input: &str) -> Option<String> {
     parse_events(input)
         .find_map(std::result::Result::err)
         .map(|e| e.message)
+}
+
+/// The first key of the mapping at the root of the first document, when that
+/// key is a scalar.
+fn first_root_key(input: &str) -> Option<String> {
+    let documents = load(input).ok()?;
+    let Node::Mapping { entries, .. } = &documents.first()?.root else {
+        return None;
+    };
+    let (Node::Scalar { value, .. }, _) = entries.first()? else {
+        return None;
+    };
+    Some(value.clone())
 }
 
 // ===========================================================================
@@ -313,7 +328,7 @@ fn g1_multiline_flow_collection_key_fires_multiline_error_not_length_error() {
 
 // ===========================================================================
 // Group H: Flow-mapping boundary acceptance — plain ASCII keys
-//          `{key: value}` form (YAML 1.2 §7.4.3 [154])
+//          `{key: value}` form (YAML 1.2 §7.4.2 [145], no limit)
 // ===========================================================================
 
 #[test]
@@ -327,21 +342,12 @@ fn h1_flow_map_1024_ascii_plain_key_parses_successfully() {
 }
 
 #[test]
-fn h2_flow_map_1025_ascii_plain_key_produces_error() {
+fn h2_flow_map_1025_ascii_plain_key_parses_successfully() {
     let key = "a".repeat(1025);
     let input = format!("{{{key}: value}}");
     assert!(
-        has_parse_error(&input),
-        "1025-char ASCII key in flow mapping should produce a parse error"
-    );
-    let msg = first_error_message(&input).unwrap();
-    assert!(
-        msg.contains("1024"),
-        "error message should mention '1024', got: {msg}"
-    );
-    assert!(
-        msg.contains("§7.4.3"),
-        "error message should cite §7.4.3, got: {msg}"
+        parses_clean(&input),
+        "a flow mapping entry has no key length limit ([145])"
     );
 }
 
@@ -418,17 +424,12 @@ fn j1_flow_map_1024_two_byte_chars_parse_successfully() {
 }
 
 #[test]
-fn j2_flow_map_1025_two_byte_chars_produce_error() {
+fn j2_flow_map_1025_two_byte_chars_parse_successfully() {
     let key = "é".repeat(1025);
     let input = format!("{{{key}: value}}");
     assert!(
-        has_parse_error(&input),
-        "1025 two-byte chars in flow mapping should produce a parse error"
-    );
-    let msg = first_error_message(&input).unwrap();
-    assert!(
-        msg.contains("1024"),
-        "error message should mention '1024', got: {msg}"
+        parses_clean(&input),
+        "a flow mapping entry has no key length limit ([145])"
     );
 }
 
@@ -473,17 +474,12 @@ fn k1_flow_map_double_quoted_key_at_limit_parses_successfully() {
 }
 
 #[test]
-fn k2_flow_map_double_quoted_key_over_limit_produces_error() {
+fn k2_flow_map_double_quoted_key_over_limit_parses_successfully() {
     let content = "a".repeat(1023);
     let input = format!("{{\"{content}\": value}}");
     assert!(
-        has_parse_error(&input),
-        "double-quoted key with 1025-char slice in flow mapping should produce a parse error"
-    );
-    let msg = first_error_message(&input).unwrap();
-    assert!(
-        msg.contains("1024"),
-        "error message should mention '1024', got: {msg}"
+        parses_clean(&input),
+        "a flow mapping entry has no key length limit ([148])"
     );
 }
 
@@ -498,12 +494,12 @@ fn k3_flow_map_single_quoted_key_at_limit_parses_successfully() {
 }
 
 #[test]
-fn k4_flow_map_single_quoted_key_over_limit_produces_error() {
+fn k4_flow_map_single_quoted_key_over_limit_parses_successfully() {
     let content = "a".repeat(1023);
     let input = format!("{{'{content}': value}}");
     assert!(
-        has_parse_error(&input),
-        "single-quoted key with 1025-char slice in flow mapping should produce a parse error"
+        parses_clean(&input),
+        "a flow mapping entry has no key length limit ([148])"
     );
 }
 
@@ -583,21 +579,20 @@ fn l2_explicit_key_in_flow_sequence_with_long_key_parses_successfully() {
 // ===========================================================================
 
 #[test]
-fn m1_flow_map_error_position_points_to_colon_indicator() {
-    // `{` at byte 0, 1025-char key at bytes 1–1025, `:` at byte 1026.
+fn m1_flow_map_overlong_key_yields_the_whole_key() {
     let key = "a".repeat(1025);
     let input = format!("{{{key}: value}}");
-    let err = parse_events(&input)
-        .find_map(std::result::Result::err)
-        .expect("expected a parse error");
-    assert_eq!(
-        err.pos.byte_offset, 1026,
-        "error byte_offset should point to the ':' at byte 1026"
-    );
-    assert_eq!(
-        err.pos.column, 1026,
-        "error column should point to the ':' at column 1026"
-    );
+    let scalars: Vec<String> = parse_events(&input)
+        .map(|event| event.expect("no parse error"))
+        .filter_map(|(event, _)| {
+            if let Event::Scalar { value, .. } = event {
+                Some(value.into_owned())
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(scalars, [key, "value".to_owned()]);
 }
 
 #[test]
@@ -615,9 +610,9 @@ fn m2_flow_seq_error_position_points_to_colon_indicator() {
 }
 
 #[test]
-fn m3_flow_error_message_contains_expected_substrings() {
+fn m3_flow_seq_error_message_contains_expected_substrings() {
     let key = "a".repeat(1025);
-    let input = format!("{{{key}: value}}");
+    let input = format!("[{key}: value]");
     let msg = first_error_message(&input).expect("expected a parse error");
     assert!(
         msg.contains("1024 Unicode characters"),
@@ -634,19 +629,10 @@ fn m3_flow_error_message_contains_expected_substrings() {
 // ===========================================================================
 
 #[test]
-fn n1_load_flow_map_overlong_key_returns_err() {
+fn n1_load_flow_map_overlong_key_loads_the_key() {
     let key = "a".repeat(1025);
     let input = format!("{{{key}: value}}");
-    let result = load(&input);
-    assert!(
-        result.is_err(),
-        "load() should return Err for overlong implicit key in flow mapping"
-    );
-    let err_msg = result.unwrap_err().to_string();
-    assert!(
-        err_msg.contains("1024"),
-        "load() error should mention '1024', got: {err_msg}"
-    );
+    assert_eq!(first_root_key(&input), Some(key));
 }
 
 #[test]
@@ -685,35 +671,19 @@ fn h5_flow_seq_single_line_restriction_fires_before_length_check() {
 }
 
 #[test]
-fn h6_second_key_in_multi_entry_flow_map_also_checked() {
-    // First key is short and valid; second key is overlong — the error must fire.
+fn h6_second_key_in_multi_entry_flow_map_is_not_limited() {
     let long_key = "a".repeat(1025);
     let input = format!("{{ok: v, {long_key}: v}}");
-    assert!(
-        has_parse_error(&input),
-        "overlong second key in multi-entry flow mapping should produce a parse error"
-    );
-    let msg = first_error_message(&input).unwrap();
-    assert!(
-        msg.contains("1024"),
-        "error message should mention '1024', got: {msg}"
-    );
+    assert!(parses_clean(&input));
+    assert!(load(&input).is_ok());
 }
 
 #[test]
-fn h7_nested_flow_map_inner_overlong_key_caught() {
-    // Outer key is short; inner key is overlong — the inner error must fire.
+fn h7_nested_flow_map_inner_overlong_key_is_not_limited() {
     let long_key = "a".repeat(1025);
     let input = format!("{{outer: {{{long_key}: v}}}}");
-    assert!(
-        has_parse_error(&input),
-        "overlong key in nested flow mapping should produce a parse error"
-    );
-    let msg = first_error_message(&input).unwrap();
-    assert!(
-        msg.contains("1024"),
-        "error message should mention '1024', got: {msg}"
-    );
+    assert!(parses_clean(&input));
+    assert!(load(&input).is_ok());
 }
 
 #[test]
@@ -766,11 +736,20 @@ fn explicit_key_holding_pairs_is_not_limited(#[case] template: &str) {
 #[rstest]
 #[case::scalar_key_after_an_explicit_pair_inside("{ ? {a: 1}: v, {item}: w }")]
 #[case::scalar_key_after_a_collection_key("{ [a]: v, {item}: w }")]
-fn implicit_scalar_key_after_a_collection_is_limited(#[case] template: &str) {
+fn implicit_scalar_key_after_a_collection_in_a_flow_mapping_is_not_limited(#[case] template: &str) {
     let input = with_item(template);
-    assert!(has_parse_error(&input), "input: {template}");
+    assert!(parses_clean(&input), "input: {template}");
+    assert!(load(&input).is_ok(), "input: {template}");
+}
+
+#[rstest]
+#[case::pair_after_an_explicit_pair("[ ? {a: 1}: v, {item}: w ]")]
+#[case::pair_after_a_collection_key("[ [a]: v, {item}: w ]")]
+fn implicit_key_of_a_later_pair_in_a_flow_sequence_is_limited(#[case] template: &str) {
+    let input = with_item(template);
     let message = first_error_message(&input).expect("an error");
     assert!(message.contains("1024"), "message: {message}");
+    assert!(load(&input).is_err(), "input: {template}");
 }
 
 #[rstest]
@@ -809,14 +788,117 @@ fn continued_key_of_1024_characters_parses_clean(
 }
 
 #[rstest]
-#[case::flow_mapping("{KEY: v}")]
-#[case::flow_sequence("[KEY: v]")]
-fn continued_key_of_1025_characters_is_an_error(
+fn continued_key_of_1025_characters_is_an_error_in_a_flow_sequence(
     #[values("", "&x ", "!t ", "*x ", "\"q\" ", "'q' ", "- ", "? ", "| ", "> ")] lead: &str,
-    #[case] template: &str,
 ) {
-    let input = template.replace("KEY", &continued_key(lead, 1_025));
+    let input = format!("[{}: v]", continued_key(lead, 1_025));
     let message = first_error_message(&input).expect("an error");
     assert!(message.contains("1024"), "message: {message}");
     assert!(load(&input).is_err(), "input: {input:?}");
+}
+
+#[rstest]
+fn continued_key_of_1025_characters_loads_in_a_flow_mapping(
+    #[values("", "&x ", "!t ", "*x ", "\"q\" ", "'q' ", "- ", "? ", "| ", "> ")] lead: &str,
+) {
+    let input = format!("{{{}: v}}", continued_key(lead, 1_025));
+    assert!(parses_clean(&input), "input: {input:?}");
+    assert!(load(&input).is_ok(), "input: {input:?}");
+}
+
+// ===========================================================================
+// Group R: Where the limit holds in flow context
+// ===========================================================================
+// The limit holds for the key of a single pair in a flow sequence ([154],
+// [155]), whatever the key is.  The entries of a flow mapping ([145], [148])
+// have none, also inside a flow sequence.  `{item}` stands for a text of 1100
+// characters, `LIST` for a flow sequence of 1200 characters.
+
+fn with_long_parts(template: &str) -> String {
+    let list = format!("[aa,{}]", vec!["a"; 598].join(","));
+    with_item(template).replace("LIST", &list)
+}
+
+#[rstest]
+#[case::plain_key("{{item}: v}")]
+#[case::flow_sequence_as_key("{LIST: v}")]
+#[case::flow_mapping_as_key("{{a: {item}}: v}")]
+#[case::double_quoted_key("{\"{item}\": v}")]
+#[case::single_quoted_key("{'{item}': v}")]
+#[case::value_glued_to_a_quoted_key("{\"{item}\":v}")]
+#[case::mapping_entry_inside_a_flow_sequence("[{{item}: v}]")]
+#[case::mapping_entry_inside_a_block_mapping("k: {{item}: v}\n")]
+#[case::mapping_entry_on_a_later_line("{\n  a: 1,\n  {item}: v\n}\n")]
+fn flow_mapping_entry_with_a_long_key_loads(#[case] template: &str) {
+    let input = with_long_parts(template);
+    assert!(parses_clean(&input), "input: {template}");
+    assert!(load(&input).is_ok(), "input: {template}");
+}
+
+#[test]
+fn flow_mapping_with_a_plain_key_of_1100_characters_loads_that_key() {
+    let key = "x".repeat(1_100);
+    assert_eq!(first_root_key(&format!("{{{key}: v}}")), Some(key));
+}
+
+#[test]
+fn flow_mapping_with_a_flow_sequence_of_1200_characters_as_key_loads_that_key() {
+    let input = with_long_parts("{LIST: v}");
+    assert_eq!(input.chars().count(), 1_200 + "{: v}".len());
+    let documents = load(&input).expect("the mapping loads");
+    let [document] = documents.as_slice() else {
+        panic!("one document, got {}", documents.len());
+    };
+    let Node::Mapping { entries, .. } = &document.root else {
+        panic!("a mapping at the root, got {:?}", document.root);
+    };
+    let [(Node::Sequence { items, .. }, Node::Scalar { value, .. })] = entries.as_slice() else {
+        panic!("one entry with a sequence as key and a scalar as value");
+    };
+    let item_values: Vec<&str> = items
+        .iter()
+        .map(|item| match item {
+            Node::Scalar { value, .. } => value.as_str(),
+            Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => "",
+        })
+        .collect();
+    let mut expected = vec!["a"; 599];
+    expected[0] = "aa";
+    assert_eq!(item_values, expected);
+    assert_eq!(value, "v");
+}
+
+#[rstest]
+#[case::two_byte_characters('é')]
+#[case::three_byte_characters('中')]
+#[case::four_byte_characters('\u{1D11E}')]
+fn flow_mapping_key_of_1025_multi_byte_characters_loads(#[case] character: char) {
+    let key = character.to_string().repeat(1_025);
+    let input = format!("{{{key}: v}}");
+    assert_eq!(first_root_key(&input), Some(key));
+}
+
+#[test]
+fn flow_mapping_key_of_64_kibibytes_loads() {
+    let key = "a".repeat(64 * 1024);
+    let input = format!("{{{key}: v}}");
+    assert!(parses_clean(&input));
+    assert_eq!(first_root_key(&input), Some(key));
+}
+
+#[rstest]
+#[case::plain_key("[{item}: v]")]
+#[case::flow_sequence_as_key("[LIST: v]")]
+#[case::flow_mapping_as_key("[{a: {item}}: v]")]
+#[case::pair_inside_a_flow_mapping_key("{[{item}: v]: w}")]
+#[case::pair_inside_a_flow_mapping_value("{k: [{item}: v]}")]
+fn single_pair_in_a_flow_sequence_with_a_long_key_is_an_error(#[case] template: &str) {
+    let input = with_long_parts(template);
+    let error = parse_events(&input)
+        .find_map(Result::err)
+        .expect("an error");
+    assert!(error.message.contains("1024"), "message: {}", error.message);
+    let colon = input.rfind(": v").expect("the `:` of the pair");
+    assert_eq!(error.pos.byte_offset, colon, "input: {template}");
+    assert!(load(&input).is_err(), "input: {template}");
 }
