@@ -21,6 +21,7 @@
 //   continuation_line_key — the key of a single pair in a flow sequence on a
 //                           continuation line
 //   empty_document — a document without content has an empty scalar
+//   block_scalar_indent — a block scalar's indentation comes from its first non-empty line
 //   escaped_line_break — empty lines after an escaped line break are line feeds
 //   event_tree — the events of every valid suite case equal its `tree` field
 
@@ -32,6 +33,7 @@
 )]
 
 pub mod adjacent_value;
+pub mod block_scalar_indent;
 pub mod bom_before_marker;
 pub mod bom_in_text;
 pub mod bom_prefix;

@@ -19,10 +19,14 @@ is treated as a non-blank content character). Only lines starting with a space
 and containing exclusively whitespace characters (spaces and/or tabs) trigger
 the guard.
 
+The indentation indicator `1` makes the second space of the line part of the
+value: without it the content indentation is that of the line itself, and the
+value starts with the tab.
+
 ## Test-Document
 
 ```yaml
-key: |
+key: |1
   	  
 ```
 

@@ -12,6 +12,26 @@ with existing infrastructure.
 
 ---
 
+### A Block Scalar Takes Its Indentation From Its First Non-Empty Line [completed]
+
+**Description:** Without an indentation indicator, the content indentation of a literal
+(`|`) or folded (`>`) scalar is the number of leading spaces of its first non-empty line
+(YAML 1.2.2 §8.1.1.1). A line that holds a tab is not empty ([70]). Before, a first line of
+spaces and a tab counted as empty.
+- `- |` followed by a line of four spaces and a tab loads the tab and a line feed. Before,
+  the value also held three of the spaces.
+- A later line with fewer spaces than such a first line is no longer part of the scalar:
+  `- >` followed by four spaces and a tab, then `  x`, is now an error. Before, it loaded.
+- When a scalar has no non-empty line, its indentation is that of its longest line, so
+  `- >+` followed by a line of four spaces and a line of two spaces loads two line feeds.
+  Before, it was the error "block scalar blank line has more indentation than the content".
+
+**Complexity:** Low
+**Comment:** libfyaml 1.0.0-rc2 gives the same results for these inputs.
+**Tier:** 3
+
+---
+
 ### An Escaped Line Break Keeps the Empty Lines After It [completed]
 
 **Description:** In a double-quoted scalar, a `\` at the end of a line escapes the line

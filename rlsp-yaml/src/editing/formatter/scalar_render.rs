@@ -345,11 +345,9 @@ pub(super) fn repr_block_to_doc(
     // (treating the extra space as indentation rather than content).
     //
     // Case 2 — whitespace-only line: when the first non-empty content line
-    // consists entirely of whitespace characters (spaces and/or tabs), YAML
-    // auto-detection is unreliable.  The parser sees the indentation byte count
-    // as only one level (e.g. 1 space) rather than the formatter's `tab_width`,
-    // causing the re-parsed value to have an extra leading space prepended.
-    // An explicit indicator digit forces the correct indent level on re-parse.
+    // consists entirely of whitespace characters, the indicator fixes the
+    // content indentation.  Without it, a line of spaces would be a leading
+    // empty line and its spaces would not be content.
     //
     // Only the first non-empty content line matters for auto-detection.
     let needs_indent_indicator = block_value_needs_indent_indicator(s);

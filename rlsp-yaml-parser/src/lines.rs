@@ -300,6 +300,24 @@ impl<'input> LineBuffer<'input> {
         self.peek_first_line_after_next_where(is_wanted)
     }
 
+    /// The lines that [`Self::consume_next`] will return, in its order: the
+    /// prepend queue from its front, the primed `next` line, then the lines of
+    /// `remaining`.  Nothing is consumed and no line is stored.
+    pub(crate) fn upcoming_lines(&self) -> impl Iterator<Item = Line<'input>> + '_ {
+        let mut rest = self.remaining;
+        let mut pos = self.remaining_pos;
+        self.prepend
+            .iter()
+            .chain(&self.next)
+            .cloned()
+            .chain(std::iter::from_fn(move || {
+                let (line, after) = scan_line(rest, pos)?;
+                pos = pos_after_line(&line);
+                rest = after;
+                Some(line)
+            }))
+    }
+
     /// Peek at the first line after the next one for which `is_wanted` holds.
     ///
     /// Walks the lines in input order: the rest of the prepend queue, the

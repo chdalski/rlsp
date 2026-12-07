@@ -55,7 +55,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 8: A BOM before a `---` marker ends the open document
 - [x] Task 9: A BOM is no content of a comment, a block scalar, or a plain scalar
 - [x] Task 10: An escaped line break keeps the empty lines after it
-- [ ] Task 11: A block scalar detects its indentation from its first non-empty line
+- [x] Task 11: A block scalar detects its indentation from its first non-empty line
 - [ ] Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
 - [ ] Task 13: One rule decides what may start at a block mapping's column
 - [ ] Task 14: A value at its mapping's column is an error
@@ -612,15 +612,15 @@ number of spaces of the longest line. Both scanners use one detection function.
 
 Review path: Security-Hybrid
 
-- [ ] `- >\n    \t\n` and `- |\n    \t\n` load `\t\n`
-- [ ] `- >+\n    \n  \n` and `- |+\n    \n  \n` load `\n\n`
-- [ ] `- >\n    \t\n  x\n` is an error (the line of four spaces and a tab sets the indentation to
+- [x] `- >\n    \t\n` and `- |\n    \t\n` load `\t\n`
+- [x] `- >+\n    \n  \n` and `- |+\n    \n  \n` load `\n\n`
+- [x] `- >\n    \t\n  x\n` is an error (the line of four spaces and a tab sets the indentation to
       four, and `x` stands outside the scalar)
-- [ ] The block scalar tests of `src/lexer/block.rs`, `tests/smoke/block_scalars.rs`, and
+- [x] The block scalar tests of `src/lexer/block.rs`, `tests/smoke/block_scalars.rs`, and
       `tests/smoke/folded_scalars.rs` pass with their assertions unchanged, except those whose
       result changes under the detection rule above; the review request names each such test
       and its new assertion
-- [ ] The literal and the folded scanner call the same function to detect the indentation
+- [x] The literal and the folded scanner call the same function to detect the indentation
 
 ### Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
 

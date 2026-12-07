@@ -22,8 +22,8 @@ BNF: `s-indent-less-than(1) ::= <empty>` / `s-indent-less-than(n+1) ::= s-space 
 
 - **Verdict:** Strict-conformant
 - **Spec (§6.1):** "A block style construct is terminated when encountering a line which is less indented than the construct."
-- **Implementation:** `peek_until_dedent()` in `lines.rs` — `line.indent <= base_indent` halts lookahead at the first non-blank line not strictly greater than the base
-- **Tests:** `lines.rs` unit test `peek_until_dedent_returns_lines_until_indent_le_base`
+- **Implementation:** for block scalars in `lexer/block.rs`: `detect_block_scalar_indent()` ends its read-ahead at a non-empty line with fewer spaces than the least indentation of the scalar, and the content loops of `try_consume_literal_block_scalar()` and `collect_folded_lines()` end the scalar at a non-empty line with fewer spaces than the content indentation
+- **Tests:** `tests/conformance/block_scalar_indent.rs` (`nested_keep_before_a_less_indented_key`, `text_with_fewer_spaces_than_the_first_non_empty_line_is_outside_the_scalar`)
 
 ### [65] s-indent-less-or-equal(n)
 

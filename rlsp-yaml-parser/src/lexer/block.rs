@@ -5,11 +5,10 @@ use std::borrow::Cow;
 use crate::chars::{find_non_nb_char, non_nb_char_error_message};
 use crate::error::Error;
 use crate::event::Chomp;
-use crate::lines::BreakType;
+use crate::lines::{BreakType, Line, pos_after_line};
 use crate::pos::{Pos, Span};
 
-use super::Lexer;
-use crate::lines::pos_after_line;
+use super::{Lexer, is_marker};
 
 /// Return type of [`Lexer::try_consume_literal_block_scalar`].
 ///
@@ -78,35 +77,7 @@ impl<'input> Lexer<'input> {
             return Some(Err(e));
         }
 
-        // Determine content indent.
-        // If explicit indicator given: content_indent = parent_indent + explicit_indent.
-        // Otherwise: auto-detect by scanning forward to the first non-blank content line.
-        // `content_indent_known` is true when content_indent is derived from an actual
-        // non-blank line (or an explicit indicator); false when it falls back to the
-        // default (parent_indent + 1) because no content lines exist.  The spec rule
-        // "leading empty lines must not exceed the first non-empty line's indent" only
-        // applies when there IS a first non-empty line (content_indent_known = true).
-        // `effective_min` is `parent_indent + 1`, or `1` for the root node
-        // (`None`: the scalar has no enclosing collection and body lines may
-        // start at column 0 per YAML spec §8.1: body indent > -1).
-        let effective_min = parent_indent.map_or(1_usize, |parent| parent + 1);
-
-        let (content_indent, content_indent_known): (usize, bool) =
-            if let Some(explicit) = explicit_indent {
-                // Explicit indent indicator: content_indent = parent_indent + indicator.
-                // For the root node (`None`), treat parent as 0 for arithmetic.
-                (parent_indent.unwrap_or(0) + explicit, true)
-            } else {
-                // Use peek_until_dedent to scan for the first non-blank line and
-                // read its indent.  base_indent = parent_indent so we stop at
-                // any line with indent <= parent_indent (`None` means no limit).
-                let lookahead = self.buf.peek_until_dedent(parent_indent);
-                // Find the first non-blank line's indent.
-                lookahead
-                    .iter()
-                    .find(|l| !l.content.trim_matches([' ', '\t']).is_empty())
-                    .map_or((effective_min, false), |l| (l.indent, true))
-            };
+        let content_indent = self.detect_block_scalar_indent(parent_indent, explicit_indent);
 
         // Collect content lines.
         let mut out = String::new();
@@ -125,7 +96,7 @@ impl<'input> Lexer<'input> {
 
             // Tab at the very start of a line means the line uses a tab as
             // indentation, which is a YAML error.
-            if line_content.starts_with('\t') {
+            if starts_with_tab(next) {
                 let tab_pos = next.pos;
                 // SAFETY: peek succeeded above; LineBuffer invariant.
                 let Some(consumed) = self.buf.consume_next() else {
@@ -138,21 +109,7 @@ impl<'input> Lexer<'input> {
                 )));
             }
 
-            // Document markers (`---` / `...`) at column 0 always terminate a
-            // block scalar, even if the scalar's content_indent is 0.
-            // YAML 1.2 §8.1: "The content of a block scalar excludes all
-            // indentation … If the content indentation level is not greater than
-            // the current indentation level, the block scalar is empty."  More
-            // directly, `c-directives-end` and `c-document-end` are reserved
-            // at the stream level and are never scalar content.
-            if next.indent == 0
-                && (line_content == "---"
-                    || line_content.starts_with("--- ")
-                    || line_content.starts_with("---\t")
-                    || line_content == "..."
-                    || line_content.starts_with("... ")
-                    || line_content.starts_with("...\t"))
-            {
+            if is_document_marker_line(next) {
                 break;
             }
 
@@ -183,27 +140,18 @@ impl<'input> Lexer<'input> {
             let has_real_content =
                 next.indent >= content_indent && !after_indent.trim_end_matches(' ').is_empty();
 
-            // A whitespace-only line whose indent >= content_indent is classified
-            // as a content line only when content_indent was derived from actual
-            // content (content_indent_known = true) OR we have already seen at
-            // least one real content line (!before_first_real_content).
-            // Before the first real content line with an auto-detected indent, a
-            // whitespace-only line is an l-empty (blank) line per spec §8.1.1.1.
-            let is_content_line = next.indent >= content_indent
-                && !after_indent.is_empty()
-                && (has_real_content || content_indent_known || !before_first_real_content);
+            // A line with text after the content indentation is a content
+            // line, also when that text is spaces only.  A line of at most
+            // `content_indent` spaces is an empty line ([70] `l-empty`).
+            let is_content_line = next.indent >= content_indent && !after_indent.is_empty();
 
             if is_content_line {
                 // Leading all-whitespace lines with indent > content_indent are
                 // errors (spec §8.1.1.1: leading empty lines must not exceed the
-                // first non-empty line's indentation).  Only applies when
-                // content_indent was derived from an actual non-blank line or an
-                // explicit indicator (content_indent_known = true).
-                if content_indent_known
-                    && before_first_real_content
-                    && !has_real_content
-                    && next.indent > content_indent
-                {
+                // first non-empty line's indentation).  Without a non-empty
+                // line the content indentation is that of the longest line,
+                // so no line exceeds it.
+                if before_first_real_content && !has_real_content && next.indent > content_indent {
                     let blank_pos = next.pos;
                     let Some(consumed) = self.buf.consume_next() else {
                         unreachable!("consume over-indented blank failed")
@@ -296,8 +244,8 @@ impl<'input> Lexer<'input> {
     /// transformed string that does not exist contiguously in the input.
     ///
     /// **Security:** Collection is O(n) in input size; no amplification.
-    /// `peek_until_dedent` may scan O(n) ahead — pre-existing constraint shared
-    /// with literal scalars.
+    /// The indentation detection reads ahead to the first non-empty line, as
+    /// for literal scalars (see [`Self::detect_block_scalar_indent`]).
     pub fn try_consume_folded_block_scalar(
         &mut self,
         parent_indent: Option<usize>,
@@ -333,16 +281,7 @@ impl<'input> Lexer<'input> {
             return Some(Err(e));
         }
 
-        let effective_min = parent_indent.map_or(1_usize, |parent| parent + 1);
-        let content_indent: usize = if let Some(explicit) = explicit_indent {
-            parent_indent.unwrap_or(0) + explicit
-        } else {
-            let lookahead = self.buf.peek_until_dedent(parent_indent);
-            lookahead
-                .iter()
-                .find(|l| !l.content.trim_matches([' ', '\t']).is_empty())
-                .map_or(effective_min, |l| l.indent)
-        };
+        let content_indent = self.detect_block_scalar_indent(parent_indent, explicit_indent);
 
         let (content_result, trailing_newlines) = self.collect_folded_lines(content_indent);
         let folded = match content_result {
@@ -352,6 +291,49 @@ impl<'input> Lexer<'input> {
         let value = apply_chomping(folded, trailing_newlines, chomp);
         let span = Span::from_pos(gt_pos, self.current_pos);
         Some(Ok((Cow::Owned(value), chomp, span)))
+    }
+
+    /// The content indentation of a literal or folded block scalar whose
+    /// header line is consumed (YAML 1.2.2 §8.1.1.1).
+    ///
+    /// With an indentation indicator it is the parent's indentation plus the
+    /// indicator.  Without one it is the number of leading spaces of the first
+    /// non-empty line.  A line is empty when it holds spaces only ([70]
+    /// `l-empty` in block context), so a line with a tab is not empty.  When
+    /// no non-empty line belongs to the scalar — the first one is indented no
+    /// more than the parent, starts with a tab, or is a document marker, or
+    /// the input ends — it is the number of spaces of the longest line, and
+    /// at least one more than the parent's indentation.
+    ///
+    /// Reads ahead without consuming, up to the first non-empty line.  The
+    /// scalar then consumes every line read here, so the scan stays linear in
+    /// the input.
+    fn detect_block_scalar_indent(
+        &self,
+        parent_indent: Option<usize>,
+        explicit_indent: Option<usize>,
+    ) -> usize {
+        if let Some(explicit) = explicit_indent {
+            // For the root node (`None`), treat parent as 0 for arithmetic.
+            return parent_indent.unwrap_or(0) + explicit;
+        }
+        // The root node has no enclosing collection: its lines may start at
+        // column 0.
+        let min_indent = parent_indent.map_or(0, |parent| parent + 1);
+        let mut longest_empty_line = 0;
+        for line in self.buf.upcoming_lines() {
+            if line.content.bytes().all(|byte| byte == b' ') {
+                longest_empty_line = longest_empty_line.max(line.indent);
+            } else if line.indent >= min_indent
+                && !starts_with_tab(&line)
+                && !is_document_marker_line(&line)
+            {
+                return line.indent;
+            } else {
+                break;
+            }
+        }
+        min_indent.max(longest_empty_line)
     }
 
     /// Collect and fold content lines for a folded block scalar.
@@ -379,7 +361,7 @@ impl<'input> Lexer<'input> {
         while let Some(next) = self.buf.peek_next() {
             let line_content = next.content;
 
-            if line_content.starts_with('\t') {
+            if starts_with_tab(next) {
                 let tab_pos = next.pos;
                 let Some(consumed) = self.buf.consume_next() else {
                     unreachable!("consume failed")
@@ -394,15 +376,7 @@ impl<'input> Lexer<'input> {
                 );
             }
 
-            // Document markers at column 0 always terminate a block scalar.
-            if next.indent == 0
-                && (line_content == "---"
-                    || line_content.starts_with("--- ")
-                    || line_content.starts_with("---\t")
-                    || line_content == "..."
-                    || line_content.starts_with("... ")
-                    || line_content.starts_with("...\t"))
-            {
+            if is_document_marker_line(next) {
                 break;
             }
 
@@ -536,6 +510,19 @@ impl<'input> Lexer<'input> {
         self.trailing_comment = self.comment_in_suffix(after_indicator, after_indicator_pos)?;
         Ok(())
     }
+}
+
+/// True for a `---` or `...` marker line at column 0, which ends a block
+/// scalar whatever its content indentation is: `c-directives-end` and
+/// `c-document-end` belong to the stream, never to scalar content.
+fn is_document_marker_line(line: &Line<'_>) -> bool {
+    line.indent == 0 && (is_marker(line.content, b'-') || is_marker(line.content, b'.'))
+}
+
+/// True for a line that starts with a tab: a tab is no indentation, so the
+/// line is an error where a block scalar's line is read.
+fn starts_with_tab(line: &Line<'_>) -> bool {
+    line.content.starts_with('\t')
 }
 
 /// Parse the block scalar header following the `|` character.

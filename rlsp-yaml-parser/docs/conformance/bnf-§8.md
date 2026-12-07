@@ -24,6 +24,7 @@ BNF: `c-indentation-indicator ::= [x31-x39]    # 1-9`
 - **Verdict:** Strict-conformant
 - **Spec (§8.1.1.1):** "If a block scalar has an indentation indicator, then the content indentation level of the block scalar is equal to the indentation level of the block scalar plus the integer value of the indentation indicator character. It is an error if any non-empty line does not begin with a number of spaces greater than or equal to the content indentation level."
 - **Implementation:** `parse_block_header()` in `lexer/block.rs` — digits `'1'..='9'` map to explicit indent; `'0'` is rejected as invalid
+- **Without an indicator (§8.1.1.1):** "If no indentation indicator is given, then the content indentation level is equal to the number of leading spaces on the first non-empty line of the contents. If there is no non-empty line then the content indentation level is equal to the number of spaces on the longest line." `Lexer::detect_block_scalar_indent()` in `lexer/block.rs`, called by the literal and the folded scanner, reads ahead to the first line that holds a character other than a space — a line with a tab is not empty ([70] `l-empty` in block context) — and takes its leading spaces, or the spaces of the longest line when no such line belongs to the scalar. Tests: `tests/conformance/block_scalar_indent.rs`
 - **Tests:** `tests/yaml-test-suite/src/R4YG.yaml` (Spec Example 8.2. Block Indentation Indicator); `block.rs` unit tests H-E (explicit indent indicator)
 
 ### [164] c-chomping-indicator(t)

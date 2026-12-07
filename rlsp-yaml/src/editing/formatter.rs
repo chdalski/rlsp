@@ -1366,6 +1366,10 @@ mod tests {
     )]
     #[case::empty_keep_literal_after_tab_only_line(
         "- |+\n  \t\n- |+\n- |+\n  q\n",
+        "- |2+\n  \t\n- |+\n- |+\n  q\n"
+    )]
+    #[case::empty_keep_literal_after_space_and_tab_line(
+        "- |1+\n  \t\n- |+\n- |+\n  q\n",
         "- \" \\t\\n\"\n- |+\n- |+\n  q\n"
     )]
     #[case::folded_leading_blank_line("k: >\n\n  x y\n", "k: >\n\n  x y\n")]
