@@ -57,7 +57,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 10: An escaped line break keeps the empty lines after it
 - [x] Task 11: A block scalar detects its indentation from its first non-empty line
 - [x] Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
-- [ ] Task 13: One rule decides what may start at a block mapping's column
+- [x] Task 13: One rule decides what may start at a block mapping's column
 - [ ] Task 14: A value at its mapping's column is an error
 - [ ] Task 15: `-0` resolves to an integer in the JSON schema
 - [ ] Task 16: The conformance docs name the remaining differences from libfyaml
@@ -654,12 +654,12 @@ exception. Behavior is unchanged.
 
 Review path: Security-Hybrid
 
-- [ ] The plain-scalar path holds no copy of the column rule
-- [ ] `plain_text_at_column_zero_under_a_collection_is_an_error` and its neighbours in
+- [x] The plain-scalar path holds no copy of the column rule
+- [x] `plain_text_at_column_zero_under_a_collection_is_an_error` and its neighbours in
       `tests/smoke/scalars.rs`, and the stray-content and column rows of
       `tests/error_reporting.rs`, pass with their assertions unchanged
-- [ ] `?\n!!str\nb: 1\n` and `?\nx\n` give the results they give before the task
-- [ ] A differential run of the parser before and after the task over the yaml-test-suite inputs
+- [x] `?\n!!str\nb: 1\n` and `?\nx\n` give the results they give before the task
+- [x] A differential run of the parser before and after the task over the yaml-test-suite inputs
       and the inputs of `tests/error_reporting.rs` shows the same events and errors, and the
       review request reports it
 
@@ -896,6 +896,14 @@ Review path: Reviewer-only
 
 - **Task 9:** The comment check covers the comment of a directive line too: `%YAML 1.2 # x\uFEFF\n---\nk\n`
   is the error of the task at the BOM
+- **Task 13:** At the baseline the two pieces differ in three cases, not one, and the task keeps
+  all three as named exceptions of the one rule, so that no event and no error changes: for a
+  scalar line the error of the sequence and mapping column sits at the start of the line
+  (`- - a\n  b\n`: column 0; `- - a\n  [b]\n`: column 2); after a complete explicit key a scalar
+  line gives "invalid content after explicit key: expected ':' or a mapping key" where a node
+  line gives the mapping-column message (`? a\nb\n`, `? a\n[b]\n`); and after a bare `?` a
+  scalar line at the column is an error where a node line is the key's content (`?\nx\n`,
+  `?\n[x]\n`). Whether these should be one behavior is an open decision in `.ai/backlog.md`.
 - **Task 25:** The check that the key starts on the line of its `:` belongs to the single pair
   of a flow sequence only: `{ [a,\n b]:v }\n`, `x: { [a,\n b]:v }\n`, `[{ [a,\n b]:v }]\n`,
   and `{&a\n [x]:2}\n` load before the task and keep loading ([148] has no single-line rule).

@@ -1026,56 +1026,12 @@ impl<'input> EventIter<'input> {
 
         // ---- Block structure validity checks ----
         //
-        // After closing deeper collections and before consuming a scalar,
-        // validate that the current line's indentation is consistent with
-        // the innermost open block collection.
-        //
-        // For block sequences: the only valid content at the sequence's own
-        // indent level is `- ` (handled by peek_sequence_entry above).
-        // Any other content at that indent level is invalid YAML.
-        //
-        // For block mappings in Key phase: the only valid content at the
-        // mapping's indent level is a mapping entry (handled by
-        // peek_mapping_entry above). A plain scalar without `: ` is not
-        // a valid implicit mapping key.
-        if let Some(line) = self.lexer.peek_next_line() {
-            let line_indent = line.indent;
-            match self.coll_stack.last() {
-                Some(&CollectionEntry::Sequence(seq_indent, _)) if line_indent == seq_indent => {
-                    // Content at the sequence indent level that is NOT `- ` is
-                    // invalid. peek_sequence_entry already returned None, so this
-                    // line is not a sequence entry.
-                    let err_pos = line.pos;
-                    self.state = IterState::Done;
-                    self.lexer.consume_line();
-                    return StepResult::Yield(Err(Error::syntax(
-                        err_pos,
-                        "invalid content at block sequence indent level: expected '- '".into(),
-                    )));
-                }
-                Some(&CollectionEntry::Mapping(map_indent, MappingPhase::AfterExplicitKey, _))
-                    if line_indent == map_indent =>
-                {
-                    return self.stray_content_error(
-                        "invalid content after explicit key: expected ':' or a mapping key",
-                    );
-                }
-                Some(&CollectionEntry::Mapping(
-                    map_indent,
-                    MappingPhase::Key | MappingPhase::ExplicitKey,
-                    _,
-                )) if line_indent == map_indent => {
-                    let err_pos = line.pos;
-                    self.state = IterState::Done;
-                    self.lexer.consume_line();
-                    return StepResult::Yield(Err(Error::syntax(
-                        err_pos,
-                        "invalid content at block mapping indent level: expected mapping key"
-                            .into(),
-                    )));
-                }
-                _ => {}
-            }
+        // After closing deeper collections and before consuming a scalar, the
+        // line must not sit at the column of the innermost open block
+        // collection: `peek_sequence_entry` and `peek_mapping_entry` above did
+        // not claim it, so it is neither an entry nor a key.
+        if let Some(step) = self.check_collection_column(ColumnLine::Scalar) {
+            return step;
         }
 
         // ---- Scalars ----
@@ -1194,38 +1150,120 @@ impl<'input> EventIter<'input> {
         if self.close_deeper_collections() {
             return Some(StepResult::Continue);
         }
-        let line_indent = self.lexer.peek_next_line()?.indent;
-        let at_column = match self.coll_stack.last() {
-            Some(&CollectionEntry::Sequence(col, _)) if line_indent == col => {
-                // A key at the column of a sequence that is the value of a
-                // mapping at the same column (`k:\n- a\nb: 1`) closes the
-                // sequence; `handle_mapping_entry` does that.
-                let closes_into_mapping = is_key
-                    && self.coll_stack.iter().rev().nth(1).is_some_and(
-                        |parent| matches!(parent, CollectionEntry::Mapping(c, _, _) if *c == col),
-                    );
-                if !closes_into_mapping {
-                    return Some(self.stray_content_error(
-                        "invalid content at block sequence indent level: expected '- '",
-                    ));
-                }
-                false
-            }
-            Some(&CollectionEntry::Mapping(col, MappingPhase::Key, _)) => line_indent == col,
-            Some(&CollectionEntry::Mapping(col, MappingPhase::AfterExplicitKey, _)) => {
-                line_indent == col
-            }
-            // In `ExplicitKey` phase (after `?`) the line is the key's content,
-            // not an entry of the mapping.
-            _ => false,
+        let line = if is_key {
+            ColumnLine::Key
+        } else {
+            ColumnLine::Node
         };
-        if at_column && !is_key {
-            return Some(self.stray_content_error(
-                "invalid content at block mapping indent level: expected mapping key",
-            ));
+        if let Some(step) = self.check_collection_column(line) {
+            return Some(step);
         }
+        let line_indent = self.lexer.peek_next_line()?.indent;
         let finished_indent = self.finished_node_indent()?;
         (line_indent > finished_indent)
             .then(|| self.stray_content_error("unexpected indented content after a complete node"))
     }
+
+    /// The one rule for a line at the column of the innermost open block
+    /// collection: at a sequence's column only an entry may start, at a
+    /// mapping's column only a key.  Returns the error for a line that breaks
+    /// the rule and `None` for every other line.
+    ///
+    /// The callers have closed the collections the line dedents out of, and
+    /// sequence entries and the keys of scalar lines never get here.
+    ///
+    /// A scalar line differs from a node line in three places, each kept as
+    /// it was when the two had a copy of the rule each (see `ColumnLine`).
+    fn check_collection_column(&mut self, line: ColumnLine) -> Option<StepResult<'input>> {
+        let line_indent = self.lexer.peek_next_line()?.indent;
+        let message = match self.coll_stack.last() {
+            Some(&CollectionEntry::Sequence(col, _)) if line_indent == col => {
+                // A key at the column of a sequence that is the value of a
+                // mapping at the same column (`k:\n- a\nb: 1`) closes the
+                // sequence; `handle_mapping_entry` does that.
+                let closes_into_mapping = match line {
+                    ColumnLine::Key => self.coll_stack.iter().rev().nth(1).is_some_and(
+                        |parent| matches!(parent, CollectionEntry::Mapping(c, _, _) if *c == col),
+                    ),
+                    ColumnLine::Node | ColumnLine::Scalar => false,
+                };
+                if closes_into_mapping {
+                    return None;
+                }
+                "invalid content at block sequence indent level: expected '- '"
+            }
+            Some(&CollectionEntry::Mapping(col, MappingPhase::Key, _)) if line_indent == col => {
+                match line {
+                    ColumnLine::Key => return None,
+                    ColumnLine::Node | ColumnLine::Scalar => MAPPING_COLUMN_ERROR,
+                }
+            }
+            Some(&CollectionEntry::Mapping(col, MappingPhase::AfterExplicitKey, _))
+                if line_indent == col =>
+            {
+                match line {
+                    ColumnLine::Key => return None,
+                    ColumnLine::Node => MAPPING_COLUMN_ERROR,
+                    // Exception: a scalar line has a message of its own here.
+                    ColumnLine::Scalar => {
+                        return Some(self.stray_content_error(
+                            "invalid content after explicit key: expected ':' or a mapping key",
+                        ));
+                    }
+                }
+            }
+            Some(&CollectionEntry::Mapping(col, MappingPhase::ExplicitKey, _))
+                if line_indent == col =>
+            {
+                match line {
+                    // After `?` the line is the key's content, not an entry
+                    // of the mapping.
+                    ColumnLine::Key | ColumnLine::Node => return None,
+                    // Exception: a scalar line is no key content here.
+                    ColumnLine::Scalar => MAPPING_COLUMN_ERROR,
+                }
+            }
+            _ => return None,
+        };
+        Some(match line {
+            ColumnLine::Key | ColumnLine::Node => self.stray_content_error(message),
+            // Exception: the error of a scalar line sits at the start of the
+            // line, not at its first content byte.
+            ColumnLine::Scalar => self.stray_line_error(message),
+        })
+    }
+
+    /// Fail on the next line like [`Self::stray_content_error`], but report
+    /// `message` at the start of the line.
+    fn stray_line_error(&mut self, message: &str) -> StepResult<'input> {
+        let err_pos = self
+            .lexer
+            .peek_next_line()
+            .map_or_else(|| self.lexer.current_pos(), |line| line.pos);
+        self.state = IterState::Done;
+        self.lexer.consume_line();
+        StepResult::Yield(Err(Error::syntax(err_pos, message.into())))
+    }
+}
+
+const MAPPING_COLUMN_ERROR: &str =
+    "invalid content at block mapping indent level: expected mapping key";
+
+/// What a line at the column of an open block collection holds, for
+/// [`EventIter::check_collection_column`].
+#[derive(Clone, Copy)]
+enum ColumnLine {
+    /// A line that starts with a flow collection, an alias or a property and
+    /// is an implicit key.
+    Key,
+    /// A line that starts with a flow collection, an alias or a property and
+    /// is no implicit key.
+    Node,
+    /// A line that starts with anything else and is no key: a plain, quoted
+    /// or block scalar.  Three results differ from those of a `Node` line,
+    /// and `.ai/backlog.md` holds the open decision on each: the error sits
+    /// at the start of the line; after a complete explicit key the message
+    /// names the explicit key; and after a bare `?` the line is an error,
+    /// where a `Node` line is the key's content.
+    Scalar,
 }

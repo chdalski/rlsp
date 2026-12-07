@@ -6,6 +6,7 @@
 // Sub-modules:
 //   stream  — event-stream API (`parse_events`) conformance, 351/351
 //   loader  — loader AST (`load`) conformance (Task 2)
+//   collection_column — a line at the column of the open block collection
 //   comment_events — every comment is an `Event::Comment`
 //   comment_storage — every comment event is stored in the loader AST
 //   marker_line_anchor — a node with an anchor on the `---` line
@@ -38,6 +39,7 @@ pub mod block_scalar_indent;
 pub mod bom_before_marker;
 pub mod bom_in_text;
 pub mod bom_prefix;
+pub mod collection_column;
 pub mod comment_events;
 pub mod comment_storage;
 pub mod continuation_line_key;
