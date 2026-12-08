@@ -201,9 +201,10 @@ pub fn is_implicit_key_line(trimmed: &str) -> bool {
 /// tab or the end of `s` (YAML 1.2.2 [c-mapping-value] and [ns-plain-safe]
 /// read `:` that way; `:x` is plain scalar text).
 ///
-/// `s` is a line without its indentation, so the `:` is its first byte.  A line
+/// `s` is a line without its indentation, or the rest of a line after a plain
+/// scalar's text and the blanks after it, so the `:` is its first byte.  A line
 /// holds no line break, so the end of the line is the end of `s`.
-pub(in crate::event_iter) fn starts_with_value_indicator(s: &str) -> bool {
+pub fn starts_with_value_indicator(s: &str) -> bool {
     s.strip_prefix(':')
         .is_some_and(|after| after.is_empty() || after.starts_with([' ', '\t']))
 }

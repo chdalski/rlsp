@@ -26,6 +26,8 @@
 //   empty_document — a document without content has an empty scalar
 //   block_scalar_indent — a block scalar's indentation comes from its first non-empty line
 //   escaped_line_break — empty lines after an escaped line break are line feeds
+//   plain_continuation_colon — a `:` before a tab on a continuation line of a
+//                              plain scalar is a value indicator
 //   event_tree — the events of every valid suite case equal its `tree` field
 
 #![expect(
@@ -51,6 +53,7 @@ pub mod libfyaml_deviations;
 pub mod libfyaml_events;
 pub mod loader;
 pub mod marker_line_anchor;
+pub mod plain_continuation_colon;
 pub mod plain_scalar_comments;
 pub mod stream;
 pub mod stream_end_position;

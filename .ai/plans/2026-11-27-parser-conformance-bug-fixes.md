@@ -61,7 +61,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 14: A value at its mapping's column is an error
 - [x] Task 15: `-0` resolves to an integer in the JSON schema
 - [x] Task 16: The conformance docs name the remaining differences from libfyaml
-- [ ] Task 26: A `:` before a tab ends a plain scalar on a continuation line
+- [x] Task 26: A `:` before a tab ends a plain scalar on a continuation line
 - [ ] Task 27: A line that starts with a BOM ends a block scalar at the root
 - [ ] Task 28: A blank line with a tab is no empty line of a flow scalar
 - [ ] Task 29: Both block scalar loops read their lines through one function
@@ -749,15 +749,22 @@ Task 19 gave the event iterator.
 
 Review path: Security-Hybrid
 
-- [ ] `a: b\n  c:\td\n`, `a\n  c:\td\n`, `- a\n  b:\tc\n`, `a: b\n  c:\t\n`,
+- [x] `a: b\n  c:\td\n`, `a\n  c:\td\n`, `- a\n  b:\tc\n`, `a: b\n  c:\t\n`,
       `a: b\n  c:\t# x\n`, `a: b\n  c:\tx # y\n`, `a: b\n  c:\td\n  e\n`, `? a\n  c:\td\n`,
       `? a\n  c:\t\n`, and `a: w\n\tc:\td\n` are each the error, with message and position,
       that the input is with a space in place of the tab after the `:`
-- [ ] `a: b\n  c:\t"x\uFEFF"\n` is that error too, and no longer "invalid character U+FEFF in
+- [x] `a: b\n  c:\t"x\uFEFF"\n` is that error too, and no longer "invalid character U+FEFF in
       plain scalar"
-- [ ] `a: b\n  c:d\n` loads `{a: "b c:d"}` and `k: [a\n  c:\td]\n` gives the result it gives
+- [x] `a: b\n  c:d\n` loads `{a: "b c:d"}` and `k: [a\n  c:\td]\n` gives the result it gives
       before the task
-- [ ] `src/lexer/plain.rs` holds no test of its own for a `:` as value indicator
+- [x] `src/lexer/plain.rs` holds no test of its own for a `:` as value indicator
+- [x] `a: b\n  c:` and `a: b\n  c:\t`, which end the input after the `:`, are the error that
+      their form with a space is
+- [x] A continuation line whose scan stops before the end of the line is an error or loads with
+      its whole text up to its comment: `a: b\n  c:\td\n`, `a: b\n  c: d\n`,
+      `a: b\n  c:\t\n`, and `a: b\n  c:\uFEFF\n` are errors; `a: b\n  c #x\n` and
+      `a: b\n  c\t#x\n` load `{a: "b c"}`, `a: b\n  c d:e\n` loads `{a: "b c d:e"}`, and
+      `a: b\n  c d\t\n` loads `{a: "b c d"}`
 
 ### Task 27: A line that starts with a BOM ends a block scalar at the root
 
@@ -1006,6 +1013,10 @@ Review path: Security-Hybrid
   server feature from a file for a stray tab on a blank line. Follows from the run rule that
   a visible risk beyond the bug goes to the user; it goes to `.ai/backlog.md` under Open
   decisions.
+- **Security gate demands on Task 26:** the Security Engineer's pre-implementation assessment
+  demands two more criteria of the task: the input that ends right after the `:` or the tab,
+  and a table showing that no continuation line loads with part of its text dropped. Both only
+  tighten the task.
 - **`!<x>: v` stays an error:** [161] with `e-scalar` makes a verbatim tag before the `:` of an
   empty key valid, and the parser and libfyaml 1.0.0-rc2 reject it. It was found while
   designing the added Task 32, so under "Found bugs" it goes to `.ai/backlog.md`.

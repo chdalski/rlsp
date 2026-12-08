@@ -4,6 +4,7 @@ use memchr::memchr2;
 use std::borrow::Cow;
 
 use crate::error::Error;
+use crate::event_iter::line_mapping::starts_with_value_indicator;
 use crate::lines::LineBuffer;
 use crate::pos::{Pos, Span};
 
@@ -191,10 +192,12 @@ impl<'input> Lexer<'input> {
             }
 
             // If the plain scan stops short (not at end of content) and the
-            // remaining content starts with `: ` (value indicator), this line
-            // is an implicit mapping entry — the plain scalar terminates here.
+            // remaining content starts with a value indicator, this line is an
+            // implicit mapping entry — the plain scalar terminates here.  A `:`
+            // is scalar text only before an `ns-plain-safe` character ([130]),
+            // so a `:` before a tab is an indicator as one before a space is.
             let after_cont = trimmed[cont_value.len()..].trim_start_matches([' ', '\t']);
-            if after_cont.starts_with(": ") || after_cont == ":" {
+            if starts_with_value_indicator(after_cont) {
                 break;
             }
 

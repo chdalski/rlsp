@@ -12,6 +12,24 @@ with existing infrastructure.
 
 ---
 
+### A `:` Before a Tab Ends a Plain Scalar on a Continuation Line [completed]
+
+**Description:** On a continuation line of a multi-line plain scalar, a `:` followed by a tab is
+a value indicator, as a `:` followed by a space is (YAML 1.2.2 [130]: a `:` is scalar text only
+before an `ns-plain-safe` character, and a tab is white space).
+- `a: b` followed by the line `  c:<tab>d` is now the error that `a: b` followed by `  c: d`
+  is. Before, it loaded `{a: "b c"}` and dropped `:<tab>d` without an error.
+- The same holds for a root scalar, a sequence item, an explicit key, and a `:` before a tab
+  at the end of the line or before a comment.
+- A `:` followed by text stays text: `  c:d` continues the scalar as `b c:d`.
+
+**Complexity:** Low
+**Comment:** A file with such a line now gets one load error in the language server, where it
+loaded with a shortened value before.
+**Tier:** 4
+
+---
+
 ### `-0` Is an Integer in the JSON Schema [completed]
 
 **Description:** With `Schema::Json`, the plain scalar `-0` resolves to `!!int`. Before, it
