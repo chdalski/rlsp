@@ -142,7 +142,8 @@ sign stripping.
 
 **Productions:** `c-nb-comment-text` ([75]: `"#" nb-char*`), `nb-char`, `c-printable` ([1]).
 
-**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6): accepts C0 controls, DEL, C1 controls
+**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6 and 1.0.0-rc2): accepts C0 controls, DEL,
+C1 controls
 and U+FFFE in a comment body at every position (`# \x01`, `a: v # \x01`, `a: "q" # \x01`,
 `k: # \x01`, `- # \x01`, `a: | # \x01`, `--- # \x01`, `... # \x01`, `%YAML 1.2 # \x01`,
 `[a, # \x01`), and accepts a comment of any length (5000 bytes). It rejects NUL, at the
@@ -270,7 +271,8 @@ the block key.
 `s-separate-in-line` ([66]: `s-white+ | <start-of-line>`), `c-ns-properties` ([96]),
 `c-ns-alias-node` ([104]).
 
-**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6): rejects a property or alias on its own
+**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6 and 1.0.0-rc2): rejects a property or
+alias on its own
 line when white space with a tab follows the indentation spaces (`-\n  \t!t a`,
 `k:\n  \t&a x`, `-\n  \t*a`) with "plain scalar cannot start with '!'" (`'&'`, `'*'`). The
 same tab after the dash (`- \t!t a`) is accepted.
@@ -294,7 +296,8 @@ not indentation), except before a flow collection delimiter.
 **Productions:** `c-directive` in `c-indicator` ([22]), `l-directive` ([82]),
 `ns-plain-first` ([126]), `l-directive-document` ([209]), `l-yaml-stream` ([211]).
 
-**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6): warns "Unsupported directive" and skips
+**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6 and 1.0.0-rc2): warns
+"Unsupported directive" and skips
 a `%` line wherever it starts a line inside a document: below the marker (`---` then `%a`,
 with or without a node after it), below a tag (`---`, `!t`, `%a`), below a key (`a:` then
 `%b`), after a mapping entry (`a: 1` then `%b`), after a marker-line scalar and comment
@@ -313,7 +316,8 @@ is the scalar `x %y`, as in libfyaml), a line of a block or quoted scalar (`--- 
 
 **libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
 "directive", "unsupported directive", "percent line", and "%TAG inside document"): no issue
-about a directive line inside a document.
+about a directive line inside a document. The open issue 511 reports that an unknown
+directive is dropped without a token, so it needs no `---` after it.
 
 **Decision:** an error, not libfyaml's warning and skip; recorded in the approved plan
 `2026-11-01-parser-keeps-the-data`.
@@ -329,7 +333,8 @@ about a directive line inside a document.
 **Productions:** `c-printable` ([1]), `nb-char` ([27]), `ns-char` ([34]), `ns-plain-first` ([126]),
 `ns-plain-char` ([130]).
 
-**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6): accepts C0 controls (except NUL), DEL,
+**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6 and 1.0.0-rc2): accepts C0 controls
+(except NUL), DEL,
 C1 controls and the byte order mark as text of a plain scalar, at the start of a line and
 inside it: `\x07zz` and `key: val\x07ue` give the scalar with the character in it, as do the
 indented forms (`  \x07zz`, `---` then `  \x07zz`, `a:` then `  \x7fzz`, `  \uFEFFzz`). It
@@ -466,39 +471,201 @@ the `:`, decided by `starts_block_collection()`); `consume_own_key_indicator()` 
 its own); `consume_explicit_value_line()` in the same file, for the `:` of an alias or
 flow-collection key (`ColonOwner::ImplicitKey`).
 
-### [189] / [191] — a `:` after an explicit key that is a mapping with a value
+### [126], [142] — a `?` alone in a flow collection
 
-**libfyaml behavior** (`fy-tool --testsuite`, 0.9.6): in `?` then `  ? a`, `  : b` and
-`: v`, the `:` at the column of the outer `?` closes the outer entry with an empty value
-and starts an entry of its own: `{{a: b}: null, null: v}`. With the inner mapping
-holding `? a` alone (`?`, `  ? a`, `: v`) the same `:` is the outer value
-(`{{a: null}: v}`). So the reading depends on whether the last inner entry has a value.
+**Productions:** `ns-plain-first(c)` ([126]: a `?` starts a plain scalar only before an
+`ns-plain-safe(c)` character), `ns-flow-map-entry` ([142]) and `ns-flow-pair` ([150]): an
+explicit entry is `"?" s-separate(n,c)` and then the entry.
 
-**Parser behavior:** the `:` at the column of the outer `?` is the value indicator of
-the outer key in both inputs: `{{a: b}: v}`. The same holds for `? ? a` then `  : b` and
-`: v`, for an inner block mapping (`?`, `  x: 1`, `  ? a`, `  : b`, `: v`), and for an
-inner sequence holding such a mapping (`?`, `  - ? a`, `    : b`, `: v`). A bare `:`
-instead of `: v` gives the outer key an empty value.
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): loads `{?}` as a mapping with the
+key `?` and an empty value, and `[?]` as a sequence with the scalar `?`.
 
-**Spec:** [189] `c-l-block-map-explicit-entry(n)` is the key [190] followed by
-[191] `l-block-map-explicit-value(n)` = `s-indent(n) ":" s-l+block-indented(n,block-out)`.
-The inner mapping lies at indent `n+2` or deeper, so its entries need `s-indent(n+2)` and
-the `:` at indent `n` cannot be one of them; the only production that takes it is [191]
-of the outer entry. Nothing in the productions makes the reading depend on the value of
-the inner entry.
+**Parser behavior:** rejects both (`invalid character '?' inside flow collection`, at the
+`?`). Before `}` or `]` the `?` starts no plain scalar, since a flow indicator is no
+`ns-plain-safe(c)` character in a flow collection ([129]), and no explicit entry, since
+no separation follows it. `{? }` and `[? ]` load in both parsers.
 
 **libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
-"explicit key", "nested explicit", "complex key" and "? ?"): no issue about it; the hit
-for "explicit key" is about test failures on Alpine Linux.
+"question mark", "explicit key", and "flow"): no issue about this.
 
-**User decision:** follow the spec; libfyaml is not followed.
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
 
-**Enforcement site:** `MappingPhase::ExplicitKey` and `MappingPhase::AfterExplicitKey` in
-`src/event_iter/state.rs`; `close_collections_at_or_above()` in
-`src/event_iter/base.rs` moves the outer mapping from `ExplicitKey` to
-`AfterExplicitKey` when its key node closes; `handle_mapping_entry()` in
-`src/event_iter/block/mapping.rs` takes the `:` line for the value indicator of the key
-in `AfterExplicitKey` phase.
+**Enforcement site:** `read_flow_collection()` in `src/event_iter/flow.rs`.
+
+---
+
+### [185], [195] — a tab between a `-` and a block mapping on its line
+
+**Productions:** `s-l+block-indented(n,c)` ([185]: `s-indent(m)` and then a compact
+sequence or mapping, or `s-l+block-node`, or an empty node), `ns-l-compact-mapping(n)`
+([195]), `s-indent(n)` ([63]: spaces only).
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): loads `- \ta: 1` and `-\ta: 1`
+as a sequence with the mapping `{a: 1}`.
+
+**Parser behavior:** rejects both (`tab character is not valid block indentation`). A
+block mapping on the line of the `-` is a compact mapping, which follows `s-indent(m)`,
+so only spaces may stand between the dash and its first key. With a tab there, the rest
+of the line must be a flow node ([197]), and `a: 1` is none. A tab before a scalar
+(`- \ta`) is separation and loads in both parsers.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"tab", "tabs", and "indentation"): no issue about this input. The closed issue 2
+asks for an option that accepts tabs as indentation.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `handle_sequence_entry()` in `src/event_iter/block/sequence.rs`;
+`handle_mapping_entry()` in `src/event_iter/block/mapping.rs` for the same tab after
+`?` and `:`.
+
+---
+
+### [190], [191], [197] — a tab in the separation after `?` or `:` of an explicit entry
+
+**Productions:** `c-l-block-map-explicit-key(n)` ([190]) and
+`l-block-map-explicit-value(n)` ([191]) take `s-l+block-indented`, whose flow node
+follows `s-separate(n+1,c)` ([197]); `s-separate-in-line` ([66]) is `s-white+`, so it
+may hold tabs.
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): reports "Indentation used tabs
+for ':' indicator" for `? \ta` followed by `: \tb`. It loads `? \ta` alone.
+
+**Parser behavior:** loads the mapping `{a: b}`. The blank and the tab after the `:` are
+separation before the scalar `b`, as they are after the `?`.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"tab", "tabs", and "explicit key"): no issue about this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `handle_mapping_entry()` in `src/event_iter/block/mapping.rs`.
+
+---
+
+### [146], [148] — a flow mapping key that is a flow collection over several lines
+
+**Productions:** `c-ns-flow-map-json-key-entry(n,c)` ([146]: `c-flow-json-node(n,c)` and
+then the value), `c-ns-flow-map-adjacent-value(n,c)` ([148]). Only the implicit key of a
+single pair in a flow sequence ([153], [155]) and of a block mapping ([193]) is limited
+to one line.
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): reports "missing comma in flow
+mapping" for `{ [a,` followed by ` b] : v }`, and for a flow mapping as the key.
+
+**Parser behavior:** loads a mapping whose key is the sequence `[a, b]`. The key of a
+flow mapping entry is read in the context of the mapping, not in a key context, so it
+may span lines like any other flow node.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"implicit key", "multi-line key", and "missing comma in flow mapping"): no issue about
+this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this. The single pair in a flow sequence (`[ [a,`
+followed by ` b] : v ]`), which loads here too, waits for the user's decision
+(`.ai/backlog.md`).
+
+**Enforcement site:** `read_flow_collection()` in `src/event_iter/flow.rs`.
+
+---
+
+### [69] s-flow-line-prefix — a flow collection line at the column of its block mapping
+
+**Productions:** `s-flow-line-prefix(n)` ([69]: `s-indent(n)` and optional separation),
+reached from `s-flow-folded(n)` ([74]) and `s-separate-lines(n)` ([81]); the value of a
+block mapping at indentation `n` is a flow node at `n+1` ([197]).
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): loads `k: [a` followed by `b]`
+at column 0 as the sequence with the scalar `a b`.
+
+**Parser behavior:** rejects it (`flow collection continuation line is not indented
+enough`, at the line). Every later line of a flow collection in a block mapping value
+starts with at least one space more than the mapping's indentation. `k: [a` followed by
+` b]` loads in both parsers.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"flow", "indentation", and "flow collection indent"): no issue about this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `read_flow_collection()` in `src/event_iter/flow.rs`.
+
+---
+
+### [200], [207] — a `:` after the `---` marker
+
+**Productions:** `l-bare-document` ([207]: `s-l+block-node(-1,block-in)`),
+`s-l+block-collection(n,c)` ([200]: `s-l-comments` before the block mapping, so a line
+break first), `s-l+flow-in-block(n)` ([197]).
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): loads `--- :` as a mapping
+with an empty key and an empty value, `--- : a` as a mapping with an empty key and the
+value `a`, and `--- :` followed by a tab and `x` likewise.
+
+**Parser behavior:** rejects them (`invalid content after document-start marker '---'`,
+at the `:`). A block mapping cannot start on the marker line, and a `:` followed by a
+blank or the end of the line starts no flow node ([126]). `--- - a`, `--- ? a` and
+`--- x: 1` are errors in both parsers.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"document start", "directives end marker mapping", and "explicit key"): no issue about
+this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `handle_marker_inline()` in `src/lexer.rs`.
+
+---
+
+### [201], [185] — an empty last entry of a sequence at its key's column
+
+**Productions:** `seq-space(n,c)` ([201]: a block sequence that is a block mapping value
+may start at the mapping's column), `s-l+block-indented(n,c)` ([185]: an entry may be an
+empty node).
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): reports "did not find expected
+node content" for `a:` followed by `-` at column 0 when the input ends after that dash,
+also after an earlier entry (`a:`, `- b`, `-`). It loads the sequence when an entry or a
+key follows the dash (`a:`, `-`, `- b`; `a:`, `-`, `b: 1`), when the dash is indented
+(`a:`, ` -`), and at the root (`-`).
+
+**Parser behavior:** loads `a:` followed by `-` as the mapping whose value is a sequence
+with one empty entry, as in the other positions.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"empty sequence entry", "block sequence", and "did not find expected node content"): no
+issue about this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `handle_sequence_entry()` in `src/event_iter/block/sequence.rs`.
+
+---
+
+### [93], [95], [39] — a tag prefix that ends in a `,`
+
+**Productions:** `ns-tag-directive` ([88]), `ns-tag-prefix` ([93]), `ns-global-tag-prefix`
+([95]: `ns-tag-char ns-uri-char*`), `ns-uri-char` ([39]: holds `,`).
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): reports "garbage after tag
+directive" for `%TAG ! tag:x,`.
+
+**Parser behavior:** takes the directive. With it, the tag `!a` resolves to `tag:x,a`.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"%TAG", "directive", and "garbage after tag directive"): no issue about this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `parse_tag_directive()` in `src/event_iter/directives.rs`.
 
 ---
 

@@ -1256,7 +1256,10 @@ fn properties_alone_before_a_document_boundary_are_an_empty_root(
 // plain scalar after the `---` marker is the root node: it continues over the
 // lines below ([134]/[135] ns-plain-multi-line, folded by [73]/[74]), which at
 // the root may start at any column, and a block mapping cannot start on the
-// marker line.  libfyaml 0.9.6 gives the same events and the same errors.
+// marker line.  libfyaml gives the same events and the same errors, except
+// that it loads a `:` on the marker line (`--- :`, `--- : a`) as a mapping
+// with an empty key; see "Deviations from libfyaml" in
+// `docs/conformance/design-decisions.md`.
 
 /// The scalars of `input` as `(value, start, end)`, panicking on an error.
 fn scalars_with_spans(input: &str) -> Vec<(String, u32, u32)> {

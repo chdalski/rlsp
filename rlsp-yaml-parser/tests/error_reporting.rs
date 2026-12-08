@@ -2558,8 +2558,8 @@ fn flow_and_alias_keys_after_finished_entry_emit_libfyaml_events(
 
 // A `:` at the column of an outer `?` is the value of that key, also when the
 // key is a mapping whose last entry has a value (YAML 1.2.2 [189], [191]).
-// libfyaml 0.9.6 reads an empty value and an entry with an empty key there;
-// the parser follows the spec (`docs/conformance/design-decisions.md`).
+// libfyaml 1.0.0-rc2 reads it the same way; 0.9.6 read an empty value and an
+// entry with an empty key there.
 #[rstest]
 #[case::nested_explicit_entry_with_a_value("?\n  ? a\n  : b\n: v\n", "+M +M :a :b -M :v -M")]
 #[case::inline_nested_explicit_entry_with_a_value("? ? a\n  : b\n: v\n", "+M +M :a :b -M :v -M")]
@@ -2596,7 +2596,7 @@ fn flow_and_alias_keys_after_finished_entry_emit_libfyaml_events(
     "+M +M +M :a :x -M :y -M :z -M"
 )]
 #[case::nested_entry_with_an_empty_key_and_a_value("? ?\n  : v\n: w\n", "+M +M : :v -M :w -M")]
-fn explicit_key_value_follows_the_spec_where_libfyaml_deviates(
+fn colon_at_the_column_of_an_outer_question_mark_is_the_outer_value(
     #[case] input: &str,
     #[case] expected: &str,
 ) {

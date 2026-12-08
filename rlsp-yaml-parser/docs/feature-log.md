@@ -321,9 +321,9 @@ got no value and `v` became the key of an entry with an empty value), and the sa
 holds for `? ? a` then `: v`, for `?` then `  - ? a` and `: v`, and for any such
 inner mapping or sequence. A `:` at the column of the outer `?` after an inner mapping
 whose last entry has a value (`?`, `  ? a`, `  : b`, `: v`) is the value of the outer
-key, `{{a: b}: v}`, as the spec reads it; libfyaml reads an empty value and an entry
-with an empty key there (`docs/conformance/design-decisions.md`). A `?` that holds a
-block mapping after an earlier entry loads (`a: 1`, `?`, `  b: 2`, `: v`; `a: 1`,
+key, `{{a: b}: v}`, as the spec reads it; libfyaml 0.9.6 read an empty value and an
+entry with an empty key there, and libfyaml 1.0.0-rc2 reads it as the parser does.
+A `?` that holds a block mapping after an earlier entry loads (`a: 1`, `?`, `  b: 2`, `: v`; `a: 1`,
 `? b: 2`, `: c`), where it reported "wrong indentation". An input that once loaded
 with a line read as text of another node reports an error: a `-` entry below a nested
 `?` (`?`, `  ? a`, `- b` read `- b` as the key `b`, so the `-` was lost) now reports
@@ -543,7 +543,7 @@ indented one was skipped before.
 as `x y`. Before, the lines below `--- x` were dropped or read as a second
 node: `y` was a second root scalar, `  y: 1` turned `x` into a key, `%y` was
 skipped and `  @y` was an error, and `format_yaml` deleted that text from the
-file. These inputs now report a syntax error, as in libfyaml 0.9.6: a comment
+file. These inputs now report a syntax error: a comment
 line ends the scalar and text below it is a second root node (`--- v`, `# d`,
 `w`), a key line below it (`--- x`, `y: 1`), a key on the marker line
 (`--- x: 1`), `-`, `?` or `:` followed by a space or the end of the line on the
@@ -551,8 +551,11 @@ marker line (`--- - a`, `--- ? a`, `--- -`, `--- ?`; they loaded as the plain
 scalar `"- a"`), and plain text at column 0 under a block mapping key (`a:`,
 `w`, `x`; the two lines were merged into the value `w x`). `--- x # y: z` loads
 the scalar `x` with its comment. These inputs give the same events and errors as
-libfyaml 0.9.6; `--- x # c` followed by `%y` is an error here, where libfyaml
-skips the `%y` line. `parse_events()` and `load()` give the same result.
+libfyaml 0.9.6, with two exceptions: `--- x # c` followed by `%y` is an error
+here, where libfyaml skips the `%y` line, and a `:` on the marker line (`--- :`,
+`--- : a`) is an error here, where libfyaml 1.0.0-rc2 loads a mapping with an
+empty key (see `docs/conformance/design-decisions.md`). `parse_events()` and
+`load()` give the same result.
 **Complexity:** Medium
 **Comment:** YAML 1.2.2 [207] `l-bare-document`, [197] `s-l+flow-in-block`,
 [134] and [135] `ns-plain-multi-line`, [126] `ns-plain-first`. The root node has

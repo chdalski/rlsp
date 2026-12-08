@@ -60,7 +60,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 13: One rule decides what may start at a block mapping's column
 - [x] Task 14: A value at its mapping's column is an error
 - [x] Task 15: `-0` resolves to an integer in the JSON schema
-- [ ] Task 16: The conformance docs name the remaining differences from libfyaml
+- [x] Task 16: The conformance docs name the remaining differences from libfyaml
 - [ ] Push to `main` and confirm the full CI matrix is green
 
 ## Tasks
@@ -716,18 +716,18 @@ results that 1.0.0-rc2 no longer gives say what holds now.
 
 Review path: Reviewer-only
 
-- [ ] "Deviations from libfyaml" has an entry, with the deciding production and one input, for
+- [x] "Deviations from libfyaml" has an entry, with the deciding production and one input, for
       each of: `{?}` and `[?]` rejected here ([126], [142]); `- \ta: 1` rejected here ([185]);
       `? \ta\n: \tb` loaded here ([185], [197]); `{ [a,\n b] : v }` loaded here ([148]);
       `k: [a\nb]` rejected here ([69]); `--- :` and `--- : a` rejected here ([200], [207]);
       `%TAG ! tag:x,` loaded here ([95], [39]). The entry of Task 25 covers `[a:[b]]` and
       `{a:[b]}`
-- [ ] Each entry says what was found in libfyaml's issue tracker for it, or that nothing was
-- [ ] A test pins each of these inputs with the verdict the entry gives, once
-- [ ] The entries for [208], [209], and [211] in `docs/conformance/bnf-§9.md` describe the
+- [x] Each entry says what was found in libfyaml's issue tracker for it, or that nothing was
+- [x] A test pins each of these inputs with the verdict the entry gives, once
+- [x] The entries for [208], [209], and [211] in `docs/conformance/bnf-§9.md` describe the
       behavior after Tasks 6, 7, and 8, with the deviations that stay (Decisions, "Kept
       deviations")
-- [ ] No test comment or doc of the crate states a libfyaml 0.9.6 result for an input on which
+- [x] No test comment or doc of the crate states a libfyaml 0.9.6 result for an input on which
       1.0.0-rc2 differs; the review request lists the inputs checked
 
 ## Decisions
