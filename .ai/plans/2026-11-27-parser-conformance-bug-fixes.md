@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** Completed
 **Created:** 2026-11-27
 
 # Parser Conformance Bug Fixes
@@ -68,7 +68,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 30: A line of spaces past the content indentation is text of a block scalar
 - [x] Task 31: A line of spaces and a tab below the content indentation ends a block scalar
 - [x] Task 32: A node property is separated from its content
-- [ ] Push to `main` and confirm the full CI matrix is green
+- [x] Push to `main` and confirm the full CI matrix is green
 
 ## Tasks
 
