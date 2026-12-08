@@ -12,6 +12,24 @@ with existing infrastructure.
 
 ---
 
+### A Line of Spaces Past the Indentation Is Text of a Block Scalar [completed]
+
+**Description:** In a literal or folded block scalar, a line of spaces with more spaces than the
+content indentation is a text line whose text is the spaces past the indentation (YAML 1.2.2
+[171], [177]). In a folded scalar it is a more-indented line, so the line breaks around it stay.
+- `>`, ` a`, a line of three spaces, ` b` loads `a\n  \nb\n`. Before, it was the error "block
+  scalar blank line has more indentation than the content".
+- `|2`, a line of six spaces, `  x` loads `    \nx\n`; with an indentation indicator a first
+  line of spaces is text too.
+- Without an indicator, a leading line of spaces with more spaces than the first non-empty line
+  stays that error (§8.1.1.1), at the first such line.
+
+**Complexity:** Low
+**Comment:** libfyaml 1.0.0-rc2 gives the same results for these inputs.
+**Tier:** 4
+
+---
+
 ### A Blank Line With a Tab Needs the Indentation of a Scalar Line [completed]
 
 **Description:** Between the lines of a double-quoted, single-quoted, or plain scalar, a line of

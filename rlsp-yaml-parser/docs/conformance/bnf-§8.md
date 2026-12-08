@@ -24,7 +24,7 @@ BNF: `c-indentation-indicator ::= [x31-x39]    # 1-9`
 - **Verdict:** Strict-conformant
 - **Spec (§8.1.1.1):** "If a block scalar has an indentation indicator, then the content indentation level of the block scalar is equal to the indentation level of the block scalar plus the integer value of the indentation indicator character. It is an error if any non-empty line does not begin with a number of spaces greater than or equal to the content indentation level."
 - **Implementation:** `parse_block_header()` in `lexer/block.rs` — digits `'1'..='9'` map to explicit indent; `'0'` is rejected as invalid
-- **Without an indicator (§8.1.1.1):** "If no indentation indicator is given, then the content indentation level is equal to the number of leading spaces on the first non-empty line of the contents. If there is no non-empty line then the content indentation level is equal to the number of spaces on the longest line." `Lexer::detect_block_scalar_indent()` in `lexer/block.rs`, called by the literal and the folded scanner, reads ahead to the first line that holds a character other than a space — a line with a tab is not empty ([70] `l-empty` in block context) — and takes its leading spaces, or the spaces of the longest line when no such line belongs to the scalar. Tests: `tests/conformance/block_scalar_indent.rs`
+- **Without an indicator (§8.1.1.1):** "If no indentation indicator is given, then the content indentation level is equal to the number of leading spaces on the first non-empty line of the contents. If there is no non-empty line then the content indentation level is equal to the number of spaces on the longest line." `Lexer::detect_block_scalar_indent()` in `lexer/block.rs`, called by the literal and the folded scanner, reads ahead to the first line that holds a character other than a space — a line with a tab is not empty ([70] `l-empty` in block context) — and takes its leading spaces, or the spaces of the longest line when no such line belongs to the scalar. It also holds the one rule on lines of spaces: "It is an error for any of the leading empty lines to contain more spaces than the first non-empty line" — the error "block scalar blank line has more indentation than the content" at the first such line. With an indicator, and after the first non-empty line, a line of spaces past the content indentation is a text line (see [171], [177]): `|2`, a line of six spaces, `  x` is `    \nx\n`. Tests: `tests/conformance/block_scalar_indent.rs`
 - **Tests:** `tests/yaml-test-suite/src/R4YG.yaml` (Spec Example 8.2. Block Indentation Indicator); `block.rs` unit tests H-E (explicit indent indicator)
 
 ### [164] c-chomping-indicator(t)
@@ -133,7 +133,7 @@ BNF: `s-nb-folded-text(n) ::= s-indent(n) ns-char nb-char*`
 
 - **Verdict:** Strict-conformant
 - **Spec (§8.1.3):** "Folding allows long lines to be broken anywhere a single space character separates two non-space characters."
-- **Implementation:** `is_content_line()` in `lexer/block.rs` — content line requires `indent >= content_indent` and non-whitespace content; the text of a line is `nb-char*`, checked as for [171]
+- **Implementation:** `next_block_scalar_line()` in `lexer/block.rs` — a line with text after the content indentation is a text line; the text of a line is `nb-char*`, checked as for [171]. A line of spaces past the content indentation is text that starts with white space, so it is an `s-nb-spaced-text` line ([177])
 - **Tests:** `tests/yaml-test-suite/src/7T8X.yaml` (Spec Example 8.10. Folded Lines)
 
 ### [176] l-nb-folded-lines(n)
@@ -151,8 +151,8 @@ BNF: `s-nb-spaced-text(n) ::= s-indent(n) s-white nb-char*`
 
 - **Verdict:** Strict-conformant
 - **Spec (§8.1.3):** "Lines starting with white space characters (more-indented lines) are not folded."
-- **Implementation:** `is_more_indented()` in `lexer/block.rs` — `next.indent > content_indent || after_indent.starts_with([' ', '\t'])` classifies lines whose content after the indent prefix starts with whitespace as more-indented and not folded
-- **Tests:** `tests/yaml-test-suite/src/7T8X.yaml` (Spec Example 8.11. More Indented Lines)
+- **Implementation:** `is_more_indented` in `collect_folded_lines()` in `lexer/block.rs` — a text line whose text after the content indentation starts with a space or a tab is more indented and not folded; a line of spaces past the content indentation is one (`>`, ` a`, a line of three spaces, ` b` is `a\n  \nb\n`, as in libfyaml)
+- **Tests:** `tests/yaml-test-suite/src/7T8X.yaml` (Spec Example 8.11. More Indented Lines); `tests/conformance/block_scalar_indent.rs` `a_line_of_spaces_past_the_content_indentation_is_text`
 
 ### [178] b-l-spaced(n)
 

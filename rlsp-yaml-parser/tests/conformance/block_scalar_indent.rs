@@ -6,7 +6,10 @@
 // A line is empty when it holds spaces only ([70] `l-empty` in block context),
 // so a line that holds a tab is not empty.  A leading empty line must not hold
 // more spaces than the first non-empty line, and a non-empty line with fewer
-// spaces than the content indentation is not part of the scalar.
+// spaces than the content indentation is not part of the scalar.  Only the
+// detection has that rule: with an indentation indicator, or after the first
+// non-empty line, a line of spaces past the content indentation is a text line
+// whose text is those spaces ([171], [177]).
 
 use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{Error, Event, ScalarStyle, Span, load, parse_events};
@@ -153,6 +156,8 @@ fn text_with_fewer_spaces_than_the_first_non_empty_line_is_outside_the_scalar(
 #[case::folded("- >\n     \n  x\n")]
 #[case::literal_before_a_tab_line("k: |\n    \n  \t\n")]
 #[case::folded_before_a_tab_line("k: >\n    \n  \t\n")]
+#[case::literal_at_the_root("|\n   \n a\n")]
+#[case::folded_at_the_root(">\n   \n a\n")]
 fn a_leading_empty_line_with_more_spaces_than_the_first_non_empty_line_is_an_error(
     #[case] input: &str,
 ) {
@@ -163,6 +168,67 @@ fn a_leading_empty_line_with_more_spaces_than_the_first_non_empty_line_is_an_err
         error.message,
         "block scalar blank line has more indentation than the content"
     );
+}
+
+// The error is at the first leading empty line with too many spaces.
+#[rstest]
+#[case::literal_second_leading_line("- |\n  \n     \n  x\n", (3, 0))]
+#[case::folded_after_a_longer_line("- >\n  \n     \n    \n  x\n", (3, 0))]
+#[case::literal_before_a_longer_line("- |\n   \n     \n  x\n", (2, 0))]
+fn the_error_is_at_the_first_leading_empty_line_with_too_many_spaces(
+    #[case] input: &str,
+    #[case] position: (usize, usize),
+) {
+    let error = first_error(input);
+
+    assert_eq!((error.pos.line, error.pos.column), position, "{input:?}");
+    assert_eq!(
+        error.message,
+        "block scalar blank line has more indentation than the content"
+    );
+}
+
+// Without a non-empty line in the scalar, the longest line gives the
+// indentation, so no leading line has too many spaces.
+#[rstest]
+#[case::before_a_less_indented_line(
+    "- |\n     \nx\n",
+    "invalid content at block sequence indent level: expected '- '",
+    (3, 0)
+)]
+fn a_leading_empty_line_before_a_line_outside_the_scalar_is_no_indentation_error(
+    #[case] input: &str,
+    #[case] message: &str,
+    #[case] position: (usize, usize),
+) {
+    let error = first_error(input);
+
+    assert_eq!(
+        (error.message.as_str(), (error.pos.line, error.pos.column)),
+        (message, position),
+        "{input:?}"
+    );
+}
+
+// A line of spaces past the content indentation, after the first non-empty
+// line or under an indentation indicator, is a text line ([171], [177]).  In a
+// folded scalar it is more indented, so the line breaks around it stay.
+#[rstest]
+#[case::folded_between_text(">\n a\n   \n b\n", "a\n  \nb\n")]
+#[case::folded_with_an_indicator(">1\n a\n   \n b\n", "a\n  \nb\n")]
+#[case::folded_in_a_sequence("- >\n  a\n    \n  b\n", "a\n  \nb\n")]
+#[case::folded_last_line(">\n a\n   \n", "a\n  \n")]
+#[case::folded_last_line_without_a_line_break(">\n a\n   ", "a\n  \n")]
+#[case::folded_before_an_empty_line(">\n a\n   \n\n b\n", "a\n  \n\nb\n")]
+#[case::folded_two_lines(">\n a\n   \n   \n b\n", "a\n  \n  \nb\n")]
+#[case::folded_in_a_mapping("k: >\n  a\n    \n  b\n", "a\n  \nb\n")]
+#[case::literal_between_text("|\n a\n   \n b\n", "a\n  \nb\n")]
+#[case::literal_first_line_with_an_indicator("|2\n      \n  x\n", "    \nx\n")]
+#[case::folded_first_line_with_an_indicator(">2\n      \n  x\n", "    \nx\n")]
+#[case::folded_strip_first_line_with_an_indicator(">2-\n      \n  x\n", "    \nx")]
+#[case::literal_first_line_with_indicator_one("|1\n   \n a\n", "  \na\n")]
+fn a_line_of_spaces_past_the_content_indentation_is_text(#[case] input: &str, #[case] value: &str) {
+    assert_eq!(block_values(input), [value], "{input:?}");
 }
 
 #[rstest]

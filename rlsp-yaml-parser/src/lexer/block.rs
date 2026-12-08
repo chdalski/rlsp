@@ -73,18 +73,15 @@ impl<'input> Lexer<'input> {
             return Some(Err(e));
         }
 
-        let content_indent = self.detect_block_scalar_indent(parent_indent, explicit_indent);
+        let content_indent = match self.detect_block_scalar_indent(parent_indent, explicit_indent) {
+            Ok(content_indent) => content_indent,
+            Err(e) => return Some(Err(e)),
+        };
 
         // Collect content lines.
         let mut out = String::new();
         // Count pending empty lines (not yet pushed, for chomping).
         let mut trailing_newlines: usize = 0;
-        // Track whether we've seen the first line with actual non-whitespace
-        // characters.  Per YAML 1.2 §8.1.1.1: "It is an error for any of the
-        // leading empty lines to contain more spaces than the first non-empty
-        // line."  A spaces-only line with indent > content_indent is therefore
-        // an error if it precedes any real content.
-        let mut before_first_real_content = true;
 
         loop {
             let line = match self.next_block_scalar_line(content_indent) {
@@ -94,24 +91,7 @@ impl<'input> Lexer<'input> {
             };
             match line {
                 BlockScalarLine::Empty => trailing_newlines += 1,
-                // A line of spaces past the content indentation before any
-                // text: more spaces than the first non-empty line (or, without
-                // one, than the longest line, so no line exceeds it).
-                BlockScalarLine::Spaces { pos, .. } if before_first_real_content => {
-                    return Some(Err(Error::syntax(
-                        pos,
-                        "block scalar blank line has more indentation than the content".to_owned(),
-                    )));
-                }
-                // Any other line with text after the content indentation is a
-                // content line, also when that text is spaces only.
-                BlockScalarLine::Spaces {
-                    text, has_break, ..
-                }
-                | BlockScalarLine::Text { text, has_break } => {
-                    if matches!(line, BlockScalarLine::Text { .. }) {
-                        before_first_real_content = false;
-                    }
+                BlockScalarLine::Text { text, has_break } => {
                     // Flush any pending empty lines first.
                     out.extend(std::iter::repeat_n('\n', trailing_newlines));
                     trailing_newlines = 0;
@@ -182,7 +162,10 @@ impl<'input> Lexer<'input> {
             return Some(Err(e));
         }
 
-        let content_indent = self.detect_block_scalar_indent(parent_indent, explicit_indent);
+        let content_indent = match self.detect_block_scalar_indent(parent_indent, explicit_indent) {
+            Ok(content_indent) => content_indent,
+            Err(e) => return Some(Err(e)),
+        };
 
         let (content_result, trailing_newlines) = self.collect_folded_lines(content_indent);
         let folded = match content_result {
@@ -207,17 +190,22 @@ impl<'input> Lexer<'input> {
     /// spaces of the longest line, and
     /// at least one more than the parent's indentation.
     ///
+    /// A leading empty line with more spaces than the first non-empty line is
+    /// an error (§8.1.1.1), at the first such line.  Only the detection has
+    /// that rule: with an indicator, or past the first non-empty line, a line
+    /// of spaces past the content indentation is text ([171], [177]).
+    ///
     /// Reads ahead without consuming, up to the first non-empty line.  The
-    /// scalar then consumes every line read here, so the scan stays linear in
-    /// the input.
+    /// scalar then consumes every line read here, and the error reads those
+    /// lines once more, so the scan stays linear in the input.
     fn detect_block_scalar_indent(
         &self,
         parent_indent: Option<usize>,
         explicit_indent: Option<usize>,
-    ) -> usize {
+    ) -> Result<usize, Error> {
         if let Some(explicit) = explicit_indent {
             // For the root node (`None`), treat parent as 0 for arithmetic.
-            return parent_indent.unwrap_or(0) + explicit;
+            return Ok(parent_indent.unwrap_or(0) + explicit);
         }
         // The root node has no enclosing collection: its lines may start at
         // column 0.
@@ -230,12 +218,32 @@ impl<'input> Lexer<'input> {
                 && !starts_with_tab(&line)
                 && !ends_every_block_scalar(&line)
             {
-                return line.indent;
+                if longest_empty_line > line.indent {
+                    return Err(self.leading_empty_line_error(line.indent, line.pos));
+                }
+                return Ok(line.indent);
             } else {
                 break;
             }
         }
-        min_indent.max(longest_empty_line)
+        Ok(min_indent.max(longest_empty_line))
+    }
+
+    /// The error for a leading empty line of a block scalar with more spaces
+    /// than `content_indent`, the indentation of the first non-empty line at
+    /// `first_non_empty_pos`: at the first such line among the leading empty
+    /// lines.
+    fn leading_empty_line_error(&self, content_indent: usize, first_non_empty_pos: Pos) -> Error {
+        let pos = self
+            .buf
+            .upcoming_lines()
+            .take_while(Line::holds_only_spaces)
+            .find(|line| line.indent > content_indent)
+            .map_or(first_non_empty_pos, |line| line.pos);
+        Error::syntax(
+            pos,
+            "block scalar blank line has more indentation than the content".to_owned(),
+        )
     }
 
     /// Collect and fold content lines for a folded block scalar.
@@ -264,25 +272,13 @@ impl<'input> Lexer<'input> {
             };
             match line {
                 BlockScalarLine::Empty => trailing_newlines += 1,
-                // A line of spaces past the content indentation: per YAML 1.2
-                // §8.1.1 rule 175, a blank line must have at most
-                // content_indent leading spaces.  More spaces is a parse error.
-                BlockScalarLine::Spaces { pos, .. } => {
-                    return (
-                        Err(Error::syntax(
-                            pos,
-                            "block scalar blank line has more indentation than the content"
-                                .to_owned(),
-                        )),
-                        0,
-                    );
-                }
                 BlockScalarLine::Text { text, has_break } => {
                     // A "spaced" (more-indented) line is one whose text after
                     // the content-indent prefix begins with whitespace (space
-                    // or tab).  Per YAML 1.2 §8.1.3, line breaks adjacent to
-                    // spaced lines are preserved as `\n` rather than folded to
-                    // a space.
+                    // or tab), a line of spaces past the indentation too.
+                    // Per YAML 1.2 §8.1.3, line breaks adjacent to spaced
+                    // lines are preserved as `\n` rather than folded to a
+                    // space.
                     let is_more_indented = text.starts_with([' ', '\t']);
                     if has_content {
                         if trailing_newlines > 0 {
@@ -367,12 +363,6 @@ impl<'input> Lexer<'input> {
                 return Ok(None);
             }
             BlockScalarLine::Empty
-        } else if after_indent.trim_end_matches(' ').is_empty() {
-            BlockScalarLine::Spaces {
-                text: after_indent,
-                pos: next.pos,
-                has_break,
-            }
         } else {
             // Checked before the line is consumed so that the position is the
             // character's.  LF/CR are already stripped by the line splitter.
@@ -435,14 +425,8 @@ enum BlockScalarLine<'input> {
     /// An empty line ([70] `l-empty`): at most the content indentation in
     /// spaces, or white space below it.
     Empty,
-    /// A line of spaces past the content indentation; `pos` is its start.
-    Spaces {
-        text: &'input str,
-        pos: Pos,
-        has_break: bool,
-    },
-    /// A line with a character other than a space after the content
-    /// indentation, or with a space before such a character.
+    /// A line with text after the content indentation, spaces only included
+    /// ([171], [177]).
     Text { text: &'input str, has_break: bool },
 }
 

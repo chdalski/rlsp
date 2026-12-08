@@ -65,7 +65,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 27: A line that starts with a BOM ends a block scalar at the root
 - [x] Task 28: A blank line with a tab is no empty line of a flow scalar
 - [x] Task 29: Both block scalar loops read their lines through one function
-- [ ] Task 30: A line of spaces past the content indentation is text of a block scalar
+- [x] Task 30: A line of spaces past the content indentation is text of a block scalar
 - [ ] Task 31: A line of spaces and a tab below the content indentation ends a block scalar
 - [ ] Task 32: A node property is separated from its content
 - [ ] Push to `main` and confirm the full CI matrix is green
@@ -875,16 +875,21 @@ spaces past the indentation as text.
 
 Review path: Security-Hybrid
 
-- [ ] `>\n a\n   \n b\n` and `>1\n a\n   \n b\n` load `a\n  \nb\n`, `- >\n  a\n    \n  b\n` loads
+- [x] `>\n a\n   \n b\n` and `>1\n a\n   \n b\n` load `a\n  \nb\n`, `- >\n  a\n    \n  b\n` loads
       `a\n  \nb\n`, `>\n a\n   \n` loads `a\n  \n`, and `>\n a\n   \n\n b\n` loads
       `a\n  \n\nb\n`
-- [ ] `|2\n      \n  x\n` and `>2\n      \n  x\n` load `    \nx\n`, and `|1\n   \n a\n` loads
+- [x] `|2\n      \n  x\n` and `>2\n      \n  x\n` load `    \nx\n`, and `|1\n   \n a\n` loads
       `  \na\n`
-- [ ] `|\n a\n   \n b\n` loads `a\n  \nb\n` as before the task
-- [ ] `|\n   \n a\n`, `>\n   \n a\n`, and the error cases of
+- [x] `|\n a\n   \n b\n` loads `a\n  \nb\n` as before the task
+- [x] `|\n   \n a\n`, `>\n   \n a\n`, and the error cases of
       `tests/conformance/block_scalar_indent.rs` are the errors they are before the task, with
       message and position
-- [ ] Neither loop holds the check for a leading empty line with too many spaces
+- [x] Neither loop holds the check for a leading empty line with too many spaces
+- [x] The error is at the first leading line with too many spaces (`- |\n  \n     \n  x\n`
+      at line 3, `- |\n   \n     \n  x\n` at line 2); `- |\n     \nx\n` is the error it is
+      before the task; `>2-\n      \n  x\n` loads `    \nx` and `>\n a\n   ` loads `a\n  \n`
+- [x] Formatting `k: >\n  a\n    \n  b\n` with the formatter of `rlsp-yaml` keeps its value, as
+      for its literal form; the review request reports it
 
 ### Task 31: A line of spaces and a tab below the content indentation ends a block scalar
 
@@ -1035,6 +1040,11 @@ Review path: Security-Hybrid
   demands more inputs of the task: CRLF and CR line breaks, a tab line at the end of the
   input, empty lines before the tab line, the position of each error, and a unit test of the
   predicate. They only tighten the task.
+- **Security gate demands on Task 30:** the Security Engineer's pre-implementation assessment
+  demands more inputs of the task: the first of several leading lines with too many spaces, a
+  leading line before a line outside the scalar, a strip indicator, a last line without a line
+  break, and a check that the formatter keeps the new folded values. They only tighten the
+  task.
 - **`!<x>: v` stays an error:** [161] with `e-scalar` makes a verbatim tag before the `:` of an
   empty key valid, and the parser and libfyaml 1.0.0-rc2 reject it. It was found while
   designing the added Task 32, so under "Found bugs" it goes to `.ai/backlog.md`.
