@@ -1424,6 +1424,7 @@ impl LanguageServer for Backend {
         let params = params.to_internal(&open.converter);
         let uri = params.text_document.uri;
         let range = params.range;
+        let only = params.context.only;
 
         let diagnostics = self.get_diagnostics(uri.as_str()).unwrap_or_default();
 
@@ -1437,6 +1438,9 @@ impl LanguageServer for Backend {
             &uri,
             &format_options,
         );
+        actions.retain(|action| {
+            crate::editing::code_actions::kind_requested(only.as_deref(), action.kind.as_ref())
+        });
         // A client that does not announce `disabledSupport` could show a disabled
         // action as an ordinary one, so it gets none.
         if !self

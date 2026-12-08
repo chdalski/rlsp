@@ -650,3 +650,210 @@ async fn should_offer_the_context_actions_of_a_lone_cr_document_through_the_serv
         apply_action(lf, uri, &flow_lf[0])
     );
 }
+
+// ---------------------------------------------------------------------------
+// The requested kinds (`CodeActionContext.only`, LSP 3.17 "Code Action Request")
+// ---------------------------------------------------------------------------
+
+/// The document of GitHub issue #115 and the range of its `flowMap` diagnostic.
+const FLOW_MAPPING: &str = "config: {a: 1, b: 2}\n";
+const FLOW_MAPPING_RANGE: ((u32, u32), (u32, u32)) = ((0, 8), (0, 20));
+
+/// A tab gives line 0 a `quickfix` action and the block mapping a
+/// `refactor.rewrite` action.
+const BOTH_KINDS: &str = "a:\t\n  b: 1\n";
+
+/// The answer to a code-action request for `range` of `text` whose context
+/// holds `context`, from a server whose client announced `capabilities`.
+async fn code_action_result_with_context(
+    capabilities: &serde_json::Value,
+    text: &str,
+    range: ((u32, u32), (u32, u32)),
+    context: &serde_json::Value,
+) -> serde_json::Value {
+    let (mut service, socket) = LspService::new(Backend::new);
+    tokio::spawn(socket.for_each(|_| async {}));
+    send(
+        &mut service,
+        initialize_request_with_capabilities(1, capabilities),
+    )
+    .await;
+    send(&mut service, initialized_notification()).await;
+    let uri = "file:///test/requested-kinds.yaml";
+    send(&mut service, did_open_notification(uri, text)).await;
+
+    let ((start_line, start_character), (end_line, end_character)) = range;
+    let request = Request::build("textDocument/codeAction")
+        .id(2)
+        .params(json!({
+            "textDocument": { "uri": uri },
+            "range": {
+                "start": { "line": start_line, "character": start_character },
+                "end":   { "line": end_line,   "character": end_character }
+            },
+            "context": context
+        }))
+        .finish();
+    let resp = send(&mut service, request).await;
+    let resp = resp.expect("codeAction should return a response");
+    resp.result()
+        .expect("codeAction should have a result")
+        .clone()
+}
+
+/// The answer to a request for `range` of `text` that asks for the kinds `only`.
+async fn result_for_kinds(
+    text: &str,
+    range: ((u32, u32), (u32, u32)),
+    only: &[&str],
+) -> serde_json::Value {
+    let context = json!({ "diagnostics": [], "only": only });
+    code_action_result_with_context(&json!({}), text, range, &context).await
+}
+
+/// The answer to a request for `range` of `text` without `only`.
+async fn result_without_only(text: &str, range: ((u32, u32), (u32, u32))) -> serde_json::Value {
+    let context = json!({ "diagnostics": [] });
+    code_action_result_with_context(&json!({}), text, range, &context).await
+}
+
+/// The actions of `result`, none for a `null` answer.
+fn actions_of(result: &serde_json::Value) -> Vec<serde_json::Value> {
+    result.as_array().cloned().unwrap_or_default()
+}
+
+fn kinds_of(result: &serde_json::Value) -> Vec<String> {
+    actions_of(result)
+        .iter()
+        .map(|action| action["kind"].as_str().expect("a kind").to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn should_answer_no_rewrite_action_to_a_request_for_quick_fixes() {
+    let unfiltered = result_without_only(FLOW_MAPPING, FLOW_MAPPING_RANGE).await;
+    let result = result_for_kinds(FLOW_MAPPING, FLOW_MAPPING_RANGE, &["quickfix"]).await;
+
+    assert!(
+        titles(&unfiltered).contains(&"Convert flow mapping to block style"),
+        "{unfiltered}"
+    );
+    assert!(
+        !kinds_of(&result).contains(&"refactor.rewrite".to_string()),
+        "{result}"
+    );
+}
+
+#[tokio::test]
+async fn should_answer_the_rewrite_action_to_a_request_for_its_kind_or_a_kind_above() {
+    for only in [["refactor"], ["refactor.rewrite"]] {
+        let result = result_for_kinds(FLOW_MAPPING, FLOW_MAPPING_RANGE, &only).await;
+
+        assert!(
+            titles(&result).contains(&"Convert flow mapping to block style"),
+            "only {only:?}: {result}"
+        );
+        assert!(
+            kinds_of(&result)
+                .iter()
+                .all(|kind| kind == "refactor.rewrite"),
+            "only {only:?}: {result}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn should_answer_exactly_the_quick_fixes_of_a_range_with_actions_of_both_kinds() {
+    let range = ((0, 0), (0, 0));
+    let unfiltered = result_without_only(BOTH_KINDS, range).await;
+    let result = result_for_kinds(BOTH_KINDS, range, &["quickfix"]).await;
+
+    let quick_fixes: Vec<_> = actions_of(&unfiltered)
+        .into_iter()
+        .filter(|action| action["kind"] == "quickfix")
+        .collect();
+    assert!(!quick_fixes.is_empty(), "{unfiltered}");
+    assert!(
+        kinds_of(&unfiltered).contains(&"refactor.rewrite".to_string()),
+        "{unfiltered}"
+    );
+    assert_eq!(actions_of(&result), quick_fixes);
+}
+
+#[tokio::test]
+async fn should_answer_no_action_to_a_kind_that_is_a_text_prefix_or_lies_below() {
+    for only in [
+        ["quick"],
+        ["refactor.rewrite.x"],
+        ["refactor."],
+        ["refactor.rewrite."],
+        ["."],
+        ["refactor.rewrit\u{e9}"],
+    ] {
+        let result = result_for_kinds(BOTH_KINDS, ((0, 0), (0, 0)), &only).await;
+
+        assert!(result.is_null(), "only {only:?}: {result}");
+    }
+}
+
+#[tokio::test]
+async fn should_answer_every_action_to_a_request_that_names_no_kind_or_the_empty_kind() {
+    let range = ((0, 0), (0, 0));
+    let unfiltered = result_without_only(BOTH_KINDS, range).await;
+    assert_eq!(actions_of(&unfiltered).len(), 2, "{unfiltered}");
+
+    for only in [json!([]), json!([""]), json!(["source", ""])] {
+        let context = json!({ "diagnostics": [], "only": only });
+        let result = code_action_result_with_context(&json!({}), BOTH_KINDS, range, &context).await;
+
+        assert_eq!(result, unfiltered, "only {only}");
+    }
+}
+
+#[tokio::test]
+async fn should_answer_a_disabled_action_only_when_its_kind_is_selected_and_disabled_is_supported()
+{
+    let range = ((0, 0), (0, 0));
+    for (capabilities, only, expected) in [
+        (disabled_support(), json!(["refactor.rewrite"]), true),
+        (disabled_support(), json!(["refactor"]), true),
+        (disabled_support(), json!([]), true),
+        (disabled_support(), json!(["quickfix"]), false),
+        (json!({}), json!(["refactor.rewrite"]), false),
+        (json!({}), json!([]), false),
+    ] {
+        let context = json!({ "diagnostics": [], "only": only });
+        let result =
+            code_action_result_with_context(&capabilities, COMMENT_IN_COLLECTION, range, &context)
+                .await;
+
+        let answered = actions_of(&result)
+            .iter()
+            .any(|action| action["disabled"].is_object());
+        assert_eq!(
+            answered, expected,
+            "capabilities {capabilities}, only {only}: {result}"
+        );
+        assert_eq!(result.is_null(), !expected, "{result}");
+    }
+}
+
+#[tokio::test]
+async fn should_answer_a_request_with_a_very_long_kind_or_very_many_kinds() {
+    let long = "k".repeat(1024 * 1024);
+    let many: Vec<String> = (0..10_000).map(|n| format!("unknown.kind{n}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+
+    let for_long = result_for_kinds(BOTH_KINDS, ((0, 0), (0, 0)), &[&long]).await;
+    let for_many = result_for_kinds(BOTH_KINDS, ((0, 0), (0, 0)), &many).await;
+    let for_many_and_one = result_for_kinds(
+        BOTH_KINDS,
+        ((0, 0), (0, 0)),
+        &[many.as_slice(), &["quickfix"]].concat(),
+    )
+    .await;
+
+    assert!(for_long.is_null(), "{for_long}");
+    assert!(for_many.is_null(), "{for_many}");
+    assert_eq!(kinds_of(&for_many_and_one), ["quickfix"]);
+}

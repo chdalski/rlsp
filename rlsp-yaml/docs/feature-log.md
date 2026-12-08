@@ -31,6 +31,15 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Code Actions Answer Only the Requested Kinds [completed]
+
+**Date:** 2026-12-08
+**Description:** A client can ask for code actions of certain kinds only, for example for quick fixes when the pointer rests on a diagnostic. The server answered every action for the range whatever the request asked for. For `config: {a: 1, b: 2}`, a request for quick fixes over the flow-mapping diagnostic got the refactoring "Convert flow mapping to block style", and VS Code logged a warning about the unrequested kind on every hover. A request that names kinds now gets only actions of those kinds and of the kinds below them: `refactor` includes `refactor.rewrite`. A request that names no kind gets every action, as before.
+**Complexity:** Low
+**Tier:** 2
+
+---
+
 ### A Document Without Content Is Reported Where It Stands [completed]
 
 **Date:** 2026-12-07

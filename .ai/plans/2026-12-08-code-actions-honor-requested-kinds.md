@@ -34,7 +34,7 @@ provides, and offers code actions only to clients that can read the answer.
 
 - [x] Analyze issue #115 and the code it names
 - [x] Consult the design advisor and the security engineer, and settle the open questions
-- [ ] Filter the answer by the requested kinds
+- [x] Filter the answer by the requested kinds
 - [ ] Announce the provided kinds to literal clients and offer no code actions to other clients
 
 ## Tasks
@@ -62,23 +62,26 @@ repository).
 
 Review path: Security-Hybrid
 
-- [ ] Through the server, the issue's case with `"only": ["quickfix"]` answers no action of kind
+- [x] Through the server, the issue's case with `"only": ["quickfix"]` answers no action of kind
       `refactor.rewrite`
-- [ ] Through the server, the issue's case with `"only": ["refactor"]` and with
+- [x] Through the server, the issue's case with `"only": ["refactor"]` and with
       `"only": ["refactor.rewrite"]` answers "Convert flow mapping to block style"
-- [ ] Through the server, a request over a range that today answers actions of both provided
+- [x] Through the server, a request over a range that today answers actions of both provided
       kinds answers, with `"only": ["quickfix"]`, exactly its `quickfix` actions
-- [ ] A requested kind that is only a text prefix of an action's kind (`quick` for `quickfix`)
+- [x] A requested kind that is only a text prefix of an action's kind (`quick` for `quickfix`)
       or lies below it (`refactor.rewrite.x` for `refactor.rewrite`) does not select the action
-- [ ] The empty kind `""` as a requested kind selects every action
-- [ ] A request without `only` and a request with `"only": []` get the same answer as before
+- [x] The empty kind `""` as a requested kind selects every action
+- [x] A request without `only` and a request with `"only": []` get the same answer as before
       this task; the existing code action tests pass with their assertions unchanged
-- [ ] A disabled action is answered only when the request selects its kind (it names no kinds,
+- [x] A disabled action is answered only when the request selects its kind (it names no kinds,
       or a requested kind contains the action's kind) and the client announced `disabledSupport`
-- [ ] The kind comparison has unit tests for each case above
-- [ ] `rlsp-yaml/docs/feature-log.md` tells a user that a request that names kinds gets only
+- [x] A request that names kinds selects no action without a kind
+- [x] Through the server, a request with one very long requested kind and a request with very
+      many requested kinds are answered
+- [x] The kind comparison has unit tests for each case above
+- [x] `rlsp-yaml/docs/feature-log.md` tells a user that a request that names kinds gets only
       actions of those kinds
-- [ ] Build, format, clippy, and tests pass
+- [x] Build, format, clippy, and tests pass
 
 ### Task 2: Announce the provided kinds and offer code actions only to literal clients
 
@@ -130,6 +133,10 @@ Review path: Security-Hybrid
   nothing.
 - **The empty kind selects every action:** it is the root of the hierarchy in VS Code's
   `HierarchicalKind.contains`.
+- **An action without a kind:** a request that names kinds does not select it, as in VS Code's
+  `filtersAction`; every producer sets a kind today. Demanded by the security assessment of
+  Task 1, with the two criteria on such an action and on very long and very many requested
+  kinds.
 - **Requests from a client that is no literal client:** such a client is offered no code actions.
   When it sends `textDocument/codeAction` all the same, the handler still answers `CodeAction`
   literals, against the `codeActionLiteralSupport` clause of `CodeActionClientCapabilities` in

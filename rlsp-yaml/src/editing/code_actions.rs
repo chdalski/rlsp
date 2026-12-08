@@ -106,6 +106,35 @@ pub fn code_actions(
     diag_actions.chain(context_actions).collect()
 }
 
+/// Whether a request whose context holds `only` selects an action of `kind`.
+///
+/// A request that names no kinds — `only` is absent or empty — selects every
+/// action. Otherwise an action is selected when a requested kind contains its
+/// kind; an action without a kind belongs to no requested kind.
+#[must_use]
+pub fn kind_requested(only: Option<&[CodeActionKind]>, kind: Option<&CodeActionKind>) -> bool {
+    match only {
+        None | Some([]) => true,
+        Some(requested) => kind.is_some_and(|kind| {
+            requested
+                .iter()
+                .any(|requested| kind_contains(requested, kind))
+        }),
+    }
+}
+
+/// Whether `kind` is `requested` or lies below it in the hierarchy of kinds,
+/// whose levels a `.` separates. The empty kind is the root and contains every
+/// kind.
+fn kind_contains(requested: &CodeActionKind, kind: &CodeActionKind) -> bool {
+    let requested = requested.as_str();
+    requested.is_empty()
+        || kind
+            .as_str()
+            .strip_prefix(requested)
+            .is_some_and(|below| below.is_empty() || below.starts_with('.'))
+}
+
 pub(super) const fn diagnostic_code(diag: &Diagnostic) -> Option<&str> {
     match &diag.code {
         Some(NumberOrString::String(s)) => Some(s.as_str()),
@@ -466,14 +495,14 @@ mod test_helpers {
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use tower_lsp::lsp_types::{CodeAction, Position, Range, TextEdit};
+    use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Position, Range, TextEdit};
 
     use crate::editing::formatter::YamlFormatOptions;
     use crate::parser::parse_yaml;
     use crate::test_utils::test_uri;
 
-    use super::code_actions;
     use super::test_helpers::{apply_text_edit, cursor_range, docs_for, flow_diags_for};
+    use super::{code_actions, kind_requested};
 
     /// What a document offers: the diagnostics are the flow-style ones of the
     /// document itself, as the server computes them, when `with_flow_diags`.
@@ -801,5 +830,67 @@ mod tests {
 
         let reparsed = parse_yaml(&applied);
         assert!(reparsed.diagnostics.is_empty(), "{applied:?}");
+    }
+
+    fn kinds(only: &[&str]) -> Vec<CodeActionKind> {
+        only.iter()
+            .map(|kind| CodeActionKind::from((*kind).to_string()))
+            .collect()
+    }
+
+    #[rstest]
+    #[case::the_same_kind(&["quickfix"], "quickfix")]
+    #[case::a_kind_one_level_above(&["refactor"], "refactor.rewrite")]
+    #[case::a_kind_two_levels_above(&["refactor"], "refactor.rewrite.x")]
+    #[case::the_empty_kind(&[""], "quickfix")]
+    #[case::the_empty_kind_for_a_nested_kind(&[""], "refactor.rewrite")]
+    #[case::a_matching_kind_after_another(&["source", "quickfix"], "quickfix")]
+    #[case::a_matching_kind_before_another(&["quickfix", "source"], "quickfix")]
+    #[case::the_same_kind_twice(&["quickfix", "quickfix"], "quickfix")]
+    #[case::a_kind_above_beyond_ascii(&["é"], "é.x")]
+    fn a_requested_kind_selects_its_own_kind_and_the_kinds_below(
+        #[case] only: &[&str],
+        #[case] kind: &str,
+    ) {
+        let kind = CodeActionKind::from(kind.to_string());
+
+        assert!(kind_requested(Some(&kinds(only)), Some(&kind)));
+    }
+
+    #[rstest]
+    #[case::another_kind(&["quickfix"], "refactor.rewrite")]
+    #[case::a_text_prefix_of_the_kind(&["quick"], "quickfix")]
+    #[case::a_kind_below(&["refactor.rewrite.x"], "refactor.rewrite")]
+    #[case::a_kind_below_the_top_level(&["refactor.rewrite"], "refactor")]
+    #[case::a_lone_separator(&["."], "quickfix")]
+    #[case::a_trailing_separator(&["quickfix."], "quickfix")]
+    #[case::two_trailing_separators(&["quickfix.."], "quickfix")]
+    #[case::a_trailing_separator_above(&["refactor."], "refactor.rewrite")]
+    #[case::a_prefix_ending_in_a_multibyte_character(&["quickfi\u{e4}"], "quickfix")]
+    #[case::a_multibyte_character_after_the_prefix(&["quickfix"], "quickfix\u{e9}")]
+    #[case::no_matching_kind_among_several(&["source", "refactor.extract"], "quickfix")]
+    fn a_requested_kind_does_not_select_any_other_kind(#[case] only: &[&str], #[case] kind: &str) {
+        let kind = CodeActionKind::from(kind.to_string());
+
+        assert!(!kind_requested(Some(&kinds(only)), Some(&kind)));
+    }
+
+    #[rstest]
+    #[case::without_only(None)]
+    #[case::with_an_empty_only(Some(vec![]))]
+    fn a_request_that_names_no_kinds_selects_every_action(
+        #[case] only: Option<Vec<CodeActionKind>>,
+        #[values(Some("quickfix"), Some("refactor.rewrite"), Some(""), None)] kind: Option<&str>,
+    ) {
+        let kind = kind.map(|kind| CodeActionKind::from(kind.to_string()));
+
+        assert!(kind_requested(only.as_deref(), kind.as_ref()));
+    }
+
+    #[rstest]
+    #[case::a_kind(&["quickfix"])]
+    #[case::the_empty_kind(&[""])]
+    fn a_request_that_names_kinds_selects_no_action_without_a_kind(#[case] only: &[&str]) {
+        assert!(!kind_requested(Some(&kinds(only)), None));
     }
 }
