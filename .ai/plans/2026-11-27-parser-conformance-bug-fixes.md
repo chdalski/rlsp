@@ -61,6 +61,13 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 14: A value at its mapping's column is an error
 - [x] Task 15: `-0` resolves to an integer in the JSON schema
 - [x] Task 16: The conformance docs name the remaining differences from libfyaml
+- [ ] Task 26: A `:` before a tab ends a plain scalar on a continuation line
+- [ ] Task 27: A line that starts with a BOM ends a block scalar at the root
+- [ ] Task 28: A blank line with a tab is no empty line of a flow scalar
+- [ ] Task 29: Both block scalar loops read their lines through one function
+- [ ] Task 30: A line of spaces past the content indentation is text of a block scalar
+- [ ] Task 31: A line of spaces and a tab below the content indentation ends a block scalar
+- [ ] Task 32: A node property is separated from its content
 - [ ] Push to `main` and confirm the full CI matrix is green
 
 ## Tasks
@@ -730,6 +737,197 @@ Review path: Reviewer-only
 - [x] No test comment or doc of the crate states a libfyaml 0.9.6 result for an input on which
       1.0.0-rc2 differs; the review request lists the inputs checked
 
+### Task 26: A `:` before a tab ends a plain scalar on a continuation line
+
+The continuation reader of a plain scalar (`collect_plain_continuations`, `src/lexer/plain.rs`)
+ends the scalar at a `:` that a space or the line end follows, with a test of its own. A `:`
+before a tab passes that test, and the rest of the line is dropped: `a: b\n  c:\td\n` loads
+`{a: "b c"}`. YAML 1.2.2 [130] takes a `:` into a plain scalar only before an `ns-plain-safe(c)`
+character, so `c:` before a tab is a key, and the line is the error its form with a space is.
+The reader calls `starts_with_value_indicator` (`src/event_iter/line_mapping.rs`), the one test
+Task 19 gave the event iterator.
+
+Review path: Security-Hybrid
+
+- [ ] `a: b\n  c:\td\n`, `a\n  c:\td\n`, `- a\n  b:\tc\n`, `a: b\n  c:\t\n`,
+      `a: b\n  c:\t# x\n`, `a: b\n  c:\tx # y\n`, `a: b\n  c:\td\n  e\n`, `? a\n  c:\td\n`,
+      `? a\n  c:\t\n`, and `a: w\n\tc:\td\n` are each the error, with message and position,
+      that the input is with a space in place of the tab after the `:`
+- [ ] `a: b\n  c:\t"x\uFEFF"\n` is that error too, and no longer "invalid character U+FEFF in
+      plain scalar"
+- [ ] `a: b\n  c:d\n` loads `{a: "b c:d"}` and `k: [a\n  c:\td]\n` gives the result it gives
+      before the task
+- [ ] `src/lexer/plain.rs` holds no test of its own for a `:` as value indicator
+
+### Task 27: A line that starts with a BOM ends a block scalar at the root
+
+A block scalar ends at a line indented less than its content. At the root with content at
+column 0 no line is indented less, and only a `---` or `...` marker line ends the scalar
+(`is_document_marker_line`, `src/lexer/block.rs`). A line that starts with a BOM is then read
+as text, and Task 9 made it an error: `--- |\na\n\uFEFF---\nb\n` reports "invalid character
+U+FEFF in block scalar", where the indented form `k: |\n  a\n\uFEFF---\nb\n` loads two
+documents. YAML 1.2.2 [27] keeps the BOM out of `nb-char`, so no block scalar line starts with
+it, and [211] with [202] ends the open document at a BOM before `---`. The helper also names a
+line that starts with a BOM, for both loops and for the indentation detection; what follows the
+scalar is decided where it is decided for every other node (Task 8).
+
+Review path: Security-Hybrid
+
+- [ ] `--- |\na\n\uFEFF---\nb\n`, `--- >\na\n\uFEFF---\nb\n`, `|\na\n\uFEFF---\nb\n`,
+      `--- |\na\n\uFEFF# c\n---\nb\n`, `--- |\na\n\uFEFF\n---\nb\n`, and
+      `--- |+\na\n\n\uFEFF---\nb\n` load two documents, the first with the scalar `a\n`
+      (`a\n\n` for `|+`) and the second with `b`
+- [ ] `--- |\n\uFEFF---\nb\n` and `--- |\n   \n\uFEFF---\nb\n` load two documents, the first
+      with an empty scalar, as `--- |\n   \n---\nb\n` does
+- [ ] `--- |\na\n\uFEFF--- |\nb\n\uFEFF---\nc\n` loads three documents
+- [ ] `--- |\na\n\uFEFFb\n`, `--- |\na\n\uFEFF...\n`, and `--- |\na\n\uFEFF%YAML 1.2\n---\nb\n`
+      are the error "invalid character U+FEFF in document" at the BOM, as their forms with
+      `k: |` and an indented `a` are
+- [ ] `--- |\na\n  \uFEFF---\nb\n` and the cases of `tests/conformance/bom_in_text.rs` give the
+      results they give before the task
+
+### Task 28: A blank line with a tab is no empty line of a flow scalar
+
+Between the lines of a double-quoted, single-quoted, or plain scalar, each of the three readers
+(`collect_double_quoted_continuations` and the single-quoted reader in `src/lexer/quoted.rs`,
+`collect_plain_continuations` in `src/lexer/plain.rs`) takes a line of spaces and tabs for an
+empty line and leaves out its indentation check: `k: "a\n\t\n  b"\n` loads `a\nb`. YAML 1.2.2
+[70] `l-empty(n,c)` is `s-line-prefix(n,c)` or `s-indent-less-than(n)` before the line break: a
+line with too few spaces is empty only when it holds spaces alone. It is one cause in three
+readers: only a line of spaces alone skips the check, and a white-space line that holds a tab
+gets the indentation check its reader has for a text line. One predicate in `src/lines.rs`
+names "spaces only"; the indentation detection of block scalars (Task 11) uses it too.
+
+Review path: Security-Hybrid
+
+- [ ] `k: "a\n\t\n  b"\n`, `k: "a\` + `\n\t\n  b"\n` (an escaped line break before the tab
+      line), and `k:\n  j: "a\n \t\n    b"\n` are the error "continuation line does not have enough
+      indentation" at the tab line
+- [ ] `k:\n  j: 'a\n \t\n    b'\n` and `k:\n  j: 'a\n\t\n    b'\n` are that error at the tab line
+- [ ] `k:\n  j: a\n \t\n    b\n` and `k:\n  j: a\n\t\n    b\n` are an error: the scalar `a` ends
+      before the tab line, and the line `    b` is content after a complete node
+- [ ] `k: "a\n \t\n  b"\n`, `k: "a\n  \t\n  b"\n`, `k:\n  j: "a\n   \t\n    b"\n`, `"a\n\t\nb"\n`,
+      `k: "a\n\n  b"\n`, `k: "a\n \n  b"\n`, `k:\n  j: a\n\n    b\n`, `- a\n \t\n- b\n`, and
+      `k:\n  j: a\n \t\n  l: b\n` load what they load before the task
+- [ ] `k: 'a\n\t\n  b'\n`, `k: a\n\t\n  b\n`, and `k: [a\n\t\n  b]\n` load what they load before
+      the task (kept deviations and a Non-Goal, see Decisions)
+- [ ] The three readers and `detect_block_scalar_indent` test "spaces only" through one
+      predicate
+- [ ] `docs/conformance/design-decisions.md` has an entry under "Deviations from libfyaml" for
+      `k:\n  j: a\n \t\n    b\n`, which libfyaml 1.0.0-rc2 loads, in the form of the entries
+      Task 16 wrote
+
+### Task 29: Both block scalar loops read their lines through one function
+
+The literal and the folded loop of `src/lexer/block.rs` each hold a copy of the code that reads
+the next line of the scalar: the error for a tab at the line start, the test that ends the
+scalar, the split into text line, empty line, and end, the `nb-char` check with its position,
+and consuming the line. They differ in how they append a line, and in two error branches that
+Task 30 removes. Tasks 30 and 31 each change that code, so one function reads and classifies
+the line and each loop keeps its appending; the two error branches stay in their loops as named
+branches. Behavior is unchanged.
+
+Review path: Security-Hybrid
+
+- [ ] The literal and the folded loop get each line of the scalar from one function, and
+      neither holds a copy of the tab error, the end test, or the `nb-char` check
+- [ ] The block scalar tests of `src/lexer/block.rs`, `tests/smoke/block_scalars.rs`,
+      `tests/smoke/folded_scalars.rs`, `tests/conformance/block_scalar_indent.rs`, and
+      `tests/conformance/bom_in_text.rs` pass with their assertions unchanged
+- [ ] A differential run of the parser before and after the task over the yaml-test-suite inputs
+      and the string literals of the five test files above shows the same events and errors,
+      and the review request reports it
+- [ ] In the throughput benchmark (`cargo bench -p rlsp-yaml-parser --bench throughput`), run
+      before and after the task, the medians of `throughput_style/rlsp/load/scalar_heavy` and
+      `throughput_style/rlsp_events/parse_events/scalar_heavy` (the fixture with literal block
+      scalars; no fixture holds a folded one) slow down by no more than two percentage points
+      beyond the change of the libfyaml `scalar_heavy` median between the same two runs, and
+      the review request reports the medians
+
+### Task 30: A line of spaces past the content indentation is text of a block scalar
+
+A line that holds only spaces, and more of them than the content indentation, is an error in
+two places of `src/lexer/block.rs`: in a folded scalar after its first text line
+(`>\n a\n   \n b\n`), and before the first text line also when the header gives the indentation
+(`|2\n      \n  x\n`): "block scalar blank line has more indentation than the content". YAML
+1.2.2 [171] and [177] make such a line a text line whose text is the spaces past the
+indentation. Only §8.1.1.1 forbids something here: a leading empty line with more spaces than
+the first non-empty line, when the indentation is detected. That rule moves into
+`detect_block_scalar_indent`, which reads exactly those lines; both loops then take a line of
+spaces past the indentation as text.
+
+Review path: Security-Hybrid
+
+- [ ] `>\n a\n   \n b\n` and `>1\n a\n   \n b\n` load `a\n  \nb\n`, `- >\n  a\n    \n  b\n` loads
+      `a\n  \nb\n`, `>\n a\n   \n` loads `a\n  \n`, and `>\n a\n   \n\n b\n` loads
+      `a\n  \n\nb\n`
+- [ ] `|2\n      \n  x\n` and `>2\n      \n  x\n` load `    \nx\n`, and `|1\n   \n a\n` loads
+      `  \na\n`
+- [ ] `|\n a\n   \n b\n` loads `a\n  \nb\n` as before the task
+- [ ] `|\n   \n a\n`, `>\n   \n a\n`, and the error cases of
+      `tests/conformance/block_scalar_indent.rs` are the errors they are before the task, with
+      message and position
+- [ ] Neither loop holds the check for a leading empty line with too many spaces
+
+### Task 31: A line of spaces and a tab below the content indentation ends a block scalar
+
+A line with fewer spaces than the content indentation counts as an empty line of a block
+scalar whenever the rest of it is white space, tabs included: `- |\n  a\n \t\n  b\n` loads
+`a\n\nb\n`. YAML 1.2.2 [70] `l-empty(n,block-in)` is `s-indent(n)` or `s-indent-less-than(n)`
+before the line break: spaces only. A line below the content indentation that holds anything
+but spaces ends the scalar (`src/lexer/block.rs`, in the function Task 29 adds, with the
+predicate Task 28 adds).
+
+Review path: Security-Hybrid
+
+- [ ] `- |\n  a\n \t\n  b\n` and `- >\n  a\n \t\n  b\n` are an error: the scalar is `a\n`, and
+      the line `  b` is content after a complete node
+- [ ] `- |+\n  a\n \t\n` loads `a\n` (before the task: `a\n\n`), and `- |\n  a\n \t\n` loads
+      `a\n` as before the task
+- [ ] `- |\n  a\n \t\n- b\n` and `k: |\n  a\n \t\nl: b\n` load what they load before the task,
+      pinned by a test that names the Decisions entry "White-space line after a block scalar"
+- [ ] `k:\n  - |\n \t\n     a\n` is an error (before the task it loads `\n  a\n`)
+- [ ] `- |\n  a\n \n  b\n` loads `a\n\nb\n`, `- |\n  a\n  \t\n  b\n` loads `a\n\t\nb\n`, and
+      `- |\n  a\n\t\n  b\n` and `|\n a\n\t\n` are the tab errors they are before the task
+
+### Task 32: A node property is separated from its content
+
+After an anchor or a tag, the node's content needs white space or a line break before it (YAML
+1.2.2 [161], [96]). Four places read a property (anchor and tag in `src/event_iter/step.rs`,
+anchor and tag in `src/event_iter/flow.rs`), and each checks this in part or not at all: the
+block tag branch rejects a list of characters, the flow tag branch checks verbatim tags only,
+and the two anchor branches check nothing. So `&a{a: 1}`, `&a\x01[x]: v`, `!t"x"`, and
+`!foo<bar val` load. One predicate in `src/event_iter/properties.rs` says whether the text
+after a property token separates it from content: the text is empty, or starts with a space or
+a tab; in a flow collection also when it starts with `,`, `]`, or `}`, which end an empty node.
+All four branches and `property_glued_to_content` (Task 12) use it.
+
+Review path: Security-Hybrid
+
+- [ ] `&a[x]\n`, `&a{a: 1}\n`, `k: &a[x]\n`, `- &a[x]\n`, `? &a[x]\n`, `!t &a[x]\n`,
+      `[&a[x]]\n`, `{&a[x]: 1}\n`, `{&a{b: 1}: 2}\n`, `&a\x01[x]: v\n`,
+      and `&a\x01 x\n` are the error "anchor must be separated from node content by
+      whitespace" at the `&`
+- [ ] `!t"x"\n`, `k: !t"x"\n`, `- !t"x"\n`, `&a !t"x": v\n`, `--- !t"x": v\n`, `!!str"x"\n`,
+      `!foo<bar val\n`, `!t|\n x\n`, `k: !t|\n x\n`, `k: !t>\n x\n`, `--- !t|\n x\n`,
+      `!té\n`, `!é b\n`,
+      `[!t"x"]\n`, `[!t[x]]\n`, and `[!t{a: 1}]\n` are the error "tag must be separated from node
+      content by whitespace" at the `!`
+- [ ] `[!<x>]\n` and `[!<x>,b]\n`, errors before the task, load a sequence whose first entry is
+      an empty scalar with the tag `x`
+- [ ] `&a"x"\n`, `&a'x'\n`, `k: &a|\n x\n`, `!t'x'\n`, `&a: v\n`, `!t: v\n`, `[&a]\n`, `[!t]\n`,
+      `[&a,b]\n`, `[!t,b]\n`, `{&a}\n`, `{!t}\n`, `[!t ]\n`, `&a\n`, `!t\n`, `!<x>\n`, `!<x> a\n`,
+      `k: !<x>\n`, `[&a: v]\n`, `{!t: v}\n`, and `[&a :v]\n` load what they load before the task
+- [ ] `!t[x]\n`, `!t{a: 1}\n`, `!<x>a\n`, `[!<x>a]\n`, `!<x>: v\n`, and `--- &a[x]\n` are
+      the errors they are before the task, with message and position
+- [ ] The four property branches and `property_glued_to_content` decide the separation through
+      one predicate
+- [ ] `tag_with_invalid_char_stops_at_boundary` (`tests/smoke/tags.rs`) is replaced by the row
+      for `!foo<bar val\n` above
+- [ ] `docs/conformance/design-decisions.md` has an entry under "Deviations from libfyaml" for
+      an anchor glued to a flow collection (`&a[x]`, `[&a[x]]`), which libfyaml 1.0.0-rc2
+      loads, in the form of the entries Task 16 wrote
+
 ## Decisions
 
 - **Found bugs:** a pre-existing bug found while fixing a task of this plan becomes a new task of
@@ -738,10 +936,10 @@ Review path: Reviewer-only
   goes to the backlog.
 - **Internal design:** the shape of each fix follows the design advisor's report; follows from
   the run rule that internal design follows the design advisor. That covers the three
-  behavior-preserving refactors (Task 1, Task 13, and the shared detection function of Task 11),
-  each ahead of the fix that needs it. Replacing the lexer's synthetic rest lines with a cursor
-  in the physical line was considered and left out: Tasks 1 and 2 fix the observed cases at a
-  fraction of its cost.
+  behavior-preserving refactors (Task 1, Task 13, the shared detection function of Task 11,
+  and Task 29), each ahead of the fix that needs it. Replacing the lexer's synthetic rest lines
+  with a cursor in the physical line was considered and left out: Tasks 1 and 2 fix the
+  observed cases at a fraction of its cost.
 - **Constructor of a rest line:** it takes the indent from its caller beside the text, the
   position, and the line break, because after the explicit `:` of an alias or flow key and after
   a quoted key the indent of the rest is not its column; with the indent derived from the
@@ -761,17 +959,60 @@ Review path: Reviewer-only
   to where their plain-key and root forms stand; they had the same cause, and the differential
   run of the task found them.
 - **Review paths:** the open tasks carry a `Review path:` line since the team setup changed
-  after Task 3. Every task that changes parser code is Security-Hybrid, the two refactors
-  among them (Task 13 and the shared function of Task 11), because the parser reads untrusted
-  input; Task 16 changes only docs and tests of existing behavior and is Reviewer-only. No task
-  meets an escalation trigger of `risk-assessment.md`. The tasks committed before the change
-  ran under the earlier setup and carry no line.
+  after Task 3. Every task that changes parser code is Security-Hybrid, the refactors
+  among them (Task 13, the shared function of Task 11, and Task 29), because the parser reads
+  untrusted input; Task 16 changes only docs and tests of existing behavior and is
+  Reviewer-only. No task meets an escalation trigger of `risk-assessment.md`. The tasks
+  committed before the change ran under the earlier setup and carry no line.
 - **The specification decides, not libfyaml:** follows from the run rule for parser bugs. Under
   it these tasks make an error of documents that load before them: Task 7 (a BOM after a
   directive), Task 9 (a BOM in a comment, a block scalar line, or a plain continuation line;
   libfyaml loads all of them), Task 11 (`- >\n    \t\n  x\n`), Task 14 (a value at its
   mapping's column), Tasks 20 to 22 (see "Block collections on the line of a `:`"), and Task 25 (see "Adjacent values"). Task 10 and Task 11 change loaded values, and Task 15 the resolved type of
   `-0` under `Schema::Json`.
+- **Second round of found bugs:** Tasks 26 to 32 fall under "Found bugs": their bugs come
+  from the gates of the original Tasks 9 to 12. Task 27 repairs what Task 9 left: a root block scalar before a BOM line loaded with that line in its value before
+  Task 9 and is an error since; [211] wants two documents. Task 29 is the behavior-preserving
+  refactor the design report puts ahead of Tasks 30 and 31 (see "Internal design"). A bug
+  found while fixing one of these tasks goes to the backlog.
+- **What Tasks 26 to 32 change beyond their first inputs:** follows from "The specification
+  decides". Documents that load before the task and are errors after it: Task 26 (a `:` and a
+  tab on a continuation line of a plain scalar, also after `? a` and on a tab-led line);
+  Task 28 (a tab-only or space-and-tab line with too little indentation between the lines of a
+  quoted or plain scalar; libfyaml 1.0.0-rc2 loads the plain form); Task 31 (such a line
+  between the lines of a block scalar); Task 32 (an anchor glued to a flow collection or to a
+  control character, which libfyaml loads for the collection, and a tag glued to any character
+  its scan stops at: `"`, `|`, `>`, `<`, a letter outside ASCII, and in a flow collection `[`
+  and `{`; this reverses the reading the test `tag_with_invalid_char_stops_at_boundary` pinned).
+  Another loaded value: Task 31 (`- |+\n  a\n \t\n` loads `a\n`). Errors that load: Task 27,
+  Task 30, and in Task 32 a verbatim tag before the end of a flow entry (`[!<x>]`), which the
+  shared predicate brings with it. Task 32 also decides `!é b`, which `.ai/backlog.md` lists
+  under Open decisions beside `!t ? b`: [161] decides it, and libfyaml 1.0.0-rc2 rejects it
+  too; the task's commit takes it out of that entry. Another message at the same position:
+  Task 27 (a BOM line
+  after a root block scalar that leads to no `---` says "in document").
+- **Limits of Task 28:** the indentation check each reader has stays as it is, so the task does
+  not touch the kept deviations: a single-quoted scalar accepts a continuation line at its
+  parent's column, so `k: 'a\n\t\n  b'` keeps loading while the double-quoted form becomes an
+  error; a tab-led continuation line of a plain scalar under a mapping at column 0 loads, so
+  `k: a\n\t\n  b` keeps loading. A line inside a flow collection (`k: [a\n\t\n  b]`) belongs
+  to the Non-Goal on flow line indentation.
+- **White-space line after a block scalar:** once Task 31 ends the scalar before a line of
+  spaces and a tab, that line stands between the scalar and the next entry
+  (`- |\n  a\n \t\n- b\n`, `k: |\n  a\n \t\nl: b\n`). [167] `l-strip-empty` takes spaces only
+  and [169] `l-trail-comments` needs a `#`, so the specification has no place for it there; at
+  the end of the input it is an `l-comment` ([211]). The parser keeps skipping it as a blank
+  line, as it does before the task and as libfyaml 1.0.0-rc2 does: an error would take every
+  server feature from a file for a stray tab on a blank line. Follows from the run rule that
+  a visible risk beyond the bug goes to the user; it goes to `.ai/backlog.md` under Open
+  decisions.
+- **`!<x>: v` stays an error:** [161] with `e-scalar` makes a verbatim tag before the `:` of an
+  empty key valid, and the parser and libfyaml 1.0.0-rc2 reject it. It was found while
+  designing the added Task 32, so under "Found bugs" it goes to `.ai/backlog.md`.
+- **`--- &a ? b` is left out:** it is the marker-line form of the root forms `!t ? b` and
+  `&a ? b`, which "Block collections on the line of a `:`" keeps under Open decisions; it
+  joins them there, and `--- !t ? b` with it; the commit of this revision moves its backlog
+  line.
 - **Flow line indentation is left out:** a closing `]` or `}`, or an item, at or below the column
   of the enclosing block key is forbidden by [197], [81], and [69], and the parser rejects it
   except after a quoted item that ends its line (`k: [\n  "a"\n]` loads). The form is widespread
