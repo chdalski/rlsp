@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH;
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::{
-    CodeAction, CodeActionParams, CodeActionProviderCapability, CodeActionResponse, CodeLens,
-    CodeLensOptions, CodeLensParams, ColorInformation, ColorPresentation, ColorPresentationParams,
-    ColorProviderCapability, CompletionOptions, CompletionParams, CompletionResponse, Diagnostic,
-    DidChangeConfigurationParams, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
+    CodeAction, CodeActionOptions, CodeActionParams, CodeActionProviderCapability,
+    CodeActionResponse, CodeLens, CodeLensOptions, CodeLensParams, ColorInformation,
+    ColorPresentation, ColorPresentationParams, ColorProviderCapability, CompletionOptions,
+    CompletionParams, CompletionResponse, Diagnostic, DidChangeConfigurationParams,
+    DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
     DidChangeWatchedFilesRegistrationOptions, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DocumentColorParams, DocumentFormattingParams, DocumentLink,
     DocumentLinkOptions, DocumentLinkParams, DocumentOnTypeFormattingOptions,
@@ -835,7 +836,8 @@ impl Backend {
             .await;
     }
 
-    /// Return the static server capabilities advertised during initialization.
+    /// Return the server capabilities that do not depend on the client;
+    /// `initialize` adds the one that does.
     #[must_use]
     pub fn capabilities() -> ServerCapabilities {
         ServerCapabilities {
@@ -860,7 +862,8 @@ impl Backend {
                 work_done_progress_options: WorkDoneProgressOptions::default(),
             }),
             selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
-            code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+            // `initialize` offers code actions to a client that can read them.
+            code_action_provider: None,
             code_lens_provider: Some(CodeLensOptions {
                 resolve_provider: Some(false),
             }),
@@ -1086,20 +1089,36 @@ impl LanguageServer for Backend {
             .as_ref()
             .and_then(SettingsRead::from_json)
             .unwrap_or_default();
-        let disabled_support = params
+        let code_action = params
             .capabilities
             .text_document
             .as_ref()
-            .and_then(|text_document| text_document.code_action.as_ref())
+            .and_then(|text_document| text_document.code_action.as_ref());
+        let disabled_support = code_action
             .and_then(|code_action| code_action.disabled_support)
             .unwrap_or(false);
         self.code_action_disabled_support
             .get_or_init(|| disabled_support);
+        // The answer to a code-action request holds `CodeAction` literals, which
+        // only a client that announces its support for them can read, and only
+        // such a client may be told the kinds.
+        let code_action_provider = code_action
+            .is_some_and(|code_action| code_action.code_action_literal_support.is_some())
+            .then(|| {
+                CodeActionProviderCapability::Options(CodeActionOptions {
+                    code_action_kinds: Some(crate::editing::code_actions::PROVIDED_KINDS.to_vec()),
+                    work_done_progress_options: WorkDoneProgressOptions::default(),
+                    resolve_provider: None,
+                })
+            });
         // No document is open before `initialize`, so a changed nesting limit
         // has nothing to load again.
         self.store_settings(read).await;
         Ok(InitializeResult {
-            capabilities: Self::capabilities(),
+            capabilities: ServerCapabilities {
+                code_action_provider,
+                ..Self::capabilities()
+            },
             ..InitializeResult::default()
         })
     }
@@ -2295,16 +2314,6 @@ mod tests {
         let (service, _) = tower_lsp::LspService::new(Backend::new);
         let backend = service.inner();
         assert!(backend.get_custom_tags().is_empty());
-    }
-
-    #[test]
-    fn should_advertise_code_action_provider() {
-        let caps = Backend::capabilities();
-
-        assert!(
-            caps.code_action_provider.is_some(),
-            "capabilities should include code_action_provider"
-        );
     }
 
     #[test]

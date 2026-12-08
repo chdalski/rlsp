@@ -145,7 +145,7 @@ If you prefer to point Zed at a locally installed binary, add to Zed settings (`
 - Rename symbol (anchors/aliases)
 - Go-to-definition and find references (anchors/aliases)
 - Document links (URL detection + `!include` file paths)
-- Code actions (flow/block conversion, tab fix, unused anchor delete, quoted bool, block scalar, YAML 1.1 value quoting/conversion)
+- Code actions (flow/block conversion, tab fix, unused anchor delete, quoted bool, block scalar, YAML 1.1 value quoting/conversion); offered to clients that announce `codeActionLiteralSupport`
 - Code lens (schema title/URL at top of document)
 - Semantic highlighting (keys, values, anchors, aliases, tags, comments)
 

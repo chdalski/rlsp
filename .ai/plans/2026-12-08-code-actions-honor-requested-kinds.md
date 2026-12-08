@@ -35,7 +35,7 @@ provides, and offers code actions only to clients that can read the answer.
 - [x] Analyze issue #115 and the code it names
 - [x] Consult the design advisor and the security engineer, and settle the open questions
 - [x] Filter the answer by the requested kinds
-- [ ] Announce the provided kinds to literal clients and offer no code actions to other clients
+- [x] Announce the provided kinds to literal clients and offer no code actions to other clients
 
 ## Tasks
 
@@ -98,24 +98,24 @@ Specification: LSP 3.17 — the `codeActionProvider` entry of `ServerCapabilitie
 
 Review path: Security-Hybrid
 
-- [ ] The answer to the `initialize` request of a literal client holds `codeActionProvider` with
+- [x] The answer to the `initialize` request of a literal client holds `codeActionProvider` with
       `codeActionKinds` equal to the provided kinds
-- [ ] The answer to an `initialize` request without `codeActionLiteralSupport` holds no
+- [x] The answer to an `initialize` request without `codeActionLiteralSupport` holds no
       `codeActionProvider`
-- [ ] The provided kinds are stated in one place
-- [ ] A test that reaches every producer in `rlsp-yaml/src/editing/code_actions/`, the disabled
+- [x] The provided kinds are stated in one place
+- [x] A test that reaches every producer in `rlsp-yaml/src/editing/code_actions/`, the disabled
       block-to-flow action included, fails when one of them answers an action whose kind is not
       among the provided kinds
-- [ ] A test pins that a `textDocument/codeAction` request from a client that is no literal
+- [x] A test pins that a `textDocument/codeAction` request from a client that is no literal
       client is still answered, and names the `codeActionLiteralSupport` clause of
       `CodeActionClientCapabilities` and the Decisions entry "Requests from a client that is no
       literal client"
-- [ ] No test asserts a code action capability that the server no longer sends
-- [ ] `rlsp-yaml/docs/feature-log.md` tells a user that code actions are offered only to clients
+- [x] No test asserts a code action capability that the server no longer sends
+- [x] `rlsp-yaml/docs/feature-log.md` tells a user that code actions are offered only to clients
       that announce `codeActionLiteralSupport`, and why
-- [ ] A reader of `rlsp-yaml/README.md` can tell that code actions need a client that announces
+- [x] A reader of `rlsp-yaml/README.md` can tell that code actions need a client that announces
       `codeActionLiteralSupport`
-- [ ] Build, format, clippy, and tests pass
+- [x] Build, format, clippy, and tests pass
 
 ## Decisions
 

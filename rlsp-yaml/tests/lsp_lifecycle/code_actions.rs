@@ -857,3 +857,104 @@ async fn should_answer_a_request_with_a_very_long_kind_or_very_many_kinds() {
     assert!(for_many.is_null(), "{for_many}");
     assert_eq!(kinds_of(&for_many_and_one), ["quickfix"]);
 }
+
+// ---------------------------------------------------------------------------
+// The capability (`codeActionProvider` of `ServerCapabilities`, LSP 3.17)
+// ---------------------------------------------------------------------------
+
+/// Client capabilities that announce `codeActionLiteralSupport` for the kinds
+/// `value_set`, and `disabledSupport` as given.
+fn literal_support(value_set: &[&str], disabled_support: bool) -> serde_json::Value {
+    json!({ "textDocument": { "codeAction": {
+        "disabledSupport": disabled_support,
+        "codeActionLiteralSupport": { "codeActionKind": { "valueSet": value_set } }
+    } } })
+}
+
+/// The capabilities the server answers to a client that announced `capabilities`.
+async fn server_capabilities(capabilities: &serde_json::Value) -> serde_json::Value {
+    let (mut service, socket) = LspService::new(Backend::new);
+    tokio::spawn(socket.for_each(|_| async {}));
+
+    let resp = send(
+        &mut service,
+        initialize_request_with_capabilities(1, capabilities),
+    )
+    .await;
+    let resp = resp.expect("initialize should return a response");
+    resp.result().expect("initialize should have a result")["capabilities"].clone()
+}
+
+#[tokio::test]
+async fn should_tell_a_client_with_literal_support_the_kinds_it_provides() {
+    for capabilities in [
+        literal_support(&["", "quickfix", "refactor", "refactor.rewrite"], false),
+        // The kinds the client lists do not narrow the answer.
+        literal_support(&["source"], false),
+        literal_support(&[], false),
+        literal_support(&["quickfix"], true),
+    ] {
+        let answered = server_capabilities(&capabilities).await;
+
+        assert_eq!(
+            answered["codeActionProvider"],
+            json!({ "codeActionKinds": ["quickfix", "refactor.rewrite"] }),
+            "capabilities {capabilities}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn should_offer_no_code_actions_to_a_client_without_literal_support() {
+    for capabilities in [
+        json!({}),
+        json!({ "textDocument": {} }),
+        json!({ "textDocument": { "codeAction": {} } }),
+        json!({ "textDocument": { "codeAction": { "disabledSupport": true } } }),
+    ] {
+        let answered = server_capabilities(&capabilities).await;
+
+        let answered = answered.as_object().expect("capabilities are an object");
+        assert!(
+            !answered.contains_key("codeActionProvider"),
+            "capabilities {capabilities}: {answered:?}"
+        );
+        // The other capabilities do not depend on it.
+        assert!(answered.contains_key("hoverProvider"), "{answered:?}");
+    }
+}
+
+#[tokio::test]
+async fn should_answer_a_disabled_action_to_a_literal_client_by_its_disabled_support() {
+    let with = literal_support(&["refactor"], true);
+    let without = literal_support(&["refactor"], false);
+
+    let with = code_action_result(&with, COMMENT_IN_COLLECTION).await;
+    let without = code_action_result(&without, COMMENT_IN_COLLECTION).await;
+
+    assert_eq!(titles(&with), ["Convert block to flow style"]);
+    assert!(with[0]["disabled"].is_object(), "{with}");
+    assert!(without.is_null(), "{without}");
+}
+
+// A kept departure from the `codeActionLiteralSupport` clause of
+// `CodeActionClientCapabilities` (LSP 3.17 "Code Action Request"): a client
+// that does not announce it accepts only `Command` literals as the answer. The
+// server offers such a client no code actions, and still answers `CodeAction`
+// literals when it asks all the same. See the entry "Requests from a client
+// that is no literal client" in the Decisions of the plan
+// `2026-12-08-code-actions-honor-requested-kinds`.
+#[tokio::test]
+async fn should_still_answer_a_code_action_request_of_a_client_without_literal_support() {
+    let capabilities = json!({});
+    assert!(
+        server_capabilities(&capabilities).await["codeActionProvider"].is_null(),
+        "the client is offered no code actions"
+    );
+
+    let result = code_action_result(&capabilities, "a:\n  b: 1\n").await;
+
+    assert_eq!(titles(&result), ["Convert block to flow style"]);
+    assert_eq!(result[0]["kind"], "refactor.rewrite");
+    assert!(result[0]["edit"].is_object(), "{result}");
+}

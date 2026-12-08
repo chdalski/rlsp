@@ -31,6 +31,15 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Code Actions Are Offered to Clients That Can Read Them [completed]
+
+**Date:** 2026-12-08
+**Description:** The server now tells a client which kinds of code actions it provides: `quickfix` and `refactor.rewrite`. An editor can use the list to ask only when one of these kinds is wanted and to sort the actions into its menus. The protocol allows the list, and the form in which the server answers its actions, only for a client that announces `codeActionLiteralSupport`; current editors, among them VS Code and Zed, do. A client that does not announce it could not read the answers, so the server no longer offers it code actions.
+**Complexity:** Low
+**Tier:** 3
+
+---
+
 ### Code Actions Answer Only the Requested Kinds [completed]
 
 **Date:** 2026-12-08

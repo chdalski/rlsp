@@ -106,6 +106,11 @@ pub fn code_actions(
     diag_actions.chain(context_actions).collect()
 }
 
+/// The kinds of the actions [`code_actions`] answers: what the server tells a
+/// client it provides.
+pub const PROVIDED_KINDS: [CodeActionKind; 2] =
+    [CodeActionKind::QUICKFIX, CodeActionKind::REFACTOR_REWRITE];
+
 /// Whether a request whose context holds `only` selects an action of `kind`.
 ///
 /// A request that names no kinds — `only` is absent or empty — selects every
@@ -494,15 +499,20 @@ mod test_helpers {
 
 #[cfg(test)]
 mod tests {
+    use rlsp_yaml_parser::{Document, Span};
     use rstest::rstest;
-    use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Position, Range, TextEdit};
+    use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, Position, Range, TextEdit};
 
     use crate::editing::formatter::YamlFormatOptions;
     use crate::parser::parse_yaml;
     use crate::test_utils::test_uri;
+    use crate::validation::ValidationSettings;
+    use crate::validation::validators::{validate_flow_style, validate_unused_anchors};
 
-    use super::test_helpers::{apply_text_edit, cursor_range, docs_for, flow_diags_for};
-    use super::{code_actions, kind_requested};
+    use super::test_helpers::{
+        apply_text_edit, cursor_range, docs_for, flow_diags_for, make_diagnostic,
+    };
+    use super::{PROVIDED_KINDS, code_actions, kind_requested};
 
     /// What a document offers: the diagnostics are the flow-style ones of the
     /// document itself, as the server computes them, when `with_flow_diags`.
@@ -892,5 +902,137 @@ mod tests {
     #[case::the_empty_kind(&[""])]
     fn a_request_that_names_kinds_selects_no_action_without_a_kind(#[case] only: &[&str]) {
         assert!(!kind_requested(Some(&kinds(only)), None));
+    }
+
+    type Docs = [Document<Span>];
+
+    fn no_diagnostics(_: &Docs) -> Vec<Diagnostic> {
+        vec![]
+    }
+
+    fn flow_style(docs: &Docs) -> Vec<Diagnostic> {
+        validate_flow_style(docs, &ValidationSettings::default())
+    }
+
+    fn yaml11_boolean(_: &Docs) -> Vec<Diagnostic> {
+        vec![make_diagnostic(0, 9, 12, "yaml11Boolean")]
+    }
+
+    fn schema_yaml11_boolean(_: &Docs) -> Vec<Diagnostic> {
+        vec![make_diagnostic(0, 9, 12, "schemaYaml11Boolean")]
+    }
+
+    fn schema_yaml11_boolean_type(_: &Docs) -> Vec<Diagnostic> {
+        vec![make_diagnostic(0, 9, 12, "schemaYaml11BooleanType")]
+    }
+
+    fn yaml11_octal(_: &Docs) -> Vec<Diagnostic> {
+        vec![make_diagnostic(0, 6, 10, "yaml11Octal")]
+    }
+
+    fn schema_yaml11_octal(_: &Docs) -> Vec<Diagnostic> {
+        vec![make_diagnostic(0, 6, 10, "schemaYaml11Octal")]
+    }
+
+    // One case per producer in `code_actions/` and per branch that builds an
+    // action; `titles` are the actions the case must reach, with `true` for a
+    // disabled one.
+    #[rstest]
+    #[case::flow_mapping_to_block("a: {b: 1}\n", 0, flow_style, &[(FLOW_MAP, false)])]
+    #[case::flow_sequence_to_block("a: [1, 2]\n", 0, flow_style, &[(FLOW_SEQ, false)])]
+    #[case::block_to_flow("a:\n  b: 1\n", 0, no_diagnostics, &[(BLOCK_TO_FLOW, false)])]
+    #[case::block_to_flow_disabled(
+        "a: # note\n  b: 1\n",
+        0,
+        no_diagnostics,
+        &[(BLOCK_TO_FLOW, true)]
+    )]
+    #[case::delete_unused_anchor(
+        "a: &x 1\n",
+        0,
+        validate_unused_anchors,
+        &[("Delete unused anchor", false)]
+    )]
+    #[case::tab_to_spaces("a:\t1\n", 0, no_diagnostics, &[("Convert tabs to spaces", false)])]
+    #[case::quoted_bool(
+        "enabled: \"true\"\n",
+        9,
+        no_diagnostics,
+        &[("Convert quoted string to true", false)]
+    )]
+    #[case::block_scalar(
+        "key: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n",
+        0,
+        no_diagnostics,
+        &[
+            ("Convert to block scalar (literal)", false),
+            ("Convert to block scalar (folded)", false),
+        ]
+    )]
+    #[case::yaml11_boolean(
+        "enabled: yes\n",
+        0,
+        yaml11_boolean,
+        &[("Quote value", false), ("Convert to boolean", false)]
+    )]
+    #[case::schema_yaml11_boolean(
+        "enabled: yes\n",
+        0,
+        schema_yaml11_boolean,
+        &[("Quote value", false), ("Convert to boolean", false)]
+    )]
+    #[case::schema_yaml11_boolean_type(
+        "enabled: yes\n",
+        0,
+        schema_yaml11_boolean_type,
+        &[("Convert to boolean", false)]
+    )]
+    #[case::yaml11_octal(
+        "mode: 0755\n",
+        0,
+        yaml11_octal,
+        &[("Quote as string", false), ("Convert to YAML 1.2 octal", false)]
+    )]
+    #[case::schema_yaml11_octal(
+        "mode: 0755\n",
+        0,
+        schema_yaml11_octal,
+        &[("Quote as string", false), ("Convert to YAML 1.2 octal", false)]
+    )]
+    fn every_producer_answers_actions_of_a_provided_kind(
+        #[case] text: &str,
+        #[case] column: u32,
+        #[case] diagnostics: fn(&Docs) -> Vec<Diagnostic>,
+        #[case] titles: &[(&str, bool)],
+    ) {
+        let docs = docs_for(text);
+        let actions = code_actions(
+            &docs,
+            text,
+            cursor_range(0, column),
+            &diagnostics(&docs),
+            &test_uri(),
+            &YamlFormatOptions::default(),
+        );
+
+        for (title, disabled) in titles {
+            assert!(
+                actions
+                    .iter()
+                    .any(|a| a.title == *title && a.disabled.is_some() == *disabled),
+                "{title:?} (disabled: {disabled}) expected; got: {actions:?}"
+            );
+        }
+        for action in &actions {
+            assert!(
+                action
+                    .kind
+                    .as_ref()
+                    .is_some_and(|kind| PROVIDED_KINDS.contains(kind)),
+                "{:?} has the kind {:?}, which the server does not provide",
+                action.title,
+                action.kind
+            );
+        }
     }
 }
