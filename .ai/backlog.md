@@ -191,6 +191,7 @@ share a parent line with one sub-item each.
 - The lexer's fast path never applies to input with a line break: `Lexer::new` (`rlsp-yaml-parser/src/lexer.rs`) sets `input_all_printable` from `find_non_c_printable` over the whole input, which counts LF and CR as non-printable, so every per-scanner character check runs for every multi-line input (performance only; the checks err on the safe side); found in the parser conformance plan's task on the BOM in text
 - `LineBuffer::peek_until_dedent` and the `lookahead` field with its `clear()` calls (`rlsp-yaml-parser/src/lines.rs`) have only test users; removing them is a breaking change of the public API. Found in Task 11 of plan `2026-11-27-parser-conformance-bug-fixes`.
 - The marker part of `ends_every_block_scalar` in `rlsp-yaml-parser/src/lexer/block.rs` repeats `is_doc_marker_line` in `src/lexer.rs`, and `LineBuffer::upcoming_lines` repeats the scan of `remaining` in `peek_first_line_after_next_where`. Found in Task 11 of plan `2026-11-27-parser-conformance-bug-fixes` (review).
+- In the literal loop of `rlsp-yaml-parser/src/lexer/block.rs`, the `Spaces | Text` arm tests the variant a second time with `matches!(line, BlockScalarLine::Text { .. })`, and the doc of `BlockScalarLine::Text` ends in a redundant clause ("or with a space before such a character"); Task 29 review of plan `2026-11-27-parser-conformance-bug-fixes` (Task 30 rebuilds that arm).
 
 ## Documentation
 

@@ -64,7 +64,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 26: A `:` before a tab ends a plain scalar on a continuation line
 - [x] Task 27: A line that starts with a BOM ends a block scalar at the root
 - [x] Task 28: A blank line with a tab is no empty line of a flow scalar
-- [ ] Task 29: Both block scalar loops read their lines through one function
+- [x] Task 29: Both block scalar loops read their lines through one function
 - [ ] Task 30: A line of spaces past the content indentation is text of a block scalar
 - [ ] Task 31: A line of spaces and a tab below the content indentation ends a block scalar
 - [ ] Task 32: A node property is separated from its content
@@ -846,15 +846,15 @@ branches. Behavior is unchanged.
 
 Review path: Security-Hybrid
 
-- [ ] The literal and the folded loop get each line of the scalar from one function, and
+- [x] The literal and the folded loop get each line of the scalar from one function, and
       neither holds a copy of the tab error, the end test, or the `nb-char` check
-- [ ] The block scalar tests of `src/lexer/block.rs`, `tests/smoke/block_scalars.rs`,
+- [x] The block scalar tests of `src/lexer/block.rs`, `tests/smoke/block_scalars.rs`,
       `tests/smoke/folded_scalars.rs`, `tests/conformance/block_scalar_indent.rs`, and
       `tests/conformance/bom_in_text.rs` pass with their assertions unchanged
-- [ ] A differential run of the parser before and after the task over the yaml-test-suite inputs
+- [x] A differential run of the parser before and after the task over the yaml-test-suite inputs
       and the string literals of the five test files above shows the same events and errors,
       and the review request reports it
-- [ ] In the throughput benchmark (`cargo bench -p rlsp-yaml-parser --bench throughput`), run
+- [x] In the throughput benchmark (`cargo bench -p rlsp-yaml-parser --bench throughput`), run
       before and after the task, the medians of `throughput_style/rlsp/load/scalar_heavy` and
       `throughput_style/rlsp_events/parse_events/scalar_heavy` (the fixture with literal block
       scalars; no fixture holds a folded one) slow down by no more than two percentage points

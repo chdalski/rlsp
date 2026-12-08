@@ -34,10 +34,6 @@ impl<'input> Lexer<'input> {
     /// assembled from stripped lines and does not exist contiguously in input.
     ///
     /// **Span:** Covers from the `|` through the last consumed line terminator.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "match-on-event-type; splitting would obscure flow"
-    )]
     pub fn try_consume_literal_block_scalar(
         &mut self,
         parent_indent: Option<usize>,
@@ -81,8 +77,7 @@ impl<'input> Lexer<'input> {
 
         // Collect content lines.
         let mut out = String::new();
-        // Count pending transparent blank lines (not yet pushed, for chomping).
-        // These are lines with indent < content_indent (or truly empty lines).
+        // Count pending empty lines (not yet pushed, for chomping).
         let mut trailing_newlines: usize = 0;
         // Track whether we've seen the first line with actual non-whitespace
         // characters.  Per YAML 1.2 §8.1.1.1: "It is an error for any of the
@@ -91,136 +86,42 @@ impl<'input> Lexer<'input> {
         // an error if it precedes any real content.
         let mut before_first_real_content = true;
 
-        while let Some(next) = self.buf.peek_next() {
-            let line_content = next.content;
-
-            // Tab at the very start of a line means the line uses a tab as
-            // indentation, which is a YAML error.
-            if starts_with_tab(next) {
-                let tab_pos = next.pos;
-                // SAFETY: peek succeeded above; LineBuffer invariant.
-                let Some(consumed) = self.buf.consume_next() else {
-                    unreachable!("consume failed")
-                };
-                self.current_pos = pos_after_line(&consumed);
-                return Some(Err(Error::syntax(
-                    tab_pos,
-                    "tab character is not valid indentation in a block scalar".to_owned(),
-                )));
-            }
-
-            if ends_every_block_scalar(next) {
-                break;
-            }
-
-            // Classify this line:
-            // - If indent >= content_indent: content line (may be spaces-only
-            //   after the indent prefix, but that's still content).
-            // - Otherwise (indent < content_indent): transparent blank — counts
-            //   as a newline but does not terminate if the line is whitespace-only
-            //   (per spec `l-empty(n,c)`). If it has non-whitespace characters,
-            //   it's a dedent terminator.
-            // A line is a content line if:
-            // 1. Its indent >= content_indent, AND
-            // 2. After stripping content_indent leading spaces, at least one
-            //    nb-char (non-break char, including spaces) remains.
-            //
-            // A line is blank (l-empty) if it has indent < content_indent, or
-            // if after stripping content_indent spaces the remaining content is
-            // completely empty. In the blank case we check for non-whitespace
-            // to decide between transparent (blank → newline) vs terminator.
-            let after_indent = if next.indent >= content_indent {
-                line_content.get(content_indent..).unwrap_or("")
-            } else {
-                ""
+        loop {
+            let line = match self.next_block_scalar_line(content_indent) {
+                Ok(Some(line)) => line,
+                Ok(None) => break,
+                Err(e) => return Some(Err(e)),
             };
-
-            // A line has "real" content if it contains characters that are not
-            // spaces (in block scalars, tabs are content chars, not blank indicators).
-            let has_real_content =
-                next.indent >= content_indent && !after_indent.trim_end_matches(' ').is_empty();
-
-            // A line with text after the content indentation is a content
-            // line, also when that text is spaces only.  A line of at most
-            // `content_indent` spaces is an empty line ([70] `l-empty`).
-            let is_content_line = next.indent >= content_indent && !after_indent.is_empty();
-
-            if is_content_line {
-                // Leading all-whitespace lines with indent > content_indent are
-                // errors (spec §8.1.1.1: leading empty lines must not exceed the
-                // first non-empty line's indentation).  Without a non-empty
-                // line the content indentation is that of the longest line,
-                // so no line exceeds it.
-                if before_first_real_content && !has_real_content && next.indent > content_indent {
-                    let blank_pos = next.pos;
-                    let Some(consumed) = self.buf.consume_next() else {
-                        unreachable!("consume over-indented blank failed")
-                    };
-                    self.current_pos = pos_after_line(&consumed);
+            match line {
+                BlockScalarLine::Empty => trailing_newlines += 1,
+                // A line of spaces past the content indentation before any
+                // text: more spaces than the first non-empty line (or, without
+                // one, than the longest line, so no line exceeds it).
+                BlockScalarLine::Spaces { pos, .. } if before_first_real_content => {
                     return Some(Err(Error::syntax(
-                        blank_pos,
+                        pos,
                         "block scalar blank line has more indentation than the content".to_owned(),
                     )));
                 }
-                if has_real_content {
-                    before_first_real_content = false;
+                // Any other line with text after the content indentation is a
+                // content line, also when that text is spaces only.
+                BlockScalarLine::Spaces {
+                    text, has_break, ..
                 }
-
-                // Content line. Flush any pending blank lines first.
-                out.extend(std::iter::repeat_n('\n', trailing_newlines));
-                trailing_newlines = 0;
-
-                // The line's text is `nb-char*` ([171]).  It is checked before
-                // the line is consumed so that the position is the character's.
-                // LF/CR are already stripped by the line splitter.
-                if !self.input_all_nb_char
-                    && let Some((bad_i, bad_ch)) = find_non_nb_char(after_indent.as_bytes())
-                {
-                    let after_indent_offset = next.content.len() - after_indent.len();
-                    let bad_col = crate::pos::column_at(next.content, after_indent_offset + bad_i);
-                    let bad_pos = Pos {
-                        byte_offset: next.offset + after_indent_offset + bad_i,
-                        line: next.pos.line,
-                        column: next.pos.column + bad_col,
-                    };
-                    let Some(consumed) = self.buf.consume_next() else {
-                        unreachable!("consume content line failed")
-                    };
-                    self.current_pos = pos_after_line(&consumed);
-                    return Some(Err(Error::invalid_character(
-                        bad_pos,
-                        non_nb_char_error_message(bad_ch, "block scalar"),
-                    )));
+                | BlockScalarLine::Text { text, has_break } => {
+                    if matches!(line, BlockScalarLine::Text { .. }) {
+                        before_first_real_content = false;
+                    }
+                    // Flush any pending empty lines first.
+                    out.extend(std::iter::repeat_n('\n', trailing_newlines));
+                    trailing_newlines = 0;
+                    out.push_str(text);
+                    // Only push a newline if the physical line had one: at the
+                    // end of the input there is no b-as-line-feed.
+                    if has_break {
+                        out.push('\n');
+                    }
                 }
-
-                // SAFETY: peek succeeded on this loop iteration; LineBuffer invariant.
-                let Some(consumed) = self.buf.consume_next() else {
-                    unreachable!("consume content line failed")
-                };
-                self.current_pos = pos_after_line(&consumed);
-
-                out.push_str(after_indent);
-                // Only push a newline if the physical line had one.
-                // A line ending with BreakType::Eof means the input ended
-                // without a trailing newline — no b-as-line-feed is emitted.
-                if consumed.break_type != BreakType::Eof {
-                    out.push('\n');
-                }
-            } else {
-                // Blank line (indent < content_indent, or content after indent
-                // is empty). Check whether it terminates the scalar.
-                let trimmed = line_content.trim_matches([' ', '\t']);
-                if !trimmed.is_empty() {
-                    // Non-whitespace at dedented position: terminates the scalar.
-                    break;
-                }
-                // Whitespace-only line: transparent (l-empty). Count as newline.
-                // SAFETY: peek succeeded on this loop iteration; LineBuffer invariant.
-                let Some(consumed) = self.buf.consume_next() else {
-                    unreachable!("consume blank line failed")
-                };
-                self.current_pos = pos_after_line(&consumed);
-                trailing_newlines += 1;
             }
         }
 
@@ -348,10 +249,6 @@ impl<'input> Lexer<'input> {
     /// - Single break, both lines equally indented → space.
     /// - Single break surrounding a more-indented line → `\n` (preserved).
     /// - N blank lines between non-blank lines → N `\n`s.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "match-on-line-classification; c-printable validation block adds lines without structural complexity"
-    )]
     fn collect_folded_lines(&mut self, content_indent: usize) -> (Result<String, Error>, usize) {
         let mut out = String::new();
         let mut trailing_newlines: usize = 0;
@@ -359,131 +256,59 @@ impl<'input> Lexer<'input> {
         let mut prev_more_indented = false;
         let mut has_content = false;
 
-        while let Some(next) = self.buf.peek_next() {
-            let line_content = next.content;
-
-            if starts_with_tab(next) {
-                let tab_pos = next.pos;
-                let Some(consumed) = self.buf.consume_next() else {
-                    unreachable!("consume failed")
-                };
-                self.current_pos = pos_after_line(&consumed);
-                return (
-                    Err(Error::syntax(
-                        tab_pos,
-                        "tab character is not valid indentation in a block scalar".to_owned(),
-                    )),
-                    0,
-                );
-            }
-
-            if ends_every_block_scalar(next) {
-                break;
-            }
-
-            let after_indent = if next.indent >= content_indent {
-                line_content.get(content_indent..).unwrap_or("")
-            } else {
-                ""
+        loop {
+            let line = match self.next_block_scalar_line(content_indent) {
+                Ok(Some(line)) => line,
+                Ok(None) => break,
+                Err(e) => return (Err(e), 0),
             };
-            // A line is a content line when it has any character after the
-            // content-indent prefix that is not a trailing space.  Tabs count
-            // as content (they are non-space characters per YAML §8.1.1).
-            // Only trailing *spaces* are excluded; a tab-only `after_indent`
-            // such as `\t` is non-empty content, not a blank line.
-            let is_content_line =
-                next.indent >= content_indent && !after_indent.trim_end_matches(' ').is_empty();
-
-            if is_content_line {
-                // A "spaced" (more-indented) line is one where the content after
-                // stripping the content-indent prefix begins with whitespace
-                // (space or tab).  Per YAML 1.2 §8.1.3, line breaks adjacent to
-                // spaced lines are preserved as `\n` rather than folded to a space.
-                let is_more_indented =
-                    next.indent > content_indent || after_indent.starts_with([' ', '\t']);
-                if has_content {
-                    if trailing_newlines > 0 {
-                        // N blank lines → N newlines, plus one more if the
-                        // preceding or current line is spaced (its break is
-                        // preserved, not folded).
-                        let extra = usize::from(prev_more_indented || is_more_indented);
-                        out.extend(std::iter::repeat_n('\n', trailing_newlines + extra));
-                    } else if prev_more_indented || is_more_indented {
-                        // Break surrounding a more-indented (spaced) line is preserved.
-                        out.push('\n');
-                    } else {
-                        // Single break between equally-indented lines → space.
-                        out.push(' ');
-                    }
-                } else {
-                    // Leading blank lines before first content line.
-                    for _ in 0..trailing_newlines {
-                        out.push('\n');
-                    }
-                }
-                trailing_newlines = 0;
-
-                // The line's text is `nb-char*` ([175]); checked before consuming.
-                if !self.input_all_nb_char
-                    && let Some((bad_i, bad_ch)) = find_non_nb_char(after_indent.as_bytes())
-                {
-                    let after_indent_offset = next.content.len() - after_indent.len();
-                    let bad_col = crate::pos::column_at(next.content, after_indent_offset + bad_i);
-                    let bad_pos = Pos {
-                        byte_offset: next.offset + after_indent_offset + bad_i,
-                        line: next.pos.line,
-                        column: next.pos.column + bad_col,
-                    };
-                    let Some(consumed) = self.buf.consume_next() else {
-                        unreachable!("consume content line failed")
-                    };
-                    self.current_pos = pos_after_line(&consumed);
-                    return (
-                        Err(Error::invalid_character(
-                            bad_pos,
-                            non_nb_char_error_message(bad_ch, "block scalar"),
-                        )),
-                        0,
-                    );
-                }
-
-                let Some(consumed) = self.buf.consume_next() else {
-                    unreachable!("consume content line failed")
-                };
-                self.current_pos = pos_after_line(&consumed);
-                out.push_str(after_indent);
-                // Defer the physical break — decided as separator by the next line.
-                last_had_break = consumed.break_type != BreakType::Eof;
-                prev_more_indented = is_more_indented;
-                has_content = true;
-            } else {
-                let trimmed = line_content.trim_matches([' ', '\t']);
-                if !trimmed.is_empty() {
-                    break; // Dedented non-whitespace terminates the scalar.
-                }
-                // Whitespace-only blank line: validate l-empty indentation constraint.
-                // Per YAML 1.2 §8.1.1 rule 175, a blank line must have at most
+            match line {
+                BlockScalarLine::Empty => trailing_newlines += 1,
+                // A line of spaces past the content indentation: per YAML 1.2
+                // §8.1.1 rule 175, a blank line must have at most
                 // content_indent leading spaces.  More spaces is a parse error.
-                if next.indent > content_indent {
-                    let blank_pos = next.pos;
-                    let Some(consumed) = self.buf.consume_next() else {
-                        unreachable!("consume over-indented blank failed")
-                    };
-                    self.current_pos = pos_after_line(&consumed);
+                BlockScalarLine::Spaces { pos, .. } => {
                     return (
                         Err(Error::syntax(
-                            blank_pos,
+                            pos,
                             "block scalar blank line has more indentation than the content"
                                 .to_owned(),
                         )),
                         0,
                     );
                 }
-                let Some(consumed) = self.buf.consume_next() else {
-                    unreachable!("consume blank line failed")
-                };
-                self.current_pos = pos_after_line(&consumed);
-                trailing_newlines += 1;
+                BlockScalarLine::Text { text, has_break } => {
+                    // A "spaced" (more-indented) line is one whose text after
+                    // the content-indent prefix begins with whitespace (space
+                    // or tab).  Per YAML 1.2 §8.1.3, line breaks adjacent to
+                    // spaced lines are preserved as `\n` rather than folded to
+                    // a space.
+                    let is_more_indented = text.starts_with([' ', '\t']);
+                    if has_content {
+                        if trailing_newlines > 0 {
+                            // N blank lines → N newlines, plus one more if the
+                            // preceding or current line is spaced (its break is
+                            // preserved, not folded).
+                            let extra = usize::from(prev_more_indented || is_more_indented);
+                            out.extend(std::iter::repeat_n('\n', trailing_newlines + extra));
+                        } else if prev_more_indented || is_more_indented {
+                            // Break surrounding a more-indented (spaced) line is preserved.
+                            out.push('\n');
+                        } else {
+                            // Single break between equally-indented lines → space.
+                            out.push(' ');
+                        }
+                    } else {
+                        // Leading blank lines before first content line.
+                        out.extend(std::iter::repeat_n('\n', trailing_newlines));
+                    }
+                    trailing_newlines = 0;
+                    out.push_str(text);
+                    // Defer the physical break — decided as separator by the next line.
+                    last_had_break = has_break;
+                    prev_more_indented = is_more_indented;
+                    has_content = true;
+                }
             }
         }
 
@@ -494,6 +319,96 @@ impl<'input> Lexer<'input> {
         }
 
         (Ok(out), trailing_newlines)
+    }
+
+    /// Read the next line of a literal or folded block scalar whose content
+    /// indentation is `content_indent`, and consume it.
+    ///
+    /// Returns `Ok(None)`, without consuming the line, where the scalar ends:
+    /// at the end of the input, at a line that ends every block scalar, and at
+    /// a line below the content indentation that holds anything but white
+    /// space.  A line that starts with a tab is an error: a tab is no
+    /// indentation.  The text after the content indentation is `nb-char*`
+    /// ([171], [175]); a character outside it is an error at the character.
+    fn next_block_scalar_line(
+        &mut self,
+        content_indent: usize,
+    ) -> Result<Option<BlockScalarLine<'input>>, Error> {
+        let Some(next) = self.buf.peek_next() else {
+            return Ok(None);
+        };
+
+        if starts_with_tab(next) {
+            let tab_pos = next.pos;
+            self.consume_block_scalar_line();
+            return Err(Error::syntax(
+                tab_pos,
+                "tab character is not valid indentation in a block scalar".to_owned(),
+            ));
+        }
+
+        if ends_every_block_scalar(next) {
+            return Ok(None);
+        }
+
+        let content = next.content;
+        let after_indent = if next.indent >= content_indent {
+            content.get(content_indent..).unwrap_or("")
+        } else {
+            ""
+        };
+        let has_break = next.break_type != BreakType::Eof;
+
+        let line = if after_indent.is_empty() {
+            // A line of at most `content_indent` spaces, or a white-space line
+            // below it, is an empty line ([70] `l-empty`); any other line below
+            // the content indentation ends the scalar.
+            if !content.trim_matches([' ', '\t']).is_empty() {
+                return Ok(None);
+            }
+            BlockScalarLine::Empty
+        } else if after_indent.trim_end_matches(' ').is_empty() {
+            BlockScalarLine::Spaces {
+                text: after_indent,
+                pos: next.pos,
+                has_break,
+            }
+        } else {
+            // Checked before the line is consumed so that the position is the
+            // character's.  LF/CR are already stripped by the line splitter.
+            if !self.input_all_nb_char
+                && let Some((bad_i, bad_ch)) = find_non_nb_char(after_indent.as_bytes())
+            {
+                let after_indent_offset = content.len() - after_indent.len();
+                let bad_col = crate::pos::column_at(content, after_indent_offset + bad_i);
+                let bad_pos = Pos {
+                    byte_offset: next.offset + after_indent_offset + bad_i,
+                    line: next.pos.line,
+                    column: next.pos.column + bad_col,
+                };
+                self.consume_block_scalar_line();
+                return Err(Error::invalid_character(
+                    bad_pos,
+                    non_nb_char_error_message(bad_ch, "block scalar"),
+                ));
+            }
+            BlockScalarLine::Text {
+                text: after_indent,
+                has_break,
+            }
+        };
+
+        self.consume_block_scalar_line();
+        Ok(Some(line))
+    }
+
+    /// Consume the line [`Self::next_block_scalar_line`] has peeked.
+    fn consume_block_scalar_line(&mut self) {
+        // SAFETY: the caller peeked this line; LineBuffer invariant.
+        let Some(consumed) = self.buf.consume_next() else {
+            unreachable!("consume after a successful peek failed")
+        };
+        self.current_pos = pos_after_line(&consumed);
     }
 
     /// Keep the comment on a block scalar's header line (`| # c`) for the
@@ -511,6 +426,24 @@ impl<'input> Lexer<'input> {
         self.trailing_comment = self.comment_in_suffix(after_indicator, after_indicator_pos)?;
         Ok(())
     }
+}
+
+/// A line of a block scalar, as [`Lexer::next_block_scalar_line`] reads it.
+/// `text` is the line's text after the content indentation; `has_break` is
+/// false for a last line that the end of the input ends.
+enum BlockScalarLine<'input> {
+    /// An empty line ([70] `l-empty`): at most the content indentation in
+    /// spaces, or white space below it.
+    Empty,
+    /// A line of spaces past the content indentation; `pos` is its start.
+    Spaces {
+        text: &'input str,
+        pos: Pos,
+        has_break: bool,
+    },
+    /// A line with a character other than a space after the content
+    /// indentation, or with a space before such a character.
+    Text { text: &'input str, has_break: bool },
 }
 
 /// True for a line that ends a block scalar whatever its content indentation
