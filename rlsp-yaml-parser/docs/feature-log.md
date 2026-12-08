@@ -12,6 +12,23 @@ with existing infrastructure.
 
 ---
 
+### A Line With a Tab Below the Indentation Ends a Block Scalar [completed]
+
+**Description:** In a literal or folded block scalar, an empty line below the content
+indentation holds spaces only (YAML 1.2.2 [70]). A line of spaces and a tab there ends the
+scalar. Before, it counted as an empty line of the scalar.
+- `- |`, `  a`, a line of a space and a tab, `  b` is now the error "unexpected indented
+  content after a complete node" at `  b`. Before, it loaded `a\n\nb\n`.
+- `- |+`, `  a`, a line of a space and a tab loads `a\n`. Before, it loaded `a\n\n`.
+- Between the scalar and the next entry the line is still skipped as a blank line, so
+  `- |`, `  a`, a line of a space and a tab, `- b` loads as before.
+
+**Complexity:** Low
+**Comment:** libfyaml 1.0.0-rc2 gives the same results for these inputs.
+**Tier:** 4
+
+---
+
 ### A Line of Spaces Past the Indentation Is Text of a Block Scalar [completed]
 
 **Description:** In a literal or folded block scalar, a line of spaces with more spaces than the

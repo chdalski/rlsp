@@ -66,7 +66,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 28: A blank line with a tab is no empty line of a flow scalar
 - [x] Task 29: Both block scalar loops read their lines through one function
 - [x] Task 30: A line of spaces past the content indentation is text of a block scalar
-- [ ] Task 31: A line of spaces and a tab below the content indentation ends a block scalar
+- [x] Task 31: A line of spaces and a tab below the content indentation ends a block scalar
 - [ ] Task 32: A node property is separated from its content
 - [ ] Push to `main` and confirm the full CI matrix is green
 
@@ -902,15 +902,24 @@ predicate Task 28 adds).
 
 Review path: Security-Hybrid
 
-- [ ] `- |\n  a\n \t\n  b\n` and `- >\n  a\n \t\n  b\n` are an error: the scalar is `a\n`, and
+- [x] `- |\n  a\n \t\n  b\n` and `- >\n  a\n \t\n  b\n` are an error: the scalar is `a\n`, and
       the line `  b` is content after a complete node
-- [ ] `- |+\n  a\n \t\n` loads `a\n` (before the task: `a\n\n`), and `- |\n  a\n \t\n` loads
+- [x] `- |+\n  a\n \t\n` loads `a\n` (before the task: `a\n\n`), and `- |\n  a\n \t\n` loads
       `a\n` as before the task
-- [ ] `- |\n  a\n \t\n- b\n` and `k: |\n  a\n \t\nl: b\n` load what they load before the task,
+- [x] `- |\n  a\n \t\n- b\n` and `k: |\n  a\n \t\nl: b\n` load what they load before the task,
       pinned by a test that names the Decisions entry "White-space line after a block scalar"
-- [ ] `k:\n  - |\n \t\n     a\n` is an error (before the task it loads `\n  a\n`)
-- [ ] `- |\n  a\n \n  b\n` loads `a\n\nb\n`, `- |\n  a\n  \t\n  b\n` loads `a\n\t\nb\n`, and
+- [x] `k:\n  - |\n \t\n     a\n` is an error (before the task it loads `\n  a\n`)
+- [x] `- |\n  a\n \n  b\n` loads `a\n\nb\n`, `- |\n  a\n  \t\n  b\n` loads `a\n\t\nb\n`, and
       `- |\n  a\n\t\n  b\n` and `|\n a\n\t\n` are the tab errors they are before the task
+- [x] The tab line keeps the nested collections after the scalar: `k:\n  j: |\n    a\n \t\n  l: b\n`,
+      `k:\n  - |\n    a\n \t\n  - b\n`, `- - |\n    a\n \t\n  - b\n`, several tab lines with an
+      empty line (`k: |\n  a\n \t\n \t\n\nl: b\n`) and CRLF breaks (`- |\n  a\n \t\r\n- b\r\n`)
+      load what they load before the task
+- [x] `- |\n  a\n \t` and `- |+\n  a\n \t` load `a\n`, and `- >+\n  a\n \t\n` loads `a\n`; a test
+      checks that the scalar's span ends after its line `  a`
+- [x] The review request reports a differential of `parse_events` over the yaml-test-suite and
+      the block scalar test inputs: every change is an input with a white-space line with a tab
+      below a block scalar's content indentation
 
 ### Task 32: A node property is separated from its content
 
@@ -1045,6 +1054,10 @@ Review path: Security-Hybrid
   leading line before a line outside the scalar, a strip indicator, a last line without a line
   break, and a check that the formatter keeps the new folded values. They only tighten the
   task.
+- **Security gate demands on Task 31:** the Security Engineer's pre-implementation assessment
+  demands more inputs of the task: nested collections after the scalar, several tab lines,
+  the end of the input without a line break, CRLF breaks, a folded keep scalar, the scalar's
+  span, and a differential of the event stream. They only tighten the task.
 - **`!<x>: v` stays an error:** [161] with `e-scalar` makes a verbatim tag before the `:` of an
   empty key valid, and the parser and libfyaml 1.0.0-rc2 reject it. It was found while
   designing the added Task 32, so under "Found bugs" it goes to `.ai/backlog.md`.

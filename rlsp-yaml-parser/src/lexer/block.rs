@@ -322,10 +322,11 @@ impl<'input> Lexer<'input> {
     ///
     /// Returns `Ok(None)`, without consuming the line, where the scalar ends:
     /// at the end of the input, at a line that ends every block scalar, and at
-    /// a line below the content indentation that holds anything but white
-    /// space.  A line that starts with a tab is an error: a tab is no
-    /// indentation.  The text after the content indentation is `nb-char*`
-    /// ([171], [175]); a character outside it is an error at the character.
+    /// a line below the content indentation that holds anything but spaces
+    /// ([70] `l-empty`), a tab included.  A line that starts with a tab is an
+    /// error: a tab is no indentation.  The text after the content indentation
+    /// is `nb-char*` ([171], [175]); a character outside it is an error at the
+    /// character.
     fn next_block_scalar_line(
         &mut self,
         content_indent: usize,
@@ -356,10 +357,11 @@ impl<'input> Lexer<'input> {
         let has_break = next.break_type != BreakType::Eof;
 
         let line = if after_indent.is_empty() {
-            // A line of at most `content_indent` spaces, or a white-space line
-            // below it, is an empty line ([70] `l-empty`); any other line below
-            // the content indentation ends the scalar.
-            if !content.trim_matches([' ', '\t']).is_empty() {
+            // A line of at most `content_indent` spaces is an empty line ([70]
+            // `l-empty`: `s-indent-less-than(n)` takes spaces only); any other
+            // line below the content indentation, a white-space line with a
+            // tab too, ends the scalar.
+            if !next.holds_only_spaces() {
                 return Ok(None);
             }
             BlockScalarLine::Empty
@@ -423,7 +425,7 @@ impl<'input> Lexer<'input> {
 /// false for a last line that the end of the input ends.
 enum BlockScalarLine<'input> {
     /// An empty line ([70] `l-empty`): at most the content indentation in
-    /// spaces, or white space below it.
+    /// spaces.
     Empty,
     /// A line with text after the content indentation, spaces only included
     /// ([171], [177]).

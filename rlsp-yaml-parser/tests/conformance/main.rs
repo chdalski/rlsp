@@ -25,6 +25,8 @@
 //                           continuation line
 //   empty_document — a document without content has an empty scalar
 //   block_scalar_indent — a block scalar's indentation comes from its first non-empty line
+//   block_scalar_tab_line — a white-space line with a tab below a block scalar's
+//                           indentation ends the scalar
 //   escaped_line_break — empty lines after an escaped line break are line feeds
 //   plain_continuation_colon — a `:` before a tab on a continuation line of a
 //                              plain scalar is a value indicator
@@ -42,6 +44,7 @@
 
 pub mod adjacent_value;
 pub mod block_scalar_indent;
+pub mod block_scalar_tab_line;
 pub mod bom_before_marker;
 pub mod bom_in_text;
 pub mod bom_prefix;
