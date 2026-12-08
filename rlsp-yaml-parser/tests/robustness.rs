@@ -2148,3 +2148,39 @@ mod generated_flow_sequences {
         }
     }
 }
+
+mod generated_node_properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// The characters around node properties: their indicators, flow
+    /// indicators, quotes, white space, line breaks, a control character, a
+    /// letter outside ASCII and the byte order mark.
+    fn character() -> impl Strategy<Value = char> {
+        proptest::sample::select(vec![
+            '&', '!', '<', '>', 'a', 'x', '[', ']', '{', '}', ',', '"', '\'', '|', ':', ' ', '\t',
+            '\n', '\r', '\x01', '\u{e9}', '\u{feff}',
+        ])
+    }
+
+    proptest! {
+        // A property glued to anything ends in an error, never in a panic or
+        // an endless stream: the event stream ends at its first error or at
+        // the end of the stream.
+        #[test]
+        fn text_around_node_properties_ends_without_a_panic(
+            characters in proptest::collection::vec(character(), 0..24),
+        ) {
+            let input: String = characters.into_iter().collect();
+            let items: Vec<_> = parse_events(&input).take(1000).collect();
+            prop_assert!(items.len() < 1000, "{:?}", input);
+            let first_error = items.iter().position(Result::is_err);
+            prop_assert!(
+                first_error.is_none_or(|index| index == items.len() - 1),
+                "{:?}",
+                input
+            );
+            let _ = load(&input);
+        }
+    }
+}

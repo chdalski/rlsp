@@ -515,23 +515,6 @@ fn tag_length_exceeding_limit_returns_error() {
 }
 
 #[test]
-fn tag_with_invalid_char_stops_at_boundary() {
-    // `!foo<bar val\n` — `<` is not a valid ns-tag-char per §6.8.1.
-    // The tag must stop at `<`, yielding tag `!foo` and value `<bar val`.
-    // (The parser does not error on this; it scans `!foo` as the tag
-    // and treats the rest as the scalar value.)
-    let events = evs("!foo<bar val\n");
-    assert!(
-        events.iter().any(|e| if let Event::Scalar { .. } = e {
-            e.tag() == Some("!foo")
-        } else {
-            false
-        }),
-        "tag scan must stop before '<' — tag must be '!foo'"
-    );
-}
-
-#[test]
 fn percent_encoded_tag_suffix_is_accepted() {
     // `!foo%2Fbar val\n` — `%2F` is a valid percent-encoded sequence.
     let events = evs("!foo%2Fbar val\n");

@@ -5,6 +5,30 @@ use crate::error::Error;
 use crate::limits::{MAX_ANCHOR_NAME_BYTES, MAX_TAG_LEN};
 use crate::pos::Pos;
 
+/// Where a node property stands: in block context, or inside a flow
+/// collection, where `,`, `]` and `}` end an empty node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::event_iter) enum PropertyContext {
+    Block,
+    Flow,
+}
+
+/// True when `after_property`, the text of a line right after an anchor or a
+/// tag, separates the property from the node's content (YAML 1.2.2 [96],
+/// [161]): it is empty (the line ends) or starts with a space or a tab.  In
+/// a flow collection a `,`, `]` or `}` separates it too: the node is empty
+/// there.
+pub(in crate::event_iter) fn separates_property(
+    after_property: &str,
+    context: PropertyContext,
+) -> bool {
+    match after_property.chars().next() {
+        None | Some(' ' | '\t') => true,
+        Some(',' | ']' | '}') => context == PropertyContext::Flow,
+        Some(_) => false,
+    }
+}
+
 /// Scan an anchor name from `content`, returning the name slice.
 ///
 /// `content` must begin immediately after the `&` or `*` indicator — the first

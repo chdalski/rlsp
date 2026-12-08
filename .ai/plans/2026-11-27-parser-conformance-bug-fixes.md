@@ -67,7 +67,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 29: Both block scalar loops read their lines through one function
 - [x] Task 30: A line of spaces past the content indentation is text of a block scalar
 - [x] Task 31: A line of spaces and a tab below the content indentation ends a block scalar
-- [ ] Task 32: A node property is separated from its content
+- [x] Task 32: A node property is separated from its content
 - [ ] Push to `main` and confirm the full CI matrix is green
 
 ## Tasks
@@ -935,29 +935,38 @@ All four branches and `property_glued_to_content` (Task 12) use it.
 
 Review path: Security-Hybrid
 
-- [ ] `&a[x]\n`, `&a{a: 1}\n`, `k: &a[x]\n`, `- &a[x]\n`, `? &a[x]\n`, `!t &a[x]\n`,
+- [x] `&a[x]\n`, `&a{a: 1}\n`, `k: &a[x]\n`, `- &a[x]\n`, `? &a[x]\n`, `!t &a[x]\n`,
       `[&a[x]]\n`, `{&a[x]: 1}\n`, `{&a{b: 1}: 2}\n`, `&a\x01[x]: v\n`,
       and `&a\x01 x\n` are the error "anchor must be separated from node content by
       whitespace" at the `&`
-- [ ] `!t"x"\n`, `k: !t"x"\n`, `- !t"x"\n`, `&a !t"x": v\n`, `--- !t"x": v\n`, `!!str"x"\n`,
+- [x] `!t"x"\n`, `k: !t"x"\n`, `- !t"x"\n`, `&a !t"x": v\n`, `--- !t"x": v\n`, `!!str"x"\n`,
       `!foo<bar val\n`, `!t|\n x\n`, `k: !t|\n x\n`, `k: !t>\n x\n`, `--- !t|\n x\n`,
       `!té\n`, `!é b\n`,
       `[!t"x"]\n`, `[!t[x]]\n`, and `[!t{a: 1}]\n` are the error "tag must be separated from node
       content by whitespace" at the `!`
-- [ ] `[!<x>]\n` and `[!<x>,b]\n`, errors before the task, load a sequence whose first entry is
+- [x] `[!<x>]\n` and `[!<x>,b]\n`, errors before the task, load a sequence whose first entry is
       an empty scalar with the tag `x`
-- [ ] `&a"x"\n`, `&a'x'\n`, `k: &a|\n x\n`, `!t'x'\n`, `&a: v\n`, `!t: v\n`, `[&a]\n`, `[!t]\n`,
+- [x] `&a"x"\n`, `&a'x'\n`, `k: &a|\n x\n`, `!t'x'\n`, `&a: v\n`, `!t: v\n`, `[&a]\n`, `[!t]\n`,
       `[&a,b]\n`, `[!t,b]\n`, `{&a}\n`, `{!t}\n`, `[!t ]\n`, `&a\n`, `!t\n`, `!<x>\n`, `!<x> a\n`,
       `k: !<x>\n`, `[&a: v]\n`, `{!t: v}\n`, and `[&a :v]\n` load what they load before the task
-- [ ] `!t[x]\n`, `!t{a: 1}\n`, `!<x>a\n`, `[!<x>a]\n`, `!<x>: v\n`, and `--- &a[x]\n` are
+- [x] `!t[x]\n`, `!t{a: 1}\n`, `!<x>a\n`, `[!<x>a]\n`, `!<x>: v\n`, and `--- &a[x]\n` are
       the errors they are before the task, with message and position
-- [ ] The four property branches and `property_glued_to_content` decide the separation through
+- [x] The four property branches and `property_glued_to_content` decide the separation through
       one predicate
-- [ ] `tag_with_invalid_char_stops_at_boundary` (`tests/smoke/tags.rs`) is replaced by the row
+- [x] `tag_with_invalid_char_stops_at_boundary` (`tests/smoke/tags.rs`) is replaced by the row
       for `!foo<bar val\n` above
-- [ ] `docs/conformance/design-decisions.md` has an entry under "Deviations from libfyaml" for
+- [x] `docs/conformance/design-decisions.md` has an entry under "Deviations from libfyaml" for
       an anchor glued to a flow collection (`&a[x]`, `[&a[x]]`), which libfyaml 1.0.0-rc2
       loads, in the form of the entries Task 16 wrote
+- [x] A property after multi-byte text (`\u{e9}: &a[x]`, `[\u{e9}, &a[x]]`) and an anchor before
+      a byte order mark are the error at the property, with the column in code points; the
+      errors of the task end the event stream and hold no character of the input
+- [x] `[!<x>]`, `[!<x>,b]`, `{!<x>}` and `{!<x>,b}` give the events of the shorthand form,
+      and the tagged empty node has the spans it has after a shorthand tag
+- [x] `--- &a x\n` and `--- &a\n` load as before; `[&a\n[x]]\n` and `[!t\n x]\n` load
+- [x] A proptest in `tests/robustness.rs` over text of property indicators, flow indicators,
+      quotes, white space, line breaks, a control character, a letter outside ASCII and the
+      byte order mark shows that `parse_events` and `load` end without a panic
 
 ## Decisions
 
@@ -1058,6 +1067,11 @@ Review path: Security-Hybrid
   demands more inputs of the task: nested collections after the scalar, several tab lines,
   the end of the input without a line break, CRLF breaks, a folded keep scalar, the scalar's
   span, and a differential of the event stream. They only tighten the task.
+- **Security gate demands on Task 32:** the Security Engineer's pre-implementation assessment
+  demands more inputs of the task: properties after multi-byte text, an anchor before a byte
+  order mark, the end of the event stream at each error, the events and spans of the
+  verbatim-tag empty nodes, the `---` line, a line end after a property in a flow collection,
+  and a proptest. They only tighten the task.
 - **`!<x>: v` stays an error:** [161] with `e-scalar` makes a verbatim tag before the `:` of an
   empty key valid, and the parser and libfyaml 1.0.0-rc2 reject it. It was found while
   designing the added Task 32, so under "Found bugs" it goes to `.ai/backlog.md`.

@@ -699,6 +699,38 @@ specification, not libfyaml, settles this.
 
 ---
 
+### [96], [161] — an anchor glued to a flow collection
+
+**Productions:** `c-ns-properties(n,c)` ([96]), `ns-flow-node(n,c)` ([161]:
+`c-ns-properties(n,c) ( s-separate(n,c) ns-flow-content(n,c) | e-scalar )`), reached from
+`s-l+flow-in-block(n)` ([197]) for a node in block context; `ns-anchor-char` ([102]) excludes
+the flow indicators.
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): ends an anchor name at `[` or `{`
+and loads the flow collection after it as the anchored node: `&a[x]`, `&a{a: 1}`,
+`k: &a[x]`, `- &a[x]`, `? &a[x]`, `!t &a[x]`, `[&a[x]]`, `{&a[x]: 1}` and `{&a{b: 1}: 2}`
+load. It rejects a tag glued to its content (`!t[x]`, `!t"x"`: "invalid tag terminator") and
+an anchor glued to a control character (`&a\x01 x`).
+
+**Parser behavior:** rejects them with "anchor must be separated from node content by
+whitespace" at the `&`. [161] puts `s-separate` between the properties and the content, so a
+node whose content starts right after its anchor has no production; anchor and tag follow one
+rule, as libfyaml already applies it to the tag.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
+"anchor separated", "anchor whitespace", "anchor flow sequence", "anchor bracket", and
+"anchor followed by"): no issue about this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `separates_property()` in `src/event_iter/properties.rs`, called by
+the anchor branches of `step_in_document()` in `src/event_iter/step.rs` and of the flow
+parser in `src/event_iter/flow.rs`; tests in
+`tests/conformance/property_separation.rs`.
+
+---
+
 ## "Should is non-mandatory" Precedent
 
 **Established at:** Phase 1, `[83] ns-reserved-directive` (see

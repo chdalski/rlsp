@@ -12,6 +12,29 @@ with existing infrastructure.
 
 ---
 
+### A Node Property Is Separated From Its Content [completed]
+
+**Description:** After an anchor or a tag, the node's content needs a space, a tab or a line
+break before it (YAML 1.2.2 [96], [161]). Inside a flow collection a `,`, `]` or `}` may
+follow too: the node is empty there.
+- `&a[x]`, `k: &a{a: 1}` and `[&a[x]]` are now the error "anchor must be separated from node
+  content by whitespace" at the `&`. Before, they loaded the anchored collection.
+- `!t"x"`, `!t|`, `!foo<bar val` and `!té` are now the error "tag must be separated from node
+  content by whitespace" at the `!`. Before, the tag ended where its characters ended and the
+  rest loaded as the node: `!foo<bar val` was the scalar `<bar val` with the tag `!foo`.
+- `[!<x>]` and `[!<x>, b]` now load an empty node with the tag `x`, as `[!t]` does. Before,
+  they were that tag error.
+- `&a"x"`, `!t'x'` and `&a: v` load as before: the quote and the `:` are part of the anchor
+  name or the tag.
+
+**Complexity:** Low
+**Comment:** libfyaml 1.0.0-rc2 rejects the glued tags too, and loads `[!<x>]`. It loads an
+anchor glued to a flow collection; see "Deviations from libfyaml" in
+`docs/conformance/design-decisions.md`.
+**Tier:** 3
+
+---
+
 ### A Line With a Tab Below the Indentation Ends a Block Scalar [completed]
 
 **Description:** In a literal or folded block scalar, an empty line below the content

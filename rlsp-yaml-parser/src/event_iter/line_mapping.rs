@@ -3,7 +3,7 @@
 use crate::chars::is_ns_anchor_char;
 use crate::pos::Pos;
 
-use super::properties::scan_tag;
+use super::properties::{PropertyContext, scan_tag, separates_property};
 
 /// True when `trimmed` (content after stripping leading spaces) represents
 /// an implicit mapping key: it contains `: `, `:\t`, or ends with `:`.
@@ -98,8 +98,9 @@ pub(in crate::event_iter) fn skip_properties(inline: &str) -> &str {
     rest
 }
 
-/// True when one of the properties that start `inline` is followed by a
-/// character other than a space or a tab (`&a[x]`, `&a !t"x"`).
+/// True when one of the properties that start `inline` is not separated from
+/// what follows it ([`separates_property`] in block context: `&a[x]`,
+/// `&a !t"x"`).
 ///
 /// A node needs white space between its properties and its content (YAML
 /// 1.2.2 [161]).  The anchor and tag scanners end a property at the first
@@ -132,12 +133,12 @@ pub fn property_glued_to_content(inline: &str) -> bool {
             return false;
         };
         let after_token = rest.get(token_len..).unwrap_or("");
+        if !separates_property(after_token, PropertyContext::Block) {
+            return true;
+        }
         let after_separation = after_token.trim_start_matches([' ', '\t']);
         if after_separation.is_empty() {
             return false;
-        }
-        if after_separation.len() == after_token.len() {
-            return true;
         }
         rest = after_separation;
     }

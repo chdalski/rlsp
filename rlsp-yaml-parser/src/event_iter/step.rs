@@ -11,7 +11,7 @@ use super::line_mapping::{
     inline_contains_mapping_key, is_implicit_key_line, is_tab_indented_block_indicator,
     skip_properties, starts_with_block_sequence_indicator, starts_with_value_indicator,
 };
-use super::properties::{scan_anchor_name, scan_tag};
+use super::properties::{PropertyContext, scan_anchor_name, scan_tag, separates_property};
 use super::state::{
     CollectionEntry, IterState, MappingPhase, PendingAnchor, PendingTag, StepResult,
 };
@@ -577,38 +577,16 @@ impl<'input> EventIter<'input> {
                                 // the tag as standalone when the only thing following it
                                 // is a comment.
                                 let had_inline = !inline.is_empty() && !inline.starts_with('#');
-                                // YAML 1.2 §6.8.1 / §6.9.1: a tag property must be separated
-                                // from the following node content by `s-separate`.
-                                // For verbatim tags (`!<URI>`): any content immediately after
-                                // `>` with no whitespace is an error — the closing `>` is an
-                                // unambiguous delimiter, so all non-whitespace continuation is
-                                // an unseparated node.
-                                // For shorthand tags: error only on chars that would create
-                                // structural ambiguity or be confused as tag continuation:
-                                // - `!` starts another tag property
-                                // - flow indicators (`,`, `[`, `]`, `{`, `}`) cause
-                                //   structural confusion (e.g. `!!str,`)
-                                // - `%` may be a valid percent-encoded continuation that
-                                //   should have been part of the tag, or an invalid
-                                //   percent-sequence that makes the input unparseable
-                                // When the tag scanner stopped at a plain non-tag char like
-                                // `<`, the tag ended naturally and the content is the value
-                                // (e.g. `!foo<bar val` → tag=`!foo`, scalar=`<bar val`).
-                                let is_verbatim = after_bang.starts_with('<');
-                                if had_inline && spaces == 0 {
-                                    let first = inline.chars().next().unwrap_or('\0');
-                                    if is_verbatim
-                                        || first == '!'
-                                        || first == '%'
-                                        || matches!(first, ',' | '[' | ']' | '{' | '}')
-                                    {
-                                        self.state = IterState::Done;
-                                        return StepResult::Yield(Err(Error::syntax(
-                                            bang_pos,
-                                            "tag must be separated from node content by whitespace"
-                                                .into(),
-                                        )));
-                                    }
+                                // A tag is separated from the node's content ([96],
+                                // [161]); the scanner ends it at the first character
+                                // that cannot be part of it (`!t"x"`, `!foo<bar`).
+                                if !separates_property(after_tag, PropertyContext::Block) {
+                                    self.state = IterState::Done;
+                                    return StepResult::Yield(Err(Error::syntax(
+                                        bang_pos,
+                                        "tag must be separated from node content by whitespace"
+                                            .into(),
+                                    )));
                                 }
                                 let inline_offset =
                                     line_pos.byte_offset + leading + tag_token_bytes + spaces;
@@ -797,6 +775,16 @@ impl<'input> EventIter<'input> {
                                 // Determine what follows the anchor name on this line,
                                 // before consuming the line (borrow ends here).
                                 let after_name = &after_amp[name.len()..];
+                                // An anchor is separated from the node's content
+                                // ([96], [161]): `&a[x]` and `&a\x01 x` are errors.
+                                if !separates_property(after_name, PropertyContext::Block) {
+                                    self.state = IterState::Done;
+                                    return StepResult::Yield(Err(Error::syntax(
+                                        amp_pos,
+                                        "anchor must be separated from node content by whitespace"
+                                            .into(),
+                                    )));
+                                }
                                 let inline: &'input str =
                                     after_name.trim_start_matches([' ', '\t']);
                                 let spaces = after_name.len() - inline.len();

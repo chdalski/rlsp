@@ -616,5 +616,5 @@ BNF: `ns-flow-node(n,c) ::= c-ns-alias-node | ns-flow-content(n,c) | ( c-ns-prop
 
 - **Verdict:** Strict-conformant
 - **Spec (§7.5):** "A complete flow node also has optional node properties."
-- **Implementation:** Top-level dispatch in the flow parser loop in `event_iter/flow.rs` — alias, properties + content, or bare content; empty scalar when properties present but content absent
-- **Tests:** `tests/yaml-test-suite/src/LE5A.yaml`
+- **Implementation:** Top-level dispatch in the flow parser loop in `event_iter/flow.rs` — alias, properties + content, or bare content; empty scalar when properties present but content absent. The `s-separate` between properties and content is checked by `separates_property()` in `event_iter/properties.rs`: after an anchor or a tag the line ends or a space or a tab follows, and in a flow collection a `,`, `]` or `}` ends an empty node (`[&a[x]]` and `[!t"x"]` are errors at the property; `[!<x>,b]` loads an empty node with the tag `x`)
+- **Tests:** `tests/yaml-test-suite/src/LE5A.yaml`; `tests/conformance/property_separation.rs`

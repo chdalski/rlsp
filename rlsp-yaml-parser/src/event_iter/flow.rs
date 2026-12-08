@@ -12,7 +12,7 @@ use std::borrow::Cow;
 
 use super::base::InlineProperties;
 use super::line_mapping::starts_with_value_indicator;
-use super::properties::{scan_anchor_name, scan_tag};
+use super::properties::{PropertyContext, scan_anchor_name, scan_tag, separates_property};
 use super::state::{
     CollectionEntry, FlowMappingPhase, IterState, MappingPhase, PendingAnchor, PendingTag,
     StepResult,
@@ -1926,6 +1926,19 @@ impl<'input> EventIter<'input> {
                         // `!!suffix`: advance_past_bang = 1 + suffix.len()
                         // `!suffix`: advance_past_bang = suffix.len()
                         // `!` alone: advance_past_bang = 0
+                        //
+                        // A tag is separated from the node's content ([96],
+                        // [161]); `,`, `]` and `}` end an empty node.
+                        if !separates_property(
+                            after_bang.get(advance_past_bang..).unwrap_or(""),
+                            PropertyContext::Flow,
+                        ) {
+                            self.state = IterState::Done;
+                            return StepResult::Yield(Err(Error::syntax(
+                                bang_pos,
+                                "tag must be separated from node content by whitespace".into(),
+                            )));
+                        }
                         if pending_flow_tag.is_some() {
                             self.state = IterState::Done;
                             return StepResult::Yield(Err(Error::syntax(
@@ -1954,24 +1967,7 @@ impl<'input> EventIter<'input> {
                             });
                         }
                         pending_flow_tag = Some(resolved_flow_tag);
-                        let is_verbatim = after_bang.starts_with('<');
                         pos_in_line += tag_token_bytes;
-                        // §6.9.1: verbatim tags require `s-separate(n,c)` before node content.
-                        // If the character immediately after the closing `>` is not whitespace,
-                        // the node content is unseparated — return an error.
-                        if is_verbatim {
-                            let after_tag = &cur_content[pos_in_line..];
-                            if let Some(first) = after_tag.chars().next()
-                                && first != ' '
-                                && first != '\t'
-                            {
-                                self.state = IterState::Done;
-                                return StepResult::Yield(Err(Error::syntax(
-                                    bang_pos,
-                                    "tag must be separated from node content by whitespace".into(),
-                                )));
-                            }
-                        }
                         // The first property starts the node, so a key starts on its
                         // line ([154]).
                         if pending_flow_anchor.is_none() {
@@ -2005,6 +2001,18 @@ impl<'input> EventIter<'input> {
                         return StepResult::Yield(Err(e));
                     }
                     Ok(name) => {
+                        // An anchor is separated from the node's content ([96],
+                        // [161]); `,`, `]` and `}` end an empty node.
+                        if !separates_property(
+                            after_amp.get(name.len()..).unwrap_or(""),
+                            PropertyContext::Flow,
+                        ) {
+                            self.state = IterState::Done;
+                            return StepResult::Yield(Err(Error::syntax(
+                                amp_pos,
+                                "anchor must be separated from node content by whitespace".into(),
+                            )));
+                        }
                         // Two anchors on the same flow node are an error.
                         if pending_flow_anchor.is_some() {
                             let amp_pos2 = abs_pos(cur_base_pos, cur_content, pos_in_line);
