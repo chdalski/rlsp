@@ -19,6 +19,7 @@ use proptest::prelude::*;
 use rlsp_yaml_parser::loader::LoaderBuilder;
 use rlsp_yaml_parser::schema::resolve_scalar;
 use rlsp_yaml_parser::{LoadError, Node, ScalarStyle, Schema};
+use rstest::rstest;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -442,7 +443,7 @@ fn json_plain_false_resolves_to_bool() {
     assert_eq!(tag.as_deref(), Some("tag:yaml.org,2002:bool"));
 }
 
-// IT-34b: plain `0` → !!int under JSON schema (bare-zero special case in is_json_int)
+// IT-34b: plain `0` → !!int under JSON schema (the `0` alternative of the int row)
 #[test]
 fn json_plain_zero_resolves_to_int() {
     let tag = scalar_tag("0\n", Schema::Json);
@@ -593,11 +594,34 @@ fn json_empty_document_returns_unresolved_scalar_error() {
     );
 }
 
-// IT-46: negative zero `-0` → !!float under JSON schema (matches float pattern)
+// IT-46: negative zero `-0` → !!int under JSON schema (§10.2.2: the int row
+// `-? ( 0 | [1-9] [0-9]* )` comes first; Example 10.8 lists `-0` as an integer)
 #[test]
-fn json_negative_zero_resolves_to_float() {
+fn json_negative_zero_resolves_to_int() {
     let tag = scalar_tag("-0\n", Schema::Json);
+    assert_eq!(tag.as_deref(), Some("tag:yaml.org,2002:int"));
+}
+
+#[rstest]
+#[case::with_fraction("-0.0\n")]
+#[case::with_exponent("-0e0\n")]
+fn json_negative_zero_with_fraction_or_exponent_resolves_to_float(#[case] input: &str) {
+    let tag = scalar_tag(input, Schema::Json);
     assert_eq!(tag.as_deref(), Some("tag:yaml.org,2002:float"));
+}
+
+#[rstest]
+#[case::plus_zero("+0\n")]
+#[case::minus_double_zero("-00\n")]
+fn json_zero_with_plus_or_leading_zero_is_unresolved(#[case] input: &str) {
+    let result = LoaderBuilder::new()
+        .schema(Schema::Json)
+        .build()
+        .load(input);
+    assert!(
+        matches!(result, Err(LoadError::UnresolvedScalar { .. })),
+        "expected UnresolvedScalar for {input:?}, got: {result:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------

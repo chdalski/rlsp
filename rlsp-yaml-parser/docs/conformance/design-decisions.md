@@ -1,9 +1,8 @@
 # Design Decisions and Stricter-than-Spec Rationales
 
 This file documents all Stricter-than-spec entries across Phase 1 (BNF) and Phase 2
-(prose), user design decisions confirmed post-Phase-2, and spec errata observed during
-the audit. It also holds the §7 BNF-trace analysis cross-reference and the
-"should is non-mandatory" precedent.
+(prose), and user design decisions confirmed post-Phase-2. It also holds the §7
+BNF-trace analysis cross-reference and the "should is non-mandatory" precedent.
 
 ---
 
@@ -552,30 +551,3 @@ applies the context label correctly: `try_consume_double_quoted()` in `lexer/quo
 enforces single-line in `BLOCK-KEY` and `FLOW-KEY` contexts; multi-line is permitted in
 `FLOW-OUT` / `FLOW-IN`. This matches the BNF, not the potentially-misleading prose
 summary.
-
----
-
-## Spec Errata Observed
-
-### §10.2 JSON Schema: `-0` worked example contradicts int regex
-
-**Spec line 6578 (normative int regex):** `0 | -? [1-9] [0-9]*`
-
-- The `0` alternative: no sign. `-0` does NOT match.
-- The `-? [1-9] [0-9]*` alternative: requires integer part beginning with `[1-9]`.
-
-**Spec line 6601 (worked example):** shows `-0` resolving to integer `0`.
-
-These are internally inconsistent. The YAML spec convention is that BNF/regex is the
-formal normative rule; worked examples are illustrative. The parser follows the literal
-regex: `is_json_int()` in `src/schema.rs` rejects `-0` (the `0` arm carries no sign);
-`is_json_float()` accepts `-0` via the float regex's `-? ( 0 )` arm.
-
-Under the Core schema (§10.3), the int regex is `[-+]? [0-9]+`, which permits `-0`. So
-`-0` resolves to `!!int` under Core and `!!float` under JSON — both behaviors are correct
-for their respective schemas per the normative regex tables.
-
-**Parser implementation choice:** follow the literal regex, not the worked example. This
-matches de-facto behavior among mature JSON-schema YAML parsers (libyaml, PyYAML, etc.).
-
-**Enforcement site:** `is_json_int()` in `src/schema.rs`.

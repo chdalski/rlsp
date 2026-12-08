@@ -12,6 +12,22 @@ with existing infrastructure.
 
 ---
 
+### `-0` Is an Integer in the JSON Schema [completed]
+
+**Description:** With `Schema::Json`, the plain scalar `-0` resolves to `!!int`. Before, it
+resolved to `!!float`. The tag resolution table of YAML 1.2.2 §10.2.2 matches integers with
+`-? ( 0 | [1-9] [0-9]* )`, and Example 10.8 lists `-0` among the integers.
+- `schema::is_json_int("-0")` returns `true` now.
+- `-0.0` and `-0e0` stay floats; `+0` and `-00` stay unresolved.
+- The core schema is not affected: `-0` was an integer there already.
+
+**Complexity:** Low
+**Comment:** Code that turns the resolved integer into a native integer type gets `0`; the
+sign of the zero is only kept by a float.
+**Tier:** 4
+
+---
+
 ### A Mapping Value on a Line of Its Own Is Indented More Than Its Key [completed]
 
 **Description:** When the value of a block mapping key stands on a later line, it is

@@ -59,7 +59,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 12: An anchor before a flow collection or quoted scalar loads on the `---` line
 - [x] Task 13: One rule decides what may start at a block mapping's column
 - [x] Task 14: A value at its mapping's column is an error
-- [ ] Task 15: `-0` resolves to an integer in the JSON schema
+- [x] Task 15: `-0` resolves to an integer in the JSON schema
 - [ ] Task 16: The conformance docs name the remaining differences from libfyaml
 - [ ] Push to `main` and confirm the full CI matrix is green
 
@@ -695,13 +695,13 @@ under `Schema::Json`. The tag resolution table of §10.2.2 matches integers with
 
 Review path: Security-Hybrid
 
-- [ ] Under `Schema::Json`, `-0` resolves to `!!int`, and `-0.0`, `-0e0`, `+0`, `-00`, and `-`
+- [x] Under `Schema::Json`, `-0` resolves to `!!int`, and `-0.0`, `-0e0`, `+0`, `-00`, and `-`
       resolve as before the task
-- [ ] The tests of `src/schema.rs` and `tests/schema_resolution.rs` that pin `-0` as a float
+- [x] The tests of `src/schema.rs` and `tests/schema_resolution.rs` that pin `-0` as a float
       assert the integer
-- [ ] `docs/conformance/design-decisions.md` holds no "Spec Errata" entry that reads the
+- [x] `docs/conformance/design-decisions.md` holds no "Spec Errata" entry that reads the
       canonical-form expression as the resolution rule
-- [ ] No statement in `docs/conformance/prose.md` or `docs/conformance/design-decisions.md` says
+- [x] No statement in `docs/conformance/prose.md` or `docs/conformance/design-decisions.md` says
       that `-0` resolves to `!!float` under the JSON schema; the row of `prose.md` for the JSON
       integer says `!!int`, and its "Spec errata" subsection on `-0` is gone or states the
       reading of §10.2.2

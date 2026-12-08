@@ -265,20 +265,19 @@ disagreements.
 
 **Final tally:** SC: 13
 
-Both auditors enumerated 13 requirements. All are Strict-conformant after reconciliation
-of the `-0` resolution question (see spec errata note below).
+Both auditors enumerated 13 requirements. All are Strict-conformant.
 
 | # | Requirement | Verdict |
 |---|------------|---------|
 | 1 | Tag set: Failsafe + null + bool + int + float | SC |
 | 2 | Null regex: `null` only (case-sensitive) | SC |
 | 3 | Bool regex: `true \| false` only (case-sensitive) | SC |
-| 4 | Int regex: `0 \| -? [1-9] [0-9]*` | SC |
+| 4 | Int regex: `-? ( 0 \| [1-9] [0-9]* )` | SC |
 | 5 | Float regex: `-? ( 0 \| [1-9] [0-9]* ) ( \. [0-9]* )? ( [eE] [-+]? [0-9]+ )?` plus `.inf`/`.nan` | SC |
 | 6 | `+0`, `+42`, `+12.3` (leading `+`) resolve to `!!str` | SC |
 | 7 | Octal/hex (`0o7`, `0x3A`) resolve to `!!str` | SC |
 | 8 | `.inf`, `-.inf`, `.nan` resolve to `!!str` under JSON | SC |
-| 9 | `-0` resolves to `!!float` | SC |
+| 9 | `-0` resolves to `!!int` (the int row matches first) | SC |
 | 10 | Quoted scalars (single + double) → `!!str` | SC |
 | 11 | Plain scalars not matching any regex → strict-mode error | SC |
 | 12 | Empty implicit scalars → strict-mode error | SC |
@@ -290,20 +289,12 @@ of the `-0` resolution question (see spec errata note below).
 - **Unresolved scalar error:** `UnresolvedScalar` error path in `loader.rs`
 - **Quoted scalar override:** bypasses regex matching for `ScalarStyle::SingleQuoted` and `ScalarStyle::DoubleQuoted`
 
-### Spec errata: `-0` worked example contradicts int regex
+### `-0` is an integer
 
-**Spec line 6578 (normative regex):** `0 | -? [1-9] [0-9]*` — the `0` alternative
-carries no sign; `-0` does NOT match. The `-? [1-9] [0-9]*` alternative requires the
-integer part to begin with `[1-9]`.
-
-**Spec line 6601 (worked example):** shows `-0` resolving to integer `0`.
-
-These are internally inconsistent. In YAML spec convention, BNF/regex is the formal
-normative rule; examples are illustrative. The parser follows the literal regex:
-`is_json_int()` rejects `-0` (no sign on the `0` alternative); `is_json_float()` accepts
-`-0` via `-? ( 0 )`. The parser's behavior (`-0` → `!!float`) matches de-facto practice
-among mature JSON-schema YAML parsers. See [design-decisions.md](design-decisions.md)
-for the formal errata note.
+The tag resolution table of §10.2.2 matches integers with `-? ( 0 | [1-9] [0-9]* )`, and
+the first matching row decides, so `-0` resolves to `!!int`; Example 10.8 lists it among
+the integers. The expression `0 | -? [1-9] [0-9]*` of §10.2.1.3 gives the canonical form
+of an integer and is not the resolution rule. `-0.0` and `-0e0` match only the float row.
 
 ---
 
@@ -348,7 +339,7 @@ default schema.
 - Mixed-case null aliases excluded: `nUll`, `none`, `nil` → `!!str`
 - Special floats handled correctly: `.inf`, `.Inf`, `.INF`, `+.inf`, `-.inf`, `.nan`, `.NaN`, `.NAN` all match; signed NaN correctly rejected
 - `0o9`, `0o8` correctly rejected as out-of-range octal; `0x` and `0o` prefix-only correctly rejected
-- `-0` resolves to `!!int` under Core (regex `[-+]? [0-9]+` permits it); contrast with JSON where `-0` → `!!float`
+- `-0` resolves to `!!int` under Core (regex `[-+]? [0-9]+` permits it), as under JSON
 
 ### Fixed findings: L9 and L10 — signed octal and hex integers
 

@@ -251,11 +251,8 @@ fn resolve_core_plain(value: &str) -> ResolvedTag {
 /// Dispatch order: null → bool → int → float.  No fallback — unmatched
 /// scalars return `Err(UnresolvedScalar)`.
 ///
-/// Note on `-0`: JSON int is `0 | -?[1-9][0-9]*`, so `-0` is not a JSON int
-/// (the single-`0` branch is bare, with no sign).  JSON float is
-/// `-?(0|[1-9][0-9]*)(\.[0-9]*)?([eE][-+]?[0-9]+)?`, so `-0` matches
-/// (sign `-`, integer part `0`, no fractional or exponent).  Therefore `-0`
-/// resolves to `Float` under the JSON schema.
+/// The first matching row of the §10.2.2 table decides: `-0` matches the int
+/// row `-?(0|[1-9][0-9]*)` and the float row, so it resolves to `Int`.
 fn resolve_json_plain(value: &str) -> Result<ResolvedTag, UnresolvedScalar> {
     if is_json_null(value) {
         Ok(ResolvedTag::Null)
@@ -435,23 +432,18 @@ pub fn is_json_bool(value: &str) -> bool {
     matches!(value, "true" | "false")
 }
 
-/// JSON int: `0 | -?[1-9][0-9]*` (§10.2.2).
+/// JSON int: `-?(0|[1-9][0-9]*)` (§10.2.2).
 ///
 /// No `+` sign, no octal, no hex, no leading zeros.
 #[must_use]
 pub fn is_json_int(value: &str) -> bool {
-    if value == "0" {
-        return true;
-    }
-    // -?[1-9][0-9]*
-    let rest = value.strip_prefix('-').unwrap_or(value);
-    let mut bytes = rest.bytes();
+    let unsigned = value.strip_prefix('-').unwrap_or(value);
+    let mut bytes = unsigned.bytes();
     match bytes.next() {
-        // First digit must be 1–9.
-        Some(b'1'..=b'9') => {}
-        _ => return false,
+        Some(b'0') => bytes.next().is_none(),
+        Some(b'1'..=b'9') => bytes.all(|b| b.is_ascii_digit()),
+        _ => false,
     }
-    bytes.all(|b| b.is_ascii_digit())
 }
 
 /// JSON float: `-?(0|[1-9][0-9]*)(\.[0-9]*)?([eE][-+]?[0-9]+)?` (§10.2.2).
@@ -694,6 +686,8 @@ mod tests {
     #[case::negative_decimal("-1")]
     #[case::negative_multi("-100")]
     #[case::large_negative("-9999")]
+    // §10.2.2 int row `-?(0|[1-9][0-9]*)`; Example 10.8 lists `-0` as an integer.
+    #[case::minus_zero("-0")]
     fn is_json_int_returns_true(#[case] input: &str) {
         assert!(is_json_int(input));
     }
@@ -701,7 +695,16 @@ mod tests {
     #[rstest]
     #[case::plus_prefix("+42")]
     #[case::plus_zero("+0")]
-    #[case::minus_zero("-0")]
+    #[case::minus_double_zero("-00")]
+    #[case::double_zero("00")]
+    #[case::minus_leading_zero("-01")]
+    #[case::two_minus_signs("--0")]
+    #[case::minus_zero_with_fraction("-0.0")]
+    #[case::minus_zero_with_exponent("-0e0")]
+    #[case::minus_after_zero("0-")]
+    #[case::space_after_minus("- 0")]
+    #[case::minus_and_non_ascii_digit("-\u{660}")]
+    #[case::minus_and_multibyte_letter("-\u{e9}")]
     #[case::leading_zeros("007")]
     #[case::octal("0o17")]
     #[case::hex("0xFF")]
@@ -719,7 +722,7 @@ mod tests {
     #[case::negative_with_decimal("-1.5")]
     #[case::with_exponent("1e10")]
     #[case::with_negative_exponent("-1.5e-3")]
-    // `-0` matches `-?(0)` with no fractional/exponent — valid JSON float.
+    // `-0` matches the float row too; the int row comes first in the table.
     #[case::minus_zero("-0")]
     // bare `0` matches the integer part with no fractional or exponent.
     #[case::zero_alone("0")]
@@ -835,8 +838,28 @@ mod tests {
     #[case::plain_int_zero(ScalarStyle::Plain, "0", None, Ok(Some(ResolvedTag::Int)))]
     #[case::plain_int_negative(ScalarStyle::Plain, "-1", None, Ok(Some(ResolvedTag::Int)))]
     #[case::plain_int_plus_rejected(ScalarStyle::Plain, "+42", None, Err(UnresolvedScalar))]
-    // -0: not a JSON int; dispatched to float (matches `-?(0)` with no fractional/exp)
-    #[case::plain_minus_zero_is_float(ScalarStyle::Plain, "-0", None, Ok(Some(ResolvedTag::Float)))]
+    // §10.2.2: the int row `-?(0|[1-9][0-9]*)` matches `-0` before the float row.
+    #[case::plain_minus_zero_is_int(ScalarStyle::Plain, "-0", None, Ok(Some(ResolvedTag::Int)))]
+    #[case::plain_minus_zero_with_fraction_is_float(
+        ScalarStyle::Plain,
+        "-0.0",
+        None,
+        Ok(Some(ResolvedTag::Float))
+    )]
+    #[case::plain_minus_zero_with_exponent_is_float(
+        ScalarStyle::Plain,
+        "-0e0",
+        None,
+        Ok(Some(ResolvedTag::Float))
+    )]
+    #[case::plain_plus_zero_rejected(ScalarStyle::Plain, "+0", None, Err(UnresolvedScalar))]
+    #[case::plain_minus_double_zero_rejected(
+        ScalarStyle::Plain,
+        "-00",
+        None,
+        Err(UnresolvedScalar)
+    )]
+    #[case::plain_minus_alone_rejected(ScalarStyle::Plain, "-", None, Err(UnresolvedScalar))]
     #[case::plain_octal_rejected(ScalarStyle::Plain, "0o17", None, Err(UnresolvedScalar))]
     #[case::plain_hex_rejected(ScalarStyle::Plain, "0xFF", None, Err(UnresolvedScalar))]
     // float
