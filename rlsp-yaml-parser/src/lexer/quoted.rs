@@ -158,17 +158,16 @@ impl<'input> Lexer<'input> {
             self.current_pos = pos_after_line(&consumed);
             let line_content = consumed.content;
 
-            // Determine how this line participates in folding.
-            // For blank lines (all whitespace), bypass the indent check: per spec
-            // l-empty(n,c) lines are allowed regardless of indentation.
-            let trimmed_blank_check = line_content.trim_matches([' ', '\t']);
-            let trimmed = if trimmed_blank_check.is_empty() {
-                // Blank line: trim all leading whitespace.
-                trimmed_blank_check
+            // Determine how this line participates in folding.  A line of
+            // spaces alone bypasses the indent check: [70] `l-empty` takes it
+            // at any indentation.  A white-space line with a tab gets the
+            // check of a text line and is an empty line after it.
+            let trimmed = if consumed.holds_only_spaces() {
+                ""
             } else {
                 // s-indent(n) enforcement — §6.3 production [66].
-                // Non-blank continuation lines must have at least `parent_indent`
-                // leading spaces when in block context; blank lines are exempt.
+                // Other continuation lines must have at least `parent_indent`
+                // leading spaces when in block context.
                 if let Some(parent_indent) = parent_indent {
                     let found = consumed.indent;
                     if found < parent_indent {
@@ -407,18 +406,21 @@ impl<'input> Lexer<'input> {
                 ));
             }
 
-            // Determine if this line is blank (all whitespace).
-            let is_blank = next.content.trim_matches([' ', '\t']).is_empty();
+            // A line of spaces alone is an empty line at any indentation; a
+            // white-space line with a tab is one only with the indentation of
+            // a text line ([70] `l-empty`).
+            let is_empty_line = next.holds_only_spaces();
 
             // s-indent(n+1) enforcement — YAML 1.2.2 §6.3 / production [66].
             // In block context (Some(n)), non-blank continuation lines must have
             // at least n+1 leading SPACE characters (strictly more than the
             // enclosing block's indent n).  Tabs do not count toward indent.
-            // Blank lines bypass the check: l-empty (§6.5) allows any indentation.
+            // A line of spaces alone bypasses the check: [70] `l-empty` takes
+            // it at any indentation.
             // Rationale: without this check a quoted scalar can "escape" its block
             // by dedenting, silently absorbing lines that belong to a sibling node.
             if let Some(n) = block_context_indent
-                && !is_blank
+                && !is_empty_line
             {
                 let found = next.indent;
                 if found <= n {

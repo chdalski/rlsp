@@ -159,7 +159,21 @@ impl<'input> Lexer<'input> {
         while let Some(next) = self.buf.peek_next() {
             let trimmed = next.content.trim_start_matches([' ', '\t']);
 
-            if trimmed.is_empty() {
+            // A continuation line inside a collection must be indented past
+            // it (`indent > parent_indent`); the root node (`None`) has no
+            // parent, so its continuation lines may start at any column
+            // (YAML 1.2 spec example 7.12 / tests HS5T).  A tab at the start
+            // of a continuation also satisfies `s-separate-in-line` for a
+            // collection at column 0.
+            let continues = parent_indent.is_none_or(|parent| {
+                next.indent > parent || (parent == 0 && next.content.starts_with('\t'))
+            });
+
+            // A line of spaces alone is an empty line at any indentation; a
+            // white-space line with a tab is one only where a text line would
+            // continue the scalar ([70] `l-empty`).  The scalar ends before
+            // any other white-space line.
+            if trimmed.is_empty() && (next.holds_only_spaces() || continues) {
                 pending_blanks += 1;
                 // SAFETY: peek succeeded on this iteration; LineBuffer invariant.
                 let Some(consumed) = self.buf.consume_next() else {
@@ -173,15 +187,6 @@ impl<'input> Lexer<'input> {
                 break;
             }
 
-            // A continuation line inside a collection must be indented past
-            // it (`indent > parent_indent`); the root node (`None`) has no
-            // parent, so its continuation lines may start at any column
-            // (YAML 1.2 spec example 7.12 / tests HS5T).  A tab at the start
-            // of a continuation also satisfies `s-separate-in-line` for a
-            // collection at column 0.
-            let continues = parent_indent.is_none_or(|parent| {
-                next.indent > parent || (parent == 0 && next.content.starts_with('\t'))
-            });
             if !continues {
                 break;
             }

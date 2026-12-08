@@ -63,7 +63,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 16: The conformance docs name the remaining differences from libfyaml
 - [x] Task 26: A `:` before a tab ends a plain scalar on a continuation line
 - [x] Task 27: A line that starts with a BOM ends a block scalar at the root
-- [ ] Task 28: A blank line with a tab is no empty line of a flow scalar
+- [x] Task 28: A blank line with a tab is no empty line of a flow scalar
 - [ ] Task 29: Both block scalar loops read their lines through one function
 - [ ] Task 30: A line of spaces past the content indentation is text of a block scalar
 - [ ] Task 31: A line of spaces and a tab below the content indentation ends a block scalar
@@ -812,22 +812,27 @@ names "spaces only"; the indentation detection of block scalars (Task 11) uses i
 
 Review path: Security-Hybrid
 
-- [ ] `k: "a\n\t\n  b"\n`, `k: "a\` + `\n\t\n  b"\n` (an escaped line break before the tab
+- [x] `k: "a\n\t\n  b"\n`, `k: "a\` + `\n\t\n  b"\n` (an escaped line break before the tab
       line), and `k:\n  j: "a\n \t\n    b"\n` are the error "continuation line does not have enough
       indentation" at the tab line
-- [ ] `k:\n  j: 'a\n \t\n    b'\n` and `k:\n  j: 'a\n\t\n    b'\n` are that error at the tab line
-- [ ] `k:\n  j: a\n \t\n    b\n` and `k:\n  j: a\n\t\n    b\n` are an error: the scalar `a` ends
+- [x] `k:\n  j: 'a\n \t\n    b'\n` and `k:\n  j: 'a\n\t\n    b'\n` are that error at the tab line
+- [x] `k:\n  j: a\n \t\n    b\n` and `k:\n  j: a\n\t\n    b\n` are an error: the scalar `a` ends
       before the tab line, and the line `    b` is content after a complete node
-- [ ] `k: "a\n \t\n  b"\n`, `k: "a\n  \t\n  b"\n`, `k:\n  j: "a\n   \t\n    b"\n`, `"a\n\t\nb"\n`,
+- [x] `k: "a\n \t\n  b"\n`, `k: "a\n  \t\n  b"\n`, `k:\n  j: "a\n   \t\n    b"\n`, `"a\n\t\nb"\n`,
       `k: "a\n\n  b"\n`, `k: "a\n \n  b"\n`, `k:\n  j: a\n\n    b\n`, `- a\n \t\n- b\n`, and
       `k:\n  j: a\n \t\n  l: b\n` load what they load before the task
-- [ ] `k: 'a\n\t\n  b'\n`, `k: a\n\t\n  b\n`, and `k: [a\n\t\n  b]\n` load what they load before
+- [x] `k: 'a\n\t\n  b'\n`, `k: a\n\t\n  b\n`, and `k: [a\n\t\n  b]\n` load what they load before
       the task (kept deviations and a Non-Goal, see Decisions)
-- [ ] The three readers and `detect_block_scalar_indent` test "spaces only" through one
+- [x] The three readers and `detect_block_scalar_indent` test "spaces only" through one
       predicate
-- [ ] `docs/conformance/design-decisions.md` has an entry under "Deviations from libfyaml" for
+- [x] `docs/conformance/design-decisions.md` has an entry under "Deviations from libfyaml" for
       `k:\n  j: a\n \t\n    b\n`, which libfyaml 1.0.0-rc2 loads, in the form of the entries
       Task 16 wrote
+- [x] With CRLF and CR line breaks the quoted forms are the same error at the tab line;
+      `k:\n  j: "a\n\t` is that error, `k:\n  j: a\n\t` and `k:\n  j: a\n \t` load
+      `{k: {j: a}}`, and in `k:\n  j: a\n\n  \n\t\n    b\n` the scalar `a` ends at its text
+- [x] Each error criterion asserts line and column; a unit test pins the predicate on `""`,
+      `"   "`, `" \t"`, `"\t"`, `"\t "`, and `" a"`
 
 ### Task 29: Both block scalar loops read their lines through one function
 
@@ -1026,6 +1031,10 @@ Review path: Security-Hybrid
   demands more inputs of the task: two BOMs before `---`, a folded scalar before a BOM and
   text, a BOM before comment lines and text, a bare document that ends after `---`, CRLF line
   breaks, and no U+FEFF in a loaded scalar. They only tighten the task.
+- **Security gate demands on Task 28:** the Security Engineer's pre-implementation assessment
+  demands more inputs of the task: CRLF and CR line breaks, a tab line at the end of the
+  input, empty lines before the tab line, the position of each error, and a unit test of the
+  predicate. They only tighten the task.
 - **`!<x>: v` stays an error:** [161] with `e-scalar` makes a verbatim tag before the `:` of an
   empty key valid, and the parser and libfyaml 1.0.0-rc2 reject it. It was found while
   designing the added Task 32, so under "Found bugs" it goes to `.ai/backlog.md`.

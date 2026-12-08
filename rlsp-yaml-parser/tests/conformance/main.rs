@@ -29,6 +29,9 @@
 //   plain_continuation_colon — a `:` before a tab on a continuation line of a
 //                              plain scalar is a value indicator
 //   event_tree — the events of every valid suite case equal its `tree` field
+//   flow_scalar_tab_line — a white-space line with a tab between the lines of a
+//                          quoted or plain scalar is an empty line only with
+//                          the indentation of a text line
 
 #![expect(
     clippy::unwrap_used,
@@ -49,6 +52,7 @@ pub mod continuation_line_key;
 pub mod empty_document;
 pub mod escaped_line_break;
 pub mod event_tree;
+pub mod flow_scalar_tab_line;
 pub mod libfyaml_deviations;
 pub mod libfyaml_events;
 pub mod loader;

@@ -323,7 +323,7 @@ impl<'input> Lexer<'input> {
         let min_indent = parent_indent.map_or(0, |parent| parent + 1);
         let mut longest_empty_line = 0;
         for line in self.buf.upcoming_lines() {
-            if line.content.bytes().all(|byte| byte == b' ') {
+            if line.holds_only_spaces() {
                 longest_empty_line = longest_empty_line.max(line.indent);
             } else if line.indent >= min_indent
                 && !starts_with_tab(&line)

@@ -83,6 +83,19 @@ pub struct Line<'input> {
 }
 
 impl<'input> Line<'input> {
+    /// True for a line that holds spaces alone, or nothing.  Such a line is
+    /// an empty line (YAML 1.2.2 [70] `l-empty`) whatever its indentation,
+    /// since `s-indent-less-than(n)` takes spaces only.  A white-space line
+    /// that holds a tab is empty only where its indentation is enough for a
+    /// line prefix, so a reader checks its indentation as for a text line.
+    ///
+    /// It tests the text, not `indent`: the indent of a rest line comes from
+    /// its caller (see [`Line::rest_of_line`]).
+    #[must_use]
+    pub(crate) fn holds_only_spaces(&self) -> bool {
+        self.content.bytes().all(|byte| byte == b' ')
+    }
+
     /// Build the line for the rest of a physical line: the text after a
     /// token that the parser hands back to the lexer as a line of its own.
     ///
@@ -539,6 +552,29 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    // -----------------------------------------------------------------------
+    // Line::holds_only_spaces
+    // -----------------------------------------------------------------------
+
+    #[rstest]
+    #[case::empty("", true)]
+    #[case::spaces("   ", true)]
+    #[case::space_and_tab(" \t", false)]
+    #[case::tab("\t", false)]
+    #[case::tab_and_space("\t ", false)]
+    #[case::space_and_text(" a", false)]
+    fn holds_only_spaces_takes_spaces_alone(#[case] content: &str, #[case] expected: bool) {
+        let line = Line {
+            content,
+            offset: 0,
+            indent: indent_of(content),
+            break_type: BreakType::Lf,
+            pos: Pos::ORIGIN,
+        };
+
+        assert_eq!(line.holds_only_spaces(), expected, "{content:?}");
+    }
 
     // -----------------------------------------------------------------------
     // BreakType::advance

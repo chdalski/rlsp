@@ -652,6 +652,33 @@ specification, not libfyaml, settles this.
 
 ---
 
+### [70] l-empty — a line with a tab below the indentation of a plain scalar
+
+**Productions:** `l-empty(n,c)` ([70]: `( s-line-prefix(n,c) | s-indent-less-than(n) )
+b-as-line-feed`), `s-indent-less-than(n)` ([65]: spaces only), `s-flow-folded(n)` ([74]).
+
+**libfyaml behavior** (`fy-tool --testsuite`, 1.0.0-rc2): loads `k:`, `  j: a`, a line of a
+space and a tab (or a tab alone), `    b` as `{k: {j: "a\nb"}}`: the white-space line is an
+empty line of the plain scalar. It rejects the double-quoted and the single-quoted forms
+(`k:`, `  j: "a`, a line of a space and a tab, `    b"`).
+
+**Parser behavior:** a white-space line with a tab is no empty line below the indentation of
+a text line of the scalar, so the plain scalar `a` ends before it, and `    b` is "unexpected
+indented content after a complete node". The quoted forms are "continuation line does not
+have enough indentation" at the tab line, as in libfyaml.
+
+**libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for "tab
+blank line", "tab indentation plain scalar", "s-indent-less-than", and "empty line tab"): no
+issue about this.
+
+**User decision:** the plan `2026-11-27-parser-conformance-bug-fixes` decided that the
+specification, not libfyaml, settles this.
+
+**Enforcement site:** `collect_plain_continuations()` in `src/lexer/plain.rs`, with
+`Line::holds_only_spaces()` in `src/lines.rs`.
+
+---
+
 ### [93], [95], [39] — a tag prefix that ends in a `,`
 
 **Productions:** `ns-tag-directive` ([88]), `ns-tag-prefix` ([93]), `ns-global-tag-prefix`

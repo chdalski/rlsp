@@ -12,6 +12,24 @@ with existing infrastructure.
 
 ---
 
+### A Blank Line With a Tab Needs the Indentation of a Scalar Line [completed]
+
+**Description:** Between the lines of a double-quoted, single-quoted, or plain scalar, a line of
+spaces alone is an empty line at any indentation; a blank line that holds a tab is one only when
+it has the indentation a text line of the scalar needs (YAML 1.2.2 [70] `l-empty`).
+- `k: "a`, a line with a tab, `  b"` is the error "continuation line does not have enough
+  indentation" at the tab line. Before, it loaded `a\nb`. The single-quoted form under a nested
+  key is the same error.
+- `k:`, `  j: a`, a line with a tab, `    b` is an error: the scalar `a` ends before the tab
+  line, and `    b` is content after a complete node. libfyaml loads it.
+- A tab line with enough indentation, a line of spaces, and a tab line after the scalar has
+  ended (`- a`, a tab line, `- b`) load as before.
+
+**Complexity:** Low
+**Tier:** 4
+
+---
+
 ### A Line That Starts With a BOM Ends a Block Scalar at the Root [completed]
 
 **Description:** A literal or folded block scalar at the root ends before a line that starts

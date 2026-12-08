@@ -42,6 +42,18 @@ fn only_error(input: &str) -> Error {
     "flow collection continuation line is not indented enough",
     (2, 0)
 )]
+// [70]: a line with a tab and fewer spaces than the indentation of a text
+// line is no empty line, so it ends a plain scalar.
+#[case::tab_line_below_a_plain_scalar_and_a_more_indented_line(
+    "k:\n  j: a\n \t\n    b\n",
+    "unexpected indented content after a complete node",
+    (4, 4)
+)]
+#[case::tab_alone_below_a_plain_scalar_and_a_more_indented_line(
+    "k:\n  j: a\n\t\n    b\n",
+    "unexpected indented content after a complete node",
+    (4, 4)
+)]
 fn the_specification_rejects_what_libfyaml_loads(
     #[case] input: &str,
     #[case] message: &str,
