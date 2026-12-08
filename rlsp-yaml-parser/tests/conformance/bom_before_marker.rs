@@ -93,6 +93,17 @@ fn without_boms(input: &str, offset: u32) -> usize {
 #[case::after_a_marker_and_a_comment("--- # c\n\u{FEFF}---\nb\n")]
 #[case::with_crlf_line_breaks("a\r\n\u{FEFF}---\r\nb\r\n")]
 #[case::with_cr_line_breaks("a\r\u{FEFF}---\rb\r")]
+// A block scalar at the root reads lines at column 0; a line that starts with
+// a BOM is none of its lines ([27]).
+#[case::after_a_literal_scalar_at_the_root("--- |\na\n\u{FEFF}---\nb\n")]
+#[case::after_a_folded_scalar_at_the_root("--- >\na\n\u{FEFF}---\nb\n")]
+#[case::after_a_literal_scalar_of_a_bare_document("|\na\n\u{FEFF}---\nb\n")]
+#[case::after_the_empty_lines_of_a_keep_scalar("--- |+\na\n\n\u{FEFF}---\nb\n")]
+#[case::after_a_literal_scalar_without_lines("--- |\n\u{FEFF}---\nb\n")]
+#[case::after_a_literal_scalar_of_spaces("--- |\n   \n\u{FEFF}---\nb\n")]
+#[case::after_two_literal_scalars("--- |\na\n\u{FEFF}--- |\nb\n\u{FEFF}---\nc\n")]
+#[case::after_a_literal_scalar_at_the_end_of_the_input("|\n\u{FEFF}---\n")]
+#[case::after_a_literal_scalar_with_crlf_line_breaks("--- |\r\na\r\n\u{FEFF}---\r\nb\r\n")]
 fn bom_before_the_directives_end_marker_ends_the_open_document(#[case] input: &str) {
     let plain = input.replace(BOM, "");
 
@@ -150,6 +161,23 @@ fn bom_before_the_directives_end_marker_ends_the_open_document(#[case] input: &s
         r#"{"b": "2"} prefix=[] comments=[] end=[] after_end=[]"#,
     ]
 )]
+// Without the BOM, `# c` and the empty line would be lines of the scalar, so
+// these compare with the documents the BOM line ends, not with the input
+// without the BOM.
+#[case::before_a_comment_after_a_literal_scalar_at_the_root(
+    "--- |\na\n\u{FEFF}# c\n---\nb\n",
+    &[
+        r##""a\n" prefix=[] comments=[] end=["# c"] after_end=[]"##,
+        r#""b" prefix=[] comments=[] end=[] after_end=[]"#,
+    ]
+)]
+#[case::on_a_line_of_its_own_after_a_literal_scalar_at_the_root(
+    "--- |\na\n\u{FEFF}\n---\nb\n",
+    &[
+        r#""a\n" prefix=[] comments=[] end=[] after_end=[]"#,
+        r#""b" prefix=[] comments=[] end=[] after_end=[]"#,
+    ]
+)]
 fn documents_around_a_bom_load_with_their_values_and_comments(
     #[case] input: &str,
     #[case] expected: &[&str],
@@ -196,6 +224,25 @@ fn document_after_a_bom_starts_at_its_marker(#[case] input: &str, #[case] marker
 #[case::before_an_indented_marker("a\n\u{FEFF} ---\n")]
 #[case::before_three_dashes_that_are_no_marker("a\n\u{FEFF}---x\n")]
 #[case::before_a_directive("a\n\u{FEFF}%YAML 1.2\n---\nb\n")]
+// After a block scalar the BOM line is the error it is after any other node,
+// at the root and in a mapping alike.
+#[case::before_text_after_a_literal_scalar_at_the_root("--- |\na\n\u{FEFF}b\n")]
+#[case::before_text_after_a_literal_scalar_in_a_mapping("k: |\n  a\n\u{FEFF}b\n")]
+#[case::before_text_after_a_folded_scalar_at_the_root("--- >\na\n\u{FEFF}b\n")]
+#[case::before_the_document_end_marker_after_a_literal_scalar_at_the_root(
+    "--- |\na\n\u{FEFF}...\n"
+)]
+#[case::before_the_document_end_marker_after_a_literal_scalar_in_a_mapping(
+    "k: |\n  a\n\u{FEFF}...\n"
+)]
+#[case::before_a_directive_after_a_literal_scalar_at_the_root(
+    "--- |\na\n\u{FEFF}%YAML 1.2\n---\nb\n"
+)]
+#[case::before_a_directive_after_a_literal_scalar_in_a_mapping(
+    "k: |\n  a\n\u{FEFF}%YAML 1.2\n---\nb\n"
+)]
+#[case::two_before_the_marker_after_a_literal_scalar("--- |\na\n\u{FEFF}\u{FEFF}---\nb\n")]
+#[case::before_comments_and_text_after_a_literal_scalar("--- |\na\n\u{FEFF}# c\n# c\nb\n")]
 fn bom_before_anything_else_in_a_document_is_an_error_at_the_bom(#[case] input: &str) {
     assert_eq!(
         first_error(input),

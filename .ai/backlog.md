@@ -190,7 +190,7 @@ share a parent line with one sub-item each.
 - `parse_yaml_directive` (`rlsp-yaml-parser/src/event_iter/directives.rs`): the `trim_start_matches` and the `trim_end_matches` after the `#` cut no longer change the result now that the check splits at blanks; review of Task 23 of the parser conformance plan
 - The lexer's fast path never applies to input with a line break: `Lexer::new` (`rlsp-yaml-parser/src/lexer.rs`) sets `input_all_printable` from `find_non_c_printable` over the whole input, which counts LF and CR as non-printable, so every per-scanner character check runs for every multi-line input (performance only; the checks err on the safe side); found in the parser conformance plan's task on the BOM in text
 - `LineBuffer::peek_until_dedent` and the `lookahead` field with its `clear()` calls (`rlsp-yaml-parser/src/lines.rs`) have only test users; removing them is a breaking change of the public API. Found in Task 11 of plan `2026-11-27-parser-conformance-bug-fixes`.
-- `is_document_marker_line` in `rlsp-yaml-parser/src/lexer/block.rs` repeats `is_doc_marker_line` in `src/lexer.rs`, and `LineBuffer::upcoming_lines` repeats the scan of `remaining` in `peek_first_line_after_next_where`. Found in Task 11 of plan `2026-11-27-parser-conformance-bug-fixes` (review).
+- The marker part of `ends_every_block_scalar` in `rlsp-yaml-parser/src/lexer/block.rs` repeats `is_doc_marker_line` in `src/lexer.rs`, and `LineBuffer::upcoming_lines` repeats the scan of `remaining` in `peek_first_line_after_next_where`. Found in Task 11 of plan `2026-11-27-parser-conformance-bug-fixes` (review).
 
 ## Documentation
 

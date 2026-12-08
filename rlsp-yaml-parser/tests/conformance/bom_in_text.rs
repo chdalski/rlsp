@@ -87,6 +87,7 @@ fn bom_in_a_comment_after_a_bom_at_the_stream_start_is_an_error_at_the_second_bo
 #[case::folded_more_indented_line("k: >\n  a\n   b\u{FEFF}c\n")]
 #[case::literal_at_the_root("|\n a\u{FEFF}b\n")]
 #[case::literal_with_crlf("k: |\r\n  a\u{FEFF}b\r\n")]
+#[case::literal_at_the_root_after_the_indentation("--- |\na\n  \u{FEFF}---\nb\n")]
 fn bom_in_a_block_scalar_line_is_an_error_at_the_bom(#[case] input: &str) {
     assert_eq!(
         described(&first_error(input)),

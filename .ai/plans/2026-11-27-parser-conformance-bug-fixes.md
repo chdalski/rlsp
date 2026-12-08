@@ -62,7 +62,7 @@ flow collection are left to a separate plan that lets the parser report them and
 - [x] Task 15: `-0` resolves to an integer in the JSON schema
 - [x] Task 16: The conformance docs name the remaining differences from libfyaml
 - [x] Task 26: A `:` before a tab ends a plain scalar on a continuation line
-- [ ] Task 27: A line that starts with a BOM ends a block scalar at the root
+- [x] Task 27: A line that starts with a BOM ends a block scalar at the root
 - [ ] Task 28: A blank line with a tab is no empty line of a flow scalar
 - [ ] Task 29: Both block scalar loops read their lines through one function
 - [ ] Task 30: A line of spaces past the content indentation is text of a block scalar
@@ -780,18 +780,23 @@ scalar is decided where it is decided for every other node (Task 8).
 
 Review path: Security-Hybrid
 
-- [ ] `--- |\na\n\uFEFF---\nb\n`, `--- >\na\n\uFEFF---\nb\n`, `|\na\n\uFEFF---\nb\n`,
+- [x] `--- |\na\n\uFEFF---\nb\n`, `--- >\na\n\uFEFF---\nb\n`, `|\na\n\uFEFF---\nb\n`,
       `--- |\na\n\uFEFF# c\n---\nb\n`, `--- |\na\n\uFEFF\n---\nb\n`, and
       `--- |+\na\n\n\uFEFF---\nb\n` load two documents, the first with the scalar `a\n`
       (`a\n\n` for `|+`) and the second with `b`
-- [ ] `--- |\n\uFEFF---\nb\n` and `--- |\n   \n\uFEFF---\nb\n` load two documents, the first
+- [x] `--- |\n\uFEFF---\nb\n` and `--- |\n   \n\uFEFF---\nb\n` load two documents, the first
       with an empty scalar, as `--- |\n   \n---\nb\n` does
-- [ ] `--- |\na\n\uFEFF--- |\nb\n\uFEFF---\nc\n` loads three documents
-- [ ] `--- |\na\n\uFEFFb\n`, `--- |\na\n\uFEFF...\n`, and `--- |\na\n\uFEFF%YAML 1.2\n---\nb\n`
+- [x] `--- |\na\n\uFEFF--- |\nb\n\uFEFF---\nc\n` loads three documents
+- [x] `--- |\na\n\uFEFFb\n`, `--- |\na\n\uFEFF...\n`, and `--- |\na\n\uFEFF%YAML 1.2\n---\nb\n`
       are the error "invalid character U+FEFF in document" at the BOM, as their forms with
       `k: |` and an indented `a` are
-- [ ] `--- |\na\n  \uFEFF---\nb\n` and the cases of `tests/conformance/bom_in_text.rs` give the
+- [x] `--- |\na\n  \uFEFF---\nb\n` and the cases of `tests/conformance/bom_in_text.rs` give the
       results they give before the task
+- [x] `--- |\na\n\uFEFF\uFEFF---\nb\n`, `--- >\na\n\uFEFFb\n`, and `--- |\na\n\uFEFF# c\n# c\nb\n`
+      are the error "invalid character U+FEFF in document" at the first BOM
+- [x] `|\n\uFEFF---\n` loads two documents with an empty scalar each, and
+      `--- |\r\na\r\n\uFEFF---\r\nb\r\n` loads the documents `a\n` and `b`
+- [x] No scalar of a document that a criterion above loads holds U+FEFF
 
 ### Task 28: A blank line with a tab is no empty line of a flow scalar
 
@@ -1017,6 +1022,10 @@ Review path: Security-Hybrid
   demands two more criteria of the task: the input that ends right after the `:` or the tab,
   and a table showing that no continuation line loads with part of its text dropped. Both only
   tighten the task.
+- **Security gate demands on Task 27:** the Security Engineer's pre-implementation assessment
+  demands more inputs of the task: two BOMs before `---`, a folded scalar before a BOM and
+  text, a BOM before comment lines and text, a bare document that ends after `---`, CRLF line
+  breaks, and no U+FEFF in a loaded scalar. They only tighten the task.
 - **`!<x>: v` stays an error:** [161] with `e-scalar` makes a verbatim tag before the `:` of an
   empty key valid, and the parser and libfyaml 1.0.0-rc2 reject it. It was found while
   designing the added Task 32, so under "Found bugs" it goes to `.ai/backlog.md`.

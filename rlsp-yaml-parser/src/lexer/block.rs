@@ -109,7 +109,7 @@ impl<'input> Lexer<'input> {
                 )));
             }
 
-            if is_document_marker_line(next) {
+            if ends_every_block_scalar(next) {
                 break;
             }
 
@@ -301,8 +301,9 @@ impl<'input> Lexer<'input> {
     /// non-empty line.  A line is empty when it holds spaces only ([70]
     /// `l-empty` in block context), so a line with a tab is not empty.  When
     /// no non-empty line belongs to the scalar — the first one is indented no
-    /// more than the parent, starts with a tab, or is a document marker, or
-    /// the input ends — it is the number of spaces of the longest line, and
+    /// more than the parent, starts with a tab, is a document marker, or
+    /// starts with a byte order mark, or the input ends — it is the number of
+    /// spaces of the longest line, and
     /// at least one more than the parent's indentation.
     ///
     /// Reads ahead without consuming, up to the first non-empty line.  The
@@ -326,7 +327,7 @@ impl<'input> Lexer<'input> {
                 longest_empty_line = longest_empty_line.max(line.indent);
             } else if line.indent >= min_indent
                 && !starts_with_tab(&line)
-                && !is_document_marker_line(&line)
+                && !ends_every_block_scalar(&line)
             {
                 return line.indent;
             } else {
@@ -376,7 +377,7 @@ impl<'input> Lexer<'input> {
                 );
             }
 
-            if is_document_marker_line(next) {
+            if ends_every_block_scalar(next) {
                 break;
             }
 
@@ -512,11 +513,15 @@ impl<'input> Lexer<'input> {
     }
 }
 
-/// True for a `---` or `...` marker line at column 0, which ends a block
-/// scalar whatever its content indentation is: `c-directives-end` and
-/// `c-document-end` belong to the stream, never to scalar content.
-fn is_document_marker_line(line: &Line<'_>) -> bool {
-    line.indent == 0 && (is_marker(line.content, b'-') || is_marker(line.content, b'.'))
+/// True for a line that ends a block scalar whatever its content indentation
+/// is: a `---` or `...` marker line at column 0 (`c-directives-end` and
+/// `c-document-end` belong to the stream, never to scalar content), or a line
+/// that starts with a byte order mark.  No line of a block scalar starts with
+/// one ([27] `nb-char` excludes it); in the stream it may stand between
+/// documents ([211]), and what follows the scalar decides whether it does.
+fn ends_every_block_scalar(line: &Line<'_>) -> bool {
+    line.content.starts_with('\u{FEFF}')
+        || (line.indent == 0 && (is_marker(line.content, b'-') || is_marker(line.content, b'.')))
 }
 
 /// True for a line that starts with a tab: a tab is no indentation, so the

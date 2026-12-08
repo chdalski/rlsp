@@ -366,7 +366,10 @@ The same reading makes libfyaml differ on a BOM before the `---` of the next doc
 document without a `...`). The parser ends the open document there: `a`, then a BOM before
 `---`, then `b` is two documents. libfyaml 1.0.0-rc2 takes the BOM and the dashes as text of
 the scalar `a` (one document), and reports an error after a mapping (`a: 1`, then the BOM
-before `---`).
+before `---`). The same holds after a literal or folded block scalar at the root (`--- |`,
+`a`, then the BOM before `---`, then `b`): the parser ends the scalar before the BOM line
+and loads two documents, and libfyaml 1.0.0-rc2 takes the BOM line and every line after it
+into the scalar.
 
 **libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
 "non-printable", "c-printable", "control character", and "printable"): no issue about

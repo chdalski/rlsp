@@ -12,6 +12,23 @@ with existing infrastructure.
 
 ---
 
+### A Line That Starts With a BOM Ends a Block Scalar at the Root [completed]
+
+**Description:** A literal or folded block scalar at the root ends before a line that starts
+with a byte order mark, as one in a mapping does. No line of a block scalar can start with the
+mark (YAML 1.2.2 [27]), and a mark before `---` may stand between documents ([211]).
+- `--- |`, `a`, then a line with the mark before `---`, then `b` loads two documents: `a\n` and
+  `b`. Before, it was the error "invalid character U+FEFF in block scalar".
+- A mark before other text after such a scalar is the error "invalid character U+FEFF in
+  document" at the mark, as after any other node.
+- A mark later in a line of the scalar, after its indentation or inside its text, stays the
+  error "invalid character U+FEFF in block scalar".
+
+**Complexity:** Low
+**Tier:** 4
+
+---
+
 ### A `:` Before a Tab Ends a Plain Scalar on a Continuation Line [completed]
 
 **Description:** On a continuation line of a multi-line plain scalar, a `:` followed by a tab is
