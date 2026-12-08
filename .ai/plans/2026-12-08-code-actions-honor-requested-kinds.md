@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** InProgress
+**Status:** Completed (2026-12-08)
 **Created:** 2026-12-08
 
 # Code Actions Honor the Requested Kinds
