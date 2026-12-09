@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** InProgress
+**Status:** Completed (2026-12-09)
 **Created:** 2026-12-09
 
 # Close the VS Code extension's Dependabot alerts
@@ -79,7 +79,7 @@ bounded at or above the patched floor.
 - [x] Lift minimatch and glob with overrides, retire the
       brace-expansion overrides and the minimatch audit
       exception
-- [ ] After the push: the eight alerts are closed and the
+- [x] After the push: the eight alerts are closed and the
       `VS Code Extension` and `Coverage` workflow runs are
       green
 
