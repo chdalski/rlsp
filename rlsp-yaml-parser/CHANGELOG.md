@@ -1,6 +1,89 @@
 # Changelog
 
 
+## [0.12.0] - 2026-12-09
+
+### Bug Fixes
+
+- Load comment runs before a value on bounded stack (092b830)
+- End multi-line plain spans at last content (5937894)
+- Reject content after a finished value (65c32e0)
+- Load alias and flow keys after finished entry (685b1a4)
+- End a plain scalar at a comment line (0b75337)
+- Read every line-suffix comment with one helper (6a434b6)
+- Emit every comment as an event (b86edbc)
+- Print comments at every node position (5617720)
+- Keep the data of a file through format_yaml (8064dfd)
+- Pin that no comment is lost and fix data losses (1be1e63)
+- Read a plain scalar after --- like any root (1ea032e)
+- Report a % line inside a document as an error (d3f7e03)
+- Let a key read its own `:` (5d5a988)
+- Let a bare - look past comment lines (dc1b539)
+- Keep flow plain scalar text over lines (029f917)
+- Report a second root node in load (77600c5)
+- Keep every anchor and tag on its node (4497ce4)
+- Read flow plain continuation lines as text (c991232)
+- Keep an explicit key's state in its mapping (b0747db)
+- Reject a block sequence entry after a tag (354013d)
+- Keep the loader's stack frames small (3aba3e3)
+- Range unused-anchor diagnostics over the &name token (05b81a2)
+- End multi-line quoted scalar spans at the closing quote (da7e3d8)
+- Skip a line that holds only a BOM between documents (013f6c6)
+- Emit the events queued before an error first (b17cbd7)
+- Emit a flow collection's events before its error (7c71228)
+- Scan a double-quoted line of escapes in linear time (21d4f3e)
+- Resolve a column in bounded time on a long line (a3fea6b)
+- Tokenize a long flow line with a running column (df8af7e)
+- Scan a flow plain scalar to its own end (19813a6)
+- Span a flow single pair from its key to its end (1054502)
+- Keep alias expansion to the nesting depth limit (c1fa939)
+- Put positions after a flow line after its break (1b5428b)
+- Treat a tab after a token as separation (7bd5732)
+- Keep the indent of a line after its BOM (8db7cac)
+- Reject a block collection on a value's line (c372663)
+- Reject a block collection on an alias or flow key's colon line (6ce36cc)
+- Require a blank after the colon of a flow key (e1ae594)
+- End a flow plain scalar before an unsafe `:` (a571812)
+- Drop the key length limit from flow mappings (1e3e8de)
+- Take a glued flow value only after a JSON-like key (14c61f6)
+- Judge alias and property keys on their own line (259599c)
+- Report reserved flow indicators under [126] (475249a)
+- Yield an empty scalar for a document without a node (2464dd6)
+- Reject a BOM between a directive and `---` (e51cd5d)
+- Let a %YAML directive line end in white space (215b108)
+- End the open document at a BOM before `---` (aa68f34)
+- Reject a BOM in comment, block and plain text (2cb9d7a)
+- Keep the empty lines after an escaped line break (5edd3c6)
+- Detect block scalar indentation from first non-empty line (0be22f5)
+- Load an anchored flow node on the `---` line (5595100)
+- Reject a mapping value at its mapping's column (ac411d6)
+- Resolve `-0` to an integer in the JSON schema (b1bdbed)
+- End a plain scalar at a `:` before a tab (84a7769)
+- End a root block scalar at a line that starts with a BOM (426a9e4)
+- Require indentation for a tab line in a flow scalar (d0fa437)
+- Read a line of spaces past the indent as text (abaa21d)
+- End a block scalar at a less-indented tab line (d8a2426)
+- Require separation between a node property and its content (61509e4)
+
+### Documentation
+
+- Require spec and libfyaml checks for parser changes (3b8cc3d)
+- Record the remaining differences from libfyaml (062d97f)
+
+### Features
+
+- Store every comment event in the AST (1b9521f)
+- Lower the default nesting limit to 256 (259dbe3)
+
+### Refactoring
+
+- Prepend marker-line rest at one site (ffa2ddd)
+- Close all collections through one loop (388bedc)
+- Build the rest of a line in one place (1aba294)
+- Share the value-indicator test and first-node skip (f0a1b9e)
+- Decide a collection-column line by one rule (c3af520)
+- Read block scalar lines through one function (1c24f8b)
+
 ## [0.11.3] - 2026-10-29
 
 ## [0.11.2] - 2026-10-11
