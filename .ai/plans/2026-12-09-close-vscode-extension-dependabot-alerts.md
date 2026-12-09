@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-09
 
 # Close the VS Code extension's Dependabot alerts
@@ -74,7 +74,7 @@ bounded at or above the patched floor.
 
 ## Steps
 
-- [ ] Give each patched floor one place in the guard's tests
+- [x] Give each patched floor one place in the guard's tests
 - [ ] Apply the dependency bumps of PR #116
 - [ ] Lift minimatch and glob with overrides, retire the
       brace-expansion overrides and the minimatch audit
@@ -102,32 +102,32 @@ do not change.
 
 Review path: Reviewer-only
 
-- [ ] Among the cases of `isPatchedVersion`, `allPatched`
+- [x] Among the cases of `isPatchedVersion`, `allPatched`
       and `lockfileViolations`, floor boundaries per package
       and major are asserted only in those of
       `isPatchedVersion`
-- [ ] The `allPatched` cases cover the empty set under both
+- [x] The `allPatched` cases cover the empty set under both
       `onEmpty` values, that every element is checked, and
       that the package's own row is used after aggregation
-- [ ] The `lockfileViolations` cases cover `mustResolve`
+- [x] The `lockfileViolations` cases cover `mustResolve`
       true and false, equality of the resolved and the
       declared set of majors in both directions, the message
       text, and a pre-release version
-- [ ] One check derived from `patchedFloors` asserts that no
+- [x] One check derived from `patchedFloors` asserts that no
       package accepts another package's floor on a major it
       does not vet; the hand-written matrix is gone
-- [ ] `isPatchedVersion`, `allPatched`, `lockfileViolations`,
+- [x] `isPatchedVersion`, `allPatched`, `lockfileViolations`,
       `patchedFloors`, `lockfileRules`, the cases of
       `isAtLeast` and `parseVersion`, and the tests that read
       the real lockfile are unchanged
-- [ ] Every branch of `isPatchedVersion`, `allPatched` and
+- [x] Every branch of `isPatchedVersion`, `allPatched` and
       `lockfileViolations` is executed by a remaining case;
       the review checks this by reading, since the coverage
       run does not measure test files
-- [ ] The backlog entry on the repeated `allPatched` and
+- [x] The backlog entry on the repeated `allPatched` and
       `lockfileViolations` rows no longer names
       `overrides.test.ts`
-- [ ] `pnpm run test`, `pnpm run typecheck`, `pnpm run lint`
+- [x] `pnpm run test`, `pnpm run typecheck`, `pnpm run lint`
       and `pnpm run format` pass
 
 ### Task 2: Apply the dependency bumps of PR #116

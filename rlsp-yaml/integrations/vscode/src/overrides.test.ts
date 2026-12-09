@@ -201,15 +201,13 @@ function isPatchedVersion(packageName: GuardedPackage, version: string): boolean
 }
 
 // Boundary coverage for isPatchedVersion, independent of what the lockfile
-// currently resolves. Union of every package's patched floors and
-// false-positive traps, the fail-closed default for majors this guard has
-// not vetted for each package, and the cross-contamination traps: each
-// package's majors are disjoint from the others', so every row that applies
-// one package's real floor to another package must be false -- a table
-// keyed by major only (dropping packageName) would wrongly flip them to
-// true. There is no runtime "unknown package name" case here:
-// GuardedPackage's literal union type makes that a compile error, not a
-// reachable branch.
+// currently resolves: every package's patched floors and false-positive
+// traps, and the fail-closed default for majors this guard has not vetted
+// for each package. This is the one place a floor boundary is asserted; the
+// allPatched and lockfileViolations cases below test what those functions
+// add, not the floors again. There is no runtime "unknown package name"
+// case here: GuardedPackage's literal union type makes that a compile
+// error, not a reachable branch.
 describe('isPatchedVersion', () => {
   it.each<[GuardedPackage, string, boolean]>([
     // fast-uri covers both patched floors and the two 4.x false-positive
@@ -282,43 +280,27 @@ describe('isPatchedVersion', () => {
     ['source-map-js', '1.3.0', true],
     ['source-map-js', '0.9.9', false],
     ['source-map-js', '2.0.0', false],
-    // Cross-contamination traps: every package's real patched floors,
-    // applied to every other package.
-    // fast-uri's major-3/4 floors against brace-expansion, which has no
-    // major-3 floor at all and a different (fully-vulnerable) major-4 status.
-    ['brace-expansion', '3.1.6', false],
-    ['brace-expansion', '4.1.3', false],
-    ['brace-expansion', '1.2.2', false],
-    ['brace-expansion', '7.1.3', false],
-    ['fast-uri', '2.1.7', false],
-    ['fast-uri', '5.0.12', false],
-    ['fast-uri', '1.2.2', false],
-    ['fast-uri', '7.1.3', false],
-    ['serialize-javascript', '1.2.2', false],
-    ['serialize-javascript', '2.1.7', false],
-    ['serialize-javascript', '3.1.6', false],
-    ['serialize-javascript', '4.1.3', false],
-    ['serialize-javascript', '5.0.12', false],
-    ['source-map-js', '2.1.7', false],
-    ['source-map-js', '3.1.6', false],
-    ['source-map-js', '4.1.3', false],
-    ['source-map-js', '5.0.12', false],
-    ['source-map-js', '7.1.3', false],
-    // glob's floors against the other packages, and the other packages'
-    // floors against glob: glob has no row for the majors the others vet,
-    // and none of the others has a major-14 row.
-    ['glob', '1.2.2', false],
-    ['glob', '2.1.7', false],
-    ['glob', '3.1.6', false],
-    ['glob', '4.1.3', false],
-    ['glob', '5.0.12', false],
-    ['glob', '7.1.3', false],
-    ['brace-expansion', '14.0.3', false],
-    ['fast-uri', '14.0.3', false],
-    ['serialize-javascript', '14.0.3', false],
-    ['source-map-js', '14.0.3', false],
   ])('isPatchedVersion(%s, %s) === %s', (packageName, version, expected) => {
     expect(isPatchedVersion(packageName, version)).toBe(expected);
+  });
+
+  // Cross-contamination trap, derived from patchedFloors so it grows with
+  // the table: every package's real floor, handed to every other package
+  // that does not vet that floor's major, must be rejected. A table keyed
+  // by major only (dropping packageName) would wrongly accept them.
+  it("rejects another package's floor on a major the package does not vet", () => {
+    const guardedPackages = lockfileRules.map(([packageName]) => packageName);
+    const foreignFloors = guardedPackages.flatMap((packageName) =>
+      guardedPackages
+        .filter((other) => other !== packageName)
+        .flatMap((other) => Object.entries(patchedFloors[other]))
+        .filter(([major]) => patchedFloors[packageName][Number(major)] === undefined)
+        .map(([, floor]): [GuardedPackage, string] => [packageName, floor]),
+    );
+    expect(foreignFloors).not.toEqual([]);
+    expect(
+      foreignFloors.filter(([packageName, floor]) => isPatchedVersion(packageName, floor)),
+    ).toEqual([]);
   });
 });
 
@@ -340,99 +322,38 @@ function allPatched(
   return versions.every((version) => isPatchedVersion(packageName, version));
 }
 
-// Boundary coverage for allPatched's aggregation semantics, independent of
-// what the lockfile currently resolves. isPatchedVersion's own floor/major
-// comparisons are already covered above; these cases are scoped to the
-// aggregation behavior only (empty-array, mixed-major array, and the
-// onEmpty flag itself). Covers every package's aggregation cases, plus traps
-// at the end: two that pass the *other* policy alongside an empty array --
-// proving onEmpty itself controls the outcome rather than a hardcoded
-// per-package branch that happens to match today's lockfileRules -- and two
-// that swap the package name, proving the per-package keying survives the
-// aggregation.
+// Coverage for what allPatched adds to isPatchedVersion, independent of
+// what the lockfile currently resolves: the empty set, which the onEmpty
+// flag alone decides; that every element is checked against its own major's
+// floor; and that the package's own row is used. The versions are well
+// clear of any floor on purpose -- the floor boundaries themselves are
+// asserted in the isPatchedVersion cases above.
 describe('allPatched', () => {
   it.each<[string[], GuardedPackage, boolean, boolean]>([
-    // brace-expansion (onEmpty: false throughout).
-    [['2.1.7'], 'brace-expansion', false, true],
-    [['2.1.8'], 'brace-expansion', false, true],
-    // One patch below the floor: the top of minimatch@9.0.9's admitted
-    // range (^2.0.2) reaches into this vulnerable band.
-    [['2.1.6'], 'brace-expansion', false, false],
-    // Inclusive floor, single element -- the shape of today's real
-    // lockfile major-5 branch.
-    [['5.0.12'], 'brace-expansion', false, true],
-    [['5.0.11'], 'brace-expansion', false, false],
-    // Mixed majors, both patched -- proves the aggregator honors each
-    // element's own major-dispatched floor rather than one global floor,
-    // which could not express two simultaneously-valid floors at once.
-    [['2.1.7', '5.0.12'], 'brace-expansion', false, true],
-    // Mixed majors, one bad -- proves every element is checked, not just
-    // the first or the last.
-    [['2.1.7', '5.0.11'], 'brace-expansion', false, false],
-    [['2.1.6', '5.0.12'], 'brace-expansion', false, false],
-    // A major-4 version on its own -- proves the aggregator doesn't
-    // bypass isPatchedVersion's always-false brace-expansion major-4
-    // handling.
-    [['4.0.0'], 'brace-expansion', false, false],
-    // Empty must fail: every overridden package is expected to resolve
-    // (see lockfileRules below), so a vanished branch is itself a
-    // regression, not a pass.
-    [[], 'brace-expansion', false, false],
-    // serialize-javascript (onEmpty: false throughout).
-    [['7.1.3'], 'serialize-javascript', false, true],
-    // The previous floor, which the lockfile would keep if the override
-    // stayed at ^7.1.2.
-    [['7.1.2'], 'serialize-javascript', false, false],
-    [['7.1.1'], 'serialize-javascript', false, false],
-    // The major mocha declares, which resolves if the override dies.
-    [['6.0.2'], 'serialize-javascript', false, false],
-    // A patched sibling does not excuse an unchecked major.
-    [['7.1.3', '6.0.2'], 'serialize-javascript', false, false],
-    [[], 'serialize-javascript', false, false],
-    // glob (onEmpty: false throughout).
-    [['14.0.3'], 'glob', false, true],
-    // The advisory's own floor, which the lockfile would keep if the
-    // override stayed at ^14.0.2.
-    [['14.0.2'], 'glob', false, false],
-    // The lockfile before the override: both branches on unvetted majors.
-    [['10.5.0', '13.0.6'], 'glob', false, false],
-    // A patched sibling does not excuse an unchecked major.
-    [['14.0.3', '13.0.6'], 'glob', false, false],
-    [['14.0.3', '10.5.0'], 'glob', false, false],
-    [['15.0.0'], 'glob', false, false],
-    [[], 'glob', false, false],
-    // source-map-js (onEmpty: false throughout).
-    [['1.2.2'], 'source-map-js', false, true],
-    [['1.2.1'], 'source-map-js', false, false],
-    [['2.0.0'], 'source-map-js', false, false],
-    [['1.2.2', '2.0.0'], 'source-map-js', false, false],
-    [[], 'source-map-js', false, false],
-    // fast-uri (onEmpty: true throughout).
-    // Empty must pass -- the tolerated-absence behavior fast-uri's
-    // lockfileRules row relies on.
+    // The empty set: onEmpty decides, for either package and either value.
+    // A per-package branch hardcoded inside allPatched would fail one row of
+    // each pair.
     [[], 'fast-uri', true, true],
-    [['3.1.6'], 'fast-uri', true, true],
-    [['4.1.3'], 'fast-uri', true, true],
-    // Present and unpatched must still fail.
-    [['3.1.5'], 'fast-uri', true, false],
-    // Mixed patched+unpatched -- proves no short-circuit on the first
-    // good value.
-    [['4.1.3', '3.1.5'], 'fast-uri', true, false],
-    // Present but on an unvetted major line -- confirms this wrapper
-    // doesn't bypass isPatchedVersion's fail-closed default.
-    [['5.0.0'], 'fast-uri', true, false],
-    // onEmpty-flag traps: an empty array with the *other* package's
-    // policy. If allPatched ignored onEmpty and instead hardcoded a
-    // per-package branch internally, these two would keep passing with
-    // today's lockfileRules but silently diverge the moment a row's
-    // mustResolve changed -- these prove the flag itself is load-bearing
-    // right now, not incidentally correct.
-    [[], 'brace-expansion', true, true],
     [[], 'fast-uri', false, false],
-    // Package-keying traps: a version patched for another package, handed to
-    // the aggregator under glob's name and the reverse, must not pass.
-    [['14.0.3'], 'serialize-javascript', false, false],
-    [['7.1.3'], 'glob', false, false],
+    [[], 'glob', true, true],
+    [[], 'glob', false, false],
+    // A non-empty set ignores onEmpty.
+    [['14.1.0'], 'glob', false, true],
+    [['14.1.0'], 'glob', true, true],
+    [['13.1.0'], 'glob', true, false],
+    // Mixed majors, both patched -- each element is checked against its own
+    // major's floor, which one global floor could not express.
+    [['3.2.0', '4.2.0'], 'fast-uri', true, true],
+    // One unpatched element, first or last -- every element is checked.
+    [['3.0.0', '4.2.0'], 'fast-uri', true, false],
+    [['4.2.0', '3.0.0'], 'fast-uri', true, false],
+    // An unvetted major beside a patched one -- the aggregation does not
+    // bypass isPatchedVersion's fail-closed default.
+    [['4.2.0', '5.0.0'], 'fast-uri', true, false],
+    // Package keying: a version patched for one package, handed to the
+    // aggregator under another package's name, must not pass.
+    [['14.1.0'], 'serialize-javascript', false, false],
+    [['7.2.0'], 'glob', false, false],
   ])('allPatched(%j, %s, onEmpty=%s) === %s', (versions, packageName, onEmpty, expected) => {
     expect(allPatched(versions, packageName, { onEmpty })).toBe(expected);
   });
@@ -601,65 +522,42 @@ function lockfileFragment(packageName: string, versions: string[]): string {
   ].join('\n');
 }
 
-// Boundary coverage for lockfileViolations and the lockfileRules rows,
-// independent of what the lockfile currently resolves: against a healthy
-// lockfile the decision would pass whether or not it can detect anything.
+// Coverage for what lockfileViolations adds to allPatched, independent of
+// what the lockfile currently resolves: against a healthy lockfile the
+// decision would pass whether or not it can detect anything. The rules are
+// literals, not lockfileRules rows, so these cases keep testing the decision
+// when a row changes; the rows themselves are checked against the real
+// lockfile below. The versions are well clear of any floor, as above.
 describe('lockfileViolations', () => {
-  it.each<[GuardedPackage, string[], boolean]>([
-    // A package that must resolve, across the ways it can go wrong.
-    ['brace-expansion', ['2.1.7', '5.0.12'], true],
-    // A dead override on either branch.
-    ['brace-expansion', ['2.1.7'], false],
-    ['brace-expansion', ['5.0.12'], false],
-    ['brace-expansion', [], false],
-    // A major outside the vetted set, with or without its own advisory floor.
-    ['brace-expansion', ['2.1.7', '5.0.12', '4.0.0'], false],
-    ['brace-expansion', ['2.1.7', '5.0.12', '1.1.21'], false],
-    ['brace-expansion', ['2.1.7', '5.0.12', '3.0.9'], false],
-    // Below the floor on either branch.
-    ['brace-expansion', ['2.1.6', '5.0.12'], false],
-    ['brace-expansion', ['2.1.7', '5.0.11'], false],
-    // glob, lifted onto major 14 by an unscoped override.
-    ['glob', ['14.0.3'], true],
+  const bothMajors: LockfileRule = { mustResolve: true, majors: [3, 4] };
+  const oneMajor: LockfileRule = { mustResolve: true, majors: [3] };
+  const mayBeAbsent: LockfileRule = { mustResolve: false };
+
+  it.each<[string[], LockfileRule, boolean]>([
+    // A package that must resolve on exactly its listed majors.
+    [['3.2.0', '4.2.0'], bothMajors, true],
     // Two patched versions of one major: the majors are a set, not a count.
-    ['glob', ['14.0.3', '14.1.0'], true],
-    ['glob', [], false],
-    ['glob', ['14.0.2'], false],
-    // The lockfile before the override.
-    ['glob', ['10.5.0', '13.0.6'], false],
-    // One dependent escaped the override.
-    ['glob', ['14.0.3', '10.5.0'], false],
-    ['glob', ['14.0.3', '13.0.6'], false],
-    // A major outside the vetted set, alone or beside the vetted one.
-    ['glob', ['14.0.3', '15.0.0'], false],
-    ['glob', ['15.0.0'], false],
-    // Another package's versions in glob's place.
-    ['glob', ['14.0.3', '7.1.3'], false],
-    ['glob', ['14.0.3', '5.0.12'], false],
-    // A glob version under every other package.
-    ['brace-expansion', ['2.1.7', '5.0.12', '14.0.3'], false],
-    ['serialize-javascript', ['7.1.3', '14.0.3'], false],
-    ['source-map-js', ['1.2.2', '14.0.3'], false],
-    ['fast-uri', ['14.0.3'], false],
-    ['serialize-javascript', ['7.1.3'], true],
-    ['serialize-javascript', [], false],
-    ['serialize-javascript', ['7.1.2'], false],
-    ['serialize-javascript', ['7.1.3', '6.0.2'], false],
-    ['source-map-js', ['1.2.2'], true],
-    ['source-map-js', [], false],
-    ['source-map-js', ['1.2.1'], false],
-    ['source-map-js', ['1.2.2', '2.0.0'], false],
-    // A package whose absence is tolerated: absent passes, present is checked.
-    ['fast-uri', [], true],
-    ['fast-uri', ['3.1.6', '4.1.3'], true],
-    ['fast-uri', ['3.1.5'], false],
-    ['fast-uri', ['5.0.0'], false],
-  ])('lockfileViolations(%s, %j) is clean === %s', (packageName, versions, clean) => {
-    const violations = lockfileViolations(
-      lockfileFragment(packageName, versions),
-      packageName,
-      ruleOf(packageName),
-    );
+    [['3.2.0', '3.3.0', '4.2.0'], bothMajors, true],
+    // Nothing resolves: the override went dead.
+    [[], bothMajors, false],
+    // A listed major vanished, on either branch.
+    [['3.2.0'], bothMajors, false],
+    [['4.2.0'], bothMajors, false],
+    // An unlisted major appeared, although every version is patched.
+    [['3.2.0', '4.2.0'], oneMajor, false],
+    // The same number of majors, but not the listed one.
+    [['4.2.0'], oneMajor, false],
+    // The listed majors resolve, but one version is unpatched.
+    [['3.0.0', '4.2.0'], bothMajors, false],
+    // A package whose absence is tolerated: absent passes, any set of
+    // patched majors passes, and what is present is still checked.
+    [[], mayBeAbsent, true],
+    [['3.2.0'], mayBeAbsent, true],
+    [['3.2.0', '4.2.0'], mayBeAbsent, true],
+    [['3.0.0'], mayBeAbsent, false],
+    [['5.0.0'], mayBeAbsent, false],
+  ])('lockfileViolations(fast-uri %j, %j) is clean === %s', (versions, rule, clean) => {
+    const violations = lockfileViolations(lockfileFragment('fast-uri', versions), 'fast-uri', rule);
     expect(violations.length === 0).toBe(clean);
   });
 
@@ -675,12 +573,14 @@ describe('lockfileViolations', () => {
 
   it('names the resolved and the expected majors when a branch vanished', () => {
     expect(
-      lockfileViolations(
-        lockfileFragment('brace-expansion', ['2.1.7']),
-        'brace-expansion',
-        ruleOf('brace-expansion'),
-      ),
-    ).toEqual(['brace-expansion: resolves on majors [2], expected exactly [2, 5]']);
+      lockfileViolations(lockfileFragment('fast-uri', ['3.2.0']), 'fast-uri', bothMajors),
+    ).toEqual(['fast-uri: resolves on majors [3], expected exactly [3, 4]']);
+  });
+
+  it('names the unpatched versions of a package whose absence is tolerated', () => {
+    expect(
+      lockfileViolations(lockfileFragment('fast-uri', ['3.0.0']), 'fast-uri', mayBeAbsent),
+    ).toEqual(['fast-uri: resolved versions [3.0.0] are not all patched']);
   });
 
   it('reports the pre-override glob resolution as both unpatched and on the wrong majors', () => {
