@@ -76,7 +76,7 @@ bounded at or above the patched floor.
 
 - [x] Give each patched floor one place in the guard's tests
 - [x] Apply the dependency bumps of PR #116
-- [ ] Lift minimatch and glob with overrides, retire the
+- [x] Lift minimatch and glob with overrides, retire the
       brace-expansion overrides and the minimatch audit
       exception
 - [ ] After the push: the eight alerts are closed and the
@@ -181,56 +181,56 @@ of the action versions that file uses.
 
 Review path: Security-Hybrid
 
-- [ ] `pnpm.overrides` holds exactly `serialize-javascript`
+- [x] `pnpm.overrides` holds exactly `serialize-javascript`
       `^7.1.3`, `source-map-js` `^1.2.2`, `glob` `^14.0.8` and
       `minimatch` `^11.0.10`
-- [ ] `pnpm.auditConfig.ignoreCves` holds exactly
+- [x] `pnpm.auditConfig.ignoreCves` holds exactly
       `CVE-2026-24001`
-- [ ] `pnpm run audit` exits 0 and `CI=true pnpm install`
+- [x] `pnpm run audit` exits 0 and `CI=true pnpm install`
       succeeds against the committed lockfile
-- [ ] The lockfile resolves `minimatch` only at 11.0.10 or
+- [x] The lockfile resolves `minimatch` only at 11.0.10 or
       later, `glob` only at 14.0.8 or later, and
       `brace-expansion` only on major 5 at 5.0.12 or later
-- [ ] The guard treats `minimatch` as an overridden package
+- [x] The guard treats `minimatch` as an overridden package
       that must resolve on major 11 only, with floor 11.0.10,
       and its cases assert the boundary below and at that
       floor and reject majors 9, 10 and 12
-- [ ] The guard's `glob` floor is 14.0.8 and its cases assert
+- [x] The guard's `glob` floor is 14.0.8 and its cases assert
       14.0.7 as unpatched and 14.0.8 as patched
-- [ ] Every comment in the guard that names glob's floor or
+- [x] Every comment in the guard that names glob's floor or
       an advisory's fix relative to it agrees with 14.0.8,
       and the comment on the glob floor tells a reader which
       advisories set the floor and why it sits above their
       fix
-- [ ] The guard keeps `brace-expansion` as a package without
+- [x] The guard keeps `brace-expansion` as a package without
       an override: its absence from the lockfile is no
       violation, major 5 has floor 5.0.12, and a 2.x version
       is rejected as unvetted
-- [ ] The guard's comments state that the brace-expansion
+- [x] The guard's comments state that the brace-expansion
       overrides were retired on the declared range of
       minimatch 11, and no comment or case in the file
       describes a `brace-expansion@2` or `brace-expansion@5`
       override or a minimatch 9 or 10 dependent as present
-- [ ] The guard's cases for the empty set and for
+- [x] The guard's cases for the empty set and for
       `mustResolve` still use one package of each policy, and
       no comment calls a case another package's policy when
       it is that package's own
-- [ ] The comment on the `Audit dependencies` step of
+- [x] The comment on the `Audit dependencies` step of
       `.github/workflows/vscode-extension.yml` no longer
       mentions CVE-2026-118764; its paragraph on
       CVE-2026-24001 is unchanged
-- [ ] Every action `.github/workflows/vscode-extension.yml`
+- [x] Every action `.github/workflows/vscode-extension.yml`
       references by a major version tag is at the latest
       stable major of that action; the `dtolnay/rust-toolchain`
       reference, which follows the Rust toolchain pin, is
       unchanged
-- [ ] `.ai/backlog.md` holds neither the entry on the
+- [x] `.ai/backlog.md` holds neither the entry on the
       CVE-2026-118764 exception nor the entry on the minimatch
       wording of its workflow comment
-- [ ] `pnpm run build`, `pnpm run typecheck`,
+- [x] `pnpm run build`, `pnpm run typecheck`,
       `pnpm run test`, `pnpm run test:coverage`,
       `pnpm run lint` and `pnpm run format` pass
-- [ ] `xvfb-run -a pnpm run test:integration`, run with the
+- [x] `xvfb-run -a pnpm run test:integration`, run with the
       server binary in place, reports the same test names
       with the same pass and skip results as on the commit
       before the task

@@ -25,8 +25,11 @@ import { describe, expect, it } from 'vitest';
 // exactly that wrong evidence -- a resolved version above the floor was
 // read as proof the dependent's range was safe -- and was restored once
 // the retirement was found to rest on a resolved version rather than a
-// bounded declared range. Re-derive from the lockfile; don't trust a
-// snapshot.
+// bounded declared range. Both brace-expansion overrides were later
+// retired on a declared range: the minimatch override leaves minimatch 11
+// as the only dependent, and minimatch 11 declares brace-expansion at its
+// patched floor (see the brace-expansion row of patchedFloors below).
+// Re-derive from the lockfile; don't trust a snapshot.
 //
 // The patchedFloors table (checked by isPatchedVersion below) only
 // contains the major lines vetted as reachable in this graph for each
@@ -108,10 +111,8 @@ describe('isAtLeast', () => {
     ['4.0.0', '3.1.6', true],
     ['3.0.9', '3.1.6', false],
     ['2.9.9', '3.1.6', false],
-    // The brace-expansion@5 patched floor (GHSA-q2hr-2g5m-vwhr): the
-    // override's caret range (^5.0.12) permits ordinary patch drift above
-    // this floor, but allPatched below must still catch drift
-    // below it.
+    // The brace-expansion major-5 patched floor (GHSA-q2hr-2g5m-vwhr): one
+    // patch below it, then the floor itself.
     ['5.0.11', '5.0.12', false],
     ['5.0.12', '5.0.12', true],
     // Numeric comparison again: '5.0.9' > '5.0.12' as strings, but 9 < 12
@@ -141,7 +142,7 @@ describe('parseVersion', () => {
 // this guard vets, so a typo in the package name is a compile error rather
 // than a silent miss.
 type GuardedPackage =
-  'brace-expansion' | 'fast-uri' | 'glob' | 'serialize-javascript' | 'source-map-js';
+  'brace-expansion' | 'fast-uri' | 'glob' | 'minimatch' | 'serialize-javascript' | 'source-map-js';
 
 // The single declared table of patched floors, with the advisories that set
 // each package's floors verified directly against the GitHub Advisory API.
@@ -153,28 +154,51 @@ const patchedFloors: Record<GuardedPackage, Record<number, string>> = {
   // GHSA-6j4f-fj2g-mc7p (HIGH, CVE-2026-102276), GHSA-qhr7-859c-m2p7 (HIGH,
   // CVE-2026-102278) and GHSA-q2hr-2g5m-vwhr (MEDIUM, CVE-2026-102277). The
   // binding floor per major line is the highest of the three, the one set
-  // by GHSA-q2hr-2g5m-vwhr: `>= 2.0.0, < 2.1.7` (patched 2.1.7) and
-  // `>= 4.0.0, < 5.0.12` (patched 5.0.12). The same advisories also
-  // publish `< 1.1.21` (patched 1.1.21) and `>= 3.0.0, < 3.0.9` (patched
-  // 3.0.9); majors 1 and 3 are unvetted because nothing in this graph
-  // depends on them. Major 4 has no patched release at all -- every 4.x
-  // version is vulnerable and the fix is moving to major 5, so the missing
-  // major-4 row means migrating off major 4 entirely, not that no floor has
-  // been found yet.
-  'brace-expansion': { 2: '2.1.7', 5: '5.0.12' },
+  // by GHSA-q2hr-2g5m-vwhr: `>= 4.0.0, < 5.0.12` (patched 5.0.12). No
+  // override pins this package: its only dependent is minimatch 11, which
+  // the minimatch override holds at releases that declare
+  // `brace-expansion ^5.0.12`, so the declared range keeps it patched. The
+  // same advisory also publishes `< 1.1.21` (patched 1.1.21),
+  // `>= 2.0.0, < 2.1.7` (patched 2.1.7) and `>= 3.0.0, < 3.0.9` (patched
+  // 3.0.9); majors 1, 2 and 3 are unvetted because nothing in this graph
+  // depends on them -- major 2 since the minimatch override lifted mocha
+  // off its declared minimatch 9.x. Major 4 has no patched release at all
+  // -- every 4.x version is vulnerable and the fix is moving to major 5, so
+  // the missing major-4 row means migrating off major 4 entirely, not that
+  // no floor has been found yet.
+  'brace-expansion': { 5: '5.0.12' },
   // GHSA-5jgf-p345-68v8 / GHSA-fph4-wmhf-6fwf / GHSA-f65p-4m7j-42xc /
   // GHSA-jqff-g426-hqxp, with verified patched floors of 3.1.6 and 4.1.3.
   // Major 2 is covered by an advisory floor of its own but is unvetted.
   'fast-uri': { 3: '3.1.6', 4: '4.1.3' },
-  // GHSA-3g3m-2fjr-6pw4 (MEDIUM, CVE-2026-118773): `>= 9.0.0, <= 14.0.1`,
-  // patched 14.0.2. The floor is 14.0.3 rather than the advisory's 14.0.2
-  // because glob 14.0.2 declares `minimatch ^11.0.0`, which admits the
-  // vulnerable minimatch 11.0.0 (GHSA-g3hv-75wg-m249, patched 11.0.1);
-  // glob 14.0.3 declares `^11.0.2`, so the declared range itself keeps that
-  // branch patched. The override is not scoped to a major: it lifts every
-  // glob dependent -- mocha's 10.x and @vscode/test-cli's and test-exclude's
-  // 13.x -- onto major 14, the only vetted line. Other majors are unvetted.
-  glob: { 14: '14.0.3' },
+  // GHSA-3g3m-2fjr-6pw4 (MEDIUM, CVE-2026-118773): on major 14
+  // `>= 14.0.0, <= 14.0.1`, patched 14.0.2. GHSA-c6wh-w8c3-cv3g (MEDIUM,
+  // CVE-2026-144291): `<= 14.0.5`, and GHSA-qxr8-q827-836c (MEDIUM,
+  // CVE-2026-137196): `>= 13.0.5, <= 14.0.5`, both patched 14.0.6. The
+  // floor is 14.0.8 rather than the advisories' 14.0.6 because glob 14.0.6
+  // and 14.0.7 declare `minimatch ^11.0.5`, which admits minimatch releases
+  // vulnerable to GHSA-cf2h-pxjq-68xw (patched 11.0.7), GHSA-c859-jr93-m5j4
+  // and GHSA-hqmv-qgp3-jx75 (both patched 11.0.8); from 14.0.8 on glob
+  // declares `minimatch ^11.0.8`. That range still admits minimatch 11.0.8
+  // and 11.0.9 (GHSA-3924-r96c-gp9w), so glob's declared range alone does
+  // not keep minimatch patched -- the minimatch override below does. The
+  // override is not scoped to a major: it lifts every glob dependent --
+  // mocha's declared 10.x and @vscode/test-cli's and test-exclude's 13.x --
+  // onto major 14, the only vetted line. Other majors are unvetted.
+  glob: { 14: '14.0.8' },
+  // GHSA-3924-r96c-gp9w (LOW, CVE-2026-141514): `>= 11.0.6, <= 11.0.9`,
+  // patched 11.0.10 -- the binding advisory for the floor, which therefore
+  // must not drop to the 11.0.8 that glob declares. The floor also lies
+  // above the fixes of GHSA-g3hv-75wg-m249 (MEDIUM, CVE-2026-118764,
+  // patched 11.0.1), GHSA-cf2h-pxjq-68xw (HIGH, CVE-2026-140008, patched
+  // 11.0.7), GHSA-c859-jr93-m5j4 (MEDIUM, CVE-2026-140006) and
+  // GHSA-hqmv-qgp3-jx75 (MEDIUM, CVE-2026-140007), both patched 11.0.8.
+  // GHSA-g3hv-75wg-m249 has no patched release below major 11. The
+  // override is not scoped to a major: it lifts mocha off its declared 9.x
+  // and @vscode/test-cli and test-exclude off their declared 10.x onto
+  // major 11, the line the bundled vscode-languageclient declares and the
+  // only vetted one.
+  minimatch: { 11: '11.0.10' },
   // GHSA-m5mm-p8h7-m29v (LOW, CVE-2026-115897): `< 7.1.3`, patched 7.1.3 --
   // the binding advisory for the floor. It also covers the range of the
   // earlier GHSA-gfhx-hw2g-v5hg (LOW, CVE-2026-97711): `>= 7.1.1, < 7.1.2`,
@@ -225,10 +249,11 @@ describe('isPatchedVersion', () => {
     // major 1 has no dependent in this graph, so it must stay unvetted --
     // same reasoning as fast-uri's major-2 case above.
     ['brace-expansion', '1.1.21', false],
-    // One patch below each brace-expansion floor, then the floor itself.
-    ['brace-expansion', '2.1.6', false],
-    ['brace-expansion', '2.1.7', true],
-    ['brace-expansion', '2.5.0', true],
+    // Trap: major 2's advisory-patched floor and a later 2.x release -- the
+    // line was vetted while a minimatch 9.x depended on it and is unvetted
+    // since the minimatch override removed that dependent.
+    ['brace-expansion', '2.1.7', false],
+    ['brace-expansion', '2.1.8', false],
     // Trap: major 3's advisory-patched floor (GHSA-q2hr-2g5m-vwhr) -- must
     // still reject, for the same reason as 1.1.21 above.
     ['brace-expansion', '3.0.9', false],
@@ -238,6 +263,7 @@ describe('isPatchedVersion', () => {
     // accidentally implemented as a floor check (e.g. isAtLeast(v,
     // '4.0.0'), which would wrongly return true here).
     ['brace-expansion', '4.9.9', false],
+    // One patch below the major-5 floor, then the floor itself.
     ['brace-expansion', '5.0.11', false],
     ['brace-expansion', '5.0.12', true],
     ['brace-expansion', '5.1.0', true],
@@ -248,17 +274,30 @@ describe('isPatchedVersion', () => {
     // at all.
     ['brace-expansion', '6.0.0', false],
     // glob: the two majors the lockfile resolved before the override (10.x
-    // via mocha, 13.x via test-cli and test-exclude), the advisory's own
-    // floor 14.0.2 (one patch below ours), the floor, numeric-not-lexicographic
-    // (14.0.10 sorts below 14.0.3 as a string), a later minor, and a future
-    // major.
+    // via mocha, 13.x via test-cli and test-exclude), the advisories' own
+    // fix 14.0.6, 14.0.7 one patch below our floor, the floor,
+    // numeric-not-lexicographic (14.0.10 sorts below 14.0.8 as a string), a
+    // later minor, and a future major.
     ['glob', '10.5.0', false],
     ['glob', '13.0.6', false],
-    ['glob', '14.0.2', false],
-    ['glob', '14.0.3', true],
+    ['glob', '14.0.6', false],
+    ['glob', '14.0.7', false],
+    ['glob', '14.0.8', true],
     ['glob', '14.0.10', true],
     ['glob', '14.1.0', true],
     ['glob', '15.0.0', false],
+    // minimatch: the two majors the lockfile resolved before the override
+    // (9.x via mocha, 10.x via test-cli and test-exclude), the lower bound
+    // glob declares (11.0.8, still vulnerable per GHSA-3924-r96c-gp9w), one
+    // patch below the floor, the floor (numeric-not-lexicographic: 11.0.10
+    // sorts below 11.0.9 as a string), a later minor, and a future major.
+    ['minimatch', '9.0.9', false],
+    ['minimatch', '10.2.6', false],
+    ['minimatch', '11.0.8', false],
+    ['minimatch', '11.0.9', false],
+    ['minimatch', '11.0.10', true],
+    ['minimatch', '11.1.0', true],
+    ['minimatch', '12.0.0', false],
     // serialize-javascript: one patch below the floor (7.1.2, the previous
     // floor, vulnerable per GHSA-m5mm-p8h7-m29v), the version
     // GHSA-gfhx-hw2g-v5hg names, a lower minor, the floor,
@@ -468,11 +507,16 @@ type LockfileRule =
 // derived from patchedFloors: this is an independent canary, so widening a
 // floor row never silently widens what the lockfile may resolve.
 const lockfileRules: [GuardedPackage, LockfileRule][] = [
-  ['brace-expansion', { mustResolve: true, majors: [2, 5] }],
+  // No override pins brace-expansion: it is in the graph only as long as
+  // minimatch depends on it.
+  ['brace-expansion', { mustResolve: false }],
   ['fast-uri', { mustResolve: false }],
   // The unscoped glob override lifts every dependent onto major 14, so no
   // other major may remain.
   ['glob', { mustResolve: true, majors: [14] }],
+  // The unscoped minimatch override lifts every dependent onto major 11, so
+  // no other major may remain.
+  ['minimatch', { mustResolve: true, majors: [11] }],
   ['serialize-javascript', { mustResolve: true, majors: [7] }],
   ['source-map-js', { mustResolve: true, majors: [1] }],
 ];
@@ -592,6 +636,29 @@ describe('lockfileViolations', () => {
     ]);
   });
 
+  it('reports a minimatch copy the override did not lift onto major 11', () => {
+    expect(
+      lockfileViolations(
+        lockfileFragment('minimatch', ['10.2.6', '11.0.10']),
+        'minimatch',
+        ruleOf('minimatch'),
+      ),
+    ).toEqual([
+      'minimatch: resolved versions [10.2.6, 11.0.10] are not all patched or none resolve',
+      'minimatch: resolves on majors [10, 11], expected exactly [11]',
+    ]);
+  });
+
+  it('tolerates a lockfile without brace-expansion but rejects a 2.x copy as unvetted', () => {
+    const rule = ruleOf('brace-expansion');
+    expect(
+      lockfileViolations(lockfileFragment('brace-expansion', []), 'brace-expansion', rule),
+    ).toEqual([]);
+    expect(
+      lockfileViolations(lockfileFragment('brace-expansion', ['2.1.8']), 'brace-expansion', rule),
+    ).toEqual(['brace-expansion: resolved versions [2.1.8] are not all patched']);
+  });
+
   it('has a lockfileRules row for exactly the packages patchedFloors vets', () => {
     expect(lockfileRules.map(([name]) => name).sort()).toEqual(Object.keys(patchedFloors).sort());
   });
@@ -602,9 +669,8 @@ describe('pnpm.overrides regression guard', () => {
     expect(overridesOf(lockfile)).toEqual({
       'serialize-javascript': '^7.1.3',
       'source-map-js': '^1.2.2',
-      'brace-expansion@2': '^2.1.7',
-      'brace-expansion@5': '^5.0.12',
-      glob: '^14.0.3',
+      glob: '^14.0.8',
+      minimatch: '^11.0.10',
     });
   });
 
