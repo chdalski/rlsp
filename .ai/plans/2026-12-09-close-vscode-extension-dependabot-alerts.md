@@ -75,7 +75,7 @@ bounded at or above the patched floor.
 ## Steps
 
 - [x] Give each patched floor one place in the guard's tests
-- [ ] Apply the dependency bumps of PR #116
+- [x] Apply the dependency bumps of PR #116
 - [ ] Lift minimatch and glob with overrides, retire the
       brace-expansion overrides and the minimatch audit
       exception
@@ -141,20 +141,20 @@ audit still fails after this task; Task 3 makes it pass.
 
 Review path: Security-Hybrid
 
-- [ ] The declared versions in `dependencies` and
+- [x] The declared versions in `dependencies` and
       `devDependencies` equal those of PR #116 at commit
       6500063c
-- [ ] `pnpm.overrides` and `pnpm.auditConfig` are unchanged
-- [ ] `CI=true pnpm install` succeeds against the committed
+- [x] `pnpm.overrides` and `pnpm.auditConfig` are unchanged
+- [x] `CI=true pnpm install` succeeds against the committed
       lockfile
-- [ ] `pnpm audit --prod --audit-level=low` reports no
+- [x] `pnpm audit --prod --audit-level=low` reports no
       vulnerability
-- [ ] The lockfile resolves no `cross-spawn` version below
+- [x] The lockfile resolves no `cross-spawn` version below
       7.1.1 and no `minimatch` 11.x version below 11.0.8
-- [ ] `pnpm run build`, `pnpm run typecheck`,
+- [x] `pnpm run build`, `pnpm run typecheck`,
       `pnpm run test`, `pnpm run test:coverage`,
       `pnpm run lint` and `pnpm run format` pass
-- [ ] `xvfb-run -a pnpm run test:integration`, run with the
+- [x] `xvfb-run -a pnpm run test:integration`, run with the
       server binary in place, reports the same test names
       with the same pass and skip results as on the commit
       before the task, and the two settings-sync tests pass
