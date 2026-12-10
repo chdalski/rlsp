@@ -15,7 +15,8 @@
 //   plain_scalar_comments — no plain scalar holds a comment, both APIs
 //   property_separation — an anchor or a tag is separated from the node content
 //   libfyaml_deviations — inputs the parser reads by the spec and libfyaml does not
-//   libfyaml_events — inputs that once lost text, against `fy-tool` 0.9.6
+//   libfyaml_events — inputs that once lost text, against `fy-tool` 0.9.6:
+//             their events and their loaded tree
 //   stream_end_position — `StreamEnd` stands after the last byte of the input
 //   yaml_directive — white space at the end of a `%YAML` directive line
 //   bom_before_marker — a BOM before a `---` marker ends the open document

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 //
-// `parse_events` against libfyaml: inputs that once lost or misplaced text, with
-// the outcome of `fy-tool --testsuite` from libfyaml 0.9.6 — its events, or an
-// error where it reports one.  The parser reads an input like libfyaml or
-// reports an error, so the formatter has no text to delete.
+// `parse_events` and `load` against libfyaml: inputs that once lost or misplaced
+// text, with the outcome of `fy-tool --testsuite` from libfyaml 0.9.6 — its
+// events, or an error where it reports one.  The parser reads an input like
+// libfyaml or reports an error, so the formatter has no text to delete.  The
+// loader builds from an input the tree that these events describe, or reports
+// an error where the parser does.
 //
 // The expected events are the output of `fy-tool --testsuite <file>` on the
 // bytes of the input, recorded once; the test runs no process.  To record a
@@ -24,6 +26,21 @@ use std::fmt::Write as _;
 
 use rlsp_yaml_parser::{CollectionStyle, Event, EventMeta, ScalarStyle, load, parse_events};
 use rstest::rstest;
+
+use super::loader::assert_loaded_tree;
+
+// ---- Comparison -------------------------------------------------------------
+
+/// `parse_events` yields `expected`, and `load` builds the tree that `expected`
+/// describes.
+pub fn assert_events_and_tree(input: &str, expected: &str) {
+    assert_eq!(
+        render_events(input).as_deref(),
+        Ok(expected),
+        "input: {input:?}"
+    );
+    assert_loaded_tree(input, expected);
+}
 
 // ---- Rendering --------------------------------------------------------------
 
@@ -1333,12 +1350,11 @@ fn render_events_prints_the_notation_of_fy_tool(#[case] input: &str, #[case] exp
     "- {\"a\":b}\n",
     "+STR\n+DOC\n+SEQ\n+MAP {}\n=VAL \"a\n=VAL :b\n-MAP\n-SEQ\n-DOC\n-STR\n"
 )]
-fn parse_events_matches_the_events_of_libfyaml(#[case] input: &str, #[case] expected: &str) {
-    assert_eq!(
-        render_events(input).as_deref(),
-        Ok(expected),
-        "input: {input:?}"
-    );
+fn events_and_loaded_tree_match_the_events_of_libfyaml(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_events_and_tree(input, expected);
 }
 
 #[rstest]

@@ -45,7 +45,7 @@ the recursion.
 - [x] Task 1: The expected tree is read strictly and carries the document markers
 - [x] Task 2: The tag of a node without a tag is checked
 - [x] Task 3: The suite sweep runs in both load modes and checks the invalid cases
-- [ ] Task 4: The inputs compared with libfyaml are checked on the loaded tree
+- [x] Task 4: The inputs compared with libfyaml are checked on the loaded tree
 - [ ] Task 5: The other tables of expected events are checked on the loaded tree
 - [ ] Task 6: An alias in `LoadMode::Resolved` refers to the node the specification names
 
@@ -164,14 +164,14 @@ Task 5: rows hold an alias without an anchor on purpose, which that mode reports
 
 Review path: Reviewer-only
 
-- [ ] For every row of the table, the tree that `load()` returns equals the row's expected
+- [x] For every row of the table, the tree that `load()` returns equals the row's expected
       events under the comparison of Tasks 1 and 2, in the same test that compares the events
-- [ ] A row whose expected events cannot be read as an expected tree fails the test
-- [ ] The name of the test, the header comment of `libfyaml_events.rs`, and the entry for
+- [x] A row whose expected events cannot be read as an expected tree fails the test
+- [x] The name of the test, the header comment of `libfyaml_events.rs`, and the entry for
       `libfyaml_events` in the module list of `main.rs` say that the test checks the events and
       the loaded tree
-- [ ] `libfyaml_events.rs` holds no copy of the code that reads or compares an expected tree
-- [ ] The two error tables of `libfyaml_events.rs` pass with their assertions unchanged
+- [x] `libfyaml_events.rs` holds no copy of the code that reads or compares an expected tree
+- [x] The two error tables of `libfyaml_events.rs` pass with their assertions unchanged
 
 ### Task 5: The other tables of expected events are checked on the loaded tree
 

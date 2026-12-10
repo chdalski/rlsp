@@ -745,6 +745,31 @@ fn assert_documents(docs: &[Document<Span>], expected: &[ExpectedDocument], tag:
     }
 }
 
+/// Load `input` and compare its tree with the expected tree `tree`, for the
+/// tables of inputs with expected events in the sibling modules.
+///
+/// `LoadMode::Lossless` only: those tables hold aliases without an anchor on
+/// purpose, which `LoadMode::Resolved` reports as an error.
+pub fn assert_loaded_tree(input: &str, tree: &str) {
+    let tag = format!("input {input:?}");
+    let docs = load(input).unwrap_or_else(|e| panic!("{tag}: load() returned error: {e}"));
+    let expected = parse_expected_documents(tree)
+        .unwrap_or_else(|e| panic!("{tag}: the expected tree cannot be read: {e}"));
+    assert_documents(&docs, &expected, &tag);
+}
+
+#[test]
+#[should_panic(expected = "the expected tree cannot be read")]
+fn a_table_row_with_an_unreadable_tree_fails() {
+    assert_loaded_tree("a\n", "+STR\n+DOC\n=VAL :a\n-DOC\n");
+}
+
+#[test]
+#[should_panic(expected = "scalar value mismatch")]
+fn a_table_row_whose_tree_differs_from_the_loaded_tree_fails() {
+    assert_loaded_tree("a\n", "+STR\n+DOC\n=VAL :b\n-DOC\n-STR\n");
+}
+
 // ---- Harness spike ----------------------------------------------------------
 
 /// LC-0: validates harness before the parameterized suite runs.
