@@ -44,7 +44,7 @@ the recursion.
 - [x] Design review of the approach
 - [x] Task 1: The expected tree is read strictly and carries the document markers
 - [x] Task 2: The tag of a node without a tag is checked
-- [ ] Task 3: The suite sweep runs in both load modes and checks the invalid cases
+- [x] Task 3: The suite sweep runs in both load modes and checks the invalid cases
 - [ ] Task 4: The inputs compared with libfyaml are checked on the loaded tree
 - [ ] Task 5: The other tables of expected events are checked on the loaded tree
 - [ ] Task 6: An alias in `LoadMode::Resolved` refers to the node the specification names
@@ -129,27 +129,27 @@ loader.
 
 Review path: Reviewer-only
 
-- [ ] For every suite case with `fail: true`, loading it is an error in `LoadMode::Lossless` and
+- [x] For every suite case with `fail: true`, loading it is an error in `LoadMode::Lossless` and
       in `LoadMode::Resolved`; the suite sweep asserts it, and the comment that names the stream
       test as the authority on these cases is gone
-- [ ] For every valid suite case, the tree loaded in `LoadMode::Resolved` equals the expected
+- [x] For every valid suite case, the tree loaded in `LoadMode::Resolved` equals the expected
       model with its aliases expanded, under the comparison of Tasks 1 and 2, and holds no alias
       node
-- [ ] The suite sweep reports each pair of suite file and load mode as a test of its own
-- [ ] A table test pins the expansion on hand-written expected trees: an alias of a scalar, of a
+- [x] The suite sweep reports each pair of suite file and load mode as a test of its own
+- [x] A table test pins the expansion on hand-written expected trees: an alias of a scalar, of a
       mapping, and of a sequence; an alias as a mapping key; an alias inside a node that a later
       alias copies; an anchor defined twice with an alias after each definition (as in suite case
       3GZX); an anchor name on a sequence and on an item inside it, with an alias after the
       sequence (`[&a [&a x], *a]`, where the alias is `x`); and the same anchor name in two
       documents, each with its own alias
-- [ ] Expanding an expected tree is an error that names the alias when the alias has no anchor
+- [x] Expanding an expected tree is an error that names the alias when the alias has no anchor
       before it in its document, and when the alias stands inside the node it refers to
       (`&a [*a]`, and `&a [*a]` after an earlier `&a x`); a test pins both, and the function
       never leaves an alias in the model
-- [ ] A reader of the header comment of `loader.rs` and of the entry for `loader` in the module
+- [x] A reader of the header comment of `loader.rs` and of the entry for `loader` in the module
       list of `main.rs` finds that the sweep runs in both load modes and checks the invalid
       cases, the document markers, and the tags
-- [ ] A reader of `rlsp-yaml-parser/docs/conformance/design-decisions.md` finds that the loaded
+- [x] A reader of `rlsp-yaml-parser/docs/conformance/design-decisions.md` finds that the loaded
       tree keeps anchor names, on the copies of `LoadMode::Resolved` too, and the clause of
       §3.2.2.2 it departs from
 

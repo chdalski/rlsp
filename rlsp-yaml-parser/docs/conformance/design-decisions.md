@@ -731,6 +731,30 @@ parser in `src/event_iter/flow.rs`; tests in
 
 ---
 
+## Departures of the Loaded Tree
+
+### §3.2.2.2 Anchors and Aliases — the loaded tree keeps anchor names
+
+**Spec behavior:** "anchor names are a serialization detail and are discarded once
+composing is completed" (§3.2.2.2). The representation graph holds no anchor names.
+
+**Loader behavior:** the tree that `load()` returns keeps the anchor name on every node
+that carries one, in both load modes. In `LoadMode::Resolved` the copy that stands in
+the place of an alias keeps the anchor of its node too: `a: &x 1\nb: *x\n` loads `b`
+as `1` with the anchor `x`, so one anchor name can stand on several nodes of the tree.
+
+**Rationale:** the tree is not the representation graph. It keeps what the text holds
+— styles, comments, document markers and anchor names — so that the language server
+and the formatter can write a document back as it was read. The resolved mode copies
+the anchored node as it is. A consumer that needs the graph ignores `Node::anchor()`.
+
+**Tests:** the yaml-test-suite sweep of `tests/conformance/loader.rs` compares the
+anchor of every node in both load modes;
+`the_sweep_compares_a_resolved_tree_with_the_expanded_model` in the same file loads the
+example above in `LoadMode::Resolved` and fails when the copy loses its anchor.
+
+---
+
 ## "Should is non-mandatory" Precedent
 
 **Established at:** Phase 1, `[83] ns-reserved-directive` (see

@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT
 //
-// Loader conformance test: runs `load()` against every case in the
-// yaml-test-suite and verifies the resulting AST against the expected event
-// tree embedded in each test-suite file.
+// Loader conformance test: loads every case in the yaml-test-suite in both
+// load modes and verifies the resulting AST against the expected event tree
+// embedded in each test-suite file. An invalid case (`fail: true`) must be an
+// error in both modes. In `LoadMode::Resolved` the expected tree is compared
+// after its aliases are expanded, each to a copy of the node its anchor
+// stands on.
 //
 // Structural verification is full-fidelity: document count, document
 // markers (`---` / `...`), node kinds, scalar values, scalar styles, anchors,
-// tags, and alias names are all checked. For block scalars (`|` / `>`) only
-// the style variant is checked; the `Chomp` sub-variant is not encoded in the
-// event tree and is not asserted.
+// tags, and alias names are all checked. An untagged plain scalar gets no tag
+// check: its tag depends on the schema, which `tests/schema_resolution.rs`
+// pins. For block scalars (`|` / `>`) only the style variant is checked; the
+// `Chomp` sub-variant is not encoded in the event tree and is not asserted.
 //
 // All cases are expected to pass structural verification; a failure is a
 // regression. A valid case whose expected tree is missing or cannot be read
@@ -22,10 +26,11 @@
     reason = "test code"
 )]
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rlsp_yaml_parser::loader::{LoadError, LoaderBuilder, load};
+use rlsp_yaml_parser::loader::{LoadError, LoadMode, LoaderBuilder, load};
 use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{CollectionStyle, ScalarStyle, Span};
 use rstest::rstest;
@@ -35,7 +40,7 @@ use super::{ConformanceCase, load_cases_from_file};
 // ---- Expected AST model (parsed from event tree) ----------------------------
 
 /// A node expected by the event tree.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ExpectedNode {
     Scalar {
         value: String,
@@ -84,7 +89,7 @@ impl StyleVariant {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 struct ExpectedDocument {
     /// `+DOC ---`: the document starts with an explicit marker.
     explicit_start: bool,
@@ -438,11 +443,118 @@ fn parse_expected_node(
     }
 }
 
+// ---- Alias expansion of the expected model ----------------------------------
+
+/// What an anchor name refers to at one point of a document.
+enum AnchorTarget {
+    /// A collection that has started and not ended: an alias to it stands
+    /// inside it.
+    Open,
+    /// A complete node, with the aliases inside it expanded.
+    Complete(ExpectedNode),
+}
+
+/// The expected model of a document as `LoadMode::Resolved` loads it: each
+/// alias is a copy of the node it refers to.
+///
+/// YAML 1.2.2 §7.1 and §3.2.2.2: an alias refers to the node of its document
+/// that has its anchor and started most recently before it. The copy keeps
+/// the anchor and the tag of that node. An alias without such a node, and an
+/// alias inside the node it refers to — which has no expansion as a tree —
+/// are errors that name the alias.
+fn expand_aliases(document: &ExpectedDocument) -> Result<ExpectedDocument, String> {
+    let mut targets: HashMap<String, AnchorTarget> = HashMap::new();
+    Ok(ExpectedDocument {
+        explicit_start: document.explicit_start,
+        explicit_end: document.explicit_end,
+        root: expand_node_aliases(&document.root, &mut targets)?,
+    })
+}
+
+fn expand_node_aliases(
+    node: &ExpectedNode,
+    targets: &mut HashMap<String, AnchorTarget>,
+) -> Result<ExpectedNode, String> {
+    let (expanded, anchor) = match node {
+        ExpectedNode::Alias { name } => {
+            return match targets.get(name) {
+                Some(AnchorTarget::Complete(target)) => Ok(target.clone()),
+                Some(AnchorTarget::Open) => Err(format!(
+                    "the alias *{name} stands inside the node it refers to"
+                )),
+                None => Err(format!("the alias *{name} has no anchor before it")),
+            };
+        }
+        ExpectedNode::Scalar { anchor, .. } => (node.clone(), anchor),
+        ExpectedNode::Sequence {
+            items,
+            style,
+            anchor,
+            tag,
+        } => {
+            open_anchor(anchor.as_deref(), targets);
+            let expanded = ExpectedNode::Sequence {
+                items: items
+                    .iter()
+                    .map(|item| expand_node_aliases(item, targets))
+                    .collect::<Result<_, _>>()?,
+                style: *style,
+                anchor: anchor.clone(),
+                tag: tag.clone(),
+            };
+            (expanded, anchor)
+        }
+        ExpectedNode::Mapping {
+            entries,
+            style,
+            anchor,
+            tag,
+        } => {
+            open_anchor(anchor.as_deref(), targets);
+            let expanded = ExpectedNode::Mapping {
+                entries: entries
+                    .iter()
+                    .map(|(key, value)| {
+                        Ok((
+                            expand_node_aliases(key, targets)?,
+                            expand_node_aliases(value, targets)?,
+                        ))
+                    })
+                    .collect::<Result<_, String>>()?,
+                style: *style,
+                anchor: anchor.clone(),
+                tag: tag.clone(),
+            };
+            (expanded, anchor)
+        }
+    };
+
+    // The name stays with a node that started later, inside this one. A
+    // scalar starts and ends at once, so it always takes the name.
+    if let Some(name) = anchor {
+        let taken_inside = matches!(
+            node,
+            ExpectedNode::Sequence { .. } | ExpectedNode::Mapping { .. }
+        ) && matches!(targets.get(name), Some(AnchorTarget::Complete(_)));
+        if !taken_inside {
+            targets.insert(name.to_owned(), AnchorTarget::Complete(expanded.clone()));
+        }
+    }
+    Ok(expanded)
+}
+
+fn open_anchor(anchor: Option<&str>, targets: &mut HashMap<String, AnchorTarget>) {
+    if let Some(name) = anchor {
+        targets.insert(name.to_owned(), AnchorTarget::Open);
+    }
+}
+
 // ---- AST comparison ---------------------------------------------------------
 
 const TAG_SEQ: &str = "tag:yaml.org,2002:seq";
 const TAG_MAP: &str = "tag:yaml.org,2002:map";
 const TAG_STR: &str = "tag:yaml.org,2002:str";
+const TAG_INT: &str = "tag:yaml.org,2002:int";
 
 /// The tag a loaded node must carry, or `None` where the comparison does not
 /// check it.
@@ -662,27 +774,43 @@ fn spike_sequence_of_mappings_loads_correctly() {
 
 #[rstest]
 #[timeout(Duration::from_secs(5))]
-pub fn yaml_test_suite(#[files("../tests/yaml-test-suite/src/*.yaml")] path: PathBuf) {
+pub fn yaml_test_suite(
+    #[files("../tests/yaml-test-suite/src/*.yaml")] path: PathBuf,
+    #[values(LoadMode::Lossless, LoadMode::Resolved)] mode: LoadMode,
+) {
     let cases = load_cases_from_file(&path);
     if cases.is_empty() {
         return;
     }
 
     for case in &cases {
-        assert_case(case);
+        assert_case(case, mode);
     }
 }
 
-fn assert_case(case: &ConformanceCase) {
-    let tag = format!("{}[{}] {}", case.file, case.index, case.name);
+fn load_in(mode: LoadMode, yaml: &str) -> Result<Vec<Document<Span>>, LoadError> {
+    let builder = match mode {
+        LoadMode::Lossless => LoaderBuilder::new().lossless(),
+        LoadMode::Resolved => LoaderBuilder::new().resolved(),
+    };
+    builder.build().load(yaml)
+}
 
-    // Fail cases: skip tree check (stream test is the authority on fail cases).
+fn assert_case(case: &ConformanceCase, mode: LoadMode) {
+    let tag = format!("{}[{}] in {mode:?}: {}", case.file, case.index, case.name);
+    let loaded = load_in(mode, &case.yaml);
+
+    // An invalid case must be an error in every load mode.
     if case.fail {
+        assert!(
+            loaded.is_err(),
+            "{tag}: an invalid case loaded without an error"
+        );
         return;
     }
 
     // LC-2: non-fail cases must load without error.
-    let docs = load(&case.yaml).unwrap_or_else(|e| panic!("{tag}: load() returned error: {e}"));
+    let docs = loaded.unwrap_or_else(|e| panic!("{tag}: load returned error: {e}"));
 
     // LC-3 / LC-4 / LC-5..LC-14: verify against the event tree. A valid case
     // without a readable tree fails: it would pass without a comparison.
@@ -692,6 +820,14 @@ fn assert_case(case: &ConformanceCase) {
         .unwrap_or_else(|| panic!("{tag}: a valid case has no expected tree"));
     let expected = parse_expected_documents(tree)
         .unwrap_or_else(|e| panic!("{tag}: the expected tree cannot be read: {e}"));
+    let expected = match mode {
+        LoadMode::Lossless => expected,
+        LoadMode::Resolved => expected
+            .iter()
+            .map(expand_aliases)
+            .collect::<Result<_, _>>()
+            .unwrap_or_else(|e| panic!("{tag}: the expected tree cannot be expanded: {e}")),
+    };
     assert_documents(&docs, &expected, &tag);
 }
 
@@ -709,14 +845,20 @@ fn valid_case(name: &str, yaml: &str, tree: Option<&str>) -> ConformanceCase {
 #[test]
 #[should_panic(expected = "case-without-tree: a valid case has no expected tree")]
 fn a_valid_case_without_a_tree_fails_with_its_name() {
-    assert_case(&valid_case("case-without-tree", "a\n", None));
+    assert_case(
+        &valid_case("case-without-tree", "a\n", None),
+        LoadMode::Lossless,
+    );
 }
 
 #[test]
 #[should_panic(expected = "case-with-bad-tree: the expected tree cannot be read")]
 fn a_valid_case_with_an_unreadable_tree_fails_with_its_name() {
     let tree = "+STR\n+DOC\n=VAL :a\n+FOO\n-DOC\n-STR\n";
-    assert_case(&valid_case("case-with-bad-tree", "a\n", Some(tree)));
+    assert_case(
+        &valid_case("case-with-bad-tree", "a\n", Some(tree)),
+        LoadMode::Lossless,
+    );
 }
 
 #[rstest]
@@ -733,11 +875,10 @@ fn a_tag_on_a_node_whose_tree_records_none_fails_the_comparison(
     #[case] yaml: &str,
     #[case] tree: &str,
 ) {
-    assert_case(&valid_case(
-        "tag-the-tree-does-not-record",
-        yaml,
-        Some(tree),
-    ));
+    assert_case(
+        &valid_case("tag-the-tree-does-not-record", yaml, Some(tree)),
+        LoadMode::Lossless,
+    );
 }
 
 #[rstest]
@@ -780,20 +921,148 @@ fn the_comparison_checks_no_tag_of_an_untagged_plain_scalar() {
         panic!("expected one document, got: {expected:?}");
     };
     assert_eq!(expected_tag(&document.root), None);
+
+    // The loaded scalar is an integer, and the comparison passes.
+    let loaded = load("12\n").unwrap();
+    assert!(
+        matches!(&loaded[0].root, Node::Scalar { tag: Some(tag), .. } if tag == TAG_INT),
+        "got: {:?}",
+        loaded[0].root
+    );
+    assert_documents(&loaded, &expected, "hand-written");
+}
+
+/// An expected tree of one document around the lines of its root node.
+fn one_document(root: &str) -> String {
+    format!("+STR\n+DOC\n{root}\n-DOC\n-STR\n")
+}
+
+fn expanded(tree: &str) -> Result<Vec<ExpectedDocument>, String> {
+    parse_expected_documents(tree)
+        .unwrap()
+        .iter()
+        .map(expand_aliases)
+        .collect()
+}
+
+#[rstest]
+#[case::an_alias_of_a_scalar(
+    "+SEQ\n=VAL &a :x\n=ALI *a\n-SEQ",
+    "+SEQ\n=VAL &a :x\n=VAL &a :x\n-SEQ"
+)]
+#[case::an_alias_of_a_mapping(
+    "+SEQ\n+MAP &a\n=VAL :k\n=VAL :v\n-MAP\n=ALI *a\n-SEQ",
+    "+SEQ\n+MAP &a\n=VAL :k\n=VAL :v\n-MAP\n+MAP &a\n=VAL :k\n=VAL :v\n-MAP\n-SEQ"
+)]
+#[case::an_alias_of_a_sequence(
+    "+SEQ\n+SEQ [] &a <tag:x>\n=VAL :x\n-SEQ\n=ALI *a\n-SEQ",
+    "+SEQ\n+SEQ [] &a <tag:x>\n=VAL :x\n-SEQ\n+SEQ [] &a <tag:x>\n=VAL :x\n-SEQ\n-SEQ"
+)]
+#[case::an_alias_as_a_mapping_key(
+    "+SEQ\n=VAL &a :k\n+MAP\n=ALI *a\n=VAL :v\n-MAP\n-SEQ",
+    "+SEQ\n=VAL &a :k\n+MAP\n=VAL &a :k\n=VAL :v\n-MAP\n-SEQ"
+)]
+#[case::an_alias_inside_a_node_that_a_later_alias_copies(
+    "+SEQ\n=VAL &a :x\n+SEQ &b\n=ALI *a\n-SEQ\n=ALI *b\n-SEQ",
+    "+SEQ\n=VAL &a :x\n+SEQ &b\n=VAL &a :x\n-SEQ\n+SEQ &b\n=VAL &a :x\n-SEQ\n-SEQ"
+)]
+#[case::an_anchor_defined_twice_with_an_alias_after_each(
+    "+SEQ\n=VAL &a :1\n=ALI *a\n=VAL &a :2\n=ALI *a\n-SEQ",
+    "+SEQ\n=VAL &a :1\n=VAL &a :1\n=VAL &a :2\n=VAL &a :2\n-SEQ"
+)]
+#[case::an_anchor_name_on_a_sequence_and_on_an_item_inside_it(
+    "+SEQ []\n+SEQ [] &a\n=VAL &a :x\n-SEQ\n=ALI *a\n-SEQ",
+    "+SEQ []\n+SEQ [] &a\n=VAL &a :x\n-SEQ\n=VAL &a :x\n-SEQ"
+)]
+#[case::an_anchor_name_on_a_sequence_and_on_a_sequence_inside_it(
+    "+SEQ\n+SEQ &a\n+SEQ &a\n=VAL :x\n-SEQ\n=ALI *a\n-SEQ\n=ALI *a\n-SEQ",
+    "+SEQ\n+SEQ &a\n+SEQ &a\n=VAL :x\n-SEQ\n+SEQ &a\n=VAL :x\n-SEQ\n-SEQ\n\
+     +SEQ &a\n=VAL :x\n-SEQ\n-SEQ"
+)]
+fn an_alias_expands_to_a_copy_of_the_node_it_refers_to(
+    #[case] root: &str,
+    #[case] expanded_root: &str,
+) {
+    assert_eq!(
+        expanded(&one_document(root)),
+        parse_expected_documents(&one_document(expanded_root))
+    );
+}
+
+#[test]
+fn an_anchor_name_in_two_documents_expands_within_its_document() {
+    let tree = "+STR\n+DOC\n+SEQ\n=VAL &a :1\n=ALI *a\n-SEQ\n-DOC\n\
+                +DOC ---\n+SEQ\n=VAL &a :2\n=ALI *a\n-SEQ\n-DOC\n-STR\n";
+    let expanded_tree = "+STR\n+DOC\n+SEQ\n=VAL &a :1\n=VAL &a :1\n-SEQ\n-DOC\n\
+                         +DOC ---\n+SEQ\n=VAL &a :2\n=VAL &a :2\n-SEQ\n-DOC\n-STR\n";
+    assert_eq!(expanded(tree), parse_expected_documents(expanded_tree));
+}
+
+#[rstest]
+#[case::no_anchor_before_the_alias(
+    "+STR\n+DOC\n+SEQ\n=ALI *a\n=VAL &a :x\n-SEQ\n-DOC\n-STR\n",
+    "the alias *a has no anchor before it"
+)]
+#[case::the_anchor_only_in_the_document_before(
+    "+STR\n+DOC\n=VAL &a :x\n-DOC\n+DOC ---\n=ALI *a\n-DOC\n-STR\n",
+    "the alias *a has no anchor before it"
+)]
+#[case::an_alias_inside_its_own_sequence(
+    "+STR\n+DOC\n+SEQ [] &a\n=ALI *a\n-SEQ\n-DOC\n-STR\n",
+    "the alias *a stands inside the node it refers to"
+)]
+#[case::an_alias_inside_its_own_mapping(
+    "+STR\n+DOC\n+MAP {} &a\n=VAL :k\n=ALI *a\n-MAP\n-DOC\n-STR\n",
+    "the alias *a stands inside the node it refers to"
+)]
+#[case::an_alias_inside_its_own_sequence_after_an_earlier_anchor(
+    "+STR\n+DOC\n+SEQ\n=VAL &a :x\n+SEQ [] &a\n=ALI *a\n-SEQ\n-SEQ\n-DOC\n-STR\n",
+    "the alias *a stands inside the node it refers to"
+)]
+fn an_alias_without_a_node_to_copy_is_an_error_that_names_it(
+    #[case] tree: &str,
+    #[case] error: &str,
+) {
+    assert_eq!(expanded(tree), Err(error.to_owned()));
+}
+
+#[rstest]
+#[should_panic(expected = "an invalid case loaded without an error")]
+fn an_invalid_case_that_loads_fails_the_sweep(
+    #[values(LoadMode::Lossless, LoadMode::Resolved)] mode: LoadMode,
+) {
+    let tree = "+STR\n+DOC\n=VAL :a\n-DOC\n-STR\n";
+    let mut case = valid_case("valid-input-marked-invalid", "a\n", Some(tree));
+    case.fail = true;
+    assert_case(&case, mode);
+}
+
+#[test]
+fn the_sweep_compares_a_resolved_tree_with_the_expanded_model() {
+    let tree = "+STR\n+DOC\n+MAP\n=VAL :a\n=VAL &x :1\n=VAL :b\n=ALI *x\n-MAP\n-DOC\n-STR\n";
+    let case = valid_case("alias-copy", "a: &x 1\nb: *x\n", Some(tree));
+    assert_case(&case, LoadMode::Lossless);
+    assert_case(&case, LoadMode::Resolved);
 }
 
 #[test]
 #[should_panic(expected = "explicit_start mismatch")]
 fn a_start_marker_the_tree_does_not_record_fails_the_comparison() {
     let tree = "+STR\n+DOC\n=VAL :a\n-DOC\n-STR\n";
-    assert_case(&valid_case("start-marker", "--- a\n", Some(tree)));
+    assert_case(
+        &valid_case("start-marker", "--- a\n", Some(tree)),
+        LoadMode::Lossless,
+    );
 }
 
 #[test]
 #[should_panic(expected = "explicit_end mismatch")]
 fn an_end_marker_the_tree_does_not_record_fails_the_comparison() {
     let tree = "+STR\n+DOC\n=VAL :a\n-DOC\n-STR\n";
-    assert_case(&valid_case("end-marker", "a\n...\n", Some(tree)));
+    assert_case(
+        &valid_case("end-marker", "a\n...\n", Some(tree)),
+        LoadMode::Lossless,
+    );
 }
 
 // ---- Edge-case integration tests --------------------------------------------

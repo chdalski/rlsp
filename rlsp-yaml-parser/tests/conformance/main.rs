@@ -5,7 +5,9 @@
 //
 // Sub-modules:
 //   stream  — event-stream API (`parse_events`) conformance, 351/351
-//   loader  — loader AST (`load`) conformance (Task 2)
+//   loader  — loader AST conformance in both load modes: the tree of every
+//             valid case (markers, tags, aliases), an error for every
+//             invalid case
 //   collection_column — a line at the column of the open block collection
 //   comment_events — every comment is an `Event::Comment`
 //   comment_storage — every comment event is stored in the loader AST
