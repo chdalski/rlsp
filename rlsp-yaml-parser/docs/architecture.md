@@ -423,12 +423,14 @@ that need a fully materialised document.
 
 `LoadState` holds:
 
-- `anchor_map: HashMap<String, Node<Span>>` — registered anchors for the
-  current document (cleared between documents); in Resolved mode holds full
-  node clones for expansion; in Lossless mode holds `empty_scalar()` placeholders
-  for uniqueness tracking only (Lossless `resolve_alias` never reads the map)
-- `anchor_count: usize` — count of distinct anchors (checked against
-  `max_anchors`)
+- `anchor_map: HashMap<String, AnchorTarget>` — what each anchor name of the
+  current document refers to at the point the loader has reached (cleared
+  between documents). `AnchorTarget::Open` marks a mapping or sequence that
+  has started and not ended. `AnchorTarget::Complete` holds a complete node:
+  in Resolved mode a clone for expansion, in Lossless mode an `empty_scalar()`
+  placeholder (Lossless `resolve_alias` never reads the map)
+- `anchor_count: usize` — count of distinct anchor names of which a node has
+  completed (checked against `max_anchors`)
 - `depth: usize` — current nesting depth (incremented on Begin events,
   decremented on End events; checked against `max_nesting_depth`)
 - `expanded_nodes: usize` — running count of nodes produced by alias expansion
@@ -465,38 +467,49 @@ helpers that do the work:
   `finish_item` attach the comments around the loaded node.
 - `finish_collection` consumes the end event, extends the node's span to it,
   decrements depth, and then applies the schema and registers the anchor, as
-  for a scalar. A collection's anchor is therefore registered after its
-  children, so an alias inside the collection cannot refer to it.
+  for a scalar. The collection's anchor name is bound earlier, where the
+  collection starts (`open_anchor`), so an alias inside the collection finds
+  it still open.
 
 Inside the recursion, errors are boxed (`LoadError` is many words large) and
 `run` unboxes them.
 
 ### Anchor and alias resolution
 
-**Registration.** When a node with an anchor is fully parsed, `register_anchor`
-is called with a borrow of the node. In Resolved mode it clones the node into
-`anchor_map` so it is available for alias expansion. In Lossless mode it inserts
-a zero-cost `empty_scalar()` placeholder instead — `resolve_alias` in Lossless
-mode never reads the map, so the full clone is unnecessary; the placeholder
-preserves `anchor_map.contains_key`-based uniqueness tracking. If the anchor
-name was already present, it overwrites the previous entry without incrementing
-`anchor_count` (re-definition). Anchor counts are tracked per document; the map
-is cleared between documents so anchors from one document do not bleed into the
-next.
+**Binding.** An alias refers to the node that has its anchor and started most
+recently before it (YAML 1.2.2 §7.1, §3.2.2.2). So `begin_node` binds the
+anchor name of a mapping or sequence where it starts: `open_anchor` stores
+`AnchorTarget::Open` under the name, after the nesting check and without an
+error of its own. A scalar starts and ends in one step and needs no such
+entry.
+
+**Registration.** When a node with an anchor is complete, `register_anchor` is
+called with a borrow of the node. It counts the name toward `max_anchors`
+unless a node of that name completed before: the `Open` entry carries that
+fact in its `counted` flag across a collection that takes the name again. In
+Resolved mode it counts the node toward `max_expanded_nodes` and stores a clone
+as `AnchorTarget::Complete`. In Lossless mode it stores an `empty_scalar()`
+placeholder — `resolve_alias` in Lossless mode never reads the map. A
+collection stores nothing when the entry is no longer its own `Open`: a node
+that started later, inside it, took the name and keeps it (`&a [&a x]`). The
+map is cleared between documents so anchors from one document do not bleed
+into the next.
 
 **Lossless resolution.** `resolve_alias` in lossless mode returns a
 `Node::Alias` node with the anchor name. No map lookup occurs.
 
 **Resolved expansion.** In resolved mode, `resolve_alias` looks up the anchor
-name in `anchor_map`, then calls `expand_node` recursively. `expand_node`
-increments `expanded_nodes` before recursing into children. Circular references
-are detected via an `in_progress: HashSet<String>` passed through the
-recursion. After expansion, `reloc` re-stamps the result with the alias site's
-span so positions remain correct.
+name through `alias_target`. No entry is `LoadError::UndefinedAlias`. An
+`Open` entry means that the alias stands inside the node it names
+(`&a [*a]`): the tree cannot hold a node inside itself, so this is
+`LoadError::CircularAlias` at the alias, before anything is copied or counted.
+A `Complete` entry is cloned and passed to `expand_node`, which increments
+`expanded_nodes` before recursing into children. After expansion, `reloc`
+re-stamps the result with the alias site's span so positions remain correct.
 
-Note: `expand_node` does not detect the case where an anchor-within-expansion
-references a previously defined anchor (indirect cycle through a second
-traversal). The `expanded_nodes` limit provides the backstop.
+A stored node holds no alias, because every alias is expanded at its site
+before its node is stored. The `Alias` arm of `expand_node` and its
+`in_progress` set are a defense for a map that would hold one.
 
 ### Comment attachment strategy
 

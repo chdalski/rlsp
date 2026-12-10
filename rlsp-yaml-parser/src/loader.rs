@@ -11,7 +11,10 @@
 //!   limit.
 //! - **Resolved**: aliases are expanded inline.  An expansion-node counter
 //!   guards against alias bombs (Billion Laughs attack).  The expansion
-//!   carries none of the anchor's comments.
+//!   carries none of the anchor's comments.  An alias refers to the node that
+//!   has its anchor and started most recently before it (YAML 1.2.2 §7.1); an
+//!   alias inside that node is [`LoadError::CircularAlias`], because a tree
+//!   cannot hold a node inside itself.
 //!
 //! Security controls (all active in both modes unless noted):
 //! - `max_nesting_depth` — caps sequence/mapping nesting, which bounds the
@@ -21,15 +24,6 @@
 //!   memory (default 10 000).
 //! - `max_expanded_nodes` — caps total nodes produced by alias expansion in
 //!   resolved mode only (default 1 000 000).
-//!
-//! # Accepted risks
-//!
-//! `expand_node` does not detect the case where an anchor-within-expansion
-//! references a previously defined anchor, forming an indirect cycle not
-//! caught by the `in_progress` set until the second traversal.  This
-//! limitation exists in the old loader and is acceptable in the LSP context
-//! where Lossless mode is the default.  The `expanded_nodes` volume limit
-//! provides the backstop.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -106,12 +100,17 @@ pub enum LoadError {
         pos: Pos,
     },
 
-    /// A circular alias reference was detected.
+    /// An alias stands inside the node its anchor names (`&a [*a]`).
+    ///
+    /// YAML 1.2.2 §3.2.1 allows a collection that contains itself.  The tree
+    /// of [`LoadMode::Resolved`] cannot hold a node inside itself, so that
+    /// mode reports the alias; [`LoadMode::Lossless`] keeps it as a
+    /// [`Node::Alias`].
     #[error("circular alias reference at {pos:?}: '{name}'")]
     CircularAlias {
         /// The anchor name involved in the cycle.
         name: String,
-        /// Source position of the alias that triggered the cycle detection.
+        /// Source position of the alias that stands inside its own node.
         pos: Pos,
     },
 
@@ -389,11 +388,29 @@ pub fn load(input: &str) -> std::result::Result<Vec<Document<Span>>, LoadError> 
 // Internal loader state
 // ---------------------------------------------------------------------------
 
+/// What an anchor name refers to at one point of a document.
+///
+/// YAML 1.2.2 §7.1 and §3.2.2.2: an alias refers to the node that has its
+/// anchor and started most recently before it.  A collection therefore takes
+/// its name when it starts, not when it ends.
+enum AnchorTarget {
+    /// A mapping or sequence with this anchor has started and not ended: an
+    /// alias to it stands inside it.  `counted` says whether a node of this
+    /// name completed before, so that the name already counts toward
+    /// `max_anchors`.
+    Open { counted: bool },
+    /// A complete node.  Resolved mode holds a copy without comments for the
+    /// expansion; lossless mode never expands and holds a placeholder.
+    Complete(Node<Span>),
+}
+
 struct LoadState<'opt> {
     options: &'opt LoaderOptions,
-    /// Anchors registered so far in the current document: name → node.
-    anchor_map: HashMap<String, Node<Span>>,
-    /// Count of distinct anchors registered (resets per document).
+    /// What each anchor name of the current document refers to at the point
+    /// the loader has reached.
+    anchor_map: HashMap<String, AnchorTarget>,
+    /// Count of distinct anchor names of which a node has completed (resets
+    /// per document).
     anchor_count: usize,
     /// Current nesting depth (incremented on Begin, decremented on End).
     depth: usize,
@@ -682,6 +699,7 @@ impl<'opt> LoadState<'opt> {
                     loc: span,
                     meta,
                 };
+                self.open_anchor(slot);
                 Ok(Children::Follow)
             }
 
@@ -695,6 +713,7 @@ impl<'opt> LoadState<'opt> {
                     loc: span,
                     meta,
                 };
+                self.open_anchor(slot);
                 Ok(Children::Follow)
             }
 
@@ -774,6 +793,21 @@ impl<'opt> LoadState<'opt> {
             });
         }
         Ok(())
+    }
+
+    /// Bind the anchor of a mapping or sequence that has just started, so
+    /// that an alias inside it finds the collection still open.  The caller
+    /// has checked the nesting depth, and this step reports no error: the
+    /// name counts toward `max_anchors` when a node of it completes.
+    fn open_anchor(&mut self, node: &Node<Span>) {
+        if let Some(name) = node.anchor() {
+            let counted = matches!(
+                self.anchor_map.get(name),
+                Some(AnchorTarget::Complete(_) | AnchorTarget::Open { counted: true })
+            );
+            self.anchor_map
+                .insert(name.to_owned(), AnchorTarget::Open { counted });
+        }
     }
 
     /// Load the keys and values of the mapping that `begin_node` started, up to
@@ -1040,7 +1074,17 @@ impl<'opt> LoadState<'opt> {
         anchor_span: Span,
     ) -> Result<()> {
         let pos = span_start_to_pos(anchor_span.start, &self.line_index);
-        if !self.anchor_map.contains_key(&name) {
+        let entry = self.anchor_map.get(&name);
+        let counted = matches!(
+            entry,
+            Some(AnchorTarget::Complete(_) | AnchorTarget::Open { counted: true })
+        );
+        // A collection finds its own `Open` entry here unless a node that
+        // started later, inside it, took the name: that node keeps it.  A
+        // scalar starts and ends at once, so it always takes the name.
+        let taken_inside = matches!(node, Node::Mapping { .. } | Node::Sequence { .. })
+            && matches!(entry, Some(AnchorTarget::Complete(_)));
+        if !counted {
             self.anchor_count += 1;
             if self.anchor_count > self.options.max_anchors {
                 return Err(LoadError::AnchorCountLimitExceeded {
@@ -1065,11 +1109,15 @@ impl<'opt> LoadState<'opt> {
             // expansion count, which the node budget does not count.  The
             // comments of the alias site are attached by the caller after the
             // expansion.
-            self.anchor_map.insert(name, clone_without_comments(node));
-        } else {
+            if !taken_inside {
+                self.anchor_map
+                    .insert(name, AnchorTarget::Complete(clone_without_comments(node)));
+            }
+        } else if !taken_inside {
             // Lossless mode never reads anchor_map for expansion; store a
-            // zero-cost placeholder so contains_key still detects re-definitions.
-            self.anchor_map.insert(name, empty_scalar());
+            // zero-cost placeholder so that the name counts once.
+            self.anchor_map
+                .insert(name, AnchorTarget::Complete(empty_scalar()));
         }
         Ok(())
     }
@@ -1084,12 +1132,7 @@ impl<'opt> LoadState<'opt> {
             }),
             LoadMode::Resolved => {
                 let pos = span_start_to_pos(loc.start, &self.line_index);
-                let anchored = self.anchor_map.get(name).cloned().ok_or_else(|| {
-                    LoadError::UndefinedAlias {
-                        name: name.to_owned(),
-                        pos,
-                    }
-                })?;
+                let anchored = self.alias_target(name, pos)?;
                 let mut in_progress: HashSet<String> = HashSet::new();
                 let expanded = self.expand_node(anchored, &mut in_progress, loc, self.depth)?;
                 // The node stands at the alias site, so a comment on its line
@@ -1099,8 +1142,32 @@ impl<'opt> LoadState<'opt> {
         }
     }
 
+    /// A copy of the node that the alias `name` at `pos` refers to, for the
+    /// expansion.  An alias without an anchor before it is
+    /// [`LoadError::UndefinedAlias`]; an alias to a collection that is still
+    /// open stands inside it and is [`LoadError::CircularAlias`], reported
+    /// before anything is copied or counted.
+    fn alias_target(&self, name: &str, pos: Pos) -> Result<Node<Span>> {
+        match self.anchor_map.get(name) {
+            Some(AnchorTarget::Complete(node)) => Ok(node.clone()),
+            Some(AnchorTarget::Open { .. }) => Err(LoadError::CircularAlias {
+                name: name.to_owned(),
+                pos,
+            }),
+            None => Err(LoadError::UndefinedAlias {
+                name: name.to_owned(),
+                pos,
+            }),
+        }
+    }
+
     /// Recursively expand a node, counting every node produced against the
-    /// expansion limit and checking for cycles via `in_progress`.
+    /// expansion limit.
+    ///
+    /// The nodes in the anchor table hold no alias in resolved mode, because
+    /// every alias is expanded at its site before its node is stored; the
+    /// `Alias` arm and its `in_progress` guard are a defense for a table that
+    /// would hold one.
     ///
     /// `alias_loc` is the span of the alias site that triggered this expansion
     /// chain; it is used for error positions when a limit or a cycle is
@@ -1139,12 +1206,7 @@ impl<'opt> LoadState<'opt> {
                         pos,
                     });
                 }
-                let target = self.anchor_map.get(name).cloned().ok_or_else(|| {
-                    LoadError::UndefinedAlias {
-                        name: name.clone(),
-                        pos,
-                    }
-                })?;
+                let target = self.alias_target(name, pos)?;
                 in_progress.insert(name.clone());
                 // Pass the inner alias loc as the new alias_loc for deeper expansion.
                 let expanded = self.expand_node(target, in_progress, loc, depth)?;
@@ -2024,7 +2086,9 @@ mod tests {
             leading_comments: None,
             trailing_comment: None,
         };
-        state.anchor_map.insert("a".to_owned(), alias_node.clone());
+        state
+            .anchor_map
+            .insert("a".to_owned(), AnchorTarget::Complete(alias_node.clone()));
         let mut in_progress = HashSet::new();
         let alias_loc = Span { start: 0, end: 0 };
         let result = state.expand_node(alias_node, &mut in_progress, alias_loc, 0);
@@ -2064,7 +2128,9 @@ mod tests {
             "the definition keeps its comments"
         );
         for name in ["a", "b"] {
-            let stored = state.anchor_map.get(name).unwrap();
+            let Some(AnchorTarget::Complete(stored)) = state.anchor_map.get(name) else {
+                panic!("anchor {name} is not complete");
+            };
             assert_eq!(comment_count(stored), 0, "anchor {name}");
         }
     }

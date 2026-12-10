@@ -12,6 +12,28 @@ with existing infrastructure.
 
 ---
 
+### An Alias in Resolved Mode Refers to the Most Recent Node of Its Name [completed]
+
+**Description:** In `LoadMode::Resolved` an alias now refers to the node that has its
+anchor and started most recently before it (YAML 1.2.2 §7.1, §3.2.2.2). A mapping or a
+sequence takes its anchor name where it starts, not where it ends.
+- `&a [*a]`, `&a {k: *a}` and `a: &a\n  b: *a` are now the error
+  `LoadError::CircularAlias` at the alias. Before, they were `LoadError::UndefinedAlias`.
+- `- &a x\n- &a [*a]` is now that error too. Before, it loaded the second item as `[x]`,
+  a copy of the earlier node `&a`, without an error.
+- `[&a [&a x], *a]` now loads the alias as the scalar `x`, the node that started last.
+  Before, it loaded the alias as the sequence `[x]`.
+- `LoadMode::Lossless`, which `load()` uses, is unchanged: it keeps every alias as a
+  `Node::Alias`.
+
+**Complexity:** Low
+**Comment:** YAML allows a collection that contains itself (§3.2.1). The tree of resolved
+mode cannot hold a node inside itself, so the mode reports it; see "Departures of the
+Loaded Tree" in `docs/conformance/design-decisions.md`.
+**Tier:** 3
+
+---
+
 ### A Node Property Is Separated From Its Content [completed]
 
 **Description:** After an anchor or a tag, the node's content needs a space, a tab or a line
@@ -1097,14 +1119,14 @@ alias expansion limit because no expansion ever occurs.
 **Description:** An opt-in loader mode that expands aliases inline.
 The loader tracks a total expanded-node counter guarded by
 `max_expanded_nodes` (default 1 000 000) to prevent Billion Laughs
-alias bombs. Circular aliases are detected via an `in_progress` set
-and returned as `LoadError::CircularAlias`. A node produced by an alias
+alias bombs. An alias refers to the node that has its anchor and started
+most recently before it; an alias inside that node is returned as
+`LoadError::CircularAlias`. A node produced by an alias
 carries none of the anchor's comments: the definition site keeps them, and
 the comments of the alias site (`a: *x # c`) stay on the expanded node.
 **Complexity:** Medium
 **Comment:** Resolved mode is needed by tools that want a fully
-materialized document. The expansion limit and cycle detection are
-defence-in-depth; the primary recommendation for untrusted input is
+materialized document. The expansion limit is defence-in-depth; the primary recommendation for untrusted input is
 lossless mode.
 **Tier:** 1
 

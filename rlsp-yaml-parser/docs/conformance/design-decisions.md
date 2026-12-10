@@ -753,6 +753,25 @@ anchor of every node in both load modes;
 `the_sweep_compares_a_resolved_tree_with_the_expanded_model` in the same file loads the
 example above in `LoadMode::Resolved` and fails when the copy loses its anchor.
 
+### §3.2.1 Representation Graph — resolved mode rejects a collection that contains itself
+
+**Spec behavior:** "the YAML graph may include cycles" (§3.2.1). A sequence "could even
+contain itself", and a mapping "could even contain itself as a key or a value". So
+`&a [*a]` is valid YAML: the alias refers to the sequence it stands in (§7.1, "the most
+recent preceding node having the same anchor").
+
+**Loader behavior:** `LoadMode::Lossless`, which `load()` uses, loads such a document
+and keeps the alias as a `Node::Alias`. `LoadMode::Resolved` returns
+`LoadError::CircularAlias` with the name and the position of the alias.
+
+**Rationale:** resolved mode replaces every alias by a copy of its node. The tree owns
+its nodes, so it cannot hold a node inside itself, and a copy of a node that contains
+itself has no end. A caller that must read such a document loads it in lossless mode.
+
+**Tests:** `an_alias_inside_its_own_node_is_a_circular_alias_in_resolved_mode` and
+`lossless_mode_keeps_an_alias_inside_its_own_node` in
+`rlsp-yaml-parser/tests/robustness.rs`.
+
 ---
 
 ## "Should is non-mandatory" Precedent

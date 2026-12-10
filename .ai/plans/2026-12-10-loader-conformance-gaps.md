@@ -47,7 +47,7 @@ the recursion.
 - [x] Task 3: The suite sweep runs in both load modes and checks the invalid cases
 - [x] Task 4: The inputs compared with libfyaml are checked on the loaded tree
 - [x] Task 5: The other tables of expected events are checked on the loaded tree
-- [ ] Task 6: An alias in `LoadMode::Resolved` refers to the node the specification names
+- [x] Task 6: An alias in `LoadMode::Resolved` refers to the node the specification names
 
 ## Tasks
 
@@ -208,36 +208,36 @@ the production files; `LoadMode::Lossless` keeps every result.
 
 Review path: Security-Hybrid
 
-- [ ] In `LoadMode::Resolved`, each of `&a [*a]\n`, `&a {k: *a}\n`, `- &a x\n- &a [*a]\n`, and
+- [x] In `LoadMode::Resolved`, each of `&a [*a]\n`, `&a {k: *a}\n`, `- &a x\n- &a [*a]\n`, and
       `- &a x\n- &a {k: *a}\n- *a\n` is `LoadError::CircularAlias` with the name `a` and the
       position of the first alias that stands inside its own node; tests through the public
       loader pin each
-- [ ] In `LoadMode::Resolved`, `[&a [&a x], *a]\n` and `- &a [&a x]\n- *a\n` load the alias as
+- [x] In `LoadMode::Resolved`, `[&a [&a x], *a]\n` and `- &a [&a x]\n- *a\n` load the alias as
       the scalar `x`, `- &a [&a x, *a]\n` loads as `[[x, x]]`, and `- &a 1\n- &a 2\n- *a\n`
       loads the alias as `2`; tests pin each value
-- [ ] In `LoadMode::Lossless`, `&a [*a]\n` loads as a sequence that holds the alias node `a`,
+- [x] In `LoadMode::Lossless`, `&a [*a]\n` loads as a sequence that holds the alias node `a`,
       pinned by a test
-- [ ] An alias whose anchor name no node before it carries stays `LoadError::UndefinedAlias`
-- [ ] The cases of `the_steps_that_complete_a_node_fail_in_their_order` in
+- [x] An alias whose anchor name no node before it carries stays `LoadError::UndefinedAlias`
+- [x] The cases of `the_steps_that_complete_a_node_fail_in_their_order` in
       `rlsp-yaml-parser/tests/robustness.rs` pass with their expected results unchanged, except
       the two cases that expect `UndefinedAlias` for `&a [ *a ]` and `&a {1: *a}`: they expect
       `CircularAlias`, under names that say so
-- [ ] No test asserts only `is_err()` for an input whose error is now `CircularAlias`, and no
+- [x] No test asserts only `is_err()` for an input whose error is now `CircularAlias`, and no
       test builds `LoadError::CircularAlias` by hand to check its fields
-- [ ] The doc comment of `LoadError::CircularAlias`, the module header of `loader.rs`, the
+- [x] The doc comment of `LoadError::CircularAlias`, the module header of `loader.rs`, the
       Resolved-mode entry of `rlsp-yaml-parser/docs/feature-log.md`, and
       `rlsp-yaml-parser/docs/architecture.md` describe when an anchor name is bound and when
       `CircularAlias` is returned as the code does it; no comment in `loader.rs` or in the
       crate's tests says that `CircularAlias` cannot be reached, that an indirect cycle is an
       accepted risk, or that an anchor name is bound only when its node is complete
-- [ ] A reader of `rlsp-yaml-parser/docs/conformance/design-decisions.md` finds that
+- [x] A reader of `rlsp-yaml-parser/docs/conformance/design-decisions.md` finds that
       `LoadMode::Resolved` rejects a collection that contains itself, and the clause of §3.2.1
       it departs from; a reader of the entry for `c-ns-alias-node` in
       `rlsp-yaml-parser/docs/conformance/bnf-§7.md` finds where the loader binds an anchor name
       and which tests pin the node an alias refers to
-- [ ] A new entry at the top of `rlsp-yaml-parser/docs/feature-log.md` tells a user of
+- [x] A new entry at the top of `rlsp-yaml-parser/docs/feature-log.md` tells a user of
       `LoadMode::Resolved` which inputs load differently than before
-- [ ] `.ai/backlog.md` no longer holds the bug entry on an alias inside the node its anchor
+- [x] `.ai/backlog.md` no longer holds the bug entry on an alias inside the node its anchor
       stands on
 
 ## Decisions

@@ -64,58 +64,178 @@ d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]
     );
 }
 
-#[test]
-fn circular_alias_cross_reference_returns_undefined() {
-    // Depth-2 cross-reference: anchor a contains *b, anchor b contains *a.
-    // The loader calls `register_anchor` for mappings and sequences only
-    // after all their content has been parsed (post-MappingEnd /
-    // SequenceEnd). When expanding anchor a's value, *b is encountered
-    // before b is registered, producing UndefinedAlias.
-    // CircularAlias requires both anchors to be registered before expansion
-    // begins, which sequential event processing prevents.
-    let input = "\
-a: &a
-  ref: *b
-b: &b
-  ref: *a
-";
-    let result = LoaderBuilder::new().resolved().build().load(input);
-    assert!(
-        matches!(&result, Err(LoadError::UndefinedAlias { .. })),
-        "expected UndefinedAlias (forward reference), got: {result:?}"
-    );
+/// The outcome of a load as one word: the documents' shape, or the name of
+/// the error with the anchor name and byte offset it carries.
+fn alias_outcome(result: Result<Vec<rlsp_yaml_parser::Document<Span>>, LoadError>) -> String {
+    match result {
+        Ok(docs) => docs
+            .iter()
+            .map(|doc| shape(&doc.root))
+            .collect::<Vec<_>>()
+            .join(" | "),
+        Err(LoadError::CircularAlias { name, pos }) => {
+            format!("CircularAlias({name}@{})", pos.byte_offset)
+        }
+        Err(LoadError::UndefinedAlias { name, pos }) => {
+            format!("UndefinedAlias({name}@{})", pos.byte_offset)
+        }
+        Err(LoadError::AnchorCountLimitExceeded { limit, pos }) => {
+            format!("AnchorCountLimitExceeded({limit}@{})", pos.byte_offset)
+        }
+        Err(LoadError::AliasExpansionLimitExceeded { limit, pos }) => {
+            format!("AliasExpansionLimitExceeded({limit}@{})", pos.byte_offset)
+        }
+        Err(other) => format!("{other:?}"),
+    }
 }
 
-#[test]
-fn circular_alias_self_reference_returns_error() {
-    // Self-referencing anchor: &a mapping contains *a in its value.
-    // Anchor is registered post-content, so *a finds no registered anchor.
-    let input = "a: &a\n  b: *a\n";
-    let result = LoaderBuilder::new().resolved().build().load(input);
-    assert!(
-        result.is_err(),
-        "expected error for self-referencing alias, got: {result:?}"
-    );
+/// A node as text: a scalar's value, `*name` for an alias node, `[..]` and
+/// `{k: v}` for the collections.
+fn shape(node: &Node<Span>) -> String {
+    match node {
+        Node::Scalar { value, .. } => value.clone(),
+        Node::Alias { name, .. } => format!("*{name}"),
+        Node::Sequence { items, .. } => {
+            format!(
+                "[{}]",
+                items.iter().map(shape).collect::<Vec<_>>().join(", ")
+            )
+        }
+        Node::Mapping { entries, .. } => format!(
+            "{{{}}}",
+            entries
+                .iter()
+                .map(|(key, value)| format!("{}: {}", shape(key), shape(value)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
 }
 
-#[test]
-fn circular_alias_via_scalar_redefine_returns_error() {
-    // Define &a as a scalar first, then &b as a sequence containing *a and *b.
-    // *a resolves to the scalar (no cycle). *b is encountered while b's
-    // content is being parsed — b is not yet registered, producing UndefinedAlias.
-    // The `CircularAlias` guard inside `expand_node` is defensive — it guards
-    // against future loader changes that might enable pre-registration. The
-    // expansion limit (AliasExpansionLimitExceeded) is the primary defense.
-    let input = "\
-- &a scalar_value
-- &b
-  - *a
-  - *b
-";
+/// An alias inside the node its anchor names cannot be expanded: the tree
+/// would hold the node inside itself.  Resolved mode reports the alias, with
+/// its name and position (`docs/conformance/design-decisions.md`, the entry on
+/// §3.2.1).
+#[rstest]
+#[case::in_a_sequence("&a [*a]\n", "CircularAlias(a@4)")]
+#[case::in_a_mapping_value("&a {k: *a}\n", "CircularAlias(a@7)")]
+#[case::in_a_mapping_key("&a {*a : v}\n", "CircularAlias(a@4)")]
+#[case::in_a_block_mapping("a: &a\n  b: *a\n", "CircularAlias(a@11)")]
+#[case::levels_below_the_anchor("&a [[[*a]]]\n", "CircularAlias(a@6)")]
+#[case::below_a_node_with_another_anchor("&a [&b [*a]]\n", "CircularAlias(a@8)")]
+#[case::after_an_earlier_node_of_the_name("- &a x\n- &a [*a]\n", "CircularAlias(a@13)")]
+#[case::before_a_later_alias_of_the_name("- &a x\n- &a {k: *a}\n- *a\n", "CircularAlias(a@16)")]
+#[case::in_the_second_of_two_nodes_that_name_each_other(
+    "- &a x\n- &b\n  - *a\n  - *b\n",
+    "CircularAlias(b@23)"
+)]
+fn an_alias_inside_its_own_node_is_a_circular_alias_in_resolved_mode(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
     let result = LoaderBuilder::new().resolved().build().load(input);
+
+    assert_eq!(alias_outcome(result), expected);
+}
+
+/// The cycle is found before anything is copied or counted, so no limit
+/// answers in its place.
+#[test]
+fn a_circular_alias_is_reported_before_the_expansion_counts() {
+    let result = LoaderBuilder::new()
+        .resolved()
+        .max_expanded_nodes(0)
+        .build()
+        .load("&a [*a]\n");
+
+    assert_eq!(alias_outcome(result), "CircularAlias(a@4)");
+}
+
+/// YAML 1.2.2 §7.1 and §3.2.2.2: an alias refers to the node that has its
+/// anchor and started most recently before it.
+#[rstest]
+#[case::a_node_inside_the_node_of_the_same_name("[&a [&a x], *a]\n", "[[x], x]")]
+#[case::the_same_in_block_style("- &a [&a x]\n- *a\n", "[[x], x]")]
+#[case::an_alias_after_the_inner_node_and_inside_the_outer("- &a [&a x, *a]\n", "[[x, x]]")]
+#[case::a_scalar_that_takes_the_name_again("- &a 1\n- &a 2\n- *a\n", "[1, 2, 2]")]
+#[case::a_collection_that_takes_the_name_again("- &a [x]\n- &a [y]\n- *a\n", "[[x], [y], [y]]")]
+#[case::a_complete_node_inside_an_open_one("&a [&b [x], *b]\n", "[[x], [x]]")]
+#[case::a_complete_collection("- &a [x]\n- *a\n", "[[x], [x]]")]
+fn an_alias_expands_to_the_node_that_started_most_recently(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let result = LoaderBuilder::new().resolved().build().load(input);
+
+    assert_eq!(alias_outcome(result), expected);
+}
+
+/// An alias with no node of its name before it stays an undefined alias; a
+/// name does not reach into the next document.
+#[rstest]
+#[case::no_anchor_at_all("*a\n", "UndefinedAlias(a@0)")]
+#[case::the_anchor_comes_later("- *a\n- &a x\n", "UndefinedAlias(a@2)")]
+#[case::the_anchor_starts_later_in_another_node(
+    "a: &a\n  ref: *b\nb: &b\n  ref: *a\n",
+    "UndefinedAlias(b@13)"
+)]
+#[case::the_anchor_stands_in_the_document_before("&a [x]\n---\n*a\n", "UndefinedAlias(a@11)")]
+fn an_alias_without_a_node_before_it_is_undefined_in_resolved_mode(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let result = LoaderBuilder::new().resolved().build().load(input);
+
+    assert_eq!(alias_outcome(result), expected);
+}
+
+/// Lossless mode keeps every alias as a node, the one inside its own node
+/// included.
+#[rstest]
+#[case::in_a_sequence("&a [*a]\n", "[*a]")]
+#[case::in_a_mapping("&a {k: *a}\n", "{k: *a}")]
+#[case::after_an_earlier_node_of_the_name("- &a x\n- &a [*a]\n", "[x, [*a]]")]
+fn lossless_mode_keeps_an_alias_inside_its_own_node(#[case] input: &str, #[case] expected: &str) {
+    assert_eq!(alias_outcome(load(input)), expected);
+}
+
+/// An anchor name counts toward `max_anchors` once, when the first node of it
+/// completes: a collection counts like a scalar, and a name that is taken
+/// again, also inside its own node, does not count twice.
+#[rstest]
+#[case::a_collection_counts("&a [ x ]\n", 0, "AnchorCountLimitExceeded(0@0)")]
+#[case::a_second_name_after_a_collection("- &a [x]\n- &b y\n", 1, "AnchorCountLimitExceeded(1@11)")]
+#[case::a_name_taken_again("- &a [x]\n- &a [y]\n- &a z\n", 1, "[[x], [y], z]")]
+#[case::a_name_taken_again_inside_its_node("&a [&a x]\n", 1, "[x]")]
+fn an_anchor_name_counts_once_at_its_first_complete_node(
+    #[case] input: &str,
+    #[case] anchors: usize,
+    #[case] expected: &str,
+    #[values(Mode::Lossless, Mode::Resolved)] mode: Mode,
+) {
+    let result = mode.builder().max_anchors(anchors).build().load(input);
+
+    assert_eq!(alias_outcome(result), expected);
+}
+
+/// Names taken again inside open nodes do not hide an expansion from its
+/// limit.
+#[test]
+fn an_alias_bomb_of_names_taken_again_inside_open_nodes_hits_the_expansion_limit() {
+    let input = "- &a [&a [&a [x, x], *a, *a], *a, *a]\n- [*a, *a, *a, *a]\n";
+
+    let result = LoaderBuilder::new()
+        .resolved()
+        .max_expanded_nodes(20)
+        .build()
+        .load(input);
+
     assert!(
-        result.is_err(),
-        "expected error for forward/self alias reference, got: {result:?}"
+        matches!(
+            result,
+            Err(LoadError::AliasExpansionLimitExceeded { limit: 20, .. })
+        ),
+        "{result:?}"
     );
 }
 
@@ -794,19 +914,19 @@ fn a_sibling_one_level_over_the_limit_is_rejected_after_one_at_the_limit() {
     512,
     "NestingDepthLimitExceeded"
 )]
-#[case::a_sequence_does_not_hold_its_own_anchor_for_its_items(
+#[case::an_alias_in_the_sequence_of_its_anchor_is_circular(
     "&a [ *a ]\n",
     Mode::Resolved,
     512,
     512,
-    "UndefinedAlias"
+    "CircularAlias"
 )]
-#[case::a_mapping_does_not_hold_its_own_anchor_for_its_values(
+#[case::an_alias_in_the_mapping_of_its_anchor_is_circular(
     "&a {1: *a}\n",
     Mode::Resolved,
     512,
     512,
-    "UndefinedAlias"
+    "CircularAlias"
 )]
 #[case::a_redefined_anchor_counts_once("- &a 1\n- &a 2\n- *a\n", Mode::Resolved, 512, 1, "ok(1)")]
 fn the_steps_that_complete_a_node_fail_in_their_order(

@@ -1863,22 +1863,22 @@ fn load_error_alias_expansion_expand_node_path_pos() {
     assert_eq!(pos.column, 3, "pos must be at column 3");
 }
 
-/// UT-6: `CircularAlias` pos — the guard in `expand_node` is defensive and cannot be
-/// triggered via the public API: anchors are registered post-content, so by the
-/// time an alias expands, no registration is in-progress for the same anchor.
-/// Verify the variant is constructable and matchable with a pos field.
+/// UT-6: `CircularAlias` pos points to the alias that stands inside the node
+/// its anchor names.  "val: &a\n  - *a\n" in resolved mode — *a at byte 12,
+/// line 2, col 4.
 #[test]
-fn load_error_circular_alias_variant_has_pos_field() {
-    use rlsp_yaml_parser::Pos;
-    // Construct the variant directly to confirm the pos field exists and is matchable.
-    let err = LoadError::CircularAlias {
-        name: "x".to_owned(),
-        pos: Pos::ORIGIN,
+fn load_error_circular_alias_pos() {
+    let result = LoaderBuilder::new()
+        .resolved()
+        .build()
+        .load("val: &a\n  - *a\n");
+    let Err(LoadError::CircularAlias { name, pos }) = result else {
+        panic!("expected CircularAlias, got: {result:?}");
     };
-    assert!(
-        matches!(err, LoadError::CircularAlias { ref name, pos } if name == "x" && pos == Pos::ORIGIN),
-        "CircularAlias must have a pos field; got: {err:?}"
-    );
+    assert_eq!(name, "a");
+    assert_eq!(pos.byte_offset, 12, "pos must point to *a at byte 12");
+    assert_eq!(pos.line, 2, "pos must be on line 2");
+    assert_eq!(pos.column, 4, "pos must be at column 4");
 }
 
 /// UT-7: `UndefinedAlias` pos points to the alias site (`resolve_alias` path).
