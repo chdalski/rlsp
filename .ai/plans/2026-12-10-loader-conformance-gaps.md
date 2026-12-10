@@ -43,7 +43,7 @@ the recursion.
 - [x] Clarify scope with the user
 - [x] Design review of the approach
 - [x] Task 1: The expected tree is read strictly and carries the document markers
-- [ ] Task 2: The tag of a node without a tag is checked
+- [x] Task 2: The tag of a node without a tag is checked
 - [ ] Task 3: The suite sweep runs in both load modes and checks the invalid cases
 - [ ] Task 4: The inputs compared with libfyaml are checked on the loaded tree
 - [ ] Task 5: The other tables of expected events are checked on the loaded tree
@@ -93,22 +93,22 @@ tags. A plain scalar without a tag gets no tag check (see Decisions, "Plain scal
 
 Review path: Reviewer-only
 
-- [ ] The comparison fails when a mapping or a sequence whose expected tree records no tag is
+- [x] The comparison fails when a mapping or a sequence whose expected tree records no tag is
       loaded with another tag than `tag:yaml.org,2002:map` or `tag:yaml.org,2002:seq`, and when
       a single-quoted, double-quoted, literal, or folded scalar whose expected tree records no
       tag is loaded with another tag than `tag:yaml.org,2002:str`
-- [ ] Where the expected tree records `!`, the comparison expects the tag of the node's kind
+- [x] Where the expected tree records `!`, the comparison expects the tag of the node's kind
       for a mapping, a sequence, and a scalar alike
-- [ ] Where the expected tree records another tag, the comparison expects that tag, as before
+- [x] Where the expected tree records another tag, the comparison expects that tag, as before
       the task
-- [ ] A table test names, for each row, the tag the comparison expects and asserts that it
+- [x] A table test names, for each row, the tag the comparison expects and asserts that it
       expects it: block mapping, flow mapping, block sequence, flow sequence, single-quoted,
       double-quoted, literal, and folded scalar whose expected tree records no tag; a mapping, a
       sequence, a quoted scalar, and a plain scalar with `!`; and a scalar with `!!str`
-- [ ] A test shows that the new check fails where it must: a mapping, a sequence, and a
+- [x] A test shows that the new check fails where it must: a mapping, a sequence, and a
       single-quoted scalar whose expected tree records no tag, each loaded from an input that
       gives the node another tag (`!t {a: b}\n` against `+MAP {}`, `!t [a]\n`, `!t 'a'\n`)
-- [ ] `.ai/backlog.md` no longer says that the `!` tag check of `tests/conformance/loader.rs`
+- [x] `.ai/backlog.md` no longer says that the `!` tag check of `tests/conformance/loader.rs`
       accepts two outcomes
 
 ### Task 3: The suite sweep runs in both load modes and checks the invalid cases
@@ -297,6 +297,12 @@ Review path: Security-Hybrid
   inside the events test.
 - **Rendering the loaded tree as text is declined:** comparing text, as `event_tree.rs` does for
   events, would replace the expected model, which Task 3 needs to expand aliases.
+
+## Task Notes
+
+- **Task 3:** `the_comparison_checks_no_tag_of_an_untagged_plain_scalar` also runs the
+  comparison on a loaded plain scalar whose tag is not `str` (`12\n`), and the header comment
+  of `loader.rs` says that an untagged plain scalar gets no tag check
 
 ## Non-Goals
 

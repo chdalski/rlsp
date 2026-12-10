@@ -440,6 +440,33 @@ fn parse_expected_node(
 
 // ---- AST comparison ---------------------------------------------------------
 
+const TAG_SEQ: &str = "tag:yaml.org,2002:seq";
+const TAG_MAP: &str = "tag:yaml.org,2002:map";
+const TAG_STR: &str = "tag:yaml.org,2002:str";
+
+/// The tag a loaded node must carry, or `None` where the comparison does not
+/// check it.
+///
+/// YAML 1.2.2 §6.9.1: a node without a tag property has the non-specific tag
+/// `!` when it is a scalar that is not plain, and `?` otherwise. The tag
+/// resolution of the core schema (§10.3.2) resolves `!` to `seq`, `map` or
+/// `str` by the kind of the node, and a collection with `?` to `seq` or `map`.
+/// A plain scalar with `?` resolves by its text; `tests/schema_resolution.rs`
+/// pins that, so it is not checked here.
+fn expected_tag(node: &ExpectedNode) -> Option<&str> {
+    let (kind_tag, recorded, resolves_by_kind) = match node {
+        ExpectedNode::Sequence { tag, .. } => (TAG_SEQ, tag, true),
+        ExpectedNode::Mapping { tag, .. } => (TAG_MAP, tag, true),
+        ExpectedNode::Scalar { tag, style, .. } => (TAG_STR, tag, *style != StyleVariant::Plain),
+        ExpectedNode::Alias { .. } => return None,
+    };
+    match recorded.as_deref() {
+        Some("!") => Some(kind_tag),
+        Some(recorded) => Some(recorded),
+        None => resolves_by_kind.then_some(kind_tag),
+    }
+}
+
 /// Walk the loaded AST and the expected node in parallel, asserting each field.
 fn assert_node(actual: &Node<Span>, expected: &ExpectedNode, path: &str) {
     match (actual, expected) {
@@ -451,7 +478,7 @@ fn assert_node(actual: &Node<Span>, expected: &ExpectedNode, path: &str) {
                 value: exp_value,
                 style: exp_style,
                 anchor: exp_anchor,
-                tag: exp_tag,
+                ..
             },
         ) => {
             assert_eq!(
@@ -468,17 +495,8 @@ fn assert_node(actual: &Node<Span>, expected: &ExpectedNode, path: &str) {
                 "{path}: scalar anchor mismatch: got {:?}, expected {exp_anchor:?}",
                 actual.anchor()
             );
-            // When the event tree records a tag, it must match exactly —
-            // with one exception: the bare `!` non-specific scalar tag is
-            // resolved by the loader to `tag:yaml.org,2002:str` per YAML
-            // 1.2.2 §10. Accept either form when the event tree records `!`.
-            if let Some(exp) = exp_tag {
-                let tag_ok = tag.as_deref() == Some(exp.as_str())
-                    || (exp == "!" && tag.as_deref() == Some("tag:yaml.org,2002:str"));
-                assert!(
-                    tag_ok,
-                    "{path}: scalar tag mismatch: got {tag:?}, expected {exp_tag:?}"
-                );
+            if let Some(exp) = expected_tag(expected) {
+                assert_eq!(tag.as_deref(), Some(exp), "{path}: scalar tag mismatch");
             }
         }
         (Node::Alias { name, .. }, ExpectedNode::Alias { name: exp_name }) => {
@@ -495,7 +513,7 @@ fn assert_node(actual: &Node<Span>, expected: &ExpectedNode, path: &str) {
                 items: exp_items,
                 style: exp_style,
                 anchor: exp_anchor,
-                tag: exp_tag,
+                ..
             },
         ) => {
             assert_eq!(
@@ -507,16 +525,11 @@ fn assert_node(actual: &Node<Span>, expected: &ExpectedNode, path: &str) {
                 exp_anchor.as_deref(),
                 "{path}: sequence anchor mismatch"
             );
-            // When the event tree records a tag, it must match exactly.
-            // When the event tree has no tag, the loader may have applied
-            // schema resolution — skip the assertion.
-            if let Some(exp) = exp_tag {
-                assert_eq!(
-                    tag.as_deref(),
-                    Some(exp.as_str()),
-                    "{path}: sequence tag mismatch"
-                );
-            }
+            assert_eq!(
+                tag.as_deref(),
+                expected_tag(expected),
+                "{path}: sequence tag mismatch"
+            );
             assert_eq!(
                 items.len(),
                 exp_items.len(),
@@ -539,7 +552,7 @@ fn assert_node(actual: &Node<Span>, expected: &ExpectedNode, path: &str) {
                 entries: exp_entries,
                 style: exp_style,
                 anchor: exp_anchor,
-                tag: exp_tag,
+                ..
             },
         ) => {
             assert_eq!(
@@ -551,16 +564,11 @@ fn assert_node(actual: &Node<Span>, expected: &ExpectedNode, path: &str) {
                 exp_anchor.as_deref(),
                 "{path}: mapping anchor mismatch"
             );
-            // When the event tree records a tag, it must match exactly.
-            // When the event tree has no tag, the loader may have applied
-            // schema resolution — skip the assertion.
-            if let Some(exp) = exp_tag {
-                assert_eq!(
-                    tag.as_deref(),
-                    Some(exp.as_str()),
-                    "{path}: mapping tag mismatch"
-                );
-            }
+            assert_eq!(
+                tag.as_deref(),
+                expected_tag(expected),
+                "{path}: mapping tag mismatch"
+            );
             assert_eq!(
                 entries.len(),
                 exp_entries.len(),
@@ -709,6 +717,69 @@ fn a_valid_case_without_a_tree_fails_with_its_name() {
 fn a_valid_case_with_an_unreadable_tree_fails_with_its_name() {
     let tree = "+STR\n+DOC\n=VAL :a\n+FOO\n-DOC\n-STR\n";
     assert_case(&valid_case("case-with-bad-tree", "a\n", Some(tree)));
+}
+
+#[rstest]
+#[should_panic(expected = "mapping tag mismatch")]
+#[case::mapping(
+    "!t {a: b}\n",
+    "+STR\n+DOC\n+MAP {}\n=VAL :a\n=VAL :b\n-MAP\n-DOC\n-STR\n"
+)]
+#[should_panic(expected = "sequence tag mismatch")]
+#[case::sequence("!t [a]\n", "+STR\n+DOC\n+SEQ []\n=VAL :a\n-SEQ\n-DOC\n-STR\n")]
+#[should_panic(expected = "scalar tag mismatch")]
+#[case::single_quoted_scalar("!t 'a'\n", "+STR\n+DOC\n=VAL 'a\n-DOC\n-STR\n")]
+fn a_tag_on_a_node_whose_tree_records_none_fails_the_comparison(
+    #[case] yaml: &str,
+    #[case] tree: &str,
+) {
+    assert_case(&valid_case(
+        "tag-the-tree-does-not-record",
+        yaml,
+        Some(tree),
+    ));
+}
+
+#[rstest]
+#[case::block_mapping("a: b\n", "+MAP\n=VAL :a\n=VAL :b\n-MAP", TAG_MAP)]
+#[case::flow_mapping("{a: b}\n", "+MAP {}\n=VAL :a\n=VAL :b\n-MAP", TAG_MAP)]
+#[case::block_sequence("- a\n", "+SEQ\n=VAL :a\n-SEQ", TAG_SEQ)]
+#[case::flow_sequence("[a]\n", "+SEQ []\n=VAL :a\n-SEQ", TAG_SEQ)]
+#[case::single_quoted_scalar("'a'\n", "=VAL 'a", TAG_STR)]
+#[case::double_quoted_scalar("\"a\"\n", "=VAL \"a", TAG_STR)]
+#[case::literal_scalar("|\n  a\n", "=VAL |a\\n", TAG_STR)]
+#[case::folded_scalar(">\n  a\n", "=VAL >a\\n", TAG_STR)]
+#[case::mapping_with_the_non_specific_tag(
+    "! {a: b}\n",
+    "+MAP {} <!>\n=VAL :a\n=VAL :b\n-MAP",
+    TAG_MAP
+)]
+#[case::sequence_with_the_non_specific_tag("! [a]\n", "+SEQ [] <!>\n=VAL :a\n-SEQ", TAG_SEQ)]
+#[case::quoted_scalar_with_the_non_specific_tag("! 'a'\n", "=VAL <!> 'a", TAG_STR)]
+#[case::plain_scalar_with_the_non_specific_tag("! 12\n", "=VAL <!> :12", TAG_STR)]
+#[case::scalar_with_a_specific_tag("!!str 12\n", "=VAL <tag:yaml.org,2002:str> :12", TAG_STR)]
+fn the_comparison_expects_the_tag_the_schema_resolves(
+    #[case] yaml: &str,
+    #[case] root: &str,
+    #[case] tag: &str,
+) {
+    let tree = format!("+STR\n+DOC\n{root}\n-DOC\n-STR\n");
+    let expected = parse_expected_documents(&tree).unwrap();
+    let [document] = expected.as_slice() else {
+        panic!("expected one document, got: {expected:?}");
+    };
+    assert_eq!(expected_tag(&document.root), Some(tag));
+
+    assert_documents(&load(yaml).unwrap(), &expected, "hand-written");
+}
+
+#[test]
+fn the_comparison_checks_no_tag_of_an_untagged_plain_scalar() {
+    let expected = parse_expected_documents("+STR\n+DOC\n=VAL :12\n-DOC\n-STR\n").unwrap();
+    let [document] = expected.as_slice() else {
+        panic!("expected one document, got: {expected:?}");
+    };
+    assert_eq!(expected_tag(&document.root), None);
 }
 
 #[test]
