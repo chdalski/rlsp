@@ -11,7 +11,7 @@
 use rlsp_yaml_parser::{Error, Event, Span, load, parse_events};
 use rstest::rstest;
 
-use super::libfyaml_events::render_events;
+use super::libfyaml_events::assert_events_and_tree;
 
 const ANCHOR_ERROR: &str = "anchor must be separated from node content by whitespace";
 const TAG_ERROR: &str = "tag must be separated from node content by whitespace";
@@ -137,8 +137,7 @@ fn verbatim_tag_before_the_end_of_a_flow_entry_is_an_empty_node(
     #[case] input: &str,
     #[case] events: &str,
 ) {
-    assert_eq!(render_events(input).as_deref(), Ok(events), "{input:?}");
-    assert!(load(input).is_ok(), "{input:?}");
+    assert_events_and_tree(input, events);
 }
 
 // The empty node and its tag have the spans they have after a shorthand tag
@@ -205,17 +204,14 @@ fn verbatim_tag_of_an_empty_flow_node_has_the_spans_of_a_shorthand_tag(
 #[case::anchor_alone_on_the_marker_line("--- &a\n", "=VAL &a :\n")]
 #[case::anchor_and_crlf_line_breaks("&a\r\n[x]\r\n", "+SEQ [] &a\n=VAL :x\n-SEQ\n")]
 fn separated_property_keeps_its_node(#[case] input: &str, #[case] node_events: &str) {
-    let events = render_events(input).unwrap();
     let document_start = if input.starts_with("---") {
         "+DOC ---\n"
     } else {
         "+DOC\n"
     };
 
-    assert_eq!(
-        events,
-        format!("+STR\n{document_start}{node_events}-DOC\n-STR\n"),
-        "{input:?}"
+    assert_events_and_tree(
+        input,
+        &format!("+STR\n{document_start}{node_events}-DOC\n-STR\n"),
     );
-    assert!(load(input).is_ok(), "{input:?}");
 }

@@ -15,7 +15,7 @@ use rlsp_yaml_parser::loader::LoaderBuilder;
 use rlsp_yaml_parser::{Error, LoadError, load, parse_events};
 use rstest::rstest;
 
-use super::libfyaml_events::render_events;
+use super::libfyaml_events::assert_events_and_tree;
 
 const SINGLE_LINE: &str = "single-pair mapping key in a flow sequence must be on a single line";
 
@@ -35,16 +35,6 @@ fn assert_error(input: &str, message: &str, byte_offset: usize) {
         "input: {input:?}"
     );
     assert!(load(input).is_err(), "the loader reads {input:?}");
-}
-
-/// `parse_events` yields `expected`, and `load` reads the input.
-fn assert_events(input: &str, expected: &str) {
-    assert_eq!(
-        render_events(input).as_deref(),
-        Ok(expected),
-        "input: {input:?}"
-    );
-    assert!(load(input).is_ok(), "the loader rejects {input:?}");
 }
 
 // The key stands on the line of its `:`, after a line break that precedes the
@@ -138,7 +128,7 @@ fn alias_property_or_empty_key_on_a_continuation_line_is_a_single_pair(
     #[case] input: &str,
     #[case] expected: &str,
 ) {
-    assert_events(input, expected);
+    assert_events_and_tree(input, expected);
 }
 
 // The key, or the first of its properties, stands on a line before the `:`
@@ -280,7 +270,7 @@ fn key_that_starts_on_a_line_before_its_colon_is_an_error(
     "+STR\n+DOC\n+SEQ []\n+MAP {}\n=VAL &x :a\n=VAL :b\n-MAP\n-SEQ\n-DOC\n-STR\n"
 )]
 fn other_keys_on_a_continuation_line_stay_as_they_are(#[case] input: &str, #[case] expected: &str) {
-    assert_events(input, expected);
+    assert_events_and_tree(input, expected);
 }
 
 // An entry with a second error reports the error of its form on one line, at

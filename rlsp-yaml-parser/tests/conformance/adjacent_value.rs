@@ -14,7 +14,7 @@
 use rlsp_yaml_parser::{Error, Event, Span, load, parse_events};
 use rstest::rstest;
 
-use super::libfyaml_events::render_events;
+use super::libfyaml_events::assert_events_and_tree;
 
 fn first_error(input: &str) -> Option<Error> {
     parse_events(input).find_map(Result::err)
@@ -32,16 +32,6 @@ fn assert_error(input: &str, message: &str, byte_offset: usize) {
         "input: {input:?}"
     );
     assert!(load(input).is_err(), "the loader reads {input:?}");
-}
-
-/// `parse_events` yields `expected`, and `load` reads the input.
-fn assert_events(input: &str, expected: &str) {
-    assert_eq!(
-        render_events(input).as_deref(),
-        Ok(expected),
-        "input: {input:?}"
-    );
-    assert!(load(input).is_ok(), "the loader rejects {input:?}");
 }
 
 // A plain scalar and an alias are no JSON-like nodes ([159]): the `:` after
@@ -192,7 +182,7 @@ fn single_pair_with_a_json_like_key_takes_a_glued_value(
     #[case] input: &str,
     #[case] expected: &str,
 ) {
-    assert_events(input, expected);
+    assert_events_and_tree(input, expected);
 }
 
 // [155] `c-s-implicit-json-key`: the key of a single pair, with its
@@ -410,7 +400,7 @@ fn other_errors_keep_their_message_and_position(
     "+STR\n+DOC\n+SEQ []\n+MAP {}\n=VAL &a \"q\n=VAL :v\n-MAP\n-SEQ\n-DOC\n-STR\n"
 )]
 fn other_results_stay_as_they_are(#[case] input: &str, #[case] expected: &str) {
-    assert_events(input, expected);
+    assert_events_and_tree(input, expected);
 }
 
 // The glued `:` of these inputs is read as it is in the sibling form, so the

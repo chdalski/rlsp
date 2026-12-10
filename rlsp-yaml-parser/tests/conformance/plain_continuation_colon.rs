@@ -12,7 +12,7 @@
 use rlsp_yaml_parser::{Error, Node, load, parse_events};
 use rstest::rstest;
 
-use super::libfyaml_events::render_events;
+use super::libfyaml_events::assert_events_and_tree;
 
 fn first_error(input: &str) -> Option<Error> {
     parse_events(input).find_map(Result::err)
@@ -102,12 +102,7 @@ fn a_bom_after_a_colon_and_a_tab_is_not_the_reported_error() {
     "+STR\n+DOC\n+MAP\n=VAL :k\n+SEQ []\n+MAP {}\n=VAL :a c\n=VAL :d\n-MAP\n-SEQ\n-MAP\n-DOC\n-STR\n"
 )]
 fn a_colon_that_is_no_indicator_keeps_its_result(#[case] input: &str, #[case] expected: &str) {
-    assert_eq!(
-        render_events(input).as_deref(),
-        Ok(expected),
-        "input: {input:?}"
-    );
-    assert!(load(input).is_ok(), "the loader rejects {input:?}");
+    assert_events_and_tree(input, expected);
 }
 
 // A continuation line whose scan stops before the end of the line is never

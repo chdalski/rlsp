@@ -46,7 +46,7 @@ the recursion.
 - [x] Task 2: The tag of a node without a tag is checked
 - [x] Task 3: The suite sweep runs in both load modes and checks the invalid cases
 - [x] Task 4: The inputs compared with libfyaml are checked on the loaded tree
-- [ ] Task 5: The other tables of expected events are checked on the loaded tree
+- [x] Task 5: The other tables of expected events are checked on the loaded tree
 - [ ] Task 6: An alias in `LoadMode::Resolved` refers to the node the specification names
 
 ## Tasks
@@ -184,13 +184,13 @@ helper.
 
 Review path: Reviewer-only
 
-- [ ] In the four files, every test that compares the events of an input with an expected tree
+- [x] In the four files, every test that compares the events of an input with an expected tree
       also compares the tree that `load()` returns with that text, under the comparison of
       Tasks 1 and 2
-- [ ] One helper compares the events and the loaded tree of an input with an expected tree; the
+- [x] One helper compares the events and the loaded tree of an input with an expected tree; the
       four files and the test of Task 4 call it, and no file holds a copy of it
-- [ ] The error assertions of the four files pass unchanged
-- [ ] `.ai/backlog.md` no longer holds the entry "Loader conformance gaps" under Tests
+- [x] The error assertions of the four files pass unchanged
+- [x] `.ai/backlog.md` no longer holds the entry "Loader conformance gaps" under Tests
 
 ### Task 6: An alias in `LoadMode::Resolved` refers to the node the specification names
 
