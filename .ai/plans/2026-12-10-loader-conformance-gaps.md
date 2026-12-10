@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-10
 
 # Loader Conformance Gaps
@@ -42,7 +42,7 @@ the recursion.
 
 - [x] Clarify scope with the user
 - [x] Design review of the approach
-- [ ] Task 1: The expected tree is read strictly and carries the document markers
+- [x] Task 1: The expected tree is read strictly and carries the document markers
 - [ ] Task 2: The tag of a node without a tag is checked
 - [ ] Task 3: The suite sweep runs in both load modes and checks the invalid cases
 - [ ] Task 4: The inputs compared with libfyaml are checked on the loaded tree
@@ -64,19 +64,19 @@ the comparison checks them.
 
 Review path: Reviewer-only
 
-- [ ] A valid suite case without a `tree`, or with one that cannot be read, fails the suite
+- [x] A valid suite case without a `tree`, or with one that cannot be read, fails the suite
       sweep with the name of the case; the sweep has no path that passes a valid case without
       comparing its loaded tree
-- [ ] Reading an expected tree is an error that names the offending line for each of: a line
+- [x] Reading an expected tree is an error that names the offending line for each of: a line
       that is no event of the notation (`+FOO`), a `+DOC` with a suffix other than ` ---`, a
       `-DOC` with a suffix other than ` ...` (`+DOC ...` and `-DOC ---` among them), a document
       without its `-DOC`, a document without a node, a node
       between two documents, a missing `+STR`, a missing `-STR`, and a line after `-STR`; one
       table test holds a row per kind
-- [ ] For every valid suite case, each loaded document has `explicit_start` true exactly when
+- [x] For every valid suite case, each loaded document has `explicit_start` true exactly when
       its `+DOC` line carries `---`, and `explicit_end` true exactly when its `-DOC` line
       carries `...`; the suite sweep asserts it
-- [ ] A test shows that the comparison fails on a wrong marker: the document loaded from
+- [x] A test shows that the comparison fails on a wrong marker: the document loaded from
       `--- a\n` against an expected tree with `+DOC`, and the document loaded from `a\n...\n`
       against one with `-DOC`
 

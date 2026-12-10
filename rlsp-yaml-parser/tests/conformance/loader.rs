@@ -4,19 +4,19 @@
 // yaml-test-suite and verifies the resulting AST against the expected event
 // tree embedded in each test-suite file.
 //
-// Structural verification is full-fidelity: document count, node kinds,
-// scalar values, scalar styles, anchors, tags, and alias names are all
-// checked. For block scalars (`|` / `>`) only the style variant is checked;
-// the `Chomp` sub-variant is not encoded in the event tree and is not
-// asserted.
+// Structural verification is full-fidelity: document count, document
+// markers (`---` / `...`), node kinds, scalar values, scalar styles, anchors,
+// tags, and alias names are all checked. For block scalars (`|` / `>`) only
+// the style variant is checked; the `Chomp` sub-variant is not encoded in the
+// event tree and is not asserted.
 //
 // All cases are expected to pass structural verification; a failure is a
-// regression.
+// regression. A valid case whose expected tree is missing or cannot be read
+// fails too: it would otherwise pass without a comparison.
 
 // These lints are expected in test code and suppressed module-wide.
 #![expect(
     clippy::panic,
-    clippy::indexing_slicing,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
     reason = "test code"
@@ -86,6 +86,10 @@ impl StyleVariant {
 
 #[derive(Debug)]
 struct ExpectedDocument {
+    /// `+DOC ---`: the document starts with an explicit marker.
+    explicit_start: bool,
+    /// `-DOC ...`: the document ends with an explicit marker.
+    explicit_end: bool,
     root: ExpectedNode,
 }
 
@@ -132,8 +136,12 @@ fn unescape_tree_value(s: &str) -> String {
 enum TreeToken {
     StreamStart,
     StreamEnd,
-    DocStart,
-    DocEnd,
+    DocStart {
+        explicit: bool,
+    },
+    DocEnd {
+        explicit: bool,
+    },
     SeqStart {
         anchor: Option<String>,
         tag: Option<String>,
@@ -157,71 +165,48 @@ enum TreeToken {
     },
 }
 
-/// Parse one trimmed tree line into a `TreeToken`.
+/// Parse one non-blank tree line into a `TreeToken`.
 ///
-/// Returns `None` for unrecognized or empty lines.
-fn parse_tree_line(line: &str) -> Option<TreeToken> {
+/// A line that is no event of the notation is an error that quotes the line.
+fn parse_tree_line(line: &str) -> Result<TreeToken, String> {
     // Strip only leading whitespace so that trailing spaces in scalar values
     // (e.g. `=VAL 'foo ` where ` ` is part of the value) are preserved.
     let line = line.trim_start();
-    if line.trim_end().is_empty() {
-        return None;
-    }
     // For token-type comparisons that have no trailing content, also trim the
     // right so that accidental trailing whitespace in the tree file is ignored.
     let line_trimmed = line.trim_end();
 
-    if line_trimmed == "+STR" {
-        return Some(TreeToken::StreamStart);
-    }
-    if line_trimmed == "-STR" {
-        return Some(TreeToken::StreamEnd);
-    }
-    if line_trimmed.starts_with("+DOC") {
-        return Some(TreeToken::DocStart);
-    }
-    if line_trimmed.starts_with("-DOC") {
-        return Some(TreeToken::DocEnd);
-    }
-    if line_trimmed.starts_with("-SEQ") {
-        return Some(TreeToken::SeqEnd);
-    }
-    if line_trimmed.starts_with("-MAP") {
-        return Some(TreeToken::MapEnd);
+    match line_trimmed {
+        "+STR" => return Ok(TreeToken::StreamStart),
+        "-STR" => return Ok(TreeToken::StreamEnd),
+        "+DOC" => return Ok(TreeToken::DocStart { explicit: false }),
+        "+DOC ---" => return Ok(TreeToken::DocStart { explicit: true }),
+        "-DOC" => return Ok(TreeToken::DocEnd { explicit: false }),
+        "-DOC ..." => return Ok(TreeToken::DocEnd { explicit: true }),
+        "-SEQ" => return Ok(TreeToken::SeqEnd),
+        "-MAP" => return Ok(TreeToken::MapEnd),
+        _ => {}
     }
 
     if let Some(rest) = line_trimmed.strip_prefix("+SEQ") {
-        let rest = rest.trim();
-        let style = if rest.starts_with("[]") {
-            CollectionStyle::Flow
-        } else {
-            CollectionStyle::Block
-        };
-        // Strip flow marker before parsing optional anchor/tag
-        let rest = rest.trim_start_matches("[]").trim();
-        let (anchor, tag, _) = parse_optional_anchor_tag(rest);
-        return Some(TreeToken::SeqStart { anchor, tag, style });
+        let (style, anchor, tag) = parse_collection_start(rest, "[]")
+            .ok_or_else(|| format!("no event of the notation: {line:?}"))?;
+        return Ok(TreeToken::SeqStart { anchor, tag, style });
     }
 
     if let Some(rest) = line_trimmed.strip_prefix("+MAP") {
-        let rest = rest.trim();
-        let style = if rest.starts_with("{}") {
-            CollectionStyle::Flow
-        } else {
-            CollectionStyle::Block
-        };
-        let rest = rest.trim_start_matches("{}").trim();
-        let (anchor, tag, _) = parse_optional_anchor_tag(rest);
-        return Some(TreeToken::MapStart { anchor, tag, style });
+        let (style, anchor, tag) = parse_collection_start(rest, "{}")
+            .ok_or_else(|| format!("no event of the notation: {line:?}"))?;
+        return Ok(TreeToken::MapStart { anchor, tag, style });
     }
 
     if let Some(rest) = line_trimmed.strip_prefix("=ALI") {
-        let name = rest
-            .trim()
-            .strip_prefix('*')
-            .unwrap_or_else(|| rest.trim())
-            .to_string();
-        return Some(TreeToken::Alias { name });
+        return match rest.strip_prefix(" *") {
+            Some(name) if !name.is_empty() && !name.contains(' ') => Ok(TreeToken::Alias {
+                name: name.to_owned(),
+            }),
+            _ => Err(format!("no alias name in {line:?}")),
+        };
     }
 
     // For =VAL, use the leading-space-trimmed line (not right-trimmed) so that
@@ -239,10 +224,10 @@ fn parse_tree_line(line: &str) -> Option<TreeToken> {
             Some('"') => (StyleVariant::DoubleQuoted, &rest[1..]),
             Some('|') => (StyleVariant::Literal, &rest[1..]),
             Some('>') => (StyleVariant::Folded, &rest[1..]),
-            _ => return None,
+            _ => return Err(format!("no scalar style in {line:?}")),
         };
         let value = unescape_tree_value(raw_value);
-        return Some(TreeToken::Scalar {
+        return Ok(TreeToken::Scalar {
             anchor,
             tag,
             style,
@@ -250,7 +235,30 @@ fn parse_tree_line(line: &str) -> Option<TreeToken> {
         });
     }
 
-    None
+    Err(format!("no event of the notation: {line:?}"))
+}
+
+/// Parse what follows `+SEQ` or `+MAP`: an optional flow marker, anchor and
+/// tag, each after one space, and nothing else.
+///
+/// Returns `None` when anything else is left, so that a misspelled line is
+/// not read as a collection without the property it meant to carry.
+fn parse_collection_start(
+    rest: &str,
+    flow_marker: &str,
+) -> Option<(CollectionStyle, Option<String>, Option<String>)> {
+    if !(rest.is_empty() || rest.starts_with(' ')) {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let (style, rest) = match rest.strip_prefix(flow_marker) {
+        Some(after) if after.is_empty() || after.starts_with(' ') => {
+            (CollectionStyle::Flow, after.trim_start())
+        }
+        _ => (CollectionStyle::Block, rest),
+    };
+    let (anchor, tag, rest) = parse_optional_anchor_tag(rest);
+    rest.is_empty().then_some((style, anchor, tag))
 }
 
 /// Parse optional `&anchor` and `<tag>` prefix from a token suffix string.
@@ -284,58 +292,97 @@ fn parse_optional_anchor_tag(s: &str) -> (Option<String>, Option<String>, &str) 
     (anchor, tag, rest)
 }
 
+/// One token of an expected tree with the line it was read from.
+struct TreeLine<'t> {
+    text: &'t str,
+    token: TreeToken,
+}
+
+/// The line at `pos` for an error message, or the end of the tree.
+fn describe_line(lines: &[TreeLine<'_>], pos: usize) -> String {
+    lines.get(pos).map_or_else(
+        || "the end of the tree".to_owned(),
+        |line| format!("{:?}", line.text.trim()),
+    )
+}
+
 /// Build `Vec<ExpectedDocument>` from the raw event-tree string.
 ///
-/// Returns `None` if the tree is empty or cannot be parsed (e.g. partial tree
-/// in error cases). The caller skips structural verification when `None`.
-fn parse_expected_documents(tree: &str) -> Option<Vec<ExpectedDocument>> {
-    let tokens: Vec<TreeToken> = tree.lines().filter_map(parse_tree_line).collect();
+/// Accepts exactly `+STR`, then documents of the form `+DOC` or `+DOC ---`,
+/// one node, `-DOC` or `-DOC ...`, then `-STR`. Everything else is an error
+/// that names the offending line: a tree that is read loosely switches the
+/// comparison off without a sign.
+fn parse_expected_documents(tree: &str) -> Result<Vec<ExpectedDocument>, String> {
+    let lines: Vec<TreeLine<'_>> = tree
+        .lines()
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| parse_tree_line(text).map(|token| TreeLine { text, token }))
+        .collect::<Result<_, _>>()?;
 
-    let mut docs: Vec<ExpectedDocument> = Vec::new();
-    let mut pos = 0;
-
-    // Skip leading +STR
-    if matches!(tokens.get(pos), Some(TreeToken::StreamStart)) {
-        pos += 1;
+    if !matches!(
+        lines.first().map(|l| &l.token),
+        Some(TreeToken::StreamStart)
+    ) {
+        return Err(format!("expected +STR, found {}", describe_line(&lines, 0)));
     }
 
-    while pos < tokens.len() {
-        match &tokens[pos] {
-            TreeToken::DocStart => {
-                pos += 1;
-                if let Some((node, next_pos)) = parse_expected_node(&tokens, pos) {
-                    docs.push(ExpectedDocument { root: node });
-                    pos = next_pos;
-                } else {
-                    return None;
-                }
-                // Consume -DOC
-                if matches!(tokens.get(pos), Some(TreeToken::DocEnd)) {
-                    pos += 1;
-                }
+    let mut docs: Vec<ExpectedDocument> = Vec::new();
+    let mut pos = 1;
+    loop {
+        match lines.get(pos).map(|l| &l.token) {
+            Some(TreeToken::StreamEnd) => break,
+            Some(TreeToken::DocStart {
+                explicit: explicit_start,
+            }) => {
+                let (root, after_node) = parse_expected_node(&lines, pos + 1)?;
+                let Some(TreeToken::DocEnd {
+                    explicit: explicit_end,
+                }) = lines.get(after_node).map(|l| &l.token)
+                else {
+                    return Err(format!(
+                        "expected -DOC after the node of a document, found {}",
+                        describe_line(&lines, after_node)
+                    ));
+                };
+                docs.push(ExpectedDocument {
+                    explicit_start: *explicit_start,
+                    explicit_end: *explicit_end,
+                    root,
+                });
+                pos = after_node + 1;
             }
-            TreeToken::StreamEnd => break,
             _ => {
-                pos += 1;
+                return Err(format!(
+                    "expected +DOC or -STR, found {}",
+                    describe_line(&lines, pos)
+                ));
             }
         }
     }
 
-    Some(docs)
+    if pos + 1 < lines.len() {
+        return Err(format!(
+            "line after -STR: {}",
+            describe_line(&lines, pos + 1)
+        ));
+    }
+    Ok(docs)
 }
 
-/// Recursively parse one expected node starting at `tokens[pos]`.
+/// Recursively parse one expected node starting at `lines[pos]`.
 ///
 /// Returns `(node, next_pos)` where `next_pos` is the index after this node.
-fn parse_expected_node(tokens: &[TreeToken], pos: usize) -> Option<(ExpectedNode, usize)> {
-    let token = tokens.get(pos)?;
-    match token {
-        TreeToken::Scalar {
+fn parse_expected_node(
+    lines: &[TreeLine<'_>],
+    pos: usize,
+) -> Result<(ExpectedNode, usize), String> {
+    match lines.get(pos).map(|l| &l.token) {
+        Some(TreeToken::Scalar {
             anchor,
             tag,
             style,
             value,
-        } => Some((
+        }) => Ok((
             ExpectedNode::Scalar {
                 value: value.clone(),
                 style: *style,
@@ -344,69 +391,50 @@ fn parse_expected_node(tokens: &[TreeToken], pos: usize) -> Option<(ExpectedNode
             },
             pos + 1,
         )),
-        TreeToken::Alias { name } => Some((ExpectedNode::Alias { name: name.clone() }, pos + 1)),
-        TreeToken::SeqStart { anchor, tag, style } => {
-            let anchor = anchor.clone();
-            let tag = tag.clone();
-            let style = *style;
+        Some(TreeToken::Alias { name }) => {
+            Ok((ExpectedNode::Alias { name: name.clone() }, pos + 1))
+        }
+        Some(TreeToken::SeqStart { anchor, tag, style }) => {
             let mut items: Vec<ExpectedNode> = Vec::new();
             let mut cur = pos + 1;
-            loop {
-                match tokens.get(cur) {
-                    Some(TreeToken::SeqEnd) => {
-                        cur += 1;
-                        break;
-                    }
-                    None => return None,
-                    _ => {
-                        let (item, next) = parse_expected_node(tokens, cur)?;
-                        items.push(item);
-                        cur = next;
-                    }
-                }
+            while !matches!(lines.get(cur).map(|l| &l.token), Some(TreeToken::SeqEnd)) {
+                let (item, next) = parse_expected_node(lines, cur)?;
+                items.push(item);
+                cur = next;
             }
-            Some((
+            Ok((
                 ExpectedNode::Sequence {
                     items,
-                    style,
-                    anchor,
-                    tag,
+                    style: *style,
+                    anchor: anchor.clone(),
+                    tag: tag.clone(),
                 },
-                cur,
+                cur + 1,
             ))
         }
-        TreeToken::MapStart { anchor, tag, style } => {
-            let anchor = anchor.clone();
-            let tag = tag.clone();
-            let style = *style;
+        Some(TreeToken::MapStart { anchor, tag, style }) => {
             let mut entries: Vec<(ExpectedNode, ExpectedNode)> = Vec::new();
             let mut cur = pos + 1;
-            loop {
-                match tokens.get(cur) {
-                    Some(TreeToken::MapEnd) => {
-                        cur += 1;
-                        break;
-                    }
-                    None => return None,
-                    _ => {
-                        let (key, next_k) = parse_expected_node(tokens, cur)?;
-                        let (val, next_v) = parse_expected_node(tokens, next_k)?;
-                        entries.push((key, val));
-                        cur = next_v;
-                    }
-                }
+            while !matches!(lines.get(cur).map(|l| &l.token), Some(TreeToken::MapEnd)) {
+                let (key, after_key) = parse_expected_node(lines, cur)?;
+                let (value, after_value) = parse_expected_node(lines, after_key)?;
+                entries.push((key, value));
+                cur = after_value;
             }
-            Some((
+            Ok((
                 ExpectedNode::Mapping {
                     entries,
-                    style,
-                    anchor,
-                    tag,
+                    style: *style,
+                    anchor: anchor.clone(),
+                    tag: tag.clone(),
                 },
-                cur,
+                cur + 1,
             ))
         }
-        _ => None,
+        _ => Err(format!(
+            "expected a node, found {}",
+            describe_line(lines, pos)
+        )),
     }
 }
 
@@ -585,6 +613,14 @@ fn assert_documents(docs: &[Document<Span>], expected: &[ExpectedDocument], tag:
         expected.len()
     );
     for (i, (doc, exp_doc)) in docs.iter().zip(expected.iter()).enumerate() {
+        assert_eq!(
+            doc.explicit_start, exp_doc.explicit_start,
+            "{tag}[doc {i}]: explicit_start mismatch"
+        );
+        assert_eq!(
+            doc.explicit_end, exp_doc.explicit_end,
+            "{tag}[doc {i}]: explicit_end mismatch"
+        );
         assert_node(&doc.root, &exp_doc.root, &format!("{tag}[doc {i}]"));
     }
 }
@@ -640,10 +676,53 @@ fn assert_case(case: &ConformanceCase) {
     // LC-2: non-fail cases must load without error.
     let docs = load(&case.yaml).unwrap_or_else(|e| panic!("{tag}: load() returned error: {e}"));
 
-    // LC-3 / LC-4 / LC-5..LC-14: verify against event tree if available.
-    if let Some(tree_expected) = case.tree.as_deref().and_then(parse_expected_documents) {
-        assert_documents(&docs, &tree_expected, &tag);
+    // LC-3 / LC-4 / LC-5..LC-14: verify against the event tree. A valid case
+    // without a readable tree fails: it would pass without a comparison.
+    let tree = case
+        .tree
+        .as_deref()
+        .unwrap_or_else(|| panic!("{tag}: a valid case has no expected tree"));
+    let expected = parse_expected_documents(tree)
+        .unwrap_or_else(|e| panic!("{tag}: the expected tree cannot be read: {e}"));
+    assert_documents(&docs, &expected, &tag);
+}
+
+fn valid_case(name: &str, yaml: &str, tree: Option<&str>) -> ConformanceCase {
+    ConformanceCase {
+        file: "hand-written".to_owned(),
+        index: 0,
+        name: name.to_owned(),
+        yaml: yaml.to_owned(),
+        fail: false,
+        tree: tree.map(str::to_owned),
     }
+}
+
+#[test]
+#[should_panic(expected = "case-without-tree: a valid case has no expected tree")]
+fn a_valid_case_without_a_tree_fails_with_its_name() {
+    assert_case(&valid_case("case-without-tree", "a\n", None));
+}
+
+#[test]
+#[should_panic(expected = "case-with-bad-tree: the expected tree cannot be read")]
+fn a_valid_case_with_an_unreadable_tree_fails_with_its_name() {
+    let tree = "+STR\n+DOC\n=VAL :a\n+FOO\n-DOC\n-STR\n";
+    assert_case(&valid_case("case-with-bad-tree", "a\n", Some(tree)));
+}
+
+#[test]
+#[should_panic(expected = "explicit_start mismatch")]
+fn a_start_marker_the_tree_does_not_record_fails_the_comparison() {
+    let tree = "+STR\n+DOC\n=VAL :a\n-DOC\n-STR\n";
+    assert_case(&valid_case("start-marker", "--- a\n", Some(tree)));
+}
+
+#[test]
+#[should_panic(expected = "explicit_end mismatch")]
+fn an_end_marker_the_tree_does_not_record_fails_the_comparison() {
+    let tree = "+STR\n+DOC\n=VAL :a\n-DOC\n-STR\n";
+    assert_case(&valid_case("end-marker", "a\n...\n", Some(tree)));
 }
 
 // ---- Edge-case integration tests --------------------------------------------
@@ -1039,14 +1118,20 @@ mod tree_parser_tests {
     #[test]
     fn document_start_with_explicit_marker_recognized() {
         let token = parse_tree_line("+DOC ---").unwrap();
-        assert!(matches!(token, TreeToken::DocStart), "got: {token:?}");
+        assert!(
+            matches!(token, TreeToken::DocStart { explicit: true }),
+            "got: {token:?}"
+        );
     }
 
     /// TP-14: document start without explicit marker recognized.
     #[test]
     fn document_start_without_marker_recognized() {
         let token = parse_tree_line("+DOC").unwrap();
-        assert!(matches!(token, TreeToken::DocStart), "got: {token:?}");
+        assert!(
+            matches!(token, TreeToken::DocStart { explicit: false }),
+            "got: {token:?}"
+        );
     }
 
     /// TP-15: empty scalar value (null scalar).
@@ -1064,6 +1149,105 @@ mod tree_parser_tests {
                 } if value.is_empty()
             ),
             "got: {token:?}"
+        );
+    }
+
+    #[rstest]
+    #[case::a_line_that_is_no_event("+STR\n+DOC\n+FOO\n-DOC\n-STR\n", "\"+FOO\"")]
+    #[case::a_start_marker_with_another_suffix(
+        "+STR\n+DOC --\n=VAL :a\n-DOC\n-STR\n",
+        "\"+DOC --\""
+    )]
+    #[case::a_start_marker_with_the_end_suffix(
+        "+STR\n+DOC ...\n=VAL :a\n-DOC\n-STR\n",
+        "\"+DOC ...\""
+    )]
+    #[case::an_end_marker_with_another_suffix(
+        "+STR\n+DOC\n=VAL :a\n-DOC ..\n-STR\n",
+        "\"-DOC ..\""
+    )]
+    #[case::an_end_marker_with_the_start_suffix(
+        "+STR\n+DOC\n=VAL :a\n-DOC ---\n-STR\n",
+        "\"-DOC ---\""
+    )]
+    #[case::a_document_without_its_end(
+        "+STR\n+DOC\n=VAL :a\n+DOC\n=VAL :b\n-DOC\n-STR\n",
+        "expected -DOC after the node of a document, found \"+DOC\""
+    )]
+    #[case::a_document_without_its_end_before_the_stream_end(
+        "+STR\n+DOC\n=VAL :a\n-STR\n",
+        "expected -DOC after the node of a document, found \"-STR\""
+    )]
+    #[case::a_document_without_a_node(
+        "+STR\n+DOC\n-DOC\n-STR\n",
+        "expected a node, found \"-DOC\""
+    )]
+    #[case::a_node_between_two_documents(
+        "+STR\n+DOC\n=VAL :a\n-DOC\n=VAL :b\n+DOC\n=VAL :c\n-DOC\n-STR\n",
+        "expected +DOC or -STR, found \"=VAL :b\""
+    )]
+    #[case::a_missing_stream_start("+DOC\n=VAL :a\n-DOC\n-STR\n", "expected +STR, found \"+DOC\"")]
+    #[case::an_empty_tree("", "expected +STR, found the end of the tree")]
+    #[case::a_missing_stream_end(
+        "+STR\n+DOC\n=VAL :a\n-DOC\n",
+        "expected +DOC or -STR, found the end of the tree"
+    )]
+    #[case::a_line_after_the_stream_end(
+        "+STR\n+DOC\n=VAL :a\n-DOC\n-STR\n+DOC\n",
+        "line after -STR: \"+DOC\""
+    )]
+    #[case::a_collection_without_its_end(
+        "+STR\n+DOC\n+SEQ\n=VAL :a\n-DOC\n-STR\n",
+        "expected a node, found \"-DOC\""
+    )]
+    #[case::a_sequence_start_with_a_longer_name(
+        "+STR\n+DOC\n+SEQX\n-SEQ\n-DOC\n-STR\n",
+        "\"+SEQX\""
+    )]
+    #[case::a_sequence_start_with_text_after_it(
+        "+STR\n+DOC\n+SEQ [] junk\n-SEQ\n-DOC\n-STR\n",
+        "\"+SEQ [] junk\""
+    )]
+    #[case::a_mapping_start_with_text_after_it(
+        "+STR\n+DOC\n+MAP junk\n-MAP\n-DOC\n-STR\n",
+        "\"+MAP junk\""
+    )]
+    #[case::a_mapping_start_with_an_unclosed_tag(
+        "+STR\n+DOC\n+MAP {} <tag:x\n-MAP\n-DOC\n-STR\n",
+        "\"+MAP {} <tag:x\""
+    )]
+    #[case::a_mapping_start_with_the_marker_of_a_sequence(
+        "+STR\n+DOC\n+MAP []\n-MAP\n-DOC\n-STR\n",
+        "\"+MAP []\""
+    )]
+    #[case::an_alias_without_its_indicator("+STR\n+DOC\n=ALI a\n-DOC\n-STR\n", "\"=ALI a\"")]
+    #[case::an_alias_without_a_name("+STR\n+DOC\n=ALI\n-DOC\n-STR\n", "\"=ALI\"")]
+    #[case::a_scalar_without_a_style("+STR\n+DOC\n=VAL a\n-DOC\n-STR\n", "\"=VAL a\"")]
+    fn a_tree_outside_the_notation_is_an_error_that_names_the_line(
+        #[case] tree: &str,
+        #[case] names: &str,
+    ) {
+        let error = parse_expected_documents(tree).expect_err("the tree must be rejected");
+        assert!(error.contains(names), "got: {error}");
+    }
+
+    #[rstest]
+    #[case::no_marker("+STR\n+DOC\n=VAL :a\n-DOC\n-STR\n", false, false)]
+    #[case::start_marker("+STR\n+DOC ---\n=VAL :a\n-DOC\n-STR\n", true, false)]
+    #[case::end_marker("+STR\n+DOC\n=VAL :a\n-DOC ...\n-STR\n", false, true)]
+    #[case::both_markers("+STR\n+DOC ---\n=VAL :a\n-DOC ...\n-STR\n", true, true)]
+    fn the_expected_model_records_the_document_markers(
+        #[case] tree: &str,
+        #[case] explicit_start: bool,
+        #[case] explicit_end: bool,
+    ) {
+        let docs = parse_expected_documents(tree).unwrap();
+        let [doc] = docs.as_slice() else {
+            panic!("expected one document, got: {docs:?}");
+        };
+        assert_eq!(
+            (doc.explicit_start, doc.explicit_end),
+            (explicit_start, explicit_end)
         );
     }
 }
