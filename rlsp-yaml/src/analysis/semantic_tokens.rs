@@ -60,8 +60,10 @@ pub struct AbsoluteToken {
 /// Produces the semantic tokens for syntax highlighting from the YAML AST,
 /// sorted by line and start.
 ///
-/// `text` is retained solely for `Event::Comment` extraction via
-/// `rlsp_yaml_parser::parse_events` — all structural tokens come from `docs`.
+/// All tokens come from `docs` when it holds a document: the comment tokens
+/// stand at the documents' comment spans, and `text` is not read. Without a
+/// document — the text did not load, or it holds only comments — `text` is
+/// parsed for its comments, up to the first error.
 #[must_use]
 pub fn absolute_tokens(docs: &[Document<Span>], text: &str) -> Vec<AbsoluteToken> {
     let mut raw: Vec<AbsoluteToken> = Vec::new();
@@ -71,7 +73,16 @@ pub fn absolute_tokens(docs: &[Document<Span>], text: &str) -> Vec<AbsoluteToken
         collect_node_tokens(&doc.root, &mut raw, idx);
     }
 
-    collect_comment_tokens(text, &mut raw);
+    if docs.is_empty() {
+        collect_comment_tokens(text, &mut raw);
+    } else {
+        raw.extend(docs.iter().flat_map(|doc| {
+            let idx = doc.line_index();
+            doc.comment_spans()
+                .iter()
+                .map(move |span| span_to_raw(*span, TOKEN_COMMENT, 0, idx))
+        }));
+    }
 
     // Sort by (line, start) so delta encoding is correct regardless of the
     // order in which tokens were collected.
@@ -162,7 +173,8 @@ fn collect_node_tokens(node: &Node<Span>, out: &mut Vec<AbsoluteToken>, idx: &Li
     }
 }
 
-/// Collect comment tokens from `Event::Comment` events in the event stream.
+/// Collect the comment tokens of a text without documents from the
+/// `Event::Comment` events of its event stream.
 fn collect_comment_tokens(yaml: &str, out: &mut Vec<AbsoluteToken>) {
     let idx = LineIndex::new(yaml);
     for result in rlsp_yaml_parser::parse_events(yaml) {

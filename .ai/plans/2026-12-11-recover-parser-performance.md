@@ -388,15 +388,15 @@ change.
 
 Review path: Reviewer-only
 
-- [ ] With at least one document `absolute_tokens` does not call
+- [x] With at least one document `absolute_tokens` does not call
       `parse_events` and builds no second `LineIndex`
-- [ ] The tests Task 10 added and the existing tests of `semantic_tokens.rs`
+- [x] The tests Task 10 added and the existing tests of `semantic_tokens.rs`
       and `rlsp-yaml/tests/lsp_lifecycle/semantic_tokens.rs` pass with their
       assertions unchanged
-- [ ] The doc comment of `absolute_tokens` says when the text is read
-- [ ] The review request reports the `semantic_tokens` cases before and after
+- [x] The doc comment of `absolute_tokens` says when the text is read
+- [x] The review request reports the `semantic_tokens` cases before and after
       the change
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 13: The block plain scanner reports why it ended
 
