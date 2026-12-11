@@ -151,6 +151,15 @@ impl<'input> EventIter<'input> {
         }
     }
 
+    /// An iterator whose lexer remembers no plain scalar line, to compare its
+    /// events with those of [`Self::new`].
+    #[cfg(test)]
+    pub(crate) fn new_without_remembered_lines(input: &'input str) -> Self {
+        let mut iter = Self::new(input);
+        iter.lexer.remember_nothing();
+        iter
+    }
+
     /// Push close events for all collections whose indent is `>= threshold`,
     /// from innermost to outermost.
     ///

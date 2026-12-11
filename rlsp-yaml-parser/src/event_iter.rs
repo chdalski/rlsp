@@ -10,5 +10,7 @@ mod directives;
 mod flow;
 pub mod line_mapping;
 mod properties;
+#[cfg(test)]
+mod remembered_plain_line_tests;
 mod state;
 mod step;

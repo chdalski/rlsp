@@ -21,6 +21,8 @@ pub mod node;
 mod pos;
 /// YAML 1.2.2 §10 schema tag resolution.
 pub mod schema;
+#[cfg(test)]
+mod test_strings;
 pub use error::{Error, ErrorKind};
 pub use event::{Chomp, CollectionStyle, Event, EventMeta, ScalarStyle};
 pub use lines::{BreakType, Line, LineBuffer};

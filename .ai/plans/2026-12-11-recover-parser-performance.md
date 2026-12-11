@@ -446,28 +446,28 @@ of every input stay the same.
 
 Review path: Security-Hybrid
 
-- [ ] `parse_events` yields the same events and errors as before for every
+- [x] `parse_events` yields the same events and errors as before for every
       input; `tests/conformance/`, `tests/robustness.rs`,
       `tests/error_reporting.rs`, `tests/unicode_positions.rs`,
       `tests/implicit_key_length.rs` and the tests of
       `event_iter/line_mapping.rs` and `lexer/plain.rs` pass with their
       assertions unchanged
-- [ ] The remembered length is set in one method of the lexer, which scans
+- [x] The remembered length is set in one method of the lexer, which scans
       the text itself, and is read only for a slice that is identical in
       address and length; nothing clears it, and its doc comment says why a
       stale entry is still true
-- [ ] A test-only way builds the event iterator with a lexer that remembers
+- [x] A test-only way builds the event iterator with a lexer that remembers
       nothing; a property test with a fixed seed over generated block YAML,
       and a test over `k: {s}` for all short strings `s` of the alphabet of
       Task 13, assert equal events and errors with and without it
-- [ ] Tests cover, with and without the remembered length: a value followed
+- [x] Tests cover, with and without the remembered length: a value followed
       by continuation lines, a value after `- `, `? `, `: ` and `--- `, a
       value with a comment after a space and after a tab, a value that starts
       with each `c-indicator`, a value that holds `: `, a BOM, a C1 control
       or NEL, and a key line inside a flow collection
-- [ ] The review request reports the `document_store_change` and
+- [x] The review request reports the `document_store_change` and
       `parse_and_validate` cases before and after the change
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 15: The value indicator of a key line is found once, if that measures a gain
 

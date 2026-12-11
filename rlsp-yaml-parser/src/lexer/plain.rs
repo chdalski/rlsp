@@ -35,8 +35,9 @@ impl<'input> Lexer<'input> {
         &mut self,
         parent_indent: Option<usize>,
     ) -> Option<(Cow<'input, str>, Span)> {
-        let (leading_spaces, scalar_start_pos, first_value_len) =
-            peek_plain_scalar_first_line(&self.buf)?;
+        let (leading_spaces, scalar_start_pos, first_value_len) = self
+            .remembered_first_line()
+            .or_else(|| peek_plain_scalar_first_line(&self.buf))?;
 
         // SAFETY: LineBuffer guarantees consume returns Some when peek returned
         // Some on the same instance (single-threaded, no interleaving).
@@ -301,6 +302,23 @@ fn content_end((value, (line_pos, content)): (String, (Pos, &str))) -> (String, 
 // ---------------------------------------------------------------------------
 // Plain scalar first-line inspection
 // ---------------------------------------------------------------------------
+
+impl Lexer<'_> {
+    /// What [`peek_plain_scalar_first_line`] yields for the next line, when
+    /// its content is the text [`Lexer::scan_plain_line`] remembers: the
+    /// scalar starts at the first byte of the line and has the remembered
+    /// length.
+    fn remembered_first_line(&self) -> Option<(usize, Pos, usize)> {
+        let first = self.buf.peek_next()?;
+        let first_value_len = self.plain_line_len(first.content)?;
+        let scalar_start_pos = Pos {
+            byte_offset: first.offset,
+            line: first.pos.line,
+            column: first.pos.column,
+        };
+        Some((0, scalar_start_pos, first_value_len))
+    }
+}
 
 /// Peek at the next line in `buf` and determine whether it can start a plain
 /// scalar in block context.
@@ -601,6 +619,7 @@ mod tests {
     use super::*;
     use crate::error::ErrorKind;
     use crate::event_iter::line_mapping::{find_value_indicator_offset, starts_block_collection};
+    use crate::test_strings::short_strings;
     use std::borrow::Cow;
 
     fn make_lexer(input: &str) -> super::super::Lexer<'_> {
@@ -637,46 +656,6 @@ mod tests {
     // -----------------------------------------------------------------------
     // scan_plain_line_block_end: the length and the reason, against the spec
     // -----------------------------------------------------------------------
-
-    /// One character of every class the scanner tells apart.
-    const ALPHABET: [char; 21] = [
-        'a',
-        ' ',
-        '\t',
-        ':',
-        '#',
-        '-',
-        '?',
-        '"',
-        '\'',
-        '&',
-        '\u{E9}',    // two bytes
-        '\u{65E5}',  // three bytes
-        '\u{1F600}', // four bytes
-        '\u{1}',     // C0 control
-        '\u{80}',    // C1 control
-        '\u{7F}',    // DEL
-        '\u{85}',    // NEL
-        '\u{A0}',
-        '\u{FEFF}', // BOM
-        '\u{2028}',
-        '\u{FFFE}',
-    ];
-
-    /// Every string of at most four characters of [`ALPHABET`].
-    fn short_strings() -> impl Iterator<Item = String> {
-        (0..=4u32).flat_map(|len| {
-            (0..ALPHABET.len().pow(len)).map(move |number| {
-                (0..len)
-                    .scan(number, |rest, _| {
-                        let ch = ALPHABET[*rest % ALPHABET.len()];
-                        *rest /= ALPHABET.len();
-                        Some(ch)
-                    })
-                    .collect()
-            })
-        })
-    }
 
     /// [33] `s-white`.
     const fn spec_s_white(ch: char) -> bool {

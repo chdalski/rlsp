@@ -68,6 +68,11 @@ impl<'input> EventIter<'input> {
     /// and `key_pos` is its absolute [`Pos`].
     pub(in crate::event_iter) fn peek_mapping_entry(&self) -> Option<(usize, Pos)> {
         let line = self.lexer.peek_next_line()?;
+        // A value the lexer scanned as one plain scalar line holds no value
+        // indicator and starts with no `?`.
+        if self.lexer.plain_line_len(line.content).is_some() {
+            return None;
+        }
         let key_indent = line.indent;
 
         let leading_spaces = line.content.len() - line.content.trim_start_matches(' ').len();
@@ -304,7 +309,10 @@ impl<'input> EventIter<'input> {
             // line follows a line break ([200]).  Where the text is a mapping
             // entry (`a: b: c`, `a: [x]: 2`), a sequence entry (`a: - b`) or an
             // explicit key (`a: ? b`), report it at the start of the value.
-            if starts_block_collection(value_content) {
+            // A value the lexer scans as one plain scalar line is none of
+            // these, and the lexer remembers its length for the next steps.
+            if !self.lexer.scan_plain_line(value_content) && starts_block_collection(value_content)
+            {
                 return ConsumedMapping::InlineImplicitMappingError { pos: value_pos };
             }
 

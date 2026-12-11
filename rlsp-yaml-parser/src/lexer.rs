@@ -6,7 +6,7 @@
 //! The lexer is lazy — it never buffers the whole input.  It advances through
 //! the [`LineBuffer`] one line at a time, driven by the state machine.
 
-use crate::chars::find_non_c_printable;
+use crate::chars::{find_non_c_printable, is_c_indicator};
 use crate::error::Error;
 use crate::event_iter::line_mapping::{is_implicit_key_line, property_glued_to_content};
 use crate::lines::{BreakType, Line, LineBuffer, pos_after_line};
@@ -16,6 +16,7 @@ pub use crate::chars::is_ns_char;
 pub use plain::scan_plain_line_flow;
 
 use block::parse_block_header;
+use plain::{PlainEnd, scan_plain_line_block_end};
 
 mod block;
 mod comment;
@@ -90,6 +91,13 @@ pub struct Lexer<'input> {
     /// before, so counting it takes the difference to that one, not the length
     /// of the line.
     counted_content: Option<(&'input str, usize)>,
+    /// A text that [`Self::scan_plain_line`] found to be one plain scalar
+    /// line, with the length of the scalar's text: see there.
+    plain_line: Option<(&'input str, usize)>,
+    /// Makes [`Self::scan_plain_line`] remember nothing, so that tests can
+    /// compare the lexer with and without what it remembers.
+    #[cfg(test)]
+    remembers_nothing: bool,
 }
 
 impl<'input> Lexer<'input> {
@@ -111,7 +119,64 @@ impl<'input> Lexer<'input> {
                     .unwrap_or(input)
                     .contains('\u{FEFF}'),
             counted_content: None,
+            plain_line: None,
+            #[cfg(test)]
+            remembers_nothing: false,
         }
+    }
+
+    /// Scans `text`, the value on the line of a block mapping key, and
+    /// remembers it when it is one plain scalar line: its first character is
+    /// an `ns-char` and no `c-indicator` ([126] `ns-plain-first`), and the scan
+    /// of the scalar's first line ([133]) ends at the end of the text or at a
+    /// comment.  Returns whether it remembered the text.
+    ///
+    /// Such a text holds no value indicator and starts no block collection,
+    /// and the first line of its plain scalar has the remembered length, so
+    /// the steps that read the text again as a line of its own take these
+    /// answers from [`Self::plain_line_len`] and do not scan it again.
+    ///
+    /// Nothing clears what is remembered, and a stale entry is still true:
+    /// the answers follow from the bytes of the text alone, the borrow for
+    /// `'input` keeps those bytes unchanged, and [`Self::plain_line_len`]
+    /// answers only for a slice at the same address with the same length,
+    /// which holds the same bytes wherever it turns up again.
+    pub fn scan_plain_line(&mut self, text: &'input str) -> bool {
+        #[cfg(test)]
+        if self.remembers_nothing {
+            return false;
+        }
+        let starts_plain = text
+            .chars()
+            .next()
+            .is_some_and(|first| is_ns_char(first) && !is_c_indicator(first));
+        if !starts_plain {
+            return false;
+        }
+        let (len, end) = scan_plain_line_block_end(text);
+        if end != PlainEnd::EndOrComment {
+            return false;
+        }
+        self.plain_line = Some((text, len));
+        true
+    }
+
+    /// The length of the plain scalar text of `text` when `text` is the slice
+    /// that [`Self::scan_plain_line`] remembers: the same address and the same
+    /// length.  `None` for every other slice, also for a part of that one.
+    #[must_use]
+    pub fn plain_line_len(&self, text: &str) -> Option<usize> {
+        self.plain_line
+            .filter(|(known, _)| {
+                known.as_ptr().addr() == text.as_ptr().addr() && known.len() == text.len()
+            })
+            .map(|(_, len)| len)
+    }
+
+    /// Makes this lexer remember no plain scalar line.
+    #[cfg(test)]
+    pub const fn remember_nothing(&mut self) {
+        self.remembers_nothing = true;
     }
 
     /// Skip blank lines (empty or whitespace-only), stopping at comment lines.
@@ -678,6 +743,89 @@ mod tests {
 
     fn make_lexer(input: &str) -> Lexer<'_> {
         Lexer::new(input)
+    }
+
+    // -----------------------------------------------------------------------
+    // scan_plain_line / plain_line_len
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn plain_line_len_answers_only_for_the_slice_that_was_scanned() {
+        let input = "k: abc #x\nabc #x\n";
+        let text = &input[3..9];
+        let mut lexer = make_lexer(input);
+
+        assert!(lexer.scan_plain_line(text));
+
+        assert_eq!(lexer.plain_line_len(text), Some(3));
+        assert_eq!(lexer.plain_line_len(&input[3..9]), Some(3));
+        assert_eq!(lexer.plain_line_len(&text[..3]), None, "a shorter slice");
+        assert_eq!(lexer.plain_line_len(&text[1..]), None, "a later slice");
+        assert_eq!(
+            lexer.plain_line_len(&input[10..16]),
+            None,
+            "the same text elsewhere"
+        );
+        assert_eq!(&input[10..16], text);
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::leading_space(" a")]
+    #[case::leading_tab("\ta")]
+    #[case::bom("\u{FEFF}a")]
+    #[case::c0_control("\u{1}a")]
+    #[case::c1_control("\u{80}a")]
+    #[case::value_indicator("a: b")]
+    #[case::colon_at_the_end("a:")]
+    #[case::colon_before_a_bom("a:\u{FEFF}")]
+    #[case::control_inside("a\u{1}b")]
+    fn scan_plain_line_remembers_no_text_that_is_not_one_plain_line(#[case] text: &str) {
+        let earlier = "abc";
+        let mut lexer = make_lexer("");
+        assert!(lexer.scan_plain_line(earlier));
+
+        assert!(!lexer.scan_plain_line(text));
+
+        assert_eq!(lexer.plain_line_len(text), None);
+        assert_eq!(
+            lexer.plain_line_len(earlier),
+            Some(3),
+            "the earlier entry stays"
+        );
+    }
+
+    #[test]
+    fn scan_plain_line_remembers_no_text_that_starts_with_an_indicator() {
+        for indicator in "-?:,[]{}#&*!|>'\"%@`".chars() {
+            let text = format!("{indicator}a");
+            let mut lexer = make_lexer(&text);
+            assert!(!lexer.scan_plain_line(&text), "{text:?}");
+            assert_eq!(lexer.plain_line_len(&text), None, "{text:?}");
+        }
+    }
+
+    #[rstest]
+    #[case::word("abc", 3)]
+    #[case::trailing_space("abc  ", 3)]
+    #[case::comment("ab #c", 2)]
+    #[case::colon_and_hash_inside("a:b#c", 5)]
+    #[case::dots("...", 3)]
+    fn scan_plain_line_remembers_the_length_of_the_scalar_text(
+        #[case] text: &str,
+        #[case] len: usize,
+    ) {
+        let mut lexer = make_lexer(text);
+        assert!(lexer.scan_plain_line(text));
+        assert_eq!(lexer.plain_line_len(text), Some(len));
+    }
+
+    #[test]
+    fn lexer_that_remembers_nothing_scans_no_plain_line() {
+        let mut lexer = make_lexer("abc");
+        lexer.remember_nothing();
+        assert!(!lexer.scan_plain_line("abc"));
+        assert_eq!(lexer.plain_line_len("abc"), None);
     }
 
     /// The rest of `input` that starts at byte `start`, as a line of its own
