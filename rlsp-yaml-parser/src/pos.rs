@@ -208,31 +208,24 @@ impl LineIndex {
     /// Tests use a small step to reach the checkpoint logic with short texts.
     fn with_step(source: &str, step: usize) -> Self {
         let step = step.max(1);
-        let mut newlines = Vec::new();
-        let mut chars = source.char_indices().peekable();
-        while let Some((i, ch)) = chars.next() {
-            match ch {
-                '\r' => {
-                    #[expect(
-                        clippy::cast_possible_truncation,
-                        reason = "YAML files <= 4 GB; u32 offset is sufficient"
-                    )]
-                    newlines.push(i as u32);
-                    // Consume the following `\n` of a CRLF pair.
-                    if chars.peek().is_some_and(|(_, next)| *next == '\n') {
-                        let _ = chars.next();
-                    }
-                }
-                '\n' => {
-                    #[expect(
-                        clippy::cast_possible_truncation,
-                        reason = "YAML files <= 4 GB; u32 offset is sufficient"
-                    )]
-                    newlines.push(i as u32);
-                }
-                _ => {}
-            }
-        }
+        // `\r` and `\n` are ASCII, and no byte of a longer UTF-8 sequence
+        // has their value, so a search of the bytes finds exactly the breaks.
+        let bytes = source.as_bytes();
+        let newlines = memchr::memchr2_iter(b'\r', b'\n', bytes)
+            // The `\n` of a CRLF pair belongs to the break at its `\r`.
+            .filter(|&at| {
+                at.checked_sub(1).and_then(|before| bytes.get(before..=at))
+                    != Some(b"\r\n".as_slice())
+            })
+            .map(|at| {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "YAML files <= 4 GB; u32 offset is sufficient"
+                )]
+                let offset = at as u32;
+                offset
+            })
+            .collect();
         let mut checkpoints = Vec::with_capacity(source.len() / step + 1);
         checkpoints.push(0u32);
         let mut total = 0u32;
@@ -1092,5 +1085,90 @@ mod tests {
     fn checkpoint_table_of_equal_texts_is_equal() {
         assert_eq!(LineIndex::new("a\u{e9}\nb"), LineIndex::new("a\u{e9}\nb"));
         assert_ne!(LineIndex::new("a\u{e9}\nb"), LineIndex::new("a\u{e9}\nc"));
+    }
+
+    // LB-*: line breaks — the byte search records what the walk over the
+    // characters recorded
+    // -----------------------------------------------------------------------
+
+    /// Reference: the construction before the byte search, which walks the
+    /// characters. A break is `\r\n`, a lone `\r`, or `\n` (YAML 1.2.2
+    /// production [28] `b-break`), recorded at its first byte.
+    fn index_from_character_walk(source: &str, step: usize) -> LineIndex {
+        let step = step.max(1);
+        let mut newlines = Vec::new();
+        let mut chars = source.char_indices().peekable();
+        while let Some((i, ch)) = chars.next() {
+            match ch {
+                '\r' => {
+                    newlines.push(u32::try_from(i).unwrap());
+                    if chars.peek().is_some_and(|(_, next)| *next == '\n') {
+                        let _ = chars.next();
+                    }
+                }
+                '\n' => newlines.push(u32::try_from(i).unwrap()),
+                _ => {}
+            }
+        }
+        let mut checkpoints = vec![0u32];
+        let mut total = 0u32;
+        for chunk in source.as_bytes().chunks_exact(step) {
+            total = total.saturating_add(count_char_starts(chunk));
+            checkpoints.push(total);
+        }
+        LineIndex {
+            newlines,
+            checkpoints,
+            step,
+            source: source.to_owned(),
+        }
+    }
+
+    #[rstest]
+    #[case::empty_input("", &[])]
+    #[case::lone_carriage_return("a\rb", &[1])]
+    #[case::carriage_return_line_feed("a\r\nb", &[1])]
+    #[case::carriage_return_before_a_pair("a\r\r\nb", &[1, 2])]
+    #[case::carriage_return_at_the_end("a\r", &[1])]
+    #[case::line_feed_then_carriage_return("a\n\rb", &[1, 2])]
+    #[case::pair_then_line_feed("a\r\n\nb", &[1, 3])]
+    #[case::line_feed_at_offset_zero("\nabc", &[0])]
+    #[case::pair_at_offset_zero("\r\nabc", &[0])]
+    #[case::only_carriage_returns("\r\r\r", &[0, 1, 2])]
+    #[case::only_line_feeds("\n\n", &[0, 1])]
+    #[case::only_pairs("\r\n\r\n", &[0, 2])]
+    #[case::multi_byte_before_and_after_a_line_feed("\u{e9}\n\u{e9}", &[2])]
+    #[case::multi_byte_before_and_after_a_pair("\u{65e5}\r\n\u{1f600}", &[3])]
+    #[case::four_byte_character_between_the_two_breaks("\r\u{1f600}\n", &[0, 5])]
+    #[case::characters_whose_code_points_hold_the_break_values("\u{0d0d}\u{0a0a}", &[])]
+    #[case::next_line_and_line_separator_are_no_breaks("a\u{85}b\u{2028}c", &[])]
+    fn line_breaks_are_recorded_at_their_first_byte(
+        #[case] source: &str,
+        #[case] breaks: &[u32],
+        #[values(1, 2, CHECKPOINT_STEP)] step: usize,
+    ) {
+        let idx = LineIndex::with_step(source, step);
+        assert_eq!(idx.newlines, breaks);
+        assert_eq!(idx, index_from_character_walk(source, step));
+    }
+
+    proptest! {
+        #[test]
+        fn line_breaks_of_any_text_match_the_character_walk(
+            pieces in proptest::collection::vec(
+                prop_oneof![
+                    Just("\r"), Just("\n"), Just("a"), Just("\u{e9}"), Just("\u{65e5}"),
+                    Just("\u{1f600}"), Just("\u{85}"), Just("\u{0d0d}"), Just("\u{0a0a}"),
+                ],
+                0..40,
+            ),
+            step in 1usize..6,
+        ) {
+            let source = pieces.concat();
+            prop_assert_eq!(
+                LineIndex::with_step(&source, step),
+                index_from_character_walk(&source, step)
+            );
+        }
     }
 }

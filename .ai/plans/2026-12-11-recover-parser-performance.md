@@ -296,14 +296,14 @@ The comparison tests against `old_line_column` in `src/pos.rs` and the
 
 Review path: Security-Hybrid
 
-- [ ] The index records the same line breaks as before for every input; tests
+- [x] The index records the same line breaks as before for every input; tests
       compare it with the construction before the change on a bare `\r`,
       `\r\n`, `\r\r\n`, a `\r` at the end of input, a multi-byte character
       directly before and after a break, and the empty input
-- [ ] The tests named above pass with their assertions unchanged
-- [ ] The review request reports the `document_store_change` and
+- [x] The tests named above pass with their assertions unchanged
+- [x] The review request reports the `document_store_change` and
       `parse_and_validate` cases before and after the change
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 10: Tests pin the comment tokens of every input state
 
@@ -513,6 +513,10 @@ Review path: Reviewer-only
   starts (`a:\n  b: 1\nc: 2\n` at line 2, column 0), the walk selects the
   sibling that starts there, as today; a row of `selection_chain_exact` pins
   such a boundary inside a nested block mapping before the walk changes
+- **Task 16:** `parse_and_validate/huge` runs in one of two modes between
+  process starts on the measuring machine, about 6.5 ms or about 13 ms, on
+  every code state; its two sides are compared only from runs in the same
+  mode, with more than three runs per side where three do not show both
 
 ## Decisions
 
