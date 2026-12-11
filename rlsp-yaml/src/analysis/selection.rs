@@ -37,13 +37,10 @@ fn selection_range_for_position(
 
     // Find the document whose root span contains this cursor position.
     // Pos convention: line is 1-based, column is 0-based.
-    let doc = docs.iter().find(|d| {
-        let idx = d.line_index();
-        let loc = node_span(&d.root);
-        let start_line_0 = idx.line_column(loc.start).0.saturating_sub(1) as usize;
-        let end_line_0 = idx.line_column(loc.end).0.saturating_sub(1) as usize;
-        line >= start_line_0 && line <= end_line_0
-    })?;
+    let (doc, doc_root) = docs
+        .iter()
+        .map(|d| (d, span_to_lsp(node_span(&d.root), d.line_index())))
+        .find(|(_, root)| line >= root.start.line as usize && line <= root.end.line as usize)?;
 
     let idx = doc.line_index();
 
@@ -54,9 +51,6 @@ fn selection_range_for_position(
     if ancestor_spans.is_empty() {
         return None;
     }
-
-    // Derive doc root range from AST span directly
-    let doc_root = span_to_lsp(node_span(&doc.root), idx);
 
     // Chain ranges innermost-first, the document root last. The walk matches
     // by line, so a range can miss the cursor's column; those are dropped, as
@@ -100,35 +94,78 @@ fn line_and_column(offset: u32, idx: &LineIndex) -> (usize, usize) {
     (line.saturating_sub(1) as usize, col as usize)
 }
 
-/// The index of the sibling that holds the cursor, between its start and its
-/// end, both included. Siblings are in document order, so the last one that
-/// starts at or before the cursor is the only candidate, and a binary search
-/// finds it: a scan would cost time with the square of the width of a flow
-/// collection on one line, where every column lookup counts the line again.
+/// The widest collection whose siblings [`containing_sibling`] scans.
+const SCANNED_SIBLINGS: usize = 8;
+
+/// The start and the end of a sibling, each as 0-based line and column.
+type Resolved = ((usize, usize), (usize, usize));
+
+/// The sibling that holds the cursor, with the positions resolved to find it.
+struct ContainingSibling {
+    index: usize,
+    resolved: Resolved,
+}
+
+/// The sibling that holds the cursor, between its start and its end, both
+/// included. Siblings are in document order, so the last one that starts at or
+/// before the cursor is the only candidate.
+///
+/// A collection of at most [`SCANNED_SIBLINGS`] siblings is scanned from its
+/// first sibling, which resolves fewer positions than a search on the usual
+/// small mapping. A wider one is searched by halving: a scan would cost time
+/// with the square of the width of a flow collection on one line, where every
+/// column lookup counts the line again, and the limit bounds that to a
+/// constant number of lookups.
 fn containing_sibling<T>(
     siblings: &[T],
     span_of: impl Fn(&T) -> Span,
     line: usize,
     col: usize,
     idx: &LineIndex,
-) -> Option<usize> {
-    let after = siblings
-        .partition_point(|sibling| line_and_column(span_of(sibling).start, idx) <= (line, col));
-    let index = after.checked_sub(1)?;
-    let span = span_of(siblings.get(index)?);
-    (line_and_column(span.end, idx) >= (line, col)).then_some(index)
+) -> Option<ContainingSibling> {
+    let starts_at_or_before_cursor =
+        |sibling: &T| line_and_column(span_of(sibling).start, idx) <= (line, col);
+    let (index, start) = if siblings.len() <= SCANNED_SIBLINGS {
+        siblings
+            .iter()
+            .map(|sibling| line_and_column(span_of(sibling).start, idx))
+            .take_while(|start| *start <= (line, col))
+            .enumerate()
+            .last()?
+    } else {
+        let index = siblings
+            .partition_point(starts_at_or_before_cursor)
+            .checked_sub(1)?;
+        let start = line_and_column(span_of(siblings.get(index)?).start, idx);
+        (index, start)
+    };
+    let end = line_and_column(span_of(siblings.get(index)?).end, idx);
+    (end >= (line, col)).then_some(ContainingSibling {
+        index,
+        resolved: (start, end),
+    })
 }
 
 /// The siblings in the order the walk tries them: the one at `containing`
-/// first, because a block collection ends at the start of the next sibling and
-/// flow siblings share a line, so an earlier sibling can hold the cursor's line
+/// first, with the start and end that [`containing_sibling`] resolved,
+/// because a block collection ends at the start of the next sibling and flow
+/// siblings share a line, so an earlier sibling can hold the cursor's line
 /// without holding the cursor. The others follow in document order, each
-/// sibling once.
-fn sibling_order<T>(siblings: &[T], containing: Option<usize>) -> impl Iterator<Item = &T> {
+/// sibling once, without positions.
+fn sibling_order<T>(
+    siblings: &[T],
+    containing: Option<ContainingSibling>,
+) -> impl Iterator<Item = (&T, Option<Resolved>)> {
+    let first = containing.as_ref().map(|found| found.index);
     containing
         .into_iter()
-        .chain((0..siblings.len()).filter(move |index| Some(*index) != containing))
-        .filter_map(|index| siblings.get(index))
+        .map(|found| (found.index, Some(found.resolved)))
+        .chain(
+            (0..siblings.len())
+                .filter(move |index| Some(*index) != first)
+                .map(|index| (index, None)),
+        )
+        .filter_map(|(index, resolved)| Some((siblings.get(index)?, resolved)))
 }
 
 /// Recursively collect ancestor spans for the cursor, innermost-first.
@@ -160,11 +197,16 @@ fn collect_ancestor_spans(
                 col,
                 idx,
             );
-            for (key, value) in sibling_order(entries, containing) {
+            for ((key, value), resolved) in sibling_order(entries, containing) {
                 let key_span = node_span(key);
-                let key_line_0 = idx.line_column(key_span.start).0.saturating_sub(1) as usize;
                 let val_end = node_span(value).end;
-                let entry_end_line_0 = idx.line_column(val_end).0.saturating_sub(1) as usize;
+                let ((key_line_0, key_start_col), (entry_end_line_0, _)) =
+                    resolved.unwrap_or_else(|| {
+                        (
+                            line_and_column(key_span.start, idx),
+                            line_and_column(val_end, idx),
+                        )
+                    });
 
                 if line < key_line_0 || line > entry_end_line_0 {
                     continue;
@@ -186,7 +228,6 @@ fn collect_ancestor_spans(
                 }
 
                 // Check if cursor is on the key itself
-                let key_start_col = idx.line_column(key_span.start).1 as usize;
                 let key_end_col = idx.line_column(key_span.end).1 as usize;
                 if key_line_0 == line && col >= key_start_col && col <= key_end_col {
                     ancestor_spans.push(key_span);
@@ -214,10 +255,14 @@ fn collect_ancestor_spans(
         }
         Node::Sequence { items, .. } => {
             let containing = containing_sibling(items, node_span, line, col, idx);
-            for item in sibling_order(items, containing) {
+            for (item, resolved) in sibling_order(items, containing) {
                 let item_span = node_span(item);
-                let start_line_0 = idx.line_column(item_span.start).0.saturating_sub(1) as usize;
-                let end_line_0 = idx.line_column(item_span.end).0.saturating_sub(1) as usize;
+                let ((start_line_0, start_col), (end_line_0, _)) = resolved.unwrap_or_else(|| {
+                    (
+                        line_and_column(item_span.start, idx),
+                        line_and_column(item_span.end, idx),
+                    )
+                });
 
                 if line < start_line_0 || line > end_line_0 {
                     continue;
@@ -241,16 +286,15 @@ fn collect_ancestor_spans(
                 }
 
                 // Leaf item — cursor is within its line range
-                if col >= idx.line_column(item_span.start).1 as usize {
+                if col >= start_col {
                     ancestor_spans.push(item_span);
                     break;
                 }
             }
         }
         Node::Scalar { loc, .. } | Node::Alias { loc, .. } => {
-            let start_line_0 = idx.line_column(loc.start).0.saturating_sub(1) as usize;
+            let (start_line_0, start_col) = line_and_column(loc.start, idx);
             let end_line_0 = idx.line_column(loc.end).0.saturating_sub(1) as usize;
-            let start_col = idx.line_column(loc.start).1 as usize;
             if line >= start_line_0 && line <= end_line_0 && col >= start_col {
                 ancestor_spans.push(*loc);
             }
@@ -992,6 +1036,10 @@ mod tests {
     )]
     #[case::block_boundary_selects_the_entry_that_starts_there(
         "a:\n- k: 1\nb: 2\n", pos(2, 0),
+        vec![r((2, 0), (2, 1)), r((2, 0), (2, 4)), r((0, 0), (3, 0))]
+    )]
+    #[case::nested_mapping_boundary_selects_the_entry_that_starts_there(
+        "a:\n  b: 1\nc: 2\n", pos(2, 0),
         vec![r((2, 0), (2, 1)), r((2, 0), (2, 4)), r((0, 0), (3, 0))]
     )]
     #[case::empty_value_before_entry(

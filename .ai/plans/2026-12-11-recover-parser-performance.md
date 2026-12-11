@@ -217,18 +217,18 @@ of Task 5, the tests module of `selection.rs` and the selection tests in
 
 Review path: Reviewer-only
 
-- [ ] The sibling limit is below sixteen, so the tests of Task 5 reach the
+- [x] The sibling limit is below sixteen, so the tests of Task 5 reach the
       scan, the limit and the binary search
-- [ ] The tests of Task 5 and the tests named above pass with their
+- [x] The tests of Task 5 and the tests named above pass with their
       assertions unchanged
-- [ ] The doc comment of `containing_sibling` describes the scan up to the
+- [x] The doc comment of `containing_sibling` describes the scan up to the
       sibling limit, the binary search beyond it, and why the limit bounds the
       cost of the scan on a wide flow collection on one line
-- [ ] The walk resolves the start of a key once for its line and column, and
+- [x] The walk resolves the start of a key once for its line and column, and
       does not resolve the containing sibling's start and end a second time
-- [ ] The review request reports the `selection_ranges` cases before and after
+- [x] The review request reports the `selection_ranges` cases before and after
       the change
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 7: The key token of semantic tokens resolves each offset once
 
