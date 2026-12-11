@@ -169,14 +169,14 @@ does today. The tests that pin the behavior are the cursor tests in
 
 Review path: Reviewer-only
 
-- [ ] One function decides whether a span contains a cursor position; the
+- [x] One function decides whether a span contains a cursor position; the
       three copies are gone and their callers use it
-- [ ] The function calls `LineIndex::line_column` once for the span's start
+- [x] The function calls `LineIndex::line_column` once for the span's start
       and once for its end
-- [ ] The tests named above pass with their assertions unchanged
-- [ ] The review request reports the `completion` and `hover_and_references`
+- [x] The tests named above pass with their assertions unchanged
+- [x] The review request reports the `completion` and `hover_and_references`
       cases before and after the change
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 5: Tests pin the selection in small and wide collections
 

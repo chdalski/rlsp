@@ -6,6 +6,7 @@ use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{LineIndex, Pos, Span};
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
+use crate::lsp_util::span_contains;
 use crate::schema::path::{SchemaPathSegment, resolve_schema_path};
 use crate::schema::{JsonSchema, ParsedSchema};
 
@@ -135,18 +136,6 @@ fn walk_node<'a>(
         // Scalar or Alias: leaf node — already confirmed span contains cursor.
         Node::Scalar { .. } | Node::Alias { .. } => Some((path.clone(), node)),
     }
-}
-
-/// Returns `true` when `cursor` is within `span` using half-open `[start, end)`.
-///
-/// Comparison is lexicographic on `(line, column)`.
-fn span_contains(span: Span, cursor: Pos, idx: &LineIndex) -> bool {
-    let (start_line, start_col) = idx.line_column(span.start);
-    let (end_line, end_col) = idx.line_column(span.end);
-    let start = (start_line as usize, start_col as usize);
-    let end = (end_line as usize, end_col as usize);
-    let pos = (cursor.line, cursor.column);
-    start <= pos && pos < end
 }
 
 /// Extract the `loc` span from any AST node.

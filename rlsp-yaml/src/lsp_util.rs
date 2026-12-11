@@ -2,7 +2,7 @@
 
 //! Shared helpers for converting parser `Span` byte offsets to LSP positions.
 
-use rlsp_yaml_parser::{LineBuffer, LineIndex, Span};
+use rlsp_yaml_parser::{LineBuffer, LineIndex, Pos, Span};
 use tower_lsp::lsp_types::{Position, Range, TextEdit};
 
 /// The source lines of `text`, without their line breaks, in order.
@@ -198,6 +198,17 @@ pub fn last_line_of(span: Span, idx: &LineIndex) -> u32 {
     } else {
         end_line
     }
+}
+
+/// Whether `cursor` lies in `span`: at or after its start and before its end,
+/// compared by line first and then by column.
+pub fn span_contains(span: Span, cursor: Pos, idx: &LineIndex) -> bool {
+    let (start_line, start_col) = idx.line_column(span.start);
+    let (end_line, end_col) = idx.line_column(span.end);
+    let start = (start_line as usize, start_col as usize);
+    let end = (end_line as usize, end_col as usize);
+    let pos = (cursor.line, cursor.column);
+    start <= pos && pos < end
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::{Document, Node};
 use tower_lsp::lsp_types::Position;
 
+use crate::lsp_util::span_contains;
 use crate::schema::path::SchemaPathSegment;
 
 /// Where the cursor sits in the YAML AST.
@@ -71,23 +72,6 @@ pub(super) enum CursorLocation<'a> {
     /// Covers: empty document, position past EOF, cursor on `---`/`...`,
     /// cursor on a comment line.
     OutsideAny,
-}
-
-/// Returns `true` when `cursor` is within `span` using half-open `[start, end)`.
-///
-/// Comparison is lexicographic on `(line, column)`, matching the semantics of
-/// `hover.rs::span_contains` and `navigation/references.rs::span_contains`.
-pub(super) fn span_contains_cursor(span: Span, cursor: Pos, idx: &LineIndex) -> bool {
-    let start = (
-        idx.line_column(span.start).0 as usize,
-        idx.line_column(span.start).1 as usize,
-    );
-    let end = (
-        idx.line_column(span.end).0 as usize,
-        idx.line_column(span.end).1 as usize,
-    );
-    let pos = (cursor.line, cursor.column);
-    start <= pos && pos < end
 }
 
 /// The number of items of `sequence` that start before `cursor`.
@@ -329,7 +313,7 @@ pub(super) fn locate_in_node<'a>(
                 let key_span = node_span(key_node);
                 let value_span = node_span(value_node);
 
-                if span_contains_cursor(key_span, cursor, idx) {
+                if span_contains(key_span, cursor, idx) {
                     let key = scalar_key(key_node).unwrap_or("").to_string();
                     return CursorLocation::OnKey {
                         key,
@@ -339,7 +323,7 @@ pub(super) fn locate_in_node<'a>(
                     };
                 }
 
-                if span_contains_cursor(value_span, cursor, idx) {
+                if span_contains(value_span, cursor, idx) {
                     let key = scalar_key(key_node).unwrap_or("").to_string();
                     enclosing_path.push(SchemaPathSegment::Key(key.clone()));
 
@@ -396,7 +380,7 @@ pub(super) fn locate_in_node<'a>(
         Node::Sequence { items, .. } => {
             for (index, item) in items.iter().enumerate() {
                 let item_span = node_span(item);
-                if span_contains_cursor(item_span, cursor, idx) {
+                if span_contains(item_span, cursor, idx) {
                     // Push an item segment so that inner mapping keys carry the
                     // sequence descent in their enclosing_path.
                     enclosing_path.push(SchemaPathSegment::Item(index));
@@ -416,7 +400,7 @@ pub(super) fn locate_in_node<'a>(
             }
 
             // Cursor in sequence span but not in any item — blank sequence line.
-            if span_contains_cursor(node_span(node), cursor, idx) {
+            if span_contains(node_span(node), cursor, idx) {
                 return CursorLocation::InBlankSequence {
                     enclosing_path: enclosing_path.clone(),
                     sequence: node,
@@ -439,8 +423,9 @@ mod tests {
     use super::super::support::test_fixtures::pos;
     use super::{
         CursorLocation, cursor_line_has_mapping_content, locate_cursor, locate_in_node, node_span,
-        scalar_key, span_contains_cursor,
+        scalar_key,
     };
+    use crate::lsp_util::span_contains;
     use crate::schema::path::SchemaPathSegment;
     use crate::schema::test_support::key;
     use crate::test_utils::parse_docs;
@@ -1097,11 +1082,11 @@ mod tests {
             }
         };
         assert!(
-            span_contains_cursor(span, start_pos, idx),
+            span_contains(span, start_pos, idx),
             "start pos should be contained"
         );
         assert!(
-            !span_contains_cursor(span, end_pos, idx),
+            !span_contains(span, end_pos, idx),
             "end pos should NOT be contained"
         );
     }

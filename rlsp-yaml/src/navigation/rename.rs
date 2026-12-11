@@ -6,7 +6,8 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Document;
 use tower_lsp::lsp_types::{Position, Range, TextEdit, Url, WorkspaceEdit};
 
-use super::{collect_anchor_alias_entries, containing_document, lsp_to_pos, span_contains};
+use super::{collect_anchor_alias_entries, containing_document, lsp_to_pos};
+use crate::lsp_util::span_contains;
 use crate::lsp_util::span_to_lsp;
 
 /// Prepare rename: validates cursor is on anchor/alias, returns name range.

@@ -4,6 +4,8 @@ use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{LineIndex, Pos, Span};
 use tower_lsp::lsp_types::Position;
 
+use crate::lsp_util::span_contains;
+
 /// Find-references provider.
 pub mod references;
 /// Symbol rename provider.
@@ -80,20 +82,6 @@ const fn node_loc(node: &Node<Span>) -> Span {
         | Node::Sequence { loc, .. }
         | Node::Alias { loc, .. } => *loc,
     }
-}
-
-/// Returns `true` when `cursor` is within `span` using half-open `[start, end)`.
-fn span_contains(span: Span, cursor: Pos, idx: &LineIndex) -> bool {
-    let start = (
-        idx.line_column(span.start).0 as usize,
-        idx.line_column(span.start).1 as usize,
-    );
-    let end = (
-        idx.line_column(span.end).0 as usize,
-        idx.line_column(span.end).1 as usize,
-    );
-    let pos = (cursor.line, cursor.column);
-    pos >= start && pos < end
 }
 
 /// Convert an LSP `Position` (0-based line, 0-based character) to a parser `Pos`
