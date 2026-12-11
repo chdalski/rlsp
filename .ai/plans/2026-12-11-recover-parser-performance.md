@@ -75,14 +75,14 @@ lines from the AST, and the plan that guards against new regressions.
 - [x] Add the realistic benchmark input and measure the reference
 - [x] Restore the loader's check order
 - [x] Shorten the column lookup on short lines
-- [ ] Resolve each position once in completion, selection ranges and
+- [x] Resolve each position once in completion, selection ranges and
       semantic tokens
-- [ ] Shorten the event iterator's paths and the line index's construction
-- [ ] Let semantic tokens read the comment positions from the loaded documents
+- [x] Shorten the event iterator's paths and the line index's construction
+- [x] Let semantic tokens read the comment positions from the loaded documents
 - [x] Try classifying each block line once in the lexer, in a copy outside
       the repository, and put the result to the user
-- [ ] Scan the value of a block mapping entry once
-- [ ] Find a key line's value indicator once, if that measures a gain
+- [x] Scan the value of a block mapping entry once
+- [x] Find a key line's value indicator once, if that measures a gain
 - [ ] Measure every case against its target
 
 ## Tasks
@@ -481,16 +481,16 @@ measures a gain (see Decisions).
 
 Review path: Security-Hybrid
 
-- [ ] The `document_store_change` and `parse_and_validate` cases are measured
+- [x] The `document_store_change` and `parse_and_validate` cases are measured
       before and after the change as Context describes, in three alternating
       runs, with the task's baseline as the other side
-- [ ] If `document_store_change/medium` and `document_store_change/large` are
+- [x] If `document_store_change/medium` and `document_store_change/large` are
       both at most 0.97 times their time before: the change is committed,
       `parse_events` yields the same events and errors as before for every
       input, the tests Task 14 names and its property test pass with their
       assertions unchanged, and `cargo fmt --check`,
       `cargo clippy --all-targets` and `cargo test` pass
-- [ ] Otherwise the change is discarded, and a Decisions entry records both
+- [x] Otherwise the change is discarded, and a Decisions entry records both
       numbers and that the lever was dropped
 
 ### Task 16: Every case meets its target
@@ -566,6 +566,14 @@ Review path: Reviewer-only
   in the crate and a side effect in a function that peeks (design-advisor's
   judgment). **It is its own task and stays only on a measured gain** (the
   user's choice): 3 % on two cases, in three alternating runs.
+- **The key's value indicator is searched twice: the lever was dropped**
+  (Task 15) — passing the offset from `peek_mapping_entry` to
+  `consume_mapping_entry` measured `document_store_change/medium` at 0.98
+  (177.1 µs before, 173.1 µs after) and `document_store_change/large` at
+  0.99 (699.1 µs before, 693.6 µs after) of the time before, in three
+  alternating runs against the task's baseline. Both are above the 0.97 the
+  user set for keeping it, so the change was discarded and no code of it is
+  in the repository.
 - **The new API on `Document` is built as Security-Hybrid in this plan** —
   `comment_spans()` is behavior no existing test covers, which
   `risk-assessment.md` escalates; the user chose to proceed. Tasks 10 and 11
