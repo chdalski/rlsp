@@ -422,6 +422,23 @@ fn ns_plain_char_block(prev_was_ws: bool, ch: char, next: Option<char>) -> bool 
 /// This implements `nb-ns-plain-in-line(c)` applied to the full line content
 /// starting at the first non-space character position.
 pub fn scan_plain_line_block(content: &str) -> &str {
+    &content[..scan_plain_line_block_end(content).0]
+}
+
+/// Why the scan of a plain scalar's first line ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlainEnd {
+    /// At the end of the text, or at a `#` that starts a comment ([75]): all
+    /// the text is the scalar, white space and a comment.
+    EndOrComment,
+    /// Anywhere else: at a character that is no `ns-char`, or at a `:` that no
+    /// `ns-char` follows, such as a value indicator.
+    Other,
+}
+
+/// [`scan_plain_line_block`] as the length of the slice it returns, with the
+/// reason the scan ended there.
+pub fn scan_plain_line_block_end(content: &str) -> (usize, PlainEnd) {
     let bytes = content.as_bytes();
     let len = bytes.len();
     let mut pos = 0;
@@ -439,18 +456,20 @@ pub fn scan_plain_line_block(content: &str) -> &str {
         // Process bytes before the candidate (or the rest of the string).
         let end = candidate.unwrap_or(len);
         while pos < end {
-            let Some(&b) = bytes.get(pos) else { break };
+            let Some(&b) = bytes.get(pos) else {
+                return (committed_end, PlainEnd::Other);
+            };
             if b >= 0x80 {
                 // Non-ASCII: decode one char and apply the char predicate.
                 // pos is on a char boundary: ASCII advances by 1, non-ASCII
                 // advances by ch.len_utf8(), so boundaries are always respected.
                 let Some(ch) = content.get(pos..).and_then(|s| s.chars().next()) else {
-                    break;
+                    return (committed_end, PlainEnd::Other);
                 };
                 let ch_len = ch.len_utf8();
                 let next_ch = content.get(pos + ch_len..).and_then(|s| s.chars().next());
                 if !ns_plain_char_block(prev_was_ws, ch, next_ch) {
-                    return &content[..committed_end];
+                    return (committed_end, PlainEnd::Other);
                 }
                 committed_end = pos + ch_len;
                 prev_was_ws = false;
@@ -464,7 +483,7 @@ pub fn scan_plain_line_block(content: &str) -> &str {
                     // NUL, control bytes, DEL, and line breaks are not ns-char.
                     // Note: 0x00..=0x1F covers \t (0x09) but \t is matched above.
                     0x00..=0x1F | 0x7F => {
-                        return &content[..committed_end];
+                        return (committed_end, PlainEnd::Other);
                     }
                     _ => {
                         // Safe printable ASCII (0x21–0x7E excluding `:` and `#`,
@@ -479,17 +498,19 @@ pub fn scan_plain_line_block(content: &str) -> &str {
 
         // Handle the candidate byte (`:` or `#`), if any.
         let Some(hit) = candidate else { break };
-        let Some(&b) = bytes.get(hit) else { break };
+        let Some(&b) = bytes.get(hit) else {
+            return (committed_end, PlainEnd::Other);
+        };
         if b == b'#' {
             if prev_was_ws {
-                break;
+                return (committed_end, PlainEnd::EndOrComment);
             }
         } else {
             // b == b':'
             // `:` is content only when followed by an ns_plain_safe_block char.
             let next_ch = content.get(hit + 1..).and_then(|s| s.chars().next());
             if !next_ch.is_some_and(ns_plain_safe_block) {
-                break;
+                return (committed_end, PlainEnd::Other);
             }
         }
         committed_end = hit + 1;
@@ -497,7 +518,8 @@ pub fn scan_plain_line_block(content: &str) -> &str {
         pos = hit + 1;
     }
 
-    &content[..committed_end]
+    // Every other end has returned: the scan has read all of the text.
+    (committed_end, PlainEnd::EndOrComment)
 }
 
 /// Scan a plain scalar from `content` (flow context, after leading whitespace
@@ -578,6 +600,7 @@ mod tests {
 
     use super::*;
     use crate::error::ErrorKind;
+    use crate::event_iter::line_mapping::{find_value_indicator_offset, starts_block_collection};
     use std::borrow::Cow;
 
     fn make_lexer(input: &str) -> super::super::Lexer<'_> {
@@ -609,6 +632,171 @@ mod tests {
     #[case::hash_run_after_char_is_content("a##", "a##")]
     fn scan_plain_line_block_cases(#[case] input: &str, #[case] expected: &str) {
         assert_eq!(scan_plain_line_block(input), expected);
+    }
+
+    // -----------------------------------------------------------------------
+    // scan_plain_line_block_end: the length and the reason, against the spec
+    // -----------------------------------------------------------------------
+
+    /// One character of every class the scanner tells apart.
+    const ALPHABET: [char; 21] = [
+        'a',
+        ' ',
+        '\t',
+        ':',
+        '#',
+        '-',
+        '?',
+        '"',
+        '\'',
+        '&',
+        '\u{E9}',    // two bytes
+        '\u{65E5}',  // three bytes
+        '\u{1F600}', // four bytes
+        '\u{1}',     // C0 control
+        '\u{80}',    // C1 control
+        '\u{7F}',    // DEL
+        '\u{85}',    // NEL
+        '\u{A0}',
+        '\u{FEFF}', // BOM
+        '\u{2028}',
+        '\u{FFFE}',
+    ];
+
+    /// Every string of at most four characters of [`ALPHABET`].
+    fn short_strings() -> impl Iterator<Item = String> {
+        (0..=4u32).flat_map(|len| {
+            (0..ALPHABET.len().pow(len)).map(move |number| {
+                (0..len)
+                    .scan(number, |rest, _| {
+                        let ch = ALPHABET[*rest % ALPHABET.len()];
+                        *rest /= ALPHABET.len();
+                        Some(ch)
+                    })
+                    .collect()
+            })
+        })
+    }
+
+    /// [33] `s-white`.
+    const fn spec_s_white(ch: char) -> bool {
+        matches!(ch, ' ' | '\t')
+    }
+
+    /// [34] `ns-char`: [27] `nb-char` without [33] `s-white`, where `nb-char`
+    /// is [1] `c-printable` without the line breaks and the byte order mark.
+    const fn spec_ns_char(ch: char) -> bool {
+        let c_printable = matches!(ch,
+            '\t' | '\n' | '\r' | '\u{20}'..='\u{7E}' | '\u{85}'
+            | '\u{A0}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}'
+            | '\u{10000}'..='\u{10FFFF}');
+        let nb_char = c_printable && !matches!(ch, '\n' | '\r' | '\u{FEFF}');
+        nb_char && !spec_s_white(ch)
+    }
+
+    /// [132] `nb-ns-plain-in-line(c)` in block context, matched from the first
+    /// character: the longest run of `( s-white* ns-plain-char(c) )`, where
+    /// [130] `ns-plain-char` is an `ns-char` other than `:` and `#`, a `#`
+    /// after an `ns-char`, or a `:` before an `ns-char` ([129]
+    /// `ns-plain-safe(c)` is `ns-char` in block context).  What follows the
+    /// run is only white space, or starts with a `#` at the start of the text
+    /// or after white space, which begins a comment ([75], [77]): the end is
+    /// `EndOrComment`.  Anything else is `Other`.
+    fn spec_plain_line(text: &str) -> (usize, PlainEnd) {
+        let chars: Vec<(usize, char)> = text.char_indices().collect();
+        let mut matched_chars = 0;
+        let mut matched_bytes = 0;
+        loop {
+            let white = chars
+                .iter()
+                .skip(matched_chars)
+                .take_while(|(_, ch)| spec_s_white(*ch))
+                .count();
+            let at = matched_chars + white;
+            let Some(&(offset, ch)) = chars.get(at) else {
+                return (matched_bytes, PlainEnd::EndOrComment);
+            };
+            let before = at.checked_sub(1).and_then(|i| chars.get(i)).map(|c| c.1);
+            let after = chars.get(at + 1).map(|c| c.1);
+            let plain_char = match ch {
+                '#' => before.is_some_and(spec_ns_char),
+                ':' => after.is_some_and(spec_ns_char),
+                _ => spec_ns_char(ch),
+            };
+            if !plain_char {
+                let comment = ch == '#' && before.is_none_or(spec_s_white);
+                let end = if comment {
+                    PlainEnd::EndOrComment
+                } else {
+                    PlainEnd::Other
+                };
+                return (matched_bytes, end);
+            }
+            matched_chars = at + 1;
+            matched_bytes = offset + ch.len_utf8();
+        }
+    }
+
+    #[rstest]
+    #[case::one_character("a", 1, PlainEnd::EndOrComment)]
+    #[case::trailing_spaces("a  ", 1, PlainEnd::EndOrComment)]
+    #[case::comment_after_space("a #c", 1, PlainEnd::EndOrComment)]
+    #[case::comment_after_tab("a\t#", 1, PlainEnd::EndOrComment)]
+    #[case::comment_at_the_start("#", 0, PlainEnd::EndOrComment)]
+    #[case::hash_inside_the_scalar("a#b", 3, PlainEnd::EndOrComment)]
+    #[case::colon_inside_the_scalar("a:b", 3, PlainEnd::EndOrComment)]
+    #[case::colon_at_the_end("a:", 1, PlainEnd::Other)]
+    #[case::value_indicator("a: b", 1, PlainEnd::Other)]
+    #[case::colon_before_a_bom("a:\u{FEFF}", 1, PlainEnd::Other)]
+    #[case::control_character("a\u{1}", 1, PlainEnd::Other)]
+    #[case::bom_after_space("a \u{FEFF}", 1, PlainEnd::Other)]
+    #[case::non_character("a\u{FFFE}", 1, PlainEnd::Other)]
+    fn scan_plain_line_block_end_cases(
+        #[case] input: &str,
+        #[case] len: usize,
+        #[case] end: PlainEnd,
+    ) {
+        assert_eq!(scan_plain_line_block_end(input), (len, end));
+    }
+
+    #[test]
+    fn scan_plain_line_block_end_matches_the_productions_for_all_short_strings() {
+        for text in short_strings() {
+            assert_eq!(
+                scan_plain_line_block_end(&text),
+                spec_plain_line(&text),
+                "{text:?}"
+            );
+        }
+    }
+
+    // What a caller may conclude from `EndOrComment` for a text that starts
+    // with an `ns-char` that is no indicator: it is no mapping entry, it starts
+    // no block collection, and the first line of its plain scalar has the
+    // scanned length.
+    #[test]
+    fn text_scanned_to_its_end_or_a_comment_is_one_plain_scalar_line() {
+        let mut checked = 0;
+        for text in short_strings() {
+            let starts_plain = text
+                .chars()
+                .next()
+                .is_some_and(|first| is_ns_char(first) && !is_c_indicator(first));
+            let (len, end) = scan_plain_line_block_end(&text);
+            if !starts_plain || end != PlainEnd::EndOrComment {
+                continue;
+            }
+            assert_eq!(find_value_indicator_offset(&text), None, "{text:?}");
+            assert!(!starts_block_collection(&text), "{text:?}");
+            let first_line = peek_plain_scalar_first_line(&LineBuffer::new(&text));
+            assert_eq!(
+                first_line.map(|(leading, _, value_len)| (leading, value_len)),
+                Some((0, len)),
+                "{text:?}"
+            );
+            checked += 1;
+        }
+        assert!(checked > 10_000, "only {checked} texts were checked");
     }
 
     // -----------------------------------------------------------------------

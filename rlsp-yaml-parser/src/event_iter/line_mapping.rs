@@ -68,7 +68,7 @@ pub(in crate::event_iter) fn starts_with_explicit_key_indicator(s: &str) -> bool
 /// be a value indicator (`[x]: 2`, not `[x]:2`, `[x] y` or `[x]]`: those are
 /// errors the flow and alias handlers report), or a plain or quoted scalar
 /// with a value indicator after it.
-pub(in crate::event_iter) fn starts_block_collection(inline: &str) -> bool {
+pub fn starts_block_collection(inline: &str) -> bool {
     if starts_with_block_sequence_indicator(inline) {
         return true;
     }
@@ -283,7 +283,7 @@ fn flow_collection_end(s: &str) -> Option<usize> {
 /// `!`, `|`, `>`) are rejected immediately — they are not implicit mapping
 /// keys.  Quoted-scalar starts (`"`, `'`) and bare-indicator starts (`?`, `-`,
 /// `:`) are handled specially.
-pub(in crate::event_iter) fn find_value_indicator_offset(trimmed: &str) -> Option<usize> {
+pub fn find_value_indicator_offset(trimmed: &str) -> Option<usize> {
     // Reject lines that start with indicator characters that cannot begin a
     // plain scalar (and are thus not valid implicit mapping keys).
     // Also reject lines starting with `\t`: YAML 1.2 §6.1 forbids tabs as

@@ -411,21 +411,21 @@ tests that pin the scanner are the `scan_plain_line_block_*` and
 
 Review path: Security-Hybrid
 
-- [ ] `scan_plain_line_block` returns the same slice as before for every
+- [x] `scan_plain_line_block` returns the same slice as before for every
       input; the tests named above pass with their assertions unchanged
-- [ ] A test compares the block scanner with an oracle written from [130]
+- [x] A test compares the block scanner with an oracle written from [130]
       and [132], applied from the first character as the scanner's doc comment
       says, over all short strings of an alphabet that holds
       a letter, space, tab, `:`, `#`, `-`, `?`, both quotes, `&`, a two- and a
       three-byte character, a C0 and a C1 control, DEL, NEL, U+00A0, the BOM,
       U+2028 and U+FFFE
-- [ ] A test asserts for every such string whose first character is an
+- [x] A test asserts for every such string whose first character is an
       `ns-char` and no `c-indicator` and whose scan ends at the end of the
       text or at a comment: `find_value_indicator_offset` finds no value
       indicator in it, `starts_block_collection` is false for it, and
       `peek_plain_scalar_first_line` on a buffer of that one line yields the
       scanned length
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 14: The value of a block mapping entry is scanned once
 
@@ -517,6 +517,14 @@ Review path: Reviewer-only
   process starts on the measuring machine, about 6.5 ms or about 13 ms, on
   every code state; its two sides are compared only from runs in the same
   mode, with more than three runs per side where three do not show both
+- **Task 14:** the check that lets the lexer remember a length is the one
+  the claim test of Task 13 filters with
+  (`text_scanned_to_its_end_or_a_comment_is_one_plain_scalar_line` in
+  `rlsp-yaml-parser/src/lexer/plain.rs`): the first character is an `ns-char`
+  and no `c-indicator`, by the functions of `src/chars.rs`, and the scan ends
+  `PlainEnd::EndOrComment`. That end says nothing about the text of the
+  comment: every check the lexer runs on a comment still runs when the
+  length is remembered (security review of Task 13).
 
 ## Decisions
 
