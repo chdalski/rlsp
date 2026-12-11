@@ -101,3 +101,41 @@ async fn comment_before_a_parse_error_has_a_token_over_the_server(
     // Token type: comment = 6 (the legend's order).
     assert_eq!(result["data"], expected);
 }
+
+/// Every comment of a stream of documents has its token: before the first
+/// `---`, on the `---` line, between `...` and the next `---`, and behind a
+/// value of the last document.
+#[tokio::test]
+async fn comments_of_a_stream_of_documents_have_tokens_over_the_server() {
+    let (mut service, socket) = LspService::new(Backend::new);
+    tokio::spawn(socket.for_each(|_| async {}));
+
+    send(&mut service, initialize_request(1)).await;
+    send(&mut service, initialized_notification()).await;
+
+    let uri = "file:///test/stream-comment-tokens.yaml";
+    let text = "# c0\n--- # c1\na: 1\n...\n# c2\n---\nb: 2 # c3\n";
+    send(&mut service, did_open_notification(uri, text)).await;
+
+    let resp = send(&mut service, semantic_tokens_request(2, uri)).await;
+    let resp = resp.expect("semanticTokens/full should return a response");
+    let result = resp
+        .result()
+        .expect("semanticTokens/full should have result");
+
+    // Rows of delta line, delta start, length, token type, modifiers.
+    // Token types: property = 0, number = 2, comment = 6 (the legend's order).
+    assert_eq!(
+        result["data"],
+        json!([
+            0, 0, 4, 6, 0, // # c0
+            1, 4, 4, 6, 0, // # c1
+            1, 0, 1, 0, 0, // a
+            0, 3, 1, 2, 0, // 1
+            2, 0, 4, 6, 0, // # c2
+            2, 0, 1, 0, 0, // b
+            0, 3, 1, 2, 0, // 2
+            0, 2, 4, 6, 0, // # c3
+        ])
+    );
+}

@@ -319,22 +319,22 @@ Context.
 
 Review path: Reviewer-only
 
-- [ ] Tests assert the full, ordered token list of a multi-document stream
+- [x] Tests assert the full, ordered token list of a multi-document stream
       with a comment in each of: before the first `---`, on a directive line,
       on the `---` line, in the body of the second and of the third document,
       between `...` and the next `---`, after the last `...`, and after the
       last document without `...`
-- [ ] Tests assert the comment tokens of a stream that holds only comments,
+- [x] Tests assert the comment tokens of a stream that holds only comments,
       of a text that fails to load on the nesting limit, of a text with a
       comment before and a comment after a syntax error (the first has a
       token, the second none), and of `? # c\n: v`
-- [ ] One of the multi-document cases runs over the server in
+- [x] One of the multi-document cases runs over the server in
       `rlsp-yaml/tests/lsp_lifecycle/semantic_tokens.rs`
-- [ ] A test over every yaml-test-suite case and every file of
+- [x] A test over every yaml-test-suite case and every file of
       `rlsp-yaml/tests/corpus` asserts that the comment tokens are at the
       spans of the `Event::Comment` events of `parse_events`
-- [ ] No file outside test code changes
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] No file outside test code changes
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 11: The loader records where each comment stands
 

@@ -401,6 +401,125 @@ mod tests {
         assert_eq!(comments[0].1, 0); // col 0
     }
 
+    // ---- Comment tokens in every state of the input ----
+    //
+    // One comment token stands at each comment the parser reads before its
+    // first error, from the `#` to the end of the line's content (YAML 1.2.2
+    // production [75]), whether the text loads or not. The documents are the
+    // ones a server holds for the text: the loaded ones, or none when it does
+    // not load. Rows are `(line, start, length, token type, modifiers)`.
+
+    const P: u32 = TOKEN_PROPERTY;
+    const N: u32 = TOKEN_NUMBER;
+    const C: u32 = TOKEN_COMMENT;
+
+    #[test]
+    fn stream_of_documents_has_a_token_at_every_comment_in_order() {
+        let text = concat!(
+            "# c0\n",           // 0: before the first `---`
+            "%YAML 1.2 # c1\n", // 1: on a directive line
+            "--- # c2\n",       // 2: on the `---` line
+            "a: 1\n",           // 3
+            "---\n",            // 4
+            "b: 2 # c3\n",      // 5: in the body of the second document
+            "---\n",            // 6
+            "c: 3\n",           // 7
+            "# c4\n",           // 8: in the body of the third document
+            "...\n",            // 9
+            "# c5\n",           // 10: between `...` and the next `---`
+            "---\n",            // 11
+            "d: 4\n",           // 12
+            "...\n",            // 13
+            "# c6\n",           // 14: after the last `...`
+        );
+        assert_eq!(parse_docs(text).len(), 4, "the stream loads");
+        assert_eq!(
+            absolute(absolute_tokens(&parse_docs(text), text)),
+            vec![
+                (0, 0, 4, C, 0),
+                (1, 10, 4, C, 0),
+                (2, 4, 4, C, 0),
+                (3, 0, 1, P, 0),
+                (3, 3, 1, N, 0),
+                (5, 0, 1, P, 0),
+                (5, 3, 1, N, 0),
+                (5, 5, 4, C, 0),
+                (7, 0, 1, P, 0),
+                (7, 3, 1, N, 0),
+                (8, 0, 4, C, 0),
+                (10, 0, 4, C, 0),
+                (12, 0, 1, P, 0),
+                (12, 3, 1, N, 0),
+                (14, 0, 4, C, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn comment_after_the_last_document_without_an_end_marker_has_a_token() {
+        let text = "a: 1\n---\nb: 2\n# tail\n";
+        assert_eq!(parse_docs(text).len(), 2, "the stream loads");
+        assert_eq!(
+            absolute(absolute_tokens(&parse_docs(text), text)),
+            vec![
+                (0, 0, 1, P, 0),
+                (0, 3, 1, N, 0),
+                (2, 0, 1, P, 0),
+                (2, 3, 1, N, 0),
+                (3, 0, 6, C, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn stream_of_comments_only_has_a_token_at_every_comment() {
+        let text = "# a\n  # b\n";
+        assert_eq!(
+            absolute(absolute_tokens(&parse_docs(text), text)),
+            vec![(0, 0, 3, C, 0), (1, 2, 3, C, 0)]
+        );
+    }
+
+    // The loader refuses the nesting, the parser reads the whole text without
+    // an error: the comments on both sides of the collection have a token.
+    #[test]
+    fn text_beyond_the_nesting_limit_has_a_token_at_every_comment() {
+        let depth = rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH + 1;
+        let text = format!(
+            "# before\n{}{}\n# after\n",
+            "[".repeat(depth),
+            "]".repeat(depth)
+        );
+        assert!(parse_docs(&text).is_empty(), "the text does not load");
+        assert_eq!(
+            absolute(absolute_tokens(&parse_docs(&text), &text)),
+            vec![(0, 0, 8, C, 0), (2, 0, 7, C, 0)]
+        );
+    }
+
+    // `a: b: c` is the first error; the parser reads nothing after it.
+    #[test]
+    fn comment_after_a_syntax_error_has_no_token_and_the_one_before_has() {
+        let text = "# before\na: b: c\n# after\n";
+        assert!(parse_docs(text).is_empty(), "the text does not load");
+        assert_eq!(
+            absolute(absolute_tokens(&parse_docs(text), text)),
+            vec![(0, 0, 8, C, 0)]
+        );
+    }
+
+    // Only the comment tokens: the empty key of this entry has a property
+    // token without length today, which this test must not pin.
+    #[test]
+    fn comment_in_place_of_an_explicit_key_has_a_token() {
+        let text = "? # c\n: v";
+        let comments: Vec<_> = absolute(absolute_tokens(&parse_docs(text), text))
+            .into_iter()
+            .filter(|token| token.3 == C)
+            .collect();
+        assert_eq!(comments, vec![(0, 2, 3, C, 0)]);
+    }
+
     #[test]
     fn comment_line_with_indent_starts_at_hash() {
         let text = "  # indented comment";
