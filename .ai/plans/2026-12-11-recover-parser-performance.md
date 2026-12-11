@@ -9,7 +9,7 @@
 Since release rlsp-yaml 0.14.0 / rlsp-yaml-parser 0.11.3 (commit `31d752ca`)
 loading a document and every feature that resolves positions got slower:
 completion about four times, semantic tokens about twice, loading by about
-60 %. Bring every benchmark of `rlsp-yaml/benches`, outside the two groups Context
+60 %. Bring every benchmark of `rlsp-yaml/benches`, outside the groups Context
 excludes, back to at most 10 % above its time at `31d752ca`, measured on the
 existing inputs and on one that looks like a real file. This plan prepares the plan that derives the formatter's blank
 lines from the AST, and the plan that guards against new regressions.
@@ -30,7 +30,9 @@ lines from the AST, and the plan that guards against new regressions.
 - **Benchmarks outside the target:**
   - the `formatter` group: it loads each document three times; the plan that
     derives blank lines from the AST carries its target;
-  - the `schema_glob_matching` group: see Decisions.
+  - the `schema_glob_matching` group: see Decisions;
+  - the `code_actions_unused_anchors` group: it has no reference, see
+    Decisions.
 - **Risk categories:** both changes are in code that processes untrusted
   input; the column lookup carries an availability guarantee against
   attacker-shaped input (a megabyte-long line).
@@ -62,8 +64,9 @@ Review path: Reviewer-only
 - [ ] The realistic input holds every feature Context lists
 - [ ] Every existing case keeps its name and its input
 - [ ] The review request reports, for every case of `rlsp-yaml/benches`, the
-      time at `31d752ca` and at the task's baseline, measured as Context
-      describes
+      time at the task's baseline and, outside the group
+      `code_actions_unused_anchors`, the time at `31d752ca`, measured as
+      Context describes
 - [ ] No file outside `rlsp-yaml/benches/` changes
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
@@ -112,17 +115,18 @@ Review path: Security-Hybrid
       paths and the bound per call as it now is
 - [ ] The long line of the realistic input is longer than the distance, so the
       benchmarks reach the checkpoint path
-- [ ] Every case of `rlsp-yaml/benches` outside the groups `formatter` and
-      `schema_glob_matching` is at most 1.10 times its reference, measured as
+- [ ] Every case of `rlsp-yaml/benches` outside the groups `formatter`,
+      `schema_glob_matching` and `code_actions_unused_anchors` is at most 1.10 times its reference, measured as
       Context describes; the review request reports reference, measured time
       and ratio for every case
-- [ ] The review request reports the `formatter` cases as well, as the
-      starting point of the plan this one prepares
+- [ ] The review request reports the `formatter` and
+      `code_actions_unused_anchors` cases as well, as the starting point of
+      the plans this one prepares
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ## Decisions
 
-- **Target:** every benchmark case outside the two groups Context excludes at
+- **Target:** every benchmark case outside the groups Context excludes at
   most 10 % above its time at `31d752ca`, on the realistic input too — 10 % is the run-to-run variation of the
   environment the agents measure in.
 - **A case that misses the target after Task 3** is no reason to lower it:
@@ -130,11 +134,13 @@ Review path: Security-Hybrid
   today: a lookup that returns only the line for callers that need no column
   (a new public method), and letting the lexer's whole-input fast path accept
   line breaks (`.ai/backlog.md`).
-- **Two groups get no case on the realistic input:**
-  `code_actions_unused_anchors` measures how the time grows with the number of
-  anchors, and `composition_validation` measures branch probing of a schema on
-  one fixed two-line document; the input is not what either measures. Their
-  existing cases are inside the target.
+- **`composition_validation` gets no case on the realistic input:** it
+  measures branch probing of a schema on one fixed two-line document; the
+  input is not what it measures. Its existing cases are inside the target.
+- **`code_actions_unused_anchors` is outside the target and gets no case on
+  the realistic input:** at `31d752ca` the call its cases time returns no
+  action where today it returns one per anchor, so no time there compares.
+  The group measures how the time grows with the number of anchors.
 - **Formatter target moves to its own plan:** the formatter keeps the load of
   its final text that checks no value changed — correct data goes before
   speed. With that check a file with blank lines cannot reach the time of
