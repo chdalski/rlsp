@@ -11,7 +11,8 @@ use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_yaml};
 use rlsp_yaml::parser::parse_yaml;
 use rlsp_yaml::schema::{
-    FilePatterns, match_schema_by_filename, match_schemastore, parse_schemastore_catalog,
+    FilePatterns, ParsedSchema, match_schema_by_filename, match_schemastore,
+    parse_schemastore_catalog,
 };
 use rlsp_yaml::schema_validation::validate_schema;
 use rlsp_yaml::server::YamlVersion;
@@ -35,6 +36,7 @@ fn bench_parse_and_validate(c: &mut Criterion) {
         ("medium", fixtures::medium()),
         ("large", fixtures::large()),
         ("huge", fixtures::huge()),
+        ("realistic", fixtures::realistic()),
     ];
 
     let mut group = c.benchmark_group("parse_and_validate");
@@ -59,28 +61,47 @@ fn bench_parse_and_validate(c: &mut Criterion) {
 /// Measures the cost of `validate_schema()` against a Kubernetes-complexity
 /// schema across document sizes.
 fn bench_schema_validation(c: &mut Criterion) {
-    let schema = fixtures::generate_schema(50, 3);
+    let generated = fixtures::generate_schema(50, 3);
+    // The realistic document is validated against a schema that describes it:
+    // the generated schema rejects it at its root and reads no node below.
+    let realistic = fixtures::realistic_schema();
 
     let sizes = [
-        ("tiny", fixtures::tiny()),
-        ("medium", fixtures::medium()),
-        ("large", fixtures::large()),
-        ("huge", fixtures::huge()),
+        ("tiny", fixtures::tiny(), &generated),
+        ("medium", fixtures::medium(), &generated),
+        ("large", fixtures::large(), &generated),
+        ("huge", fixtures::huge(), &generated),
+        ("realistic", fixtures::realistic(), &realistic),
     ];
 
     // Parse YAML outside the benchmark loop — measures validation cost only.
-    let parsed: Vec<(&str, String, Vec<_>)> = sizes
+    let parsed: Vec<(&str, String, Vec<_>, &ParsedSchema)> = sizes
         .iter()
-        .map(|(name, text)| {
+        .map(|(name, text, schema)| {
             let docs: Vec<Document<Span>> = rlsp_yaml_parser::load(text).unwrap_or_default();
-            (*name, text.clone(), docs)
+            (*name, text.clone(), docs, *schema)
         })
         .collect();
 
+    // The realistic case must read the whole document: its schema finds
+    // violations down to the last service.
+    if let Some((_, text, docs, schema)) = parsed.last() {
+        let lines = text.lines().count();
+        let deepest = validate_schema(docs, schema, false, YamlVersion::V1_2)
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.range.start.line as usize)
+            .max();
+        assert!(
+            deepest.is_some_and(|line| line + 30 > lines),
+            "the realistic schema finds a violation in the last service"
+        );
+    }
+
     let mut group = c.benchmark_group("schema_validation");
-    for (name, text, docs) in &parsed {
+    for (name, text, docs, schema) in &parsed {
         group.bench_with_input(BenchmarkId::from_parameter(name), text, |b, _text| {
-            b.iter(|| validate_schema(docs, &schema, false, YamlVersion::V1_2).diagnostics);
+            b.iter(|| validate_schema(docs, schema, false, YamlVersion::V1_2).diagnostics);
         });
     }
     group.finish();
@@ -142,6 +163,7 @@ fn bench_formatter(c: &mut Criterion) {
         ("medium", fixtures::medium()),
         ("large", fixtures::large()),
         ("huge", fixtures::huge()),
+        ("realistic", fixtures::realistic()),
         ("deeply_nested", fixtures::deeply_nested()),
     ];
 

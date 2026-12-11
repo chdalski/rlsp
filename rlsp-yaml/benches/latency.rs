@@ -40,12 +40,27 @@ fn bench_completion(c: &mut Criterion) {
         ("depth_8", Position::new(24, 16)),
     ];
 
+    // The same request in the realistic document: the cursor on a key four
+    // mappings deep, below comments, block scalars and non-ASCII text.
+    let realistic = fixtures::realistic();
+    let realistic_docs: Vec<Document<Span>> =
+        rlsp_yaml_parser::load(&realistic).expect("bench fixture must parse");
+    let (line, column) = fixtures::position_after(&realistic, "service12:", "memory:");
+    let realistic_pos = Position::new(line, column);
+
     let mut group = c.benchmark_group("completion");
     for (label, pos) in positions {
         group.bench_with_input(BenchmarkId::from_parameter(label), &pos, |b, pos| {
             b.iter(|| complete_at(&docs, *pos, Some(&schema)));
         });
     }
+    group.bench_with_input(
+        BenchmarkId::from_parameter("realistic"),
+        &realistic_pos,
+        |b, pos| {
+            b.iter(|| complete_at(&realistic_docs, *pos, Some(&schema)));
+        },
+    );
     group.finish();
 }
 
@@ -58,6 +73,7 @@ fn bench_semantic_tokens(c: &mut Criterion) {
         ("medium", fixtures::medium()),
         ("large", fixtures::large()),
         ("huge", fixtures::huge()),
+        ("realistic", fixtures::realistic()),
     ];
 
     let mut group = c.benchmark_group("semantic_tokens");
@@ -80,6 +96,7 @@ fn bench_document_store_change(c: &mut Criterion) {
         ("medium", fixtures::medium()),
         ("large", fixtures::large()),
         ("huge", fixtures::huge()),
+        ("realistic", fixtures::realistic()),
     ];
 
     let uri: Url = "file:///bench/doc.yaml"

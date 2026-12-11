@@ -46,6 +46,14 @@ pub fn deeply_nested() -> String {
     generate_nested_yaml(20, 3)
 }
 
+/// A document that looks like a real file — see [`generate_realistic_yaml`].
+pub fn realistic() -> String {
+    generate_realistic_yaml(REALISTIC_SERVICES)
+}
+
+/// The number of services in [`realistic`]; sized to the order of [`medium`].
+const REALISTIC_SERVICES: usize = 24;
+
 // ──────────────────────────────────────────────────────────────────────────────
 // YAML generators
 // ──────────────────────────────────────────────────────────────────────────────
@@ -64,6 +72,94 @@ pub fn generate_yaml(lines: usize) -> String {
         let _ = writeln!(out, "key{i}: value{i}");
     }
     out
+}
+
+/// A deployment-like document with `services` services.
+///
+/// Unlike the flat generators it holds what users' files hold: comments on
+/// their own line and after a value, blank lines, literal and folded block
+/// scalars, quoted scalars, flow collections, non-ASCII text, an anchor with
+/// aliases, mappings nested four deep, and one flow sequence on a line longer
+/// than 1024 bytes.
+#[must_use]
+pub fn generate_realistic_yaml(services: usize) -> String {
+    let mut out = String::from(
+        "# Betriebskonfiguration für die Dienste — generated, do not edit.\n\
+         defaults: &defaults\n  restart: always\n  retries: 3\n\n\
+         services:\n",
+    );
+    for i in 0..services {
+        write_realistic_service(&mut out, i);
+        if i == services / 2 {
+            write_long_line(&mut out);
+        }
+    }
+    out
+}
+
+fn write_realistic_service(out: &mut String, i: usize) {
+    let _ = write!(
+        out,
+        "  # Dienst {i}: überwacht die Größe der Warteschlange\n\
+         \x20 service{i}:\n\
+         \x20   image: \"registry.example/app{i}:1.{i}\"  # pinned\n\
+         \x20   description: Größe und Änderung – Dienst {i}\n\
+         \x20   policy: *defaults\n\
+         \x20   env:\n\
+         \x20     - name: MODE\n\
+         \x20       value: production\n\
+         \n\
+         \x20     - name: GRUSS\n\
+         \x20       value: 'schöne Grüße'\n\
+         \x20   script: |\n\
+         \x20     set -e\n\
+         \x20     echo \"début {i}\"\n\
+         \n\
+         \x20     exit 0\n\
+         \x20   notes: >-\n\
+         \x20     folded text on the first line\n\
+         \x20     and a second line with ümlaut\n\
+         \x20   ports: [80, 443, {port}]\n\
+         \x20   labels: {{tier: backend, team: \"kärnten\"}}\n\
+         \x20   resources:\n\
+         \x20     limits:\n\
+         \x20       cpu: 500m\n\
+         \x20       memory: 256Mi\n\
+         \n",
+        port = 8000 + i,
+    );
+}
+
+/// One flow sequence on a single line of more than 1024 bytes, some of its
+/// items non-ASCII.
+fn write_long_line(out: &mut String) {
+    out.push_str("  matrix: [");
+    for j in 0..120 {
+        let _ = write!(out, "größe{j}, item{j}, ");
+    }
+    out.push_str("ende]\n\n");
+}
+
+/// The zero-based line and the column, in characters, of the first `needle`
+/// after the first `anchor` in `text`.
+#[must_use]
+#[expect(
+    clippy::expect_used,
+    reason = "bench setup; a fixture without the text must stop the run"
+)]
+pub fn position_after(text: &str, anchor: &str, needle: &str) -> (u32, u32) {
+    let from = text.find(anchor).expect("the fixture holds the anchor");
+    let at = from
+        + text[from..]
+            .find(needle)
+            .expect("the fixture holds the needle");
+    let line_start = text[..at].rfind('\n').map_or(0, |nl| nl + 1);
+    let line = text[..at].matches('\n').count();
+    let column = text[line_start..at].chars().count();
+    (
+        u32::try_from(line).expect("the fixture has few lines"),
+        u32::try_from(column).expect("the fixture has short prefixes"),
+    )
 }
 
 /// Nested mapping YAML with given depth and width.
@@ -123,6 +219,93 @@ pub fn generate_anchor_yaml(anchor_count: usize) -> String {
 #[must_use]
 pub fn generate_schema(properties: usize, depth: usize) -> ParsedSchema {
     ParsedSchema::new(build_object_schema(properties, depth, 0))
+}
+
+/// A schema that describes [`realistic`], so that validation walks every node
+/// of the document and not only its root.
+///
+/// The document breaks it in places spread over the whole text: the port of
+/// every service above the first half exceeds `maximum`, and `matrix` is a
+/// sequence where a service mapping is expected.
+#[must_use]
+pub fn realistic_schema() -> ParsedSchema {
+    let string = || typed("string");
+    let pattern = |pattern: &str| JsonSchema {
+        pattern: Some(pattern.to_string()),
+        ..typed("string")
+    };
+    let env_entry = object([("name", pattern("^[A-Z_]+$")), ("value", string())]);
+    let limits = object([
+        ("cpu", pattern("^[0-9]+m$")),
+        ("memory", pattern("^[0-9]+Mi$")),
+    ]);
+    let service = object([
+        ("image", pattern("^registry\\.example/")),
+        ("description", string()),
+        (
+            "policy",
+            object([("restart", string()), ("retries", typed("integer"))]),
+        ),
+        ("env", array(env_entry)),
+        ("script", string()),
+        ("notes", string()),
+        (
+            "ports",
+            array(JsonSchema {
+                maximum: Some(8011.0),
+                ..typed("integer")
+            }),
+        ),
+        ("labels", object([("tier", string()), ("team", string())])),
+        ("resources", object([("limits", limits)])),
+    ]);
+    ParsedSchema::new(object([
+        (
+            "defaults",
+            object([("restart", string()), ("retries", typed("integer"))]),
+        ),
+        (
+            "services",
+            JsonSchema {
+                additional_properties: Some(Box::new(service)),
+                ..typed("object")
+            },
+        ),
+    ]))
+}
+
+fn typed(schema_type: &str) -> JsonSchema {
+    JsonSchema {
+        schema_type: Some(SchemaType::Single(schema_type.to_string())),
+        ..JsonSchema::default()
+    }
+}
+
+/// An object schema with exactly `properties`, all of them required.
+fn object<const N: usize>(properties: [(&str, JsonSchema); N]) -> JsonSchema {
+    JsonSchema {
+        required: Some(
+            properties
+                .iter()
+                .map(|(name, _)| (*name).to_string())
+                .collect(),
+        ),
+        properties: Some(
+            properties
+                .into_iter()
+                .map(|(name, schema)| (name.to_string(), schema))
+                .collect(),
+        ),
+        additional_properties: Some(Box::new(JsonSchema::always_failing())),
+        ..typed("object")
+    }
+}
+
+fn array(items: JsonSchema) -> JsonSchema {
+    JsonSchema {
+        items: Some(Box::new(items)),
+        ..typed("array")
+    }
 }
 
 fn build_object_schema(properties: usize, depth: usize, current_depth: usize) -> JsonSchema {

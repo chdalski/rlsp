@@ -71,6 +71,7 @@ share a parent line with one sub-item each.
   - The "(all required)" completion item is a snippet for every client, also one that does not announce `completionItem.snippetSupport` and so inserts the `$1` placeholders as text (`rlsp-yaml/src/completion/schema_completions.rs`); Medium, pre-existing (unchanged at 47f31a32, checked by the reviewer with `git show`); code action kinds plan Task 2 review.
   - `document_symbol` answers nested `DocumentSymbol`s for every client, also one that does not announce `hierarchicalDocumentSymbolSupport` and expects `SymbolInformation` (`rlsp-yaml/src/server.rs`); Medium, pre-existing (unchanged at 47f31a32, checked by the reviewer with `git show`); code action kinds plan Task 2 review.
   - Hover and the documentation of completion items are Markdown for every client, also one whose `hover.contentFormat` or `completionItem.documentationFormat` lists plain text only (`rlsp-yaml/src/hover.rs`, `rlsp-yaml/src/completion/schema_completions.rs`); Low, pre-existing (unchanged at 47f31a32, checked by the reviewer with `git show`); code action kinds plan Task 2 review.
+- Schema validation does not resolve an alias: `policy: *defaults`, whose anchor is on a mapping, reports "does not match type: expected object, got unknown" against `type: object`, because the type name of `Node::Alias` is "unknown" (`rlsp-yaml/src/schema_validation/support.rs`); Medium, pre-existing (`git diff --quiet fa44850d -- rlsp-yaml/src rlsp-yaml-parser/src`, and the same output against an export of 31d752ca); performance plan Task 1 review.
 
 ## Tests
 
@@ -198,6 +199,7 @@ share a parent line with one sub-item each.
 - `rlsp-yaml/tests/fixtures/formatter/block-scalar-spaces-only-content-uses-quoted.md` gives as the reason for quoting that the parser rejects a spaces-only block line ("block scalar blank line has more indentation than the content"); since Tasks 11 and 30 of plan `2026-11-27-parser-conformance-bug-fixes` it loads such lines, and the quoting is still needed because `strip_blank_line_indent` (`rlsp-yaml/src/editing/formatter.rs`) empties lines of spaces; Task 30 review.
 - `code_action_result_with_context` in `rlsp-yaml/tests/lsp_lifecycle/code_actions.rs` repeats the server setup of `code_action_result` and the request body of `code_action_request_at`; `code_action_result` can delegate to it; Low, no defect; code action kinds plan Task 1 review.
 - `open_anchor` and `register_anchor` (`rlsp-yaml-parser/src/loader.rs`) each spell out the same `matches!` for "this name already counts toward `max_anchors`"; one method on `AnchorTarget` would hold the rule once (review of the alias binding task, plan `2026-12-10-loader-conformance-gaps`; no defect).
+- The setup assertion of `bench_schema_validation` (`rlsp-yaml/benches/hot_path.rs`) finds the realistic case with `parsed.last()`; find it by its name; performance plan Task 1 review.
 
 ## Documentation
 
@@ -222,6 +224,7 @@ share a parent line with one sub-item each.
 - The comment in `rlsp-yaml/integrations/vscode/src/engine-compat.test.ts` says CI runs plain `pnpm install` without a frozen lockfile and self-heals; pnpm freezes the lockfile when `CI` is set, which GitHub Actions does (`CI=true pnpm install` fails on a stale lockfile); Dependabot alerts plan.
 - `rlsp-yaml-parser/docs/feature-log.md`, entry "AST Loader — Resolved Mode": one line of its Comment is not wrapped like the rest of the entry (review of the alias binding task; no defect).
 - `rlsp-yaml-parser/tests/loader.rs`, doc comment of `load_error_undefined_alias_expand_node_path_pos` (UT-8): it says the error comes from `expand_node`, but `*b` fails at the alias site in `resolve_alias`. Pre-existing: `git show 69fc3ed3:rlsp-yaml-parser/tests/loader.rs | grep -n "UT-8" -A3` shows the same text (review of the alias binding task).
+- The doc comment of `realistic_schema()` (`rlsp-yaml/benches/fixtures/mod.rs`) names the `ports` and `matrix` violations, not the one per `policy` alias; fixing the alias bug changes the work of `schema_validation/realistic`; performance plan Task 1 review.
 
 ## Tooling & CI
 

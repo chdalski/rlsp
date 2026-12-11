@@ -33,30 +33,38 @@ use tower_lsp::lsp_types::{Position, Range, Url};
 ///
 /// Identifies which validator dominates total validation time.
 fn bench_validators_individual(c: &mut Criterion) {
-    let text = fixtures::large();
-    // Validators now use rlsp-yaml-parser types.
-    let docs: Vec<Document<Span>> = rlsp_yaml_parser::load(&text).unwrap_or_default();
+    // The cases on `large()` carry the validator's name alone; the cases on
+    // the realistic input add its name.
+    let inputs = [
+        ("", fixtures::large()),
+        ("/realistic", fixtures::realistic()),
+    ];
     let mut group = c.benchmark_group("validators_individual");
 
-    group.bench_function("validate_unused_anchors", |b| {
-        b.iter(|| validate_unused_anchors(&docs));
-    });
+    for (suffix, text) in &inputs {
+        // Validators now use rlsp-yaml-parser types.
+        let docs: Vec<Document<Span>> = rlsp_yaml_parser::load(text).unwrap_or_default();
 
-    group.bench_function("validate_flow_style", |b| {
-        b.iter(|| validate_flow_style(&docs, &ValidationSettings::default()));
-    });
+        group.bench_function(format!("validate_unused_anchors{suffix}"), |b| {
+            b.iter(|| validate_unused_anchors(&docs));
+        });
 
-    group.bench_function("validate_custom_tags", |b| {
-        b.iter(|| validate_custom_tags(&docs, &[]));
-    });
+        group.bench_function(format!("validate_flow_style{suffix}"), |b| {
+            b.iter(|| validate_flow_style(&docs, &ValidationSettings::default()));
+        });
 
-    group.bench_function("validate_key_ordering", |b| {
-        b.iter(|| validate_key_ordering(&docs));
-    });
+        group.bench_function(format!("validate_custom_tags{suffix}"), |b| {
+            b.iter(|| validate_custom_tags(&docs, &[]));
+        });
 
-    group.bench_function("validate_duplicate_keys", |b| {
-        b.iter(|| validate_duplicate_keys(&docs, &ValidationSettings::default()));
-    });
+        group.bench_function(format!("validate_key_ordering{suffix}"), |b| {
+            b.iter(|| validate_key_ordering(&docs));
+        });
+
+        group.bench_function(format!("validate_duplicate_keys{suffix}"), |b| {
+            b.iter(|| validate_duplicate_keys(&docs, &ValidationSettings::default()));
+        });
+    }
 
     group.finish();
 }
@@ -93,6 +101,24 @@ fn bench_hover_and_references(c: &mut Criterion) {
         b.iter(|| find_references(&docs, &uri, ref_pos, true));
     });
 
+    // The same requests in the realistic document: hover over a key below
+    // comments and non-ASCII text, and the references of its one anchor.
+    let realistic = fixtures::realistic();
+    let realistic_docs: Vec<Document<Span>> =
+        rlsp_yaml_parser::load(&realistic).expect("bench fixture must parse");
+    let (line, column) = fixtures::position_after(&realistic, "service12:", "image:");
+    let realistic_hover_pos = Position::new(line, column);
+    let (line, column) = fixtures::position_after(&realistic, "defaults:", "&defaults");
+    let realistic_ref_pos = Position::new(line, column);
+
+    group.bench_function("hover_at/realistic", |b| {
+        b.iter(|| hover_at(&realistic_docs, realistic_hover_pos, Some(&schema)));
+    });
+
+    group.bench_function("find_references/realistic", |b| {
+        b.iter(|| find_references(&realistic_docs, &uri, realistic_ref_pos, true));
+    });
+
     group.finish();
 }
 
@@ -122,6 +148,16 @@ fn bench_selection_ranges(c: &mut Criterion) {
             },
         );
     }
+
+    // The same request in the realistic document, on a key four mappings deep.
+    let realistic = fixtures::realistic();
+    let realistic_docs: Vec<Document<Span>> =
+        rlsp_yaml_parser::load(&realistic).expect("bench fixture must parse");
+    let (line, column) = fixtures::position_after(&realistic, "service12:", "memory:");
+    let realistic_positions = [Position::new(line, column)];
+    group.bench_function("realistic", |b| {
+        b.iter(|| selection_ranges(&realistic_docs, &realistic_positions));
+    });
     group.finish();
 }
 

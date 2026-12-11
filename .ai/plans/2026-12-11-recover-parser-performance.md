@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-11
 
 # Recover the Parser's Performance
@@ -41,7 +41,7 @@ lines from the AST, and the plan that guards against new regressions.
 
 ## Steps
 
-- [ ] Add the realistic benchmark input and measure the reference
+- [x] Add the realistic benchmark input and measure the reference
 - [ ] Restore the loader's check order
 - [ ] Shorten the column lookup on short lines
 - [ ] Measure every case against its target
@@ -57,18 +57,18 @@ comparable with earlier runs.
 
 Review path: Reviewer-only
 
-- [ ] The groups `parse_and_validate`, `document_store_change`,
+- [x] The groups `parse_and_validate`, `document_store_change`,
       `schema_validation`, `validators_individual`, `semantic_tokens`,
       `completion`, `hover_and_references`, `selection_ranges` and `formatter`
       each have a case on the realistic input
-- [ ] The realistic input holds every feature Context lists
-- [ ] Every existing case keeps its name and its input
-- [ ] The review request reports, for every case of `rlsp-yaml/benches`, the
+- [x] The realistic input holds every feature Context lists
+- [x] Every existing case keeps its name and its input
+- [x] The review request reports, for every case of `rlsp-yaml/benches`, the
       time at the task's baseline and, outside the group
       `code_actions_unused_anchors`, the time at `31d752ca`, measured as
       Context describes
-- [ ] No file outside `rlsp-yaml/benches/` changes
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] No file outside `rlsp-yaml/benches/` changes
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 2: The loader resolves a node's line only when a comment follows
 
