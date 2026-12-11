@@ -241,12 +241,12 @@ Tokens defines; the tests module of `semantic_tokens.rs` and
 
 Review path: Reviewer-only
 
-- [ ] `key_token` calls `LineIndex::line_column` at most once for the key's
+- [x] `key_token` calls `LineIndex::line_column` at most once for the key's
       start and once for its end
-- [ ] The tests named above pass with their assertions unchanged
-- [ ] The review request reports the `semantic_tokens` cases before and after
+- [x] The tests named above pass with their assertions unchanged
+- [x] The review request reports the `semantic_tokens` cases before and after
       the change
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 8: The event iterator takes three short paths
 

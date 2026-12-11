@@ -216,7 +216,14 @@ fn key_token(loc: Span, style: ScalarStyle, idx: &LineIndex) -> Option<AbsoluteT
             start_col,
         ));
     }
-    (start_line == idx.line_column(loc.end).0).then(|| span_to_raw(loc, TOKEN_PROPERTY, 0, idx))
+    let (end_line, end_col) = idx.line_column(loc.end);
+    (start_line == end_line).then(|| AbsoluteToken {
+        line: start_line.saturating_sub(1),
+        start: start_col,
+        length: end_col.saturating_sub(start_col),
+        token_type: TOKEN_PROPERTY,
+        token_modifiers_bitset: 0,
+    })
 }
 
 /// Classifies a scalar node's value and returns an `AbsoluteToken`, or `None` if
