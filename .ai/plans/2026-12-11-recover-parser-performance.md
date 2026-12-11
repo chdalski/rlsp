@@ -88,7 +88,7 @@ lines from the AST, and the plan that guards against new regressions.
       the repository, and put the result to the user
 - [x] Scan the value of a block mapping entry once
 - [x] Find a key line's value indicator once, if that measures a gain
-- [ ] Measure every case against its target
+- [x] Measure every case against its target
 
 ## Tasks
 
@@ -504,13 +504,13 @@ The closing measurement of the plan.
 
 Review path: Reviewer-only
 
-- [ ] Every case of `rlsp-yaml/benches` outside the groups `formatter`,
+- [x] Every case of `rlsp-yaml/benches` outside the groups `formatter`,
       `schema_glob_matching` and `code_actions_unused_anchors` is at most 1.10
       times its reference — the cases of `document_store_change` and
       `parse_and_validate/tiny` at most 1.20 times — measured as Context
       describes; the review request reports reference, measured time and
       ratio for every case, and both series for a case measured twice
-- [ ] The review request reports the `formatter` and
+- [x] The review request reports the `formatter` and
       `code_actions_unused_anchors` cases as well, as the starting point of
       the plans this one prepares
 
