@@ -115,23 +115,37 @@ Review path: Security-Hybrid
       paths and the bound per call as it now is
 - [ ] The long line of the realistic input is longer than the distance, so the
       benchmarks reach the checkpoint path
+- [ ] The review request reports reference, measured time and ratio for
+      every case of `rlsp-yaml/benches` that has a reference, and the measured
+      time of the `code_actions_unused_anchors` cases, measured as Context
+      describes
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 4: Every case meets its target
+
+The closing measurement of the plan. After Task 3 the cases on the realistic
+input are within the target; cases on the generated flat and nested inputs
+are 12 to 51 % above their reference. The tasks that close this gap are added
+ahead of this one by a revision, once the causes are measured.
+
+Review path: Reviewer-only
+
 - [ ] Every case of `rlsp-yaml/benches` outside the groups `formatter`,
-      `schema_glob_matching` and `code_actions_unused_anchors` is at most 1.10 times its reference, measured as
-      Context describes; the review request reports reference, measured time
-      and ratio for every case
+      `schema_glob_matching` and `code_actions_unused_anchors` is at most 1.10
+      times its reference, measured as Context describes; the review request
+      reports reference, measured time and ratio for every case
 - [ ] The review request reports the `formatter` and
       `code_actions_unused_anchors` cases as well, as the starting point of
       the plans this one prepares
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ## Decisions
 
 - **Target:** every benchmark case outside the groups Context excludes at
   most 10 % above its time at `31d752ca`, on the realistic input too — 10 % is the run-to-run variation of the
   environment the agents measure in.
-- **A case that misses the target after Task 3** is no reason to lower it:
-  the plan is revised with the tasks that close the gap. Candidates known
-  today: a lookup that returns only the line for callers that need no column
+- **The cases that miss the target after Task 3** are no reason to lower it:
+  the plan is revised with the tasks that close the gap, ahead of Task 4.
+  Candidates known today: a lookup that returns only the line for callers that need no column
   (a new public method), and letting the lexer's whole-input fast path accept
   line breaks (`.ai/backlog.md`).
 - **`composition_validation` gets no case on the realistic input:** it
