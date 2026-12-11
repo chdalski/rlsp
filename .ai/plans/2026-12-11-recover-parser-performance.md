@@ -44,8 +44,11 @@ lines from the AST, and the plan that guards against new regressions.
   line breaks (§5.4, [24]–[28] `b-break`, a lone `\r` included), comments
   (§6.6, [75] `c-nb-comment-text`: from `#` to the end of the line's
   content), node properties ([96]), the empty node of a document without one
-  ([106] `e-node`, [208]) and the implicit key of at most 1024 characters
-  ([154]). The Language Server Protocol 3.17 defines what the
+  ([106] `e-node`, [208]), the implicit key of at most 1024 characters
+  ([154]), the first line of a plain scalar ([126] `ns-plain-first`, [130]
+  `ns-plain-char`, [132] `nb-ns-plain-in-line`, [133] `ns-plain-one-line`),
+  the comment that ends it ([75], [77]) and the value of an implicit block
+  mapping entry ([194] `c-l-block-map-implicit-value`, [200]). The Language Server Protocol 3.17 defines what the
   server tasks keep: section Semantic Tokens the token list (positions
   relative to the previous token, no token across lines), and section
   Selection Range Request the chain of ranges (`positions[i]` must be
@@ -76,8 +79,10 @@ lines from the AST, and the plan that guards against new regressions.
       semantic tokens
 - [ ] Shorten the event iterator's paths and the line index's construction
 - [ ] Let semantic tokens read the comment positions from the loaded documents
-- [ ] Try classifying each block line once in the lexer, in a copy outside
+- [x] Try classifying each block line once in the lexer, in a copy outside
       the repository, and put the result to the user
+- [ ] Scan the value of a block mapping entry once
+- [ ] Find a key line's value indicator once, if that measures a gain
 - [ ] Measure every case against its target
 
 ## Tasks
@@ -393,10 +398,104 @@ Review path: Reviewer-only
       the change
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
-### Task 13: Every case meets its target
+### Task 13: The block plain scanner reports why it ended
 
-The closing measurement of the plan, after the result of the trial that
-Decisions names under "Loading the generated inputs" is with the user.
+`scan_plain_line_block` (`rlsp-yaml-parser/src/lexer/plain.rs`) returns where
+the first line of a plain scalar ends ([133]). Task 14 needs to know whether
+it ended at the end of the text or at a comment ([75], [77]), or at anything
+else. One scanner core returns the length and that reason;
+`scan_plain_line_block` returns the same slice as before. Tests pin, before
+anything depends on them, the three claims Task 14 rests on. The existing
+tests that pin the scanner are the `scan_plain_line_block_*` and
+`try_consume_plain_scalar` tests of `plain.rs` and `tests/conformance/`.
+
+Review path: Security-Hybrid
+
+- [ ] `scan_plain_line_block` returns the same slice as before for every
+      input; the tests named above pass with their assertions unchanged
+- [ ] A test compares the block scanner with an oracle written from [130]
+      and [132], applied from the first character as the scanner's doc comment
+      says, over all short strings of an alphabet that holds
+      a letter, space, tab, `:`, `#`, `-`, `?`, both quotes, `&`, a two- and a
+      three-byte character, a C0 and a C1 control, DEL, NEL, U+00A0, the BOM,
+      U+2028 and U+FFFE
+- [ ] A test asserts for every such string whose first character is an
+      `ns-char` and no `c-indicator` and whose scan ends at the end of the
+      text or at a comment: `find_value_indicator_offset` finds no value
+      indicator in it, `starts_block_collection` is false for it, and
+      `peek_plain_scalar_first_line` on a buffer of that one line yields the
+      scanned length
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 14: The value of a block mapping entry is scanned once
+
+`consume_mapping_entry` (`rlsp-yaml-parser/src/event_iter/block/mapping.rs`)
+scans the value text of `key: value` for a block collection on the key's line
+([194], [200]); the next step scans it again for a value indicator
+(`peek_mapping_entry`) and a third time for the end of the plain scalar
+(`peek_plain_scalar_first_line`). The lexer scans it once. When the value's
+first character is an `ns-char` and no `c-indicator` ([126]) and the scan ends
+at the end of the text or at a comment, the lexer remembers the length for
+that text, in a private field keyed by the identity of the slice, as
+`counted_content` in `src/lexer.rs` is. `consume_mapping_entry` then skips
+the block-collection scan, `peek_mapping_entry` answers "no entry" for that
+text, and `peek_plain_scalar_first_line` takes the length. For every other
+value, and for every text the field does not hold, today's code runs. Every
+check of `step_in_document` still runs on the value line. Events and errors
+of every input stay the same.
+
+Review path: Security-Hybrid
+
+- [ ] `parse_events` yields the same events and errors as before for every
+      input; `tests/conformance/`, `tests/robustness.rs`,
+      `tests/error_reporting.rs`, `tests/unicode_positions.rs`,
+      `tests/implicit_key_length.rs` and the tests of
+      `event_iter/line_mapping.rs` and `lexer/plain.rs` pass with their
+      assertions unchanged
+- [ ] The remembered length is set in one method of the lexer, which scans
+      the text itself, and is read only for a slice that is identical in
+      address and length; nothing clears it, and its doc comment says why a
+      stale entry is still true
+- [ ] A test-only way builds the event iterator with a lexer that remembers
+      nothing; a property test with a fixed seed over generated block YAML,
+      and a test over `k: {s}` for all short strings `s` of the alphabet of
+      Task 13, assert equal events and errors with and without it
+- [ ] Tests cover, with and without the remembered length: a value followed
+      by continuation lines, a value after `- `, `? `, `: ` and `--- `, a
+      value with a comment after a space and after a tab, a value that starts
+      with each `c-indicator`, a value that holds `: `, a BOM, a C1 control
+      or NEL, and a key line inside a flow collection
+- [ ] The review request reports the `document_store_change` and
+      `parse_and_validate` cases before and after the change
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 15: The value indicator of a key line is found once, if that measures a gain
+
+`peek_mapping_entry` finds the `:` of a key line and `consume_mapping_entry`
+finds it again. `peek_mapping_entry` returns the key text and the offset with
+its result, `handle_mapping_entry` passes them on, and
+`consume_mapping_entry` uses the offset only for the identical slice and
+otherwise searches as today; no state is stored between the two. The
+implicit-key limit ([154]) is checked as before. The change stays only if it
+measures a gain (see Decisions).
+
+Review path: Security-Hybrid
+
+- [ ] The `document_store_change` and `parse_and_validate` cases are measured
+      before and after the change as Context describes, in three alternating
+      runs, with the task's baseline as the other side
+- [ ] If `document_store_change/medium` and `document_store_change/large` are
+      both at most 0.97 times their time before: the change is committed,
+      `parse_events` yields the same events and errors as before for every
+      input, the tests Task 14 names and its property test pass with their
+      assertions unchanged, and `cargo fmt --check`,
+      `cargo clippy --all-targets` and `cargo test` pass
+- [ ] Otherwise the change is discarded, and a Decisions entry records both
+      numbers and that the lever was dropped
+
+### Task 16: Every case meets its target
+
+The closing measurement of the plan.
 
 Review path: Reviewer-only
 
@@ -427,10 +526,27 @@ Review path: Reviewer-only
   `parse_and_validate` on the generated inputs are expected at 1.06 to 1.19
   times their reference after Tasks 8 and 9. What is left is spread over about
   ten conformance fixes of the parser, each costing 0.4 to 2 µs per 500 lines.
-  The one lever found — classifying each block line once in the lexer — is
-  tried in a copy outside the repository first. With its measured result the
-  user decides before Task 13: a separate plan for it, or a lower target for
-  these cases. Either is a revision of this plan.
+  A trial in a copy outside the repository measured the one lever found, on
+  the events of 500 flat lines (reference 75.2 µs, with Tasks 8 and 9
+  88.7 µs): scanning a value once 82.9 µs, with the key's value indicator
+  found once 78.6 µs, and with the value read directly after its key, without
+  a second pass through `step_in_document`, 64.3 µs. The user chose the first
+  two (Tasks 13 to 15). **The direct read is not built:** it is correct only
+  while every check of `step_in_document` does nothing for such a line, so a
+  check added there later would be bypassed without a failing test. If Task 16
+  misses the target, it goes back to the user.
+- **The remembered length lives in the lexer, not in `Line`** — `Line` is
+  public with public fields, so a new field would break the published API;
+  the private field keyed by slice identity follows the pattern of
+  `counted_content` in `src/lexer.rs`. It is recorded only when the scan ends
+  at the end of the text or at a comment; a value indicator found by the scan
+  takes today's path like every other end (design-advisor's judgment: it
+  shortens only the error path).
+- **The key's value indicator is passed on as a value** — not stored from the
+  peek through interior mutability as in the trial, which would be the first
+  in the crate and a side effect in a function that peeks (design-advisor's
+  judgment). **It is its own task and stays only on a measured gain** (the
+  user's choice): 3 % on two cases, in three alternating runs.
 - **The new API on `Document` is built as Security-Hybrid in this plan** —
   `comment_spans()` is behavior no existing test covers, which
   `risk-assessment.md` escalates; the user chose to proceed. Tasks 10 and 11
@@ -459,9 +575,10 @@ Review path: Reviewer-only
   measurement in Task 6 and below sixteen, so that the tests of Task 5 reach
   both paths (design-advisor's judgment); the binary search stays
   for wide collections.
-- **Tried in the copy and dropped, no measurable gain:** passing the value
-  indicator's offset from `peek_mapping_entry` to `consume_mapping_entry`;
-  `with_empty_root` taking the event by reference. Declined: skipping the
+- **Tried in the copy and dropped, no measurable gain:** `with_empty_root`
+  taking the event by reference. Passing the value indicator's offset from
+  `peek_mapping_entry` to `consume_mapping_entry` measured none alone either;
+  Task 15 measures it again on top of Task 14. Declined: skipping the
   comment scan when the text holds no `#` — Task 12 removes the scan for
   every text that loads.
 - **`composition_validation` gets no case on the realistic input:** it
