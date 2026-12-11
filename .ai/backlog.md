@@ -206,6 +206,7 @@ share a parent line with one sub-item each.
 - The test `span_contains_cursor_includes_start_excludes_end` and its section comment (`rlsp-yaml/src/completion/cursor_location.rs`) carry the name of the removed function and test `lsp_util::span_contains` from the completion module; move it to the tests of `lsp_util.rs` or rename it; no defect; performance plan Task 4 review.
 - `rlsp-yaml/src/navigation/references.rs` and `navigation/rename.rs` import from `crate::lsp_util` in two `use` lines each; merge them; no defect; performance plan Task 4 review.
 - `Line` and `LineBuffer` (`rlsp-yaml-parser/src/lines.rs`) are re-exported with public fields and without `#[non_exhaustive]`, against the crate's convention, although the README calls them internal; making them crate-private or non-exhaustive is a breaking release; design report for the performance plan's Task 14.
+- `flow_collection_of_every_width_selects_only_itself_between_siblings` (`rlsp-yaml/src/analysis/selection.rs`) builds its two collections and their root ranges again for every probed sibling; build them once per width; no defect; performance plan Task 5 review.
 
 ## Documentation
 

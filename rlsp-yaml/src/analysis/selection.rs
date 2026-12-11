@@ -1072,6 +1072,186 @@ mod tests {
         assert_eq!(chain(text, position), expected);
     }
 
+    // ---- Collections of every width from one to sixteen siblings ----
+    //
+    // Sibling `i` of a generated collection has a fixed width, so its range
+    // follows from `i`. The range of the collection is the span the loader
+    // gives the root node. A chain holds the node at the position, its entry
+    // in a mapping, and the collection: each range contains the position and
+    // the range before it, as the protocol's Selection Range Request asks.
+
+    const WIDTHS: std::ops::RangeInclusive<u32> = 1..=16;
+
+    /// The first, a middle and the last sibling of `width` siblings.
+    fn probed_siblings(width: u32) -> [u32; 3] {
+        [0, width / 2, width - 1]
+    }
+
+    /// The range of the root node of the first document of `yaml`.
+    fn root_range(yaml: &str) -> ((u32, u32), (u32, u32)) {
+        let docs = parse_docs_inner(yaml);
+        let doc = docs.first().expect("a document");
+        let range = span_to_lsp(node_span(&doc.root), doc.line_index());
+        (
+            (range.start.line, range.start.character),
+            (range.end.line, range.end.character),
+        )
+    }
+
+    /// `k00: v00` to `k<width - 1>: v<width - 1>`, one entry per line.
+    fn block_mapping(width: u32) -> String {
+        (0..width).fold(String::new(), |mut yaml, i| {
+            let _ = writeln!(yaml, "k{i:02}: v{i:02}");
+            yaml
+        })
+    }
+
+    /// `- i00` to `- i<width - 1>`, one item per line.
+    fn block_sequence(width: u32) -> String {
+        (0..width).fold(String::new(), |mut yaml, i| {
+            let _ = writeln!(yaml, "- i{i:02}");
+            yaml
+        })
+    }
+
+    /// `{k00: v00, k01: v01}` with `width` entries on one line. Entry `i`
+    /// starts at column `1 + 10 * i`.
+    fn flow_mapping(width: u32) -> String {
+        let entries: Vec<String> = (0..width).map(|i| format!("k{i:02}: v{i:02}")).collect();
+        format!("{{{}}}", entries.join(", "))
+    }
+
+    /// `[i00, i01]` with `width` items on one line. Item `i` starts at column
+    /// `1 + 5 * i`.
+    fn flow_sequence(width: u32) -> String {
+        let items: Vec<String> = (0..width).map(|i| format!("i{i:02}")).collect();
+        format!("[{}]", items.join(", "))
+    }
+
+    #[test]
+    fn block_mapping_of_every_width_selects_key_or_value_then_entry_then_mapping() {
+        for width in WIDTHS {
+            let yaml = block_mapping(width);
+            let root = root_range(&yaml);
+            for i in probed_siblings(width) {
+                let entry = r((i, 0), (i, 8));
+                assert_eq!(
+                    chain(&yaml, pos(i, 1)),
+                    vec![r((i, 0), (i, 3)), entry, root],
+                    "key of entry {i} of {width}"
+                );
+                assert_eq!(
+                    chain(&yaml, pos(i, 6)),
+                    vec![r((i, 5), (i, 8)), entry, root],
+                    "value of entry {i} of {width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn flow_mapping_of_every_width_selects_key_or_value_then_entry_then_mapping() {
+        for width in WIDTHS {
+            let yaml = flow_mapping(width);
+            let root = root_range(&yaml);
+            for i in probed_siblings(width) {
+                let start = 1 + 10 * i;
+                let entry = r((0, start), (0, start + 8));
+                assert_eq!(
+                    chain(&yaml, pos(0, start + 1)),
+                    vec![r((0, start), (0, start + 3)), entry, root],
+                    "key of entry {i} of {width}"
+                );
+                assert_eq!(
+                    chain(&yaml, pos(0, start + 6)),
+                    vec![r((0, start + 5), (0, start + 8)), entry, root],
+                    "value of entry {i} of {width}"
+                );
+            }
+        }
+    }
+
+    // A scalar item and its scalar have the same range, which the chain lists
+    // twice (see `selection_chain_ignoring_repeated_ranges`), so an adjacent
+    // repeated range counts once in the two sequence tests.
+
+    #[test]
+    fn block_sequence_of_every_width_selects_item_then_sequence() {
+        for width in WIDTHS {
+            let yaml = block_sequence(width);
+            let root = root_range(&yaml);
+            for i in probed_siblings(width) {
+                let mut found = chain(&yaml, pos(i, 3));
+                found.dedup();
+                assert_eq!(found, vec![r((i, 2), (i, 5)), root], "item {i} of {width}");
+            }
+        }
+    }
+
+    #[test]
+    fn flow_sequence_of_every_width_selects_item_then_sequence() {
+        for width in WIDTHS {
+            let yaml = flow_sequence(width);
+            let root = root_range(&yaml);
+            for i in probed_siblings(width) {
+                let start = 1 + 5 * i;
+                let mut found = chain(&yaml, pos(0, start + 1));
+                found.dedup();
+                assert_eq!(
+                    found,
+                    vec![r((0, start), (0, start + 3)), root],
+                    "item {i} of {width}"
+                );
+            }
+        }
+    }
+
+    // The space after a comma lies in no sibling: only the collection holds it.
+    #[test]
+    fn flow_collection_of_every_width_selects_only_itself_between_siblings() {
+        for width in WIDTHS {
+            for i in probed_siblings(width).into_iter().filter(|i| *i > 0) {
+                let mapping = flow_mapping(width);
+                assert_eq!(
+                    chain(&mapping, pos(0, 10 * i)),
+                    vec![root_range(&mapping)],
+                    "before entry {i} of {width}"
+                );
+                let sequence = flow_sequence(width);
+                assert_eq!(
+                    chain(&sequence, pos(0, 5 * i)),
+                    vec![root_range(&sequence)],
+                    "before item {i} of {width}"
+                );
+            }
+        }
+    }
+
+    // The second entry has an empty key: a node without text at the column of
+    // its `:`. Its entry runs from there to the end of its value.
+    #[rstest]
+    #[case::value_of_the_entry_before(
+        pos(0, 3), vec![r((0, 3), (0, 4)), r((0, 0), (0, 4)), r((0, 0), (3, 0))]
+    )]
+    #[case::empty_key(
+        pos(1, 0), vec![r((1, 0), (1, 0)), r((1, 0), (1, 3)), r((0, 0), (3, 0))]
+    )]
+    #[case::value_of_the_entry_with_the_empty_key(
+        pos(1, 2), vec![r((1, 2), (1, 3)), r((1, 0), (1, 3)), r((0, 0), (3, 0))]
+    )]
+    #[case::key_of_the_entry_after(
+        pos(2, 0), vec![r((2, 0), (2, 1)), r((2, 0), (2, 4)), r((0, 0), (3, 0))]
+    )]
+    #[case::value_of_the_entry_after(
+        pos(2, 3), vec![r((2, 3), (2, 4)), r((2, 0), (2, 4)), r((0, 0), (3, 0))]
+    )]
+    fn mapping_with_an_empty_key_selects_the_entry_at_the_position(
+        #[case] position: Position,
+        #[case] expected: Chain,
+    ) {
+        assert_eq!(chain("a: 1\n: 2\nc: 3\n", position), expected);
+    }
+
     // The chains of scalar sequence items list the item and the scalar, which
     // have the same range, twice: an open bug that these rows must not pin, so
     // an adjacent repeated range counts once.

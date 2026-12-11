@@ -193,14 +193,14 @@ names, and from the node the position stands in.
 
 Review path: Reviewer-only
 
-- [ ] Tests assert the selection chain in block mappings, block sequences,
+- [x] Tests assert the selection chain in block mappings, block sequences,
       flow mappings and flow sequences of every width from one to sixteen
       siblings, with the position in the first, a middle and the last sibling
-- [ ] A test asserts the selection chain in a mapping that has an entry with
+- [x] A test asserts the selection chain in a mapping that has an entry with
       an empty key, with the position in the entry before it, in it and after
       it
-- [ ] No file outside test code changes
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] No file outside test code changes
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 6: The selection walk finds the containing sibling without a search on small collections
 
@@ -506,6 +506,13 @@ Review path: Reviewer-only
 - [ ] The review request reports the `formatter` and
       `code_actions_unused_anchors` cases as well, as the starting point of
       the plans this one prepares
+
+## Task Notes
+
+- **Task 6:** Where one sibling ends at the position at which the next
+  starts (`a:\n  b: 1\nc: 2\n` at line 2, column 0), the walk selects the
+  sibling that starts there, as today; a row of `selection_chain_exact` pins
+  such a boundary inside a nested block mapping before the walk changes
 
 ## Decisions
 
