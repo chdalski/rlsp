@@ -11,7 +11,8 @@ loading a document and every feature that resolves positions got slower:
 completion about four times, semantic tokens about twice, loading by about
 60 %. Bring every benchmark of `rlsp-yaml/benches`, outside the groups Context
 excludes, back to at most 10 % above its time at `31d752ca`, measured on the
-existing inputs and on one that looks like a real file. This plan prepares the plan that derives the formatter's blank
+existing inputs and on one that looks like a real file; the loading cases
+Decisions names stay within 20 %. This plan prepares the plan that derives the formatter's blank
 lines from the AST, and the plan that guards against new regressions.
 
 ## Context
@@ -21,10 +22,14 @@ lines from the AST, and the plan that guards against new regressions.
   new benchmark input that holds all of: comments, blank lines, block scalars,
   non-ASCII text, nesting, and one line longer than 1024 bytes.
 - **Reference and target:** the reference of a benchmark case is its time at
-  `31d752ca`; the target is at most 1.10 times the reference. Both sides are
+  `31d752ca`; the target is at most 1.10 times the reference, and at most
+  1.20 times for the cases the Decisions entry "Target of the loading cases"
+  names. Both sides are
   measured in the same session on the same machine with Criterion, each as the
   lowest median of three runs: the timing of the agents' container varies by
-  up to about 10 % between runs. A case that the benchmarks of `31d752ca` lack is
+  up to about 10 % between runs. A case above its target after
+  three runs per side is measured in a second series of three, and the lowest
+  median of all six runs of a side counts. A case that the benchmarks of `31d752ca` lack is
   measured there by building today's case against an export of that commit;
   the bench code differs from today's only where the API it calls differs.
 - **Benchmarks outside the target:**
@@ -501,8 +506,10 @@ Review path: Reviewer-only
 
 - [ ] Every case of `rlsp-yaml/benches` outside the groups `formatter`,
       `schema_glob_matching` and `code_actions_unused_anchors` is at most 1.10
-      times its reference, measured as Context describes; the review request
-      reports reference, measured time and ratio for every case
+      times its reference — the cases of `document_store_change` and
+      `parse_and_validate/tiny` at most 1.20 times — measured as Context
+      describes; the review request reports reference, measured time and
+      ratio for every case, and both series for a case measured twice
 - [ ] The review request reports the `formatter` and
       `code_actions_unused_anchors` cases as well, as the starting point of
       the plans this one prepares
@@ -530,7 +537,21 @@ Review path: Reviewer-only
 
 - **Target:** every benchmark case outside the groups Context excludes at
   most 10 % above its time at `31d752ca`, on the realistic input too — 10 % is the run-to-run variation of the
-  environment the agents measure in.
+  environment the agents measure in. The entry "Target of the loading cases"
+  raises it to 1.20 for those cases.
+- **Target of the loading cases: at most 1.20** (the user's decision after
+  the closing measurement) — the cases of `document_store_change` and
+  `parse_and_validate/tiny` measured 1.10 to 1.20 times their reference in
+  two series of three alternating runs. A profile found no single cause, only
+  many small checks the conformance fixes since `31d752ca` added; the entry
+  in `.ai/backlog.md` lists them. The user lowered the target for these cases
+  instead of a further round of small levers.
+- **A second series for a case above its target** (the user's decision) —
+  three runs per side do not separate a miss from the variation between
+  runs: `composition_validation/one_of_100_branches`, whose code this plan
+  does not change, measured 0.93 after Task 3, 1.16 in the first closing
+  series and 1.04 in the second. With the lowest median of all six runs per
+  side it is at 1.08.
 - **The cases that miss the target after Task 3** are no reason to lower it:
   Tasks 4 to 12 close the gap, except for the loading cases on the generated
   inputs, which the entry "Loading the generated inputs" covers — the small
