@@ -33,9 +33,37 @@ lines from the AST, and the plan that guards against new regressions.
   - the `schema_glob_matching` group: see Decisions;
   - the `code_actions_unused_anchors` group: it has no reference, see
     Decisions.
-- **Risk categories:** both changes are in code that processes untrusted
-  input; the column lookup carries an availability guarantee against
-  attacker-shaped input (a megabyte-long line).
+- **Risk categories:** the changes in `rlsp-yaml-parser` are in code that
+  processes untrusted input; the column lookup carries an availability
+  guarantee against attacker-shaped input (a megabyte-long line); the comment
+  spans the loader records add memory per loaded document. The changes in
+  `rlsp-yaml` (Tasks 4 to 7 and 12) read positions and spans of an AST that is
+  already loaded.
+- **Specifications:** the YAML 1.2.2 specification
+  (`.ai/references/yaml-1.2.2-spec.md`) defines what the parser tasks keep:
+  line breaks (§5.4, [24]–[28] `b-break`, a lone `\r` included), comments
+  (§6.6, [75] `c-nb-comment-text`: from `#` to the end of the line's
+  content), node properties ([96]), the empty node of a document without one
+  ([106] `e-node`, [208]) and the implicit key of at most 1024 characters
+  ([154]). The Language Server Protocol 3.17 defines what the
+  server tasks keep: section Semantic Tokens the token list (positions
+  relative to the previous token, no token across lines), and section
+  Selection Range Request the chain of ranges (`positions[i]` must be
+  contained in `result[i].range`, and `parent.range` must contain
+  `this.range`).
+- **What is left after Task 3**, measured as above (lowest median of three
+  runs): every case on the realistic input is at most 1.08 times its
+  reference. Above 1.10 are, on the generated inputs, `completion` at depth,
+  `selection_ranges`, `semantic_tokens`, `document_store_change` and
+  `parse_and_validate`. A design-advisor report built each fix of Tasks 4, 6
+  to 9, 11 and 12 in a copy outside the repository and measured it there; those
+  numbers are single runs and are not criteria.
+- **Semantic tokens parse twice:** `collect_comment_tokens`
+  (`rlsp-yaml/src/analysis/semantic_tokens.rs`) runs `parse_events` over the
+  whole text on every request to find the comments, at `31d752ca` as well.
+  The loader consumes every comment event of a stream that loads; a text that
+  does not load, or holds no document, leaves the server without documents
+  (`rlsp-yaml/src/document_store.rs`).
 - The benchmarks of `rlsp-yaml-parser/benches` link libfyaml, which the
   agents' environment lacks; this plan measures through `rlsp-yaml/benches`.
 
@@ -44,6 +72,12 @@ lines from the AST, and the plan that guards against new regressions.
 - [x] Add the realistic benchmark input and measure the reference
 - [x] Restore the loader's check order
 - [x] Shorten the column lookup on short lines
+- [ ] Resolve each position once in completion, selection ranges and
+      semantic tokens
+- [ ] Shorten the event iterator's paths and the line index's construction
+- [ ] Let semantic tokens read the comment positions from the loaded documents
+- [ ] Try classifying each block line once in the lexer, in a copy outside
+      the repository, and put the result to the user
 - [ ] Measure every case against its target
 
 ## Tasks
@@ -121,12 +155,248 @@ Review path: Security-Hybrid
       describes
 - [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
-### Task 4: Every case meets its target
+### Task 4: Completion, hover and navigation share one containment check
 
-The closing measurement of the plan. After Task 3 the cases on the realistic
-input are within the target; cases on the generated flat and nested inputs
-are 12 to 51 % above their reference. The tasks that close this gap are added
-ahead of this one by a revision, once the causes are measured.
+The question "does this span contain the cursor?" is written three times:
+`span_contains_cursor` (`rlsp-yaml/src/completion/cursor_location.rs`) and
+`span_contains` in `rlsp-yaml/src/navigation.rs` and `rlsp-yaml/src/hover.rs`.
+All three compare `start <= cursor < end` on (line, column); two of them
+resolve each offset twice. One function in `rlsp-yaml/src/lsp_util.rs`
+replaces the three and resolves each offset once, as the copy in `hover.rs`
+does today. The tests that pin the behavior are the cursor tests in
+`cursor_location.rs`, the tests of `completion.rs`, `hover.rs` and
+`navigation.rs`, and the server tests in `rlsp-yaml/tests/lsp_lifecycle/`.
+
+Review path: Reviewer-only
+
+- [ ] One function decides whether a span contains a cursor position; the
+      three copies are gone and their callers use it
+- [ ] The function calls `LineIndex::line_column` once for the span's start
+      and once for its end
+- [ ] The tests named above pass with their assertions unchanged
+- [ ] The review request reports the `completion` and `hover_and_references`
+      cases before and after the change
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 5: Tests pin the selection in small and wide collections
+
+Task 6 changes how the selection walk finds the sibling that holds the
+position, and promises the same ranges. This task adds the tests that hold
+that promise, before the walk changes. Each expected chain comes from the
+two rules of the protocol's section Selection Range Request that Context
+names, and from the node the position stands in.
+
+Review path: Reviewer-only
+
+- [ ] Tests assert the selection chain in block mappings, block sequences,
+      flow mappings and flow sequences of every width from one to sixteen
+      siblings, with the position in the first, a middle and the last sibling
+- [ ] A test asserts the selection chain in a mapping that has an entry with
+      an empty key, with the position in the entry before it, in it and after
+      it
+- [ ] No file outside test code changes
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 6: The selection walk finds the containing sibling without a search on small collections
+
+`containing_sibling` (`rlsp-yaml/src/analysis/selection.rs`) finds the sibling
+that holds the position with a binary search, which on the usual small
+mapping costs more than a scan. It scans a collection of at most a fixed
+number of siblings and keeps the binary search beyond it. The walk reuses the
+positions it has resolved: the found sibling's start and end, the key's start
+line and column from one lookup, and the document root's range. Every
+selection range stays the same, and with it what the protocol's section
+Selection Range Request requires of the chain. The tests that pin the behavior are the tests
+of Task 5, the tests module of `selection.rs` and the selection tests in
+`rlsp-yaml/tests/lsp_lifecycle/`.
+
+Review path: Reviewer-only
+
+- [ ] The sibling limit is below sixteen, so the tests of Task 5 reach the
+      scan, the limit and the binary search
+- [ ] The tests of Task 5 and the tests named above pass with their
+      assertions unchanged
+- [ ] The doc comment of `containing_sibling` describes the scan up to the
+      sibling limit, the binary search beyond it, and why the limit bounds the
+      cost of the scan on a wide flow collection on one line
+- [ ] The walk resolves the start of a key once for its line and column, and
+      does not resolve the containing sibling's start and end a second time
+- [ ] The review request reports the `selection_ranges` cases before and after
+      the change
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 7: The key token of semantic tokens resolves each offset once
+
+`key_token` (`rlsp-yaml/src/analysis/semantic_tokens.rs`) resolves the start
+and the end of a key and then calls `span_to_raw`, which resolves both again.
+The property token is built from the two positions `key_token` has. The
+tokens stay the same, and with them the list the protocol's section Semantic
+Tokens defines; the tests module of `semantic_tokens.rs` and
+`rlsp-yaml/tests/lsp_lifecycle/semantic_tokens.rs` pin them.
+
+Review path: Reviewer-only
+
+- [ ] `key_token` calls `LineIndex::line_column` at most once for the key's
+      start and once for its end
+- [ ] The tests named above pass with their assertions unchanged
+- [ ] The review request reports the `semantic_tokens` cases before and after
+      the change
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 8: The event iterator takes three short paths
+
+Three steps of the event iterator do work whose result is known. Each short
+path leaves the events of every input as they are; the productions they
+touch are [106] and [208] (the empty node), [96] (node properties) and [154]
+(the implicit key).
+
+- `with_empty_root` (`rlsp-yaml-parser/src/event_iter/base.rs`) returns the
+  event at once when the document has a node and the event is no
+  `DocumentStart`: in that state no arm changes anything.
+- `take_node_meta` (same file) returns `None` at once when no pending
+  property and no displaced slot is set: `make_meta` returns `None` then.
+- The implicit-key check in
+  `rlsp-yaml-parser/src/event_iter/block/mapping.rs` counts the characters of
+  the key once and uses the count for the length limit, the error column and
+  the value column.
+
+The tests that pin the events are `rlsp-yaml-parser/tests/conformance/`,
+`tests/loader.rs`, `tests/implicit_key_length.rs`, `tests/robustness.rs`, the
+tests of `event_iter/base.rs` on documents without a node, and the property
+tests in `event_iter/properties.rs`.
+
+Review path: Security-Hybrid
+
+- [ ] `parse_events` yields the same events and errors as before for every
+      input; the tests named above pass with their assertions unchanged
+- [ ] The condition of the short path stands in `take_node_meta` and names
+      every field the function takes; tests load a node that carries each of
+      them — an anchor, a tag, a displaced collection anchor and a displaced
+      collection tag — and assert that the node keeps it
+- [ ] The implicit-key limit of [154] rejects the same keys at the same
+      column as before; `tests/implicit_key_length.rs` passes unchanged
+- [ ] The review request reports the `document_store_change` and
+      `parse_and_validate` cases before and after the change
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 9: The line index finds line breaks by byte
+
+`LineIndex::with_step` (`rlsp-yaml-parser/src/pos.rs`) walks the source
+character by character to find `\r` and `\n`. It searches the bytes with
+`memchr2`: both are ASCII and never part of a longer UTF-8 sequence, so the
+recorded offsets are the same: the line breaks of [24]–[28], a lone `\r`
+included. `memchr` is a dependency of the crate already.
+The comparison tests against `old_line_column` in `src/pos.rs` and the
+`line_column_*` tests in `tests/robustness.rs` pin the index.
+
+Review path: Security-Hybrid
+
+- [ ] The index records the same line breaks as before for every input; tests
+      compare it with the construction before the change on a bare `\r`,
+      `\r\n`, `\r\r\n`, a `\r` at the end of input, a multi-byte character
+      directly before and after a break, and the empty input
+- [ ] The tests named above pass with their assertions unchanged
+- [ ] The review request reports the `document_store_change` and
+      `parse_and_validate` cases before and after the change
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 10: Tests pin the comment tokens of every input state
+
+Tasks 11 and 12 change where semantic tokens take the comments from, and
+promise the same tokens. This task adds the tests that hold that promise,
+before any production code changes. The rule each expected result comes
+from: one comment token at each comment the parser reads before its first
+error, from its `#` to the end of the line's content ([75]), whether the
+text loads or not. A comment after the first error gets no token, as
+`rlsp-yaml/docs/feature-log.md` ("Comments Before a Parse Error Keep Their
+Highlighting") records. The token list follows the protocol's rules named in
+Context.
+
+Review path: Reviewer-only
+
+- [ ] Tests assert the full, ordered token list of a multi-document stream
+      with a comment in each of: before the first `---`, on a directive line,
+      on the `---` line, in the body of the second and of the third document,
+      between `...` and the next `---`, after the last `...`, and after the
+      last document without `...`
+- [ ] Tests assert the comment tokens of a stream that holds only comments,
+      of a text that fails to load on the nesting limit, of a text with a
+      comment before and a comment after a syntax error (the first has a
+      token, the second none), and of `? # c\n: v`
+- [ ] One of the multi-document cases runs over the server in
+      `rlsp-yaml/tests/lsp_lifecycle/semantic_tokens.rs`
+- [ ] A test over every yaml-test-suite case and every file of
+      `rlsp-yaml/tests/corpus` asserts that the comment tokens are at the
+      spans of the `Event::Comment` events of `parse_events`
+- [ ] No file outside test code changes
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 11: The loader records where each comment stands
+
+The loader keeps the text of every comment but not its position. Its event
+stream becomes a small type in `rlsp-yaml-parser/src/loader/stream.rs` that
+holds the peekable iterator and records the span of every comment event it
+hands out through `next`; the alias `EventStream`, defined in `stream.rs` and
+again in `loader.rs`, goes. When the loader pushes a document it moves the
+spans recorded so far into it, and the spans recorded after the last document
+go to that document — the partition the doc comment of `Document` already
+defines for the comment texts. `Document<Span>` exposes them through a new
+method `comment_spans()`. A span is that of the comment event: `#` to the end
+of the line's content ([75]). Events and every existing field of the AST stay
+as they are. This task adds the API; Task 12 is its first caller in the server.
+
+Review path: Security-Hybrid
+
+- [ ] For every yaml-test-suite case that loads, in lossless and in resolved
+      mode, the spans of all documents of the stream, in order, equal the
+      spans of the `Event::Comment` events of `parse_events`, and each
+      document holds as many spans as comment texts
+      (`rlsp-yaml-parser/tests/conformance/comment_storage.rs`)
+- [ ] Tests place a comment in each region the first criterion of Task 10
+      lists and assert which document holds its span
+- [ ] A test loads a stream of many documents with several comments each and
+      asserts the number of spans per document and in total: each span is
+      stored once
+- [ ] `Document::with_root` yields no spans, and two documents that differ
+      only in their spans compare equal, as with `line_index`
+- [ ] The field is not public; `comment_spans()` returns the spans in source
+      order and is documented in `rlsp-yaml-parser/docs/architecture.md` and
+      `docs/feature-log.md`
+- [ ] The tests in `tests/loader_comments.rs`, `tests/loader.rs`,
+      `tests/loader_spans.rs`, `tests/conformance/` and the tests of
+      `loader/stream.rs` pass with their assertions unchanged
+- [ ] No case of `document_store_change` or `parse_and_validate` is more than
+      1.05 times its time before the change, measured as Context describes
+      with the task's baseline as the other side; the review request reports
+      both
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 12: Semantic tokens read the comment positions from the loaded documents
+
+`absolute_tokens` (`rlsp-yaml/src/analysis/semantic_tokens.rs`) collects the
+node tokens of all documents and then the comment tokens. With documents it
+takes the comment tokens from `comment_spans()` of each document in order and
+no longer parses the text; without documents it runs today's scan of the
+events, which stays as it is. The collection order, and with the stable sort
+the result, is the same as today, so the list the protocol defines does not
+change.
+
+Review path: Reviewer-only
+
+- [ ] With at least one document `absolute_tokens` does not call
+      `parse_events` and builds no second `LineIndex`
+- [ ] The tests Task 10 added and the existing tests of `semantic_tokens.rs`
+      and `rlsp-yaml/tests/lsp_lifecycle/semantic_tokens.rs` pass with their
+      assertions unchanged
+- [ ] The doc comment of `absolute_tokens` says when the text is read
+- [ ] The review request reports the `semantic_tokens` cases before and after
+      the change
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+
+### Task 13: Every case meets its target
+
+The closing measurement of the plan, after the result of the trial that
+Decisions names under "Loading the generated inputs" is with the user.
 
 Review path: Reviewer-only
 
@@ -144,10 +414,56 @@ Review path: Reviewer-only
   most 10 % above its time at `31d752ca`, on the realistic input too — 10 % is the run-to-run variation of the
   environment the agents measure in.
 - **The cases that miss the target after Task 3** are no reason to lower it:
-  the plan is revised with the tasks that close the gap, ahead of Task 4.
-  Candidates known today: a lookup that returns only the line for callers that need no column
-  (a new public method), and letting the lexer's whole-input fast path accept
-  line breaks (`.ai/backlog.md`).
+  Tasks 4 to 12 close the gap, except for the loading cases on the generated
+  inputs, which the entry "Loading the generated inputs" covers — the small
+  fixes (Tasks 4 and 6 to 9), with one shared containment check (Task 4), and
+  comment positions from the loader (Tasks 10 to 12).
+- **Candidates named before the causes were measured:** a lookup that returns
+  only the line is not built — after Task 3 a lookup costs about what it cost
+  at `31d752ca`, and what remained was callers resolving one offset twice
+  (Tasks 4, 6 and 7). Letting the lexer's whole-input fast path accept line
+  breaks was not examined; it stays in `.ai/backlog.md`.
+- **Loading the generated inputs:** `document_store_change` and
+  `parse_and_validate` on the generated inputs are expected at 1.06 to 1.19
+  times their reference after Tasks 8 and 9. What is left is spread over about
+  ten conformance fixes of the parser, each costing 0.4 to 2 µs per 500 lines.
+  The one lever found — classifying each block line once in the lexer — is
+  tried in a copy outside the repository first. With its measured result the
+  user decides before Task 13: a separate plan for it, or a lower target for
+  these cases. Either is a revision of this plan.
+- **The new API on `Document` is built as Security-Hybrid in this plan** —
+  `comment_spans()` is behavior no existing test covers, which
+  `risk-assessment.md` escalates; the user chose to proceed. Tasks 10 and 11
+  add the tests.
+- **What recording costs:** one check per event in the loader's stream and
+  eight bytes per comment in its document, copied with the document. Paired
+  runs in the copy showed no change of the load time; Task 11 bounds it at
+  5 %. That is below the variation between single runs, so a miss is not
+  measured again until it passes: it goes to the user with both numbers.
+- **Semantic tokens stay the same** — every input state was checked against
+  today's event scan in a copy: multi-document streams, comments before
+  `---`, after `...` and after the last document, directive lines, a stream
+  of comments only, a load that fails on the nesting limit or on a later
+  syntax error (both leave the server without documents, so today's scan
+  runs), and both loader modes. A load cannot succeed without consuming every
+  event: `LoadState::run` returns `Ok` only at the end of the stream.
+- **One recording place in the loader** — the stream type records in `next`,
+  not at the five sites that consume a comment, and not in an adapter under
+  the `Peekable`, which would record on `peek` and need shared mutable state
+  (design-advisor's judgment). **`comment_spans` is a non-public field behind
+  a method and takes no part in `PartialEq`** — follows the pattern of
+  `line_index` in `rlsp-yaml-parser/src/node.rs`.
+- **The containment check goes into `lsp_util.rs` with one lookup per
+  offset** — follows the pattern of `span_contains` in `rlsp-yaml/src/hover.rs`.
+- **The sibling limit of the selection walk** is a new constant, chosen by
+  measurement in Task 6 and below sixteen, so that the tests of Task 5 reach
+  both paths (design-advisor's judgment); the binary search stays
+  for wide collections.
+- **Tried in the copy and dropped, no measurable gain:** passing the value
+  indicator's offset from `peek_mapping_entry` to `consume_mapping_entry`;
+  `with_empty_root` taking the event by reference. Declined: skipping the
+  comment scan when the text holds no `#` — Task 12 removes the scan for
+  every text that loads.
 - **`composition_validation` gets no case on the realistic input:** it
   measures branch probing of a schema on one fixed two-line document; the
   input is not what it measures. Its existing cases are inside the target.
@@ -173,7 +489,11 @@ Review path: Reviewer-only
   `31d752ca`; the distance is a multiple of the checkpoint step.
 - **The checkpoint table is still built on every load** — building it lazily
   was declined: it costs 1–3 µs per 8 KB load and would need hand-written
-  `PartialEq` and `Clone` for `LineIndex`.
+  `PartialEq` and `Clone` for `LineIndex`. Building it only when a line is
+  longer than the direct-count distance was declined as well: about 2 µs per
+  8 KB load, less than the
+  variation between runs, against a second state in the index that the
+  availability guarantee would depend on.
 - **Measured with Criterion locally, not in CI** — follows from rule
   `acceptance-criteria.md`: a criterion is a number the implementor can
   measure.
