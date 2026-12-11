@@ -43,7 +43,7 @@ lines from the AST, and the plan that guards against new regressions.
 
 - [x] Add the realistic benchmark input and measure the reference
 - [x] Restore the loader's check order
-- [ ] Shorten the column lookup on short lines
+- [x] Shorten the column lookup on short lines
 - [ ] Measure every case against its target
 
 ## Tasks
@@ -102,24 +102,24 @@ the tests that build an index with a small step reach both paths.
 
 Review path: Security-Hybrid
 
-- [ ] `line_column` returns the same result as before the change at every
+- [x] `line_column` returns the same result as before the change at every
       offset; the comparison tests against `old_line_column` in `src/pos.rs`
       and the `line_column_*` tests in `tests/robustness.rs` pass with their
       assertions unchanged
-- [ ] Tests cover offsets one below, at and one above the distance, with one-,
+- [x] Tests cover offsets one below, at and one above the distance, with one-,
       two-, three- and four-byte characters across it, and the edge offsets
       (between `\r` and `\n`, inside a character, past the end) on a line
       shorter than the distance
-- [ ] Every doc comment in `src/pos.rs` that states the work of a column
+- [x] Every doc comment in `src/pos.rs` that states the work of a column
       lookup (`CHECKPOINT_STEP`, `LineIndex`, `line_column`) describes both
       paths and the bound per call as it now is
-- [ ] The long line of the realistic input is longer than the distance, so the
+- [x] The long line of the realistic input is longer than the distance, so the
       benchmarks reach the checkpoint path
-- [ ] The review request reports reference, measured time and ratio for
+- [x] The review request reports reference, measured time and ratio for
       every case of `rlsp-yaml/benches` that has a reference, and the measured
       time of the `code_actions_unused_anchors` cases, measured as Context
       describes
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 4: Every case meets its target
 

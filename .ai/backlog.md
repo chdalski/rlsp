@@ -201,6 +201,8 @@ share a parent line with one sub-item each.
 - `open_anchor` and `register_anchor` (`rlsp-yaml-parser/src/loader.rs`) each spell out the same `matches!` for "this name already counts toward `max_anchors`"; one method on `AnchorTarget` would hold the rule once (review of the alias binding task, plan `2026-12-10-loader-conformance-gaps`; no defect).
 - The setup assertion of `bench_schema_validation` (`rlsp-yaml/benches/hot_path.rs`) finds the realistic case with `parsed.last()`; find it by its name; performance plan Task 1 review.
 - `attach_comment_on_line` (`rlsp-yaml-parser/src/loader.rs`) repeats the `comment_follows` check that both of its callers make first; the security engineer recommended keeping it so that the function stays correct on its own, the reviewer proposed removing it; performance plan Task 2 review.
+- `LineIndex::direct_column` (`rlsp-yaml-parser/src/pos.rs`) repeats the ASCII-or-count branch of `column_at`, which slices with `[..]` where the security review of the column lookup allows only `.get()`; let `column_at` use `.get()` so that `direct_column` can call it; performance plan Task 3 review.
+- The matrix test `line_column_matches_the_per_call_count_around_the_direct_distance` (`rlsp-yaml-parser/src/pos.rs`) builds the same text for shifts 3 and 4 with step 2 and a first character `é`; redundant cases, no gap; performance plan Task 3 security review.
 
 ## Documentation
 

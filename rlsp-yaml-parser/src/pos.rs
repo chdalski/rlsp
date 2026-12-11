@@ -148,9 +148,17 @@ impl Default for ColumnCursor {
 
 /// Bytes between two entries of the character-count table of a [`LineIndex`].
 ///
-/// The table costs `4 / CHECKPOINT_STEP` bytes per source byte, and a column
-/// lookup counts at most this many bytes per end of the range.
+/// The table costs `4 / CHECKPOINT_STEP` bytes per source byte. A column lookup
+/// counts at most [`DIRECT_COUNT_STEPS`] times this many bytes when the offset
+/// lies that close to its line start, and otherwise fewer than this many bytes
+/// for each end of the range from the line start to the offset.
 const CHECKPOINT_STEP: usize = 128;
+
+/// A column lookup counts the characters from the line start itself when the
+/// offset lies at most this many checkpoint steps behind it. Most lines are
+/// that short, and one count over the prefix costs less than two counts from
+/// checkpoints.
+const DIRECT_COUNT_STEPS: usize = 2;
 
 /// An index over a document's byte offsets that resolves byte offsets to
 /// `(line, column)` pairs on demand.
@@ -158,10 +166,13 @@ const CHECKPOINT_STEP: usize = 128;
 /// Constructed once per document from the source `&str`. Stores the byte
 /// offset of each line terminator (`\n`, `\r`, or `\r\n`) in sorted order, and
 /// the number of characters before every [`CHECKPOINT_STEP`]-th byte.
-/// The line is found by binary search; the column is the difference of two
-/// character counts, each taken from the nearest checkpoint plus a count over
-/// fewer than [`CHECKPOINT_STEP`] bytes. A lookup therefore takes
-/// O(log n + [`CHECKPOINT_STEP`]) time however long the line is.
+/// The line is found by binary search. The column of an offset at most
+/// [`DIRECT_COUNT_STEPS`] steps behind its line start is counted over that
+/// prefix. The column of any other offset is the difference of two character
+/// counts, each taken from the nearest checkpoint plus a count over fewer than
+/// [`CHECKPOINT_STEP`] bytes. Either way a lookup reads a number of bytes that
+/// [`CHECKPOINT_STEP`] bounds, so it takes O(log n + [`CHECKPOINT_STEP`]) time
+/// however long the line is.
 ///
 /// Line numbers are 1-based; column numbers are 0-based codepoint counts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,6 +272,10 @@ impl LineIndex {
     /// The offset must be a valid byte boundary within the source string; for
     /// any other offset (inside a character, past the end, between the `\r` and
     /// the `\n` of a line break) the column is 0.
+    ///
+    /// The work is bounded however long the line is: an offset near the line
+    /// start is counted from there, an offset further in from the checkpoints
+    /// (see [`LineIndex`]).
     #[must_use]
     pub fn line_column(&self, offset: u32) -> (u32, u32) {
         // Binary-search for the number of newlines before `offset`.
@@ -302,13 +317,34 @@ impl LineIndex {
         // Count codepoints from line start to the requested offset.
         let offset = offset as usize;
         let column = if line_start_byte <= offset && self.source.is_char_boundary(offset) {
-            self.chars_before(offset)
-                .saturating_sub(self.chars_before(line_start_byte))
+            self.direct_column(line_start_byte, offset)
+                .unwrap_or_else(|| {
+                    self.chars_before(offset)
+                        .saturating_sub(self.chars_before(line_start_byte))
+                })
         } else {
             0
         };
 
         (line, column)
+    }
+
+    /// The number of characters from `line_start` to `offset`, counted over
+    /// that prefix, or `None` when the prefix is longer than
+    /// [`DIRECT_COUNT_STEPS`] steps: counting a prefix of any length would cost
+    /// time with the length of the line.
+    fn direct_column(&self, line_start: usize, offset: usize) -> Option<u32> {
+        let distance = self.step.saturating_mul(DIRECT_COUNT_STEPS);
+        if offset.checked_sub(line_start)? > distance {
+            return None;
+        }
+        let prefix = self.source.get(line_start..offset)?;
+        let column = if prefix.is_ascii() {
+            prefix.len()
+        } else {
+            prefix.chars().count()
+        };
+        Some(u32::try_from(column).unwrap_or(u32::MAX))
     }
 }
 
@@ -999,6 +1035,46 @@ mod tests {
         ) {
             assert_matches_old(&LineIndex::new(&text_from(&parts)));
         }
+    }
+
+    /// A line whose character `wide` starts `shift` bytes before the distance
+    /// up to which a column is counted from the line start: over the shifts,
+    /// the distance falls before, inside, at the end of and behind `wide`.
+    /// `before` puts the line start behind byte 0, and `first` puts a
+    /// character at the line start.
+    #[rstest]
+    fn line_column_matches_the_per_call_count_around_the_direct_distance(
+        #[values("", "x\n", "x\r\n", "x\r", "\u{e9}\n")] before: &str,
+        #[values("", "\u{e9}")] first: &str,
+        #[values("a", "\u{e9}", "\u{20ac}", "\u{1f600}")] wide: &str,
+        #[values(0, 1, 2, 3, 4)] shift: usize,
+        #[values(2, CHECKPOINT_STEP)] step: usize,
+    ) {
+        let distance = step * DIRECT_COUNT_STEPS;
+        let padding = "a".repeat(distance.saturating_sub(shift + first.len()));
+        let text = format!("{before}{first}{padding}{wide}bc{wide}\nend");
+        assert_matches_old(&LineIndex::with_step(&text, step));
+    }
+
+    /// Lines one byte shorter than, as long as and one byte longer than the
+    /// distance, of characters of every width, behind each kind of line break.
+    #[rstest]
+    fn line_column_matches_the_per_call_count_on_a_line_about_as_long_as_the_direct_distance(
+        #[values(-1, 0, 1)] longer_by: isize,
+        #[values("\n", "\r\n", "\r")] line_break: &str,
+    ) {
+        let bytes = (CHECKPOINT_STEP * DIRECT_COUNT_STEPS).saturating_add_signed(longer_by);
+        let mut line = String::new();
+        for ch in ["a", "\u{e9}", "\u{20ac}", "\u{1f600}"].iter().cycle() {
+            if line.len() + ch.len() > bytes {
+                break;
+            }
+            line.push_str(ch);
+        }
+        line.push_str(&"a".repeat(bytes - line.len()));
+        assert_eq!(line.len(), bytes);
+        let text = format!("x{line_break}{line}{line_break}{line}");
+        assert_matches_old(&LineIndex::new(&text));
     }
 
     #[rstest]
