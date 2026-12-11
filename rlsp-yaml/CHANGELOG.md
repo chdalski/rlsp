@@ -1,6 +1,18 @@
 # Changelog
 
 
+## [0.15.1] - 2026-12-11
+
+### Performance
+
+- Scan small collections for the selected sibling (5f4d1ed)
+- Resolve each key offset once in semantic tokens (aa2948f)
+- Read comment tokens from the loaded documents (1ddea49)
+
+### Refactoring
+
+- Share one span containment check (b091fc7)
+
 ## [0.15.0] - 2026-12-09
 
 ### Bug Fixes
