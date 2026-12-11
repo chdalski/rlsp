@@ -20,8 +20,43 @@ pub(super) fn with_hash_prefix(text: &str) -> String {
     s
 }
 
-type EventStream<'a> =
-    Peekable<Box<dyn Iterator<Item = std::result::Result<(Event<'a>, Span), Error>> + 'a>>;
+type EventItem<'a> = std::result::Result<(Event<'a>, Span), Error>;
+
+/// The events the loader reads.  It records the span of every comment event
+/// that `next` hands out, so the loader has one place that sees them all;
+/// `peek` records nothing.
+pub(super) struct EventStream<'a> {
+    events: Peekable<Box<dyn Iterator<Item = EventItem<'a>> + 'a>>,
+    comment_spans: Vec<Span>,
+}
+
+impl<'a> EventStream<'a> {
+    pub(super) fn new(events: Box<dyn Iterator<Item = EventItem<'a>> + 'a>) -> Self {
+        Self {
+            events: events.peekable(),
+            comment_spans: Vec::new(),
+        }
+    }
+
+    #[inline]
+    pub(super) fn peek(&mut self) -> Option<&EventItem<'a>> {
+        self.events.peek()
+    }
+
+    #[inline]
+    pub(super) fn next(&mut self) -> Option<EventItem<'a>> {
+        let item = self.events.next();
+        if let Some(Ok((Event::Comment { .. }, span))) = &item {
+            self.comment_spans.push(*span);
+        }
+        item
+    }
+
+    /// The spans recorded since the last call, in the order of the events.
+    pub(super) fn take_comment_spans(&mut self) -> Vec<Span> {
+        std::mem::take(&mut self.comment_spans)
+    }
+}
 
 /// Pull the next event from the stream, converting parse errors to `LoadError`.
 #[inline]
@@ -115,7 +150,39 @@ mod tests {
         items: Vec<std::result::Result<(Event<'a>, Span), Error>>,
     ) -> EventStream<'a> {
         let boxed: Box<dyn Iterator<Item = _> + 'a> = Box::new(items.into_iter());
-        boxed.peekable()
+        EventStream::new(boxed)
+    }
+
+    #[test]
+    fn comment_span_is_recorded_once_when_the_event_is_taken() {
+        let comment = Span { start: 2, end: 5 };
+        let mut stream = make_stream(vec![
+            Ok((Event::Comment { text: " c" }, comment)),
+            Ok((Event::StreamEnd, Span { start: 5, end: 5 })),
+        ]);
+
+        assert!(stream.peek().is_some());
+        assert!(stream.peek().is_some());
+        assert!(
+            stream.take_comment_spans().is_empty(),
+            "peek records nothing"
+        );
+
+        assert!(stream.next().is_some());
+        assert!(stream.next().is_some());
+        assert_eq!(stream.take_comment_spans(), vec![comment]);
+        assert!(stream.take_comment_spans().is_empty());
+    }
+
+    #[test]
+    fn error_item_records_no_comment_span() {
+        let mut stream = make_stream(vec![Err(Error {
+            pos: pos(1),
+            message: "bad".to_owned(),
+            kind: crate::error::ErrorKind::Syntax,
+        })]);
+        assert!(stream.next().is_some());
+        assert!(stream.take_comment_spans().is_empty());
     }
 
     /// Build a zero-width span at byte offset 0. Suitable for events whose

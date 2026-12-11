@@ -27,7 +27,6 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::iter::Peekable;
 
 use std::sync::Arc;
 
@@ -41,8 +40,8 @@ use crate::schema::{CollectionKind, Schema, resolve_collection, resolve_scalar};
 use comments::{attach_leading_comments, attach_trailing_comment, clone_without_comments};
 use reloc::reloc;
 use stream::{
-    consume_leading_comments, consume_leading_comments_at, next_from, peek_trailing_comment,
-    with_hash_prefix,
+    EventStream, consume_leading_comments, consume_leading_comments_at, next_from,
+    peek_trailing_comment, with_hash_prefix,
 };
 
 mod comments;
@@ -148,10 +147,6 @@ type Result<T> = std::result::Result<T, LoadError>;
 // large, and in an unoptimized build every `?` keeps another copy of the
 // `Result` in the frame of each level of nesting.  `LoadState::run` unboxes.
 type BoxedResult<T> = std::result::Result<T, Box<LoadError>>;
-
-// Type alias for the peekable event stream used throughout the loader.
-type EventStream<'a> =
-    Peekable<Box<dyn Iterator<Item = std::result::Result<(Event<'a>, Span), Error>> + 'a>>;
 
 /// Unpack an `Option<Box<EventMeta>>` into its four constituent fields.
 #[expect(
@@ -351,7 +346,7 @@ impl Loader {
         let mut state = LoadState::new(&self.options, input);
         let iter: Box<dyn Iterator<Item = std::result::Result<(Event<'_>, Span), Error>> + '_> =
             Box::new(crate::parse_events(input));
-        state.run(iter.peekable())
+        state.run(EventStream::new(iter))
     }
 }
 
@@ -582,6 +577,7 @@ impl<'opt> LoadState<'opt> {
                         explicit_start: doc_explicit_start,
                         explicit_end: doc_explicit_end,
                         line_index: Some(self.line_index.clone()),
+                        comment_spans: stream.take_comment_spans(),
                     });
                 }
                 Some((Event::Comment { text }, _)) => {
@@ -610,6 +606,7 @@ impl<'opt> LoadState<'opt> {
         // A stream that holds only comments has no document to keep them.
         if let Some(last) = docs.last_mut() {
             last.after_end_comments = outside_comments;
+            last.comment_spans.extend(stream.take_comment_spans());
         }
 
         Ok(docs)
@@ -1660,7 +1657,7 @@ mod tests {
         let span = Span { start: 0, end: 0 };
         let stream: Box<dyn Iterator<Item = std::result::Result<(Event<'_>, Span), Error>>> =
             Box::new(events.into_iter().map(move |event| Ok((event, span))));
-        state.run(stream.peekable())
+        state.run(EventStream::new(stream))
     }
 
     fn document_of(body: Vec<Event<'static>>) -> Vec<Event<'static>> {
@@ -2136,7 +2133,7 @@ mod tests {
         let mut state = LoadState::new(&options, input);
         let events: Box<dyn Iterator<Item = std::result::Result<(Event<'_>, Span), Error>> + '_> =
             Box::new(crate::parse_events(input));
-        let docs = state.run(events.peekable()).unwrap();
+        let docs = state.run(EventStream::new(events)).unwrap();
         assert!(
             comment_count(&docs[0].root) > 0,
             "the definition keeps its comments"

@@ -12,6 +12,26 @@ with existing infrastructure.
 
 ---
 
+### A Document Knows Where Its Comments Stand [completed]
+
+**Description:** `Document::comment_spans()` returns the span of every comment a loaded
+document owns, in source order: from the `#` to the end of the line's content (YAML 1.2.2
+[75]). These are the comments of the document's four comment fields and of its nodes.
+- A document owns the comments from the end of the document before it to its own end. The
+  last document also owns the comments after its `...`.
+- A stream that holds only comments loads as zero documents and so has no spans.
+- A document that the loader did not build, such as one from `Document::with_root`, has
+  none.
+- Two documents that differ only in these spans are equal, as with the line index.
+
+**Complexity:** Low
+**Comment:** A caller that needs the positions of the comments no longer has to run
+`parse_events` over the text a second time. The comment texts and all other fields of the
+AST are unchanged.
+**Tier:** 2
+
+---
+
 ### An Alias in Resolved Mode Refers to the Most Recent Node of Its Name [completed]
 
 **Description:** In `LoadMode::Resolved` an alias now refers to the node that has its

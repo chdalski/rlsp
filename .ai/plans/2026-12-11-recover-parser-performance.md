@@ -352,29 +352,29 @@ as they are. This task adds the API; Task 12 is its first caller in the server.
 
 Review path: Security-Hybrid
 
-- [ ] For every yaml-test-suite case that loads, in lossless and in resolved
+- [x] For every yaml-test-suite case that loads, in lossless and in resolved
       mode, the spans of all documents of the stream, in order, equal the
       spans of the `Event::Comment` events of `parse_events`, and each
       document holds as many spans as comment texts
       (`rlsp-yaml-parser/tests/conformance/comment_storage.rs`)
-- [ ] Tests place a comment in each region the first criterion of Task 10
+- [x] Tests place a comment in each region the first criterion of Task 10
       lists and assert which document holds its span
-- [ ] A test loads a stream of many documents with several comments each and
+- [x] A test loads a stream of many documents with several comments each and
       asserts the number of spans per document and in total: each span is
       stored once
-- [ ] `Document::with_root` yields no spans, and two documents that differ
+- [x] `Document::with_root` yields no spans, and two documents that differ
       only in their spans compare equal, as with `line_index`
-- [ ] The field is not public; `comment_spans()` returns the spans in source
+- [x] The field is not public; `comment_spans()` returns the spans in source
       order and is documented in `rlsp-yaml-parser/docs/architecture.md` and
       `docs/feature-log.md`
-- [ ] The tests in `tests/loader_comments.rs`, `tests/loader.rs`,
+- [x] The tests in `tests/loader_comments.rs`, `tests/loader.rs`,
       `tests/loader_spans.rs`, `tests/conformance/` and the tests of
       `loader/stream.rs` pass with their assertions unchanged
-- [ ] No case of `document_store_change` or `parse_and_validate` is more than
+- [x] No case of `document_store_change` or `parse_and_validate` is more than
       1.05 times its time before the change, measured as Context describes
       with the task's baseline as the other side; the review request reports
       both
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 12: Semantic tokens read the comment positions from the loaded documents
 

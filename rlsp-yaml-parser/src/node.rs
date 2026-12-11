@@ -32,6 +32,9 @@ use crate::pos::{LineIndex, Span};
 /// All other comments belong to a node: see [`NodeMeta::leading_comments`]
 /// and [`NodeMeta::trailing_comment`].  A stream that holds only comments
 /// loads as zero documents, so its comments are not in the AST.
+///
+/// A document of the loader also knows where each of these comments stands,
+/// those of its nodes included: see [`comment_spans`](Self::comment_spans).
 #[derive(Debug, Clone)]
 pub struct Document<Loc = Span> {
     /// The root node of the document.
@@ -65,6 +68,9 @@ pub struct Document<Loc = Span> {
     /// only one copy of the source string and newline table is kept in memory.
     /// Only populated when `Loc = Span` (i.e., when constructed by the loader).
     pub(crate) line_index: Option<Arc<LineIndex>>,
+    /// The span of every comment this document owns, in source order.
+    /// Only populated by the loader.
+    pub(crate) comment_spans: Vec<Span>,
 }
 
 impl<Loc: PartialEq> PartialEq for Document<Loc> {
@@ -78,8 +84,8 @@ impl<Loc: PartialEq> PartialEq for Document<Loc> {
             && self.after_end_comments == other.after_end_comments
             && self.explicit_start == other.explicit_start
             && self.explicit_end == other.explicit_end
-        // line_index is excluded: it is derived from source and does not
-        // represent document content.
+        // line_index and comment_spans are excluded: they are derived from
+        // the source and do not represent document content.
     }
 }
 
@@ -89,7 +95,8 @@ impl<Loc> Document<Loc> {
     ///
     /// This constructor is intended for unit tests that synthesise AST nodes
     /// without going through the loader.  The `line_index` is set to `None`;
-    /// calling `line_index()` on the resulting document will panic.
+    /// calling `line_index()` on the resulting document will panic.  The
+    /// document has no comment spans.
     pub const fn with_root(root: Node<Loc>) -> Self {
         Self {
             root,
@@ -102,11 +109,32 @@ impl<Loc> Document<Loc> {
             explicit_start: false,
             explicit_end: false,
             line_index: None,
+            comment_spans: Vec::new(),
         }
     }
 }
 
 impl Document<Span> {
+    /// The span of every comment this document owns, in source order: from
+    /// the `#` to the end of the line's content (YAML 1.2.2 production [75]).
+    ///
+    /// A document owns the comments of its four comment fields and of its
+    /// nodes, so every comment of a stream that has a document is in exactly
+    /// one document.  A document that the loader did not build has no spans.
+    ///
+    /// ```
+    /// let docs = rlsp_yaml_parser::load("a: 1 # one\n---\n# two\nb: 2\n").unwrap();
+    /// let spans: Vec<_> = docs
+    ///     .iter()
+    ///     .map(|doc| doc.comment_spans().iter().map(|span| (span.start, span.end)).collect::<Vec<_>>())
+    ///     .collect();
+    /// assert_eq!(spans, [vec![(5, 10)], vec![(15, 20)]]);
+    /// ```
+    #[must_use]
+    pub fn comment_spans(&self) -> &[Span] {
+        &self.comment_spans
+    }
+
     /// Return the `LineIndex` for this document, used to resolve byte offsets
     /// from `Span` values to `(line, column)` pairs.
     ///
@@ -836,6 +864,7 @@ mod tests {
             explicit_start,
             explicit_end,
             line_index: None,
+            comment_spans: Vec::new(),
         }
     }
 
@@ -845,6 +874,20 @@ mod tests {
         let a = bare_document(false, false);
         let b = bare_document(false, false);
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn documents_that_differ_only_in_comment_spans_are_equal() {
+        let a = bare_document(false, false);
+        let mut b = bare_document(false, false);
+        b.comment_spans.push(Span { start: 3, end: 7 });
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn document_built_from_a_root_has_no_comment_spans() {
+        let doc = Document::with_root(plain_scalar("val"));
+        assert!(doc.comment_spans().is_empty());
     }
 
     // NF-DOC-2: PartialEq distinguishes differing explicit_start

@@ -577,6 +577,16 @@ next `DocumentStart` as `prefix_comments`; what is left at the end of the
 stream goes to the last document's `after_end_comments`. A stream that holds
 only comments loads as zero documents, so its comments are not in the AST.
 
+**Comment positions.** The AST stores the text of a comment, not its position.
+A document holds the positions apart from the texts: `comment_spans()` returns
+the span of every comment the document owns — those of its four fields and of
+its nodes — in source order. The loader's event stream (`EventStream` in
+`src/loader/stream.rs`) records the span of each comment event that the loader
+takes from it. `LoadState::run` moves the recorded spans into a document when it
+pushes it, and those left at the end of the stream into the last document, so
+the spans follow the partition of the table above and each is stored once.
+Alias expansion copies nodes and therefore no spans.
+
 ---
 
 ## AST types
@@ -597,6 +607,7 @@ Document<Span>
   after_end_comments: Vec<String> -- after the last `...`
   explicit_start: bool            -- true when document was introduced with `---`
   explicit_end: bool              -- true when document was closed with `...`
+  comment_spans(): &[Span]        -- where each comment of the document stands
 
 Node<Span>  =  Scalar { value, style, anchor, anchor_loc: Option<Span>, tag, tag_loc: Option<Span>, loc, leading_comments: Option<Vec<String>>, trailing_comment }
              | Mapping { entries: Vec<(Node, Node)>, anchor, anchor_loc: Option<Span>, tag, tag_loc: Option<Span>, loc, … }
