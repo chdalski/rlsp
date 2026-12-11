@@ -1,6 +1,28 @@
 # Changelog
 
 
+## [0.12.1] - 2026-12-11
+
+### Bug Fixes
+
+- Bind an anchor name where its node starts (b2b1f2c)
+
+### Features
+
+- Record where each comment of a document stands (7950e0c)
+
+### Performance
+
+- Resolve a node's line only when a comment follows (dedc1e2)
+- Count a column near the line start directly (802aa32)
+- Take three short paths in the event iterator (eeab938)
+- Find line breaks by byte in the line index (5d33c4c)
+- Scan the value of a block mapping entry once (172ff99)
+
+### Refactoring
+
+- Report why the block plain scan ended (2b93c8a)
+
 ## [0.12.0] - 2026-12-09
 
 ### Bug Fixes
