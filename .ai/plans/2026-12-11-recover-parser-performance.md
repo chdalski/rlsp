@@ -42,7 +42,7 @@ lines from the AST, and the plan that guards against new regressions.
 ## Steps
 
 - [x] Add the realistic benchmark input and measure the reference
-- [ ] Restore the loader's check order
+- [x] Restore the loader's check order
 - [ ] Shorten the column lookup on short lines
 - [ ] Measure every case against its target
 
@@ -83,12 +83,12 @@ are `rlsp-yaml-parser/tests/loader_comments.rs`, `tests/loader.rs`,
 
 Review path: Security-Hybrid
 
-- [ ] Loading a document in which no comment event follows a key, value or
+- [x] Loading a document in which no comment event follows a key, value or
       item calls neither `node_end_line` nor `node_start_line` for it
-- [ ] The tests named above pass with their assertions unchanged
-- [ ] The review request reports the `document_store_change` and
+- [x] The tests named above pass with their assertions unchanged
+- [x] The review request reports the `document_store_change` and
       `parse_and_validate` cases before and after the change
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 3: A column lookup on a short line counts from the line start
 

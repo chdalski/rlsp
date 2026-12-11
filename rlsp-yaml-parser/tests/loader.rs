@@ -2522,6 +2522,10 @@ fn parse_error_of(input: &str) -> rlsp_yaml_parser::Error {
 #[case::comment_before_duplicate_directive("# c\n%YAML 1.2\n%YAML 1.2\n---\n", true)]
 #[case::bad_comment_after_scalar("- a # \x01\n- b # ok\n", true)]
 #[case::error_in_second_document("k: v\n---\n*a : # \x07\n", false)]
+#[case::error_right_after_a_value("k: v\n\x01\n", true)]
+#[case::error_right_after_an_item("- a\n\x01\n", true)]
+#[case::error_right_after_a_key("? k\n\x01\n", true)]
+#[case::error_right_after_the_root("a\n\x01\n", true)]
 fn load_returns_the_parse_error_after_events_queued_before_it(
     #[case] input: &str,
     #[case] resolve: bool,

@@ -200,6 +200,7 @@ share a parent line with one sub-item each.
 - `code_action_result_with_context` in `rlsp-yaml/tests/lsp_lifecycle/code_actions.rs` repeats the server setup of `code_action_result` and the request body of `code_action_request_at`; `code_action_result` can delegate to it; Low, no defect; code action kinds plan Task 1 review.
 - `open_anchor` and `register_anchor` (`rlsp-yaml-parser/src/loader.rs`) each spell out the same `matches!` for "this name already counts toward `max_anchors`"; one method on `AnchorTarget` would hold the rule once (review of the alias binding task, plan `2026-12-10-loader-conformance-gaps`; no defect).
 - The setup assertion of `bench_schema_validation` (`rlsp-yaml/benches/hot_path.rs`) finds the realistic case with `parsed.last()`; find it by its name; performance plan Task 1 review.
+- `attach_comment_on_line` (`rlsp-yaml-parser/src/loader.rs`) repeats the `comment_follows` check that both of its callers make first; the security engineer recommended keeping it so that the function stays correct on its own, the reviewer proposed removing it; performance plan Task 2 review.
 
 ## Documentation
 

@@ -1301,6 +1301,11 @@ fn attach_line_comment(
     node: &mut Node<Span>,
     line_index: &LineIndex,
 ) -> Result<()> {
+    // Most nodes have no comment after them: ask the stream before resolving
+    // the node's line, which is a lookup per node.
+    if !comment_follows(stream) {
+        return Ok(());
+    }
     let line = if is_block_scalar(node) {
         Some(node_start_line(node, line_index))
     } else {
@@ -1316,12 +1321,21 @@ fn attach_key_line_comment(
     key: &mut Node<Span>,
     line_index: &LineIndex,
 ) -> Result<()> {
+    if !comment_follows(stream) {
+        return Ok(());
+    }
     let line = if is_block_scalar(key) {
         node_start_line(key, line_index)
     } else {
         node_end_line(key, line_index).unwrap_or_else(|| node_start_line(key, line_index))
     };
     attach_comment_on_line(stream, key, Some(line), line_index)
+}
+
+/// Whether the next event is a comment.  It stays in the stream, and so does a
+/// parse error, which is no comment.
+fn comment_follows(stream: &mut EventStream<'_>) -> bool {
+    matches!(stream.peek(), Some(Ok((Event::Comment { .. }, _))))
 }
 
 /// Attach the next event as `node`'s trailing comment if it is a comment on
@@ -1332,7 +1346,7 @@ fn attach_comment_on_line(
     line: Option<u32>,
     line_index: &LineIndex,
 ) -> Result<()> {
-    if !matches!(stream.peek(), Some(Ok((Event::Comment { .. }, _)))) {
+    if !comment_follows(stream) {
         return Ok(());
     }
     let Some(line) = line else {
