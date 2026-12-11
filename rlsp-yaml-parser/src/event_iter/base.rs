@@ -53,6 +53,17 @@ impl<'input> EventIter<'input> {
         &mut self,
         inline: InlineProperties,
     ) -> Option<Box<EventMeta<'input>>> {
+        // Most nodes have no property: nothing is pending and no slot is set,
+        // so there is nothing to take and no meta to build.
+        if self.pending_collection_anchor.is_none()
+            && self.pending_collection_anchor_loc.is_none()
+            && self.pending_anchor.is_none()
+            && self.pending_collection_tag.is_none()
+            && self.pending_collection_tag_loc.is_none()
+            && self.pending_tag.is_none()
+        {
+            return None;
+        }
         let takes_inline = matches!(inline, InlineProperties::Taken);
         // Both sources are always emptied, so a node given two anchors (invalid
         // input that earlier checks let through) cannot leave one behind for the
@@ -509,6 +520,11 @@ impl<'input> EventIter<'input> {
     /// the front of the queue, and an empty plain scalar at its start comes
     /// out first.
     fn with_empty_root(&mut self, event: (Event<'input>, Span)) -> (Event<'input>, Span) {
+        // Once the document has its node, only the start of the next document
+        // changes anything here.
+        if self.document_has_node && !matches!(event.0, Event::DocumentStart { .. }) {
+            return event;
+        }
         match event.0 {
             Event::DocumentStart { explicit, .. } => {
                 self.document_has_node = false;

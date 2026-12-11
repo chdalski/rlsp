@@ -248,6 +248,19 @@ fn e1_error_position_points_to_colon_indicator() {
 }
 
 #[test]
+fn e3_error_position_counts_multi_byte_characters_once() {
+    // 1025 two-byte characters at column 0: the `:` is the character after
+    // them, at column 1025 and byte offset 2050.
+    let key = "é".repeat(1025);
+    let input = format!("{key}: value\n");
+    let err = parse_events(&input)
+        .find_map(std::result::Result::err)
+        .expect("expected a parse error");
+    assert_eq!(err.pos.column, 1025, "column of the ':' in characters");
+    assert_eq!(err.pos.byte_offset, 2050, "byte offset of the ':'");
+}
+
+#[test]
 fn e2_error_message_contains_expected_substrings() {
     let key = "a".repeat(1025);
     let input = format!("{key}: value\n");

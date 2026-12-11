@@ -192,11 +192,12 @@ impl<'input> EventIter<'input> {
         // YAML 1.2 §8.2.2: implicit block keys are limited to 1024 Unicode
         // characters. Count chars in trimmed[..colon_offset] (includes quotes
         // for quoted keys). Error position is the `:` indicator.
-        if trimmed[..colon_offset].chars().count() > 1024 {
+        let key_chars = trimmed[..colon_offset].chars().count();
+        if key_chars > 1024 {
             let colon_pos = Pos {
                 byte_offset: line_pos.byte_offset + leading_spaces + colon_offset,
                 line: line_pos.line,
-                column: line_pos.column + leading_spaces + trimmed[..colon_offset].chars().count(),
+                column: line_pos.column + leading_spaces + key_chars,
             };
             self.lexer.consume_line();
             return ConsumedMapping::ImplicitKeyTooLongError { pos: colon_pos };
@@ -219,8 +220,7 @@ impl<'input> EventIter<'input> {
         let spaces_after_colon = after_colon.len() - value_content.len();
         let value_byte_offset_in_trimmed = colon_offset + 1 + spaces_after_colon;
         // `colon_offset` is a byte offset into `trimmed`; key text can contain
-        // multi-byte UTF-8.  Convert the prefix bytes to char count for column.
-        let key_chars = trimmed[..colon_offset].chars().count();
+        // multi-byte UTF-8, so the column counts `key_chars`, not bytes.
         let value_col_in_trimmed = key_chars + 1 + spaces_after_colon;
         let value_col = key_indent + value_col_in_trimmed;
         let value_pos = Pos {

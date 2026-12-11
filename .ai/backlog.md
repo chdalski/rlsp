@@ -207,6 +207,7 @@ share a parent line with one sub-item each.
 - `rlsp-yaml/src/navigation/references.rs` and `navigation/rename.rs` import from `crate::lsp_util` in two `use` lines each; merge them; no defect; performance plan Task 4 review.
 - `Line` and `LineBuffer` (`rlsp-yaml-parser/src/lines.rs`) are re-exported with public fields and without `#[non_exhaustive]`, against the crate's convention, although the README calls them internal; making them crate-private or non-exhaustive is a breaking release; design report for the performance plan's Task 14.
 - `flow_collection_of_every_width_selects_only_itself_between_siblings` (`rlsp-yaml/src/analysis/selection.rs`) builds its two collections and their root ranges again for every probed sibling; build them once per width; no defect; performance plan Task 5 review.
+- An over-long implicit key candidate is counted over its whole length, not only up to the limit of 1024 characters (`consume_mapping_entry`, `rlsp-yaml-parser/src/event_iter/block/mapping.rs`); linear in the line, no defect; pre-existing (`git show aa2948f5:rlsp-yaml-parser/src/event_iter/block/mapping.rs` counts at lines 195 and 199); performance plan Task 8 security review.
 
 ## Documentation
 

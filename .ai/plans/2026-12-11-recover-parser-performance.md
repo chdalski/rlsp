@@ -272,17 +272,17 @@ tests in `event_iter/properties.rs`.
 
 Review path: Security-Hybrid
 
-- [ ] `parse_events` yields the same events and errors as before for every
+- [x] `parse_events` yields the same events and errors as before for every
       input; the tests named above pass with their assertions unchanged
-- [ ] The condition of the short path stands in `take_node_meta` and names
+- [x] The condition of the short path stands in `take_node_meta` and names
       every field the function takes; tests load a node that carries each of
       them — an anchor, a tag, a displaced collection anchor and a displaced
       collection tag — and assert that the node keeps it
-- [ ] The implicit-key limit of [154] rejects the same keys at the same
+- [x] The implicit-key limit of [154] rejects the same keys at the same
       column as before; `tests/implicit_key_length.rs` passes unchanged
-- [ ] The review request reports the `document_store_change` and
+- [x] The review request reports the `document_store_change` and
       `parse_and_validate` cases before and after the change
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
+- [x] `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` pass
 
 ### Task 9: The line index finds line breaks by byte
 
