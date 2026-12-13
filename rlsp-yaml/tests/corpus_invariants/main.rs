@@ -33,6 +33,7 @@
 
 mod i10_formatter_round_trip;
 mod i11_validator_stability;
+mod i12_link_range_text;
 mod i1_no_panics;
 mod i2_range_validity;
 mod i3_code_action_round_trip;
@@ -55,6 +56,7 @@ use i8_selection_no_panic::check_i8_selection_no_panic;
 use i9_complete_at_no_panics::check_i9_complete_at_no_panics;
 use i10_formatter_round_trip::check_i10_formatter_round_trip;
 use i11_validator_stability::check_i11_validator_stability_under_reemit;
+use i12_link_range_text::check_i12_link_range_text;
 use shared::{CheckOutcome, collect_corpus_files, run_check};
 
 /// Each registered invariant has an id, description, and a check function.
@@ -124,6 +126,11 @@ const INVARIANTS: &[Invariant] = &[
         id: "I11",
         description: "Validator stability under format-equivalent re-emit: diagnostic identities (code, severity, message) match pre- and post-format on AST-equivalent input",
         check: check_i11_validator_stability_under_reemit,
+    },
+    Invariant {
+        id: "I12",
+        description: "The source under the range of a URL document link writes the URL the link opens",
+        check: check_i12_link_range_text,
     },
 ];
 

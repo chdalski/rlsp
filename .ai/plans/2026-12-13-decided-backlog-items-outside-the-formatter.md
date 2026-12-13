@@ -50,7 +50,7 @@ documents.
 - [x] Task 2: error at an alias that follows an anchor
 - [x] Task 3: end of a syntax diagnostic
 - [x] Task 4: tag diagnostics mark the tag
-- [ ] Task 5: link over the URL alone in a block scalar
+- [x] Task 5: link over the URL alone in a block scalar
 - [ ] Task 6: no link for a URL with hidden escapes
 - [ ] Task 7: corpus checks at every line start and node start
 - [ ] Task 8: "Convert tabs to spaces" keeps content and comments
@@ -217,20 +217,20 @@ Request: `range` is the range the link applies to).
 
 Review path: Security-Hybrid
 
-- [ ] A URL in a literal and in a folded block scalar gets a
+- [x] A URL in a literal and in a folded block scalar gets a
       link whose range covers exactly the URL's text; two
       URLs in one block scalar get two different ranges
-- [ ] For every URL link the function returns, in every
+- [x] For every URL link the function returns, in every
       scalar style, the characters that the source under the
       link's range writes equal the URL text the link was
       made from, before it is parsed into the target; a test
       checks this over the corpus files. Links of `!include`
       nodes are not part of this check
-- [ ] The link targets of plain and quoted scalars and the
+- [x] The link targets of plain and quoted scalars and the
       links of `!include` nodes are unchanged
-- [ ] No block-scalar special case remains in the function
+- [x] No block-scalar special case remains in the function
       or its doc comment
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+- [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
 ### Task 6: Give no link to a URL written with hidden escapes

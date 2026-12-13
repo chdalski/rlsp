@@ -31,6 +31,18 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Link in a Block Scalar Covers Its URL [completed]
+
+**Date:** 2026-12-13
+**Description:** A URL in a literal (`|`) or folded (`>`) block scalar gets a document link over the text of the URL, as in every other scalar. Before, each URL in a block scalar got a link over the whole scalar: the complete text was underlined, and with two URLs in one scalar the links lay on top of each other, so a click on one URL could open the other.
+
+The URLs that get a link and the addresses the links open are unchanged. A comment on the header line (`key: | # https://…`) or after the scalar is no content and gets no link, as before.
+
+**Complexity:** Low
+**Tier:** 2
+
+---
+
 ### The Tag Diagnostics Mark the Tag [completed]
 
 **Date:** 2026-12-13

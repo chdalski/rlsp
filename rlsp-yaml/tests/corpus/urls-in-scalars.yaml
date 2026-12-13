@@ -1,0 +1,28 @@
+# URLs in every scalar style, for the invariant on the ranges of document links.
+plain: https://example.com/plain
+plain with text: see https://example.com/a, then http://example.org/b.
+single: 'it''s at https://example.com/single'
+double: "tab\t then https://example.com/double"
+double slash escape: "https:\/\/example.com/escaped-slash"
+double escaped break: "https://example.com/long\
+  /path"
+multi line plain: first line
+  https://example.com/continuation
+literal: |
+  one https://example.com/literal
+  two https://example.com/second and file:///tmp/x
+folded: >
+  folded https://example.com/folded.
+  next line
+
+    more indented https://example.com/indented
+keep: |+
+  https://example.com/keep
+
+indented: |2
+   https://example.com/indicator
+sequence:
+  - https://example.com/item
+  - "quoted https://example.com/item2"
+flow: [https://example.com/flow, "https://example.com/flow2"]
+include: !include ./other.yaml

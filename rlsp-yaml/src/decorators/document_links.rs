@@ -2,7 +2,6 @@
 
 use regex::Regex;
 use rlsp_yaml_parser::LineIndex;
-use rlsp_yaml_parser::ScalarStyle;
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::{Document, Node};
 use tower_lsp::lsp_types::{DocumentLink, Position, Range, Url};
@@ -23,16 +22,13 @@ static URL_REGEX: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
 ///
 /// `text` is the source the `docs` were loaded from. Walks every
 /// `Node::Scalar` in the AST. For each scalar:
-/// - Applies `URL_REGEX` to the decoded scalar value. In a plain or quoted
-///   scalar, the link's range covers the source text of its URL, on the lines
-///   that hold it: an escape or a `''` inside or before the URL counts with
-///   the columns it takes in the source, a URL on a continuation line is
-///   placed on that line, and a URL across an escaped line break gets a range
-///   over both lines. The scalar is read one logical line at a time through
-///   [`ScalarSource`], so a URL never reaches across a line fold.
-/// - Literal `|` and folded `>` block scalars fall back to the full `node.loc`
-///   span as the range — precise in-value offset arithmetic across embedded
-///   newlines is not performed.
+/// - Applies `URL_REGEX` to the scalar's content. The link's range covers the
+///   source text of its URL, on the lines that hold it: an escape or a `''`
+///   inside or before the URL counts with the columns it takes in the source,
+///   a URL on a continuation line is placed on that line, and a URL across an
+///   escaped line break gets a range over both lines. The scalar is read one
+///   logical line at a time through [`ScalarSource`], in every scalar style,
+///   so a URL never reaches across a line fold or a line of a block scalar.
 /// - If the scalar carries a `!include` tag, treats `value` as a file path and
 ///   resolves it against `base_uri` when provided.
 ///
@@ -100,16 +96,7 @@ fn collect_node_links(
             if !value.contains("://") {
                 return;
             }
-            if matches!(style, ScalarStyle::Literal(_) | ScalarStyle::Folded(_)) {
-                // Block scalar: fall back to the full node span.
-                let range = span_to_range(*loc, idx);
-                out.extend(find_urls(value).map(|(_, _, url)| DocumentLink {
-                    range,
-                    target: Some(url),
-                    tooltip: None,
-                    data: None,
-                }));
-            } else if let Some(source) = ScalarSource::new(*style, *loc, text, positions) {
+            if let Some(source) = ScalarSource::new(*style, *loc, text, positions) {
                 for line in source {
                     collect_line_links(&line, out);
                 }
@@ -1029,42 +1016,6 @@ url3: https://another-valid.com
         assert_eq!(tuples[0].1, 0, "URL key starts at column 0");
     }
 
-    // D. URL in literal block scalar uses full node.loc range (fallback)
-    #[test]
-    fn url_in_literal_block_scalar_detected_with_full_node_range() {
-        let text = "doc: |\n  https://example.com\n  more text\n";
-        let result = links_of(text, None);
-
-        assert_eq!(
-            result.len(),
-            1,
-            "URL in literal block scalar should be found"
-        );
-        assert_eq!(
-            result[0].target.as_ref().unwrap().as_str(),
-            "https://example.com/"
-        );
-        // Range uses full node.loc (fallback for multi-line): start.line == 0 (doc: key line)
-        // or wherever the parser puts the block scalar start — just assert the link exists.
-    }
-
-    // E. URL in folded block scalar detected
-    #[test]
-    fn url_in_folded_block_scalar_detected() {
-        let text = "doc: >\n  https://example.com\n";
-        let result = links_of(text, None);
-
-        assert_eq!(
-            result.len(),
-            1,
-            "URL in folded block scalar should be found"
-        );
-        assert_eq!(
-            result[0].target.as_ref().unwrap().as_str(),
-            "https://example.com/"
-        );
-    }
-
     // J. !include with URL-scheme absolute path
     #[test]
     fn include_with_url_scheme_path_detected() {
@@ -1436,24 +1387,145 @@ url3: https://another-valid.com
         );
     }
 
+    // ========== Block scalars ==========
+    //
+    // LSP 3.17, Document Link Request: `range` is the range the link applies
+    // to. A URL in a block scalar stands on one of its lines as it is written,
+    // so its link covers that text.
+
+    /// The start, the end and the target of an expected link.
+    type ExpectedLink = ((u32, u32), (u32, u32), &'static str);
+
     #[rstest]
-    #[case::literal("doc: |\n  https://example.com\n  more text\n")]
-    #[case::folded("doc: >\n  https://example.com\n")]
-    #[case::escape_like_text("doc: |\n  \\x41 https://x.com\n")]
-    fn a_link_in_a_block_scalar_keeps_the_range_of_the_node(#[case] text: &str) {
+    #[case::literal(
+        "doc: |\n  https://example.com\n  more text\n",
+        &[((1, 2), (1, 21), "https://example.com/")]
+    )]
+    #[case::folded(
+        "doc: >\n  see https://example.com\n  more\n",
+        &[((1, 6), (1, 25), "https://example.com/")]
+    )]
+    #[case::two_urls_on_two_lines(
+        "doc: |\n  https://a.com\n  text https://b.com\n",
+        &[((1, 2), (1, 15), "https://a.com/"), ((2, 7), (2, 20), "https://b.com/")]
+    )]
+    #[case::two_urls_on_one_line(
+        "doc: >\n  https://a.com https://b.com\n",
+        &[((1, 2), (1, 15), "https://a.com/"), ((1, 16), (1, 29), "https://b.com/")]
+    )]
+    #[case::text_that_looks_like_an_escape(
+        "doc: |\n  \\x41 https://x.com\n",
+        &[((1, 7), (1, 20), "https://x.com/")]
+    )]
+    #[case::tab_before_the_url(
+        "doc: |\n  \thttps://x.com\n",
+        &[((1, 3), (1, 16), "https://x.com/")]
+    )]
+    #[case::more_indented_line_of_a_folded_scalar(
+        "doc: >\n  a\n\n    https://x.com\n",
+        &[((3, 4), (3, 17), "https://x.com/")]
+    )]
+    #[case::keep_chomping(
+        "doc: |+\n  https://x.com\n\n",
+        &[((1, 2), (1, 15), "https://x.com/")]
+    )]
+    #[case::indentation_indicator(
+        "doc: |2\n   https://x.com\n",
+        &[((1, 3), (1, 16), "https://x.com/")]
+    )]
+    #[case::trailing_punctuation_before_a_folded_line(
+        "doc: >\n  https://a.example.\n  next\n",
+        &[((1, 2), (1, 19), "https://a.example/")]
+    )]
+    #[case::content_line_that_starts_with_a_hash(
+        "doc: |\n  # https://x.com\n",
+        &[((1, 4), (1, 17), "https://x.com/")]
+    )]
+    #[case::crlf_lines(
+        "doc: |\r\n  https://x.com\r\n  b\r\n",
+        &[((1, 2), (1, 15), "https://x.com/")]
+    )]
+    #[case::block_scalar_in_a_sequence(
+        "- |\n  https://x.com\n- >\n  https://y.com\n",
+        &[((1, 2), (1, 15), "https://x.com/"), ((3, 2), (3, 15), "https://y.com/")]
+    )]
+    fn a_link_in_a_block_scalar_covers_the_text_of_its_url(
+        #[case] text: &str,
+        #[case] expected: &[ExpectedLink],
+    ) {
+        let expected: Vec<LinkRange> = expected
+            .iter()
+            .map(|(start, end, target)| (*start, *end, (*target).to_owned()))
+            .collect();
+
+        assert_eq!(link_ranges_of(text), expected);
+
+        // The targets are the URLs of the scalars' values, in order.
         let docs = load_docs(text);
-        let Node::Mapping { entries, .. } = &docs[0].root else {
-            unreachable!("a mapping");
-        };
-        let Node::Scalar { loc, .. } = &entries[0].1 else {
-            unreachable!("a scalar");
-        };
-        let expected = span_to_range(*loc, docs[0].line_index());
+        let mut values = Vec::new();
+        collect_scalar_values(&docs[0].root, &mut values);
+        let of_the_values: Vec<String> = values
+            .iter()
+            .flat_map(|value| find_urls(value))
+            .map(|(_, _, url)| url.to_string())
+            .collect();
+        let targets: Vec<String> = expected.into_iter().map(|(_, _, target)| target).collect();
+        assert_eq!(targets, of_the_values);
+    }
 
-        let links = links_of(text, None);
+    fn collect_scalar_values<'a>(node: &'a Node<Span>, out: &mut Vec<&'a str>) {
+        match node {
+            Node::Scalar { value, .. } => out.push(value),
+            Node::Mapping { entries, .. } => {
+                for (key, value) in entries {
+                    collect_scalar_values(key, out);
+                    collect_scalar_values(value, out);
+                }
+            }
+            Node::Sequence { items, .. } => {
+                for item in items {
+                    collect_scalar_values(item, out);
+                }
+            }
+            Node::Alias { .. } => {}
+        }
+    }
 
-        assert_eq!(links.len(), 1);
-        assert_eq!(links[0].range, expected);
+    // Only the content of a block scalar is read: its header line and a
+    // comment after it are no content.
+    #[rstest]
+    #[case::comment_on_the_header_line("a: | # https://x.example\n  text\n")]
+    #[case::comment_line_after_the_scalar("a: |\n  x\n# https://evil.example\n")]
+    #[case::comment_line_after_the_scalar_indented_less_than_its_content(
+        "a:\n  b: |\n      x\n    # https://evil.example\n"
+    )]
+    #[case::comment_line_after_a_keep_scalar("a: |+\n  x\n\n# https://evil.example\n")]
+    #[case::include_tag_on_a_block_scalar("a: !include |\n  https://x.example\n")]
+    fn a_url_outside_the_content_of_a_block_scalar_gets_no_link(#[case] text: &str) {
+        assert_eq!(link_ranges_of(text), []);
+    }
+
+    #[rstest]
+    #[case::literal_of_many_lines(format!("k: |\n{}", "  a http://a.b\n".repeat(20_000)), 20_000)]
+    #[case::folded_of_many_lines(format!("k: >\n{}", "  a http://a.b\n".repeat(20_000)), 20_000)]
+    #[case::literal_with_one_long_line(
+        format!("k: |\n  {}\n", "\u{1f600} http://a.b ".repeat(20_000)),
+        1
+    )]
+    #[case::folded_with_one_long_line(
+        format!("k: >\n  {}\n", "\u{1f600} http://a.b ".repeat(20_000)),
+        1
+    )]
+    #[timeout(std::time::Duration::from_secs(5))]
+    fn the_links_of_a_long_block_scalar_are_found_in_linear_time(
+        #[case] text: String,
+        #[case] last_line: u32,
+    ) {
+        let result = links_of(&text, None);
+
+        assert_eq!(result.len(), 20_000);
+        assert_eq!(result[19_999].range.start.line, last_line);
+        assert_eq!(result[19_999].range.end.line, last_line);
     }
 
     #[test]
@@ -1466,11 +1538,23 @@ url3: https://another-valid.com
     }
 
     #[test]
-    fn block_scalar_and_include_links_do_not_depend_on_the_text() {
+    fn a_text_that_does_not_hold_a_block_scalar_yields_no_link_for_it() {
+        let text = "a: |\n  https://x.com\n";
+        let docs = load_docs(text);
+
+        assert!(find_document_links(&docs, "", None).is_empty());
+        assert!(find_document_links(&docs, "a: |\n  htt", None).is_empty());
+    }
+
+    #[test]
+    fn an_include_link_does_not_depend_on_the_text() {
         let text = "a: |\n  https://x.com\nb: !include /foo.yaml\n";
         let docs = load_docs(text);
 
-        assert_eq!(find_document_links(&docs, "", None).len(), 2);
+        let links = find_document_links(&docs, "", None);
+
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].tooltip.as_deref(), Some("Open included file"));
     }
 
     // The parser takes the square of the length of one line of escapes, so the

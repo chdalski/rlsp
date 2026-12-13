@@ -76,6 +76,18 @@ fn range(start: (u32, u32), end: (u32, u32)) -> Value {
     "k: \"\u{1f600}https://x.com/a\\\n  \u{1f600}b\"\n",
     &[range((0, 6), (1, 5))]
 )]
+#[case::literal_block_scalar(
+    "k: |\n  \u{1f600} https://example.com\n",
+    &[range((1, 5), (1, 24))]
+)]
+#[case::folded_block_scalar_with_crlf_lines(
+    "k: >\r\n  \u{1f600} https://example.com\r\n  b\r\n",
+    &[range((1, 5), (1, 24))]
+)]
+#[case::two_urls_in_one_block_scalar(
+    "k: |\n  \u{1f600} https://a.com\n  \u{1f600}\u{1f600} https://b.com\n",
+    &[range((1, 5), (1, 18)), range((2, 7), (2, 20))]
+)]
 #[tokio::test]
 async fn a_document_link_after_an_astral_character_in_its_scalar_is_at_its_utf16_columns(
     #[case] text: &str,
