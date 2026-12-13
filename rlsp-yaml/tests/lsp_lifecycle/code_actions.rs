@@ -224,6 +224,39 @@ async fn should_follow_the_edits_of_the_document() {
     assert_eq!(answers, [(true, false), (false, true), (true, false)]);
 }
 
+// "To block style" for the sequence inside another flow sequence is disabled;
+// the fix for the outer sequence is offered to every client.
+#[tokio::test]
+async fn should_offer_to_block_style_disabled_for_an_inner_flow_collection() {
+    let text = "k: [[a, b], d]\n";
+
+    let with = code_action_result(&disabled_support(), text).await;
+    let without = code_action_result(&json!({}), text).await;
+
+    let to_block = |result: &serde_json::Value| -> Vec<serde_json::Value> {
+        result
+            .as_array()
+            .expect("result should be an array")
+            .iter()
+            .filter(|a| a["title"] == "Convert flow sequence to block style")
+            .cloned()
+            .collect()
+    };
+    let (with, without) = (to_block(&with), to_block(&without));
+    let [outer, inner] = with.as_slice() else {
+        panic!("two actions expected; got: {with:?}");
+    };
+    assert!(outer.get("disabled").is_none(), "{outer}");
+    assert!(outer.get("edit").is_some(), "{outer}");
+    assert_eq!(
+        inner["disabled"],
+        json!({ "reason": "Convert the surrounding flow collection to block style first: a flow collection cannot hold block style" })
+    );
+    assert_eq!(inner["kind"], "refactor.rewrite");
+    assert!(inner.get("edit").is_none(), "{inner}");
+    assert_eq!(without.as_slice(), std::slice::from_ref(outer));
+}
+
 #[tokio::test]
 async fn should_keep_the_enabled_action_next_to_the_dropped_disabled_one() {
     // The tab after the comment gives an enabled action on the same line.

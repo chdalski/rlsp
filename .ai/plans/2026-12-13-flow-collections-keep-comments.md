@@ -87,7 +87,7 @@ and a refactor action whose output loads to other data.
 - [x] Print flow collections with comments in flow style
 - [x] Make the corpus invariant on code-action output report syntax errors
 - [x] Merge the two "to block style" converters
-- [ ] Disable "to block style" for an inner flow collection
+- [x] Disable "to block style" for an inner flow collection
 - [ ] Take the site of the collection from the AST
 - [ ] Apply the comment rule to "to block style"
 - [ ] Keep collection tags in both quick fixes
@@ -250,22 +250,22 @@ of the Language Server Protocol.
 
 Review path: Security-Hybrid
 
-- [ ] For the warning on an inner flow collection —
+- [x] For the warning on an inner flow collection —
       `k: [[a, b], d]`, `[{a: 1, b: 2}]`, `{k: [x]}`, and a
       single pair `[a: 1, b: 2]` — `code_actions` returns the
       action disabled, with a reason that tells the user to
       convert the surrounding flow collection first, and no
       edit
-- [ ] The action on the outermost flow collection of the same
+- [x] The action on the outermost flow collection of the same
       inputs is offered as before, and its result loads to
       the same data
-- [ ] A test through the `textDocument/codeAction` handler
+- [x] A test through the `textDocument/codeAction` handler
       shows the disabled action for a client with
       `disabledSupport` and no action for a client without it
-- [ ] The test that asserted the inner action
+- [x] The test that asserted the inner action
       (`flow_map_to_block_inside_flow_seq_no_data_loss`)
       asserts the disabled action
-- [ ] `docs/feature-log.md` tells a user that the fix is
+- [x] `docs/feature-log.md` tells a user that the fix is
       offered disabled inside a flow collection and why
 
 ### Task 6: "To block style" takes the site of the collection from the AST
@@ -473,6 +473,14 @@ Review path: Reviewer-only
 - **Where the inner-collection rule is decided:** in the
   finder; its walk ends at the first flow collection.
   Settled: follows from the decision above.
+- **The finder walks below a flow collection** and reports
+  whether one lies above the matched node, so that the
+  disabled action names exactly the warned collection; a
+  warning that matches no node gets no action. This replaces
+  "its walk ends at the first flow collection" above: a
+  condition of the Security Engineer's pre-implementation
+  sign-off for Task 5. The visible result is the same for
+  every warning the validator gives.
 - **Rule for every code action:** an action keeps every
   comment at its entry; where it cannot, it is offered
   disabled with the reason; it never deletes or moves a

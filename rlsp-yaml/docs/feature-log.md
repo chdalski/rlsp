@@ -31,6 +31,15 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The "Convert Flow … to Block Style" Actions Are Disabled Inside a Flow Collection [completed]
+
+**Date:** 2026-12-13
+**Description:** The quick fixes "Convert flow mapping to block style" and "Convert flow sequence to block style" wrote a block collection into the flow collection around it when the warned collection stood inside another flow collection, and the result did not load as YAML, because a flow collection cannot hold a block collection. For such a collection the action is now offered disabled, with the reason "Convert the surrounding flow collection to block style first: a flow collection cannot hold block style", and it changes nothing. This holds for a flow collection that is an entry, a key or a value of another flow collection, however deep, and for a single pair in a flow sequence (`[a: 1, b: 2]`), which is a flow mapping inside that sequence. In `k: [[a, b], d]` the action on the outer sequence stays enabled; once it is applied, each item is a flow collection of its own and can be converted. The warning itself is unchanged. A client that announces `disabledSupport` (VS Code does) lists the action as disabled and shows the reason; a client that does not announce it gets no action for such a collection.
+**Complexity:** Low
+**Tier:** 1
+
+---
+
 ### The Formatter Keeps a Flow Collection That Holds a Comment in Flow Style [completed]
 
 **Date:** 2026-12-13

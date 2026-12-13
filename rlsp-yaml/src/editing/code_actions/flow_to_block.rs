@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, Position, Range, TextEdit};
+use tower_lsp::lsp_types::{
+    CodeAction, CodeActionDisabled, CodeActionKind, Diagnostic, Position, Range, TextEdit,
+};
 
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, Span};
@@ -9,6 +11,10 @@ use crate::editing::formatter::{YamlFormatOptions, format_subtree};
 use crate::lsp_util::source_lines;
 
 use super::{make_action, span_matches_diag};
+
+/// Why the action is offered disabled for a flow collection inside another flow
+/// collection: a flow collection cannot hold a block collection.
+const INNER_DISABLED_REASON: &str = "Convert the surrounding flow collection to block style first: a flow collection cannot hold block style";
 
 /// The kind of flow collection a flow-style diagnostic names.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,7 +58,11 @@ pub(super) fn flow_to_block(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Option<CodeAction> {
-    let (node, idx) = find_flow_collection(kind, docs, diag)?;
+    let (found, idx) = find_flow_collection(kind, docs, diag)?;
+    if found.inside_flow {
+        return Some(disabled_action(kind, INNER_DISABLED_REASON, diag));
+    }
+    let node = found.node;
     let loc = match node {
         Node::Mapping { loc, .. } | Node::Sequence { loc, .. } => *loc,
         Node::Scalar { .. } | Node::Alias { .. } => return None,
@@ -107,45 +117,70 @@ pub(super) fn flow_to_block(
     ))
 }
 
+/// The action without an edit, with the reason why it cannot be applied.
+fn disabled_action(kind: FlowKind, reason: &str, diag: &Diagnostic) -> CodeAction {
+    CodeAction {
+        title: kind.title().to_string(),
+        kind: Some(CodeActionKind::REFACTOR_REWRITE),
+        diagnostics: Some(vec![diag.clone()]),
+        disabled: Some(CodeActionDisabled {
+            reason: reason.to_string(),
+        }),
+        ..CodeAction::default()
+    }
+}
+
+/// A flow collection the finder located.
+struct Found<'a> {
+    node: &'a Node<Span>,
+    /// Whether another flow collection holds the node, as an entry, a key or a
+    /// value, however deep.
+    inside_flow: bool,
+}
+
 /// Walk the AST to find the flow collection of `kind` whose span matches the diagnostic
 /// range.
 fn find_flow_collection<'a>(
     kind: FlowKind,
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
-) -> Option<(&'a Node<Span>, &'a LineIndex)> {
+) -> Option<(Found<'a>, &'a LineIndex)> {
     for doc in docs {
         let idx = doc.line_index();
-        if let Some(node) = find_flow_collection_in_node(kind, &doc.root, diag, idx) {
-            return Some((node, idx));
+        if let Some(found) = find_flow_collection_in_node(kind, &doc.root, false, diag, idx) {
+            return Some((found, idx));
         }
     }
     None
 }
 
+/// `inside_flow` says whether a flow collection lies above `node`.
 fn find_flow_collection_in_node<'a>(
     kind: FlowKind,
     node: &'a Node<Span>,
+    inside_flow: bool,
     diag: &Diagnostic,
     idx: &LineIndex,
-) -> Option<&'a Node<Span>> {
+) -> Option<Found<'a>> {
+    let node_kind = FlowKind::of(node);
+    let below = inside_flow || node_kind.is_some();
     match node {
         Node::Mapping { loc, entries, .. } => {
-            if FlowKind::of(node) == Some(kind) && span_matches_diag(*loc, diag, idx) {
-                return Some(node);
+            if node_kind == Some(kind) && span_matches_diag(*loc, diag, idx) {
+                return Some(Found { node, inside_flow });
             }
             entries.iter().find_map(|(k, v)| {
-                find_flow_collection_in_node(kind, k, diag, idx)
-                    .or_else(|| find_flow_collection_in_node(kind, v, diag, idx))
+                find_flow_collection_in_node(kind, k, below, diag, idx)
+                    .or_else(|| find_flow_collection_in_node(kind, v, below, diag, idx))
             })
         }
         Node::Sequence { loc, items, .. } => {
-            if FlowKind::of(node) == Some(kind) && span_matches_diag(*loc, diag, idx) {
-                return Some(node);
+            if node_kind == Some(kind) && span_matches_diag(*loc, diag, idx) {
+                return Some(Found { node, inside_flow });
             }
             items
                 .iter()
-                .find_map(|item| find_flow_collection_in_node(kind, item, diag, idx))
+                .find_map(|item| find_flow_collection_in_node(kind, item, below, diag, idx))
         }
         Node::Scalar { .. } | Node::Alias { .. } => None,
     }
@@ -857,20 +892,39 @@ mod tests {
     fn flow_map_to_block_inside_flow_seq_no_data_loss() {
         let text = "list: [{a: 1, b: 2}]\n";
         let action = flow_map_action(text).expect("flow-map action must be offered for inner map");
-        let new_text = new_text_for(&action);
-        assert!(new_text.contains('a'), "key a must survive: {new_text:?}");
-        assert!(
-            new_text.contains('1'),
-            "scalar 1 must survive: {new_text:?}"
+        assert_eq!(
+            action.disabled.map(|d| d.reason),
+            Some(super::INNER_DISABLED_REASON.to_string())
         );
-        assert!(new_text.contains('b'), "key b must survive: {new_text:?}");
-        assert!(
-            new_text.contains('2'),
-            "scalar 2 must survive: {new_text:?}"
+        assert!(action.edit.is_none(), "no edit expected: {:?}", action.edit);
+    }
+
+    // A warning whose range lies inside a flow collection but is the span of no
+    // node gets no action, enabled or disabled.
+    #[rstest]
+    #[case::part_of_the_inner_sequence("flowSeq", 4, 9)]
+    #[case::inner_sequence_under_the_code_of_a_mapping("flowMap", 4, 10)]
+    #[case::one_item("flowSeq", 5, 6)]
+    fn flow_to_block_offers_nothing_for_a_range_that_is_no_flow_collection_of_that_kind(
+        #[case] code: &str,
+        #[case] start: u32,
+        #[case] end: u32,
+    ) {
+        let text = "k: [[a, b], d]\n";
+        let diag = make_flow_diag(code, 0, start, 0, end);
+
+        let actions = code_actions(
+            &docs_for(text),
+            text,
+            diag.range,
+            std::slice::from_ref(&diag),
+            &test_uri(),
+            &YamlFormatOptions::default(),
         );
+
         assert!(
-            !new_text.contains('{'),
-            "block output must not contain '{{': {new_text:?}"
+            actions.iter().all(|a| !a.title.ends_with("to block style")),
+            "{actions:?}"
         );
     }
 
