@@ -3,6 +3,7 @@ use std::path::Path;
 use rlsp_yaml::editing::code_actions::code_actions;
 use rlsp_yaml::editing::formatter::YamlFormatOptions;
 use rlsp_yaml::parser::parse_yaml;
+use rlsp_yaml_parser::{Event, parse_events};
 use tower_lsp::lsp_types::{Position, Range, TextEdit};
 
 use super::i2_range_validity::char_count;
@@ -10,6 +11,8 @@ use super::shared::{
     collect_all_diagnostics, collect_error_diagnostics, error_key, error_key_set, fmt_range,
 };
 
+/// The text after each code action has no error the text before did not have,
+/// and holds the same comments, compared by their text and their number.
 pub fn check_i3_code_action_round_trip(path: &Path, text: &str) -> Result<(), String> {
     let parse_result = parse_yaml(text);
     let docs = parse_result.documents;
@@ -92,9 +95,50 @@ pub fn check_i3_code_action_round_trip(path: &Path, text: &str) -> Result<(), St
                 action.title, diag_code, diag_range, new_code, new_diag.message, new_range
             ));
         }
+
+        // After the error check: the parser stops at a syntax error, so text
+        // that does not load would show here as lost comments.
+        if let Err(difference) = same_comments(text, &edited) {
+            return Err(format!(
+                r#"action "{}": edit changed the comments: {difference}"#,
+                action.title
+            ));
+        }
     }
 
     Ok(())
+}
+
+/// `Ok` when `after` holds the comments of `before`: the same texts, each as
+/// often.  Where a comment stands is not compared.  `Err` names the first
+/// comment that `after` holds less often or more often than `before`.
+pub fn same_comments(before: &str, after: &str) -> Result<(), String> {
+    let mut before = comment_texts(before);
+    let mut after = comment_texts(after);
+    before.sort_unstable();
+    after.sort_unstable();
+    let count = |texts: &[&str], text: &str| texts.iter().filter(|t| **t == text).count();
+    let changed = before
+        .iter()
+        .chain(&after)
+        .find(|text| count(&before, text) != count(&after, text));
+    changed.map_or(Ok(()), |text| {
+        Err(format!(
+            "{text:?} is there {} time(s) before and {} time(s) after",
+            count(&before, text),
+            count(&after, text)
+        ))
+    })
+}
+
+/// The text of every comment the parser finds in `text`, `#` included.
+fn comment_texts(text: &str) -> Vec<&str> {
+    parse_events(text)
+        .filter_map(|event| match event {
+            Ok((Event::Comment { .. }, span)) => text.get(span.start as usize..span.end as usize),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Apply a list of `TextEdit`s to `text`, working in reverse start-position order so
@@ -145,9 +189,55 @@ pub fn lsp_pos_to_byte_offset(text: &str, pos: Position) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use tower_lsp::lsp_types::{Position, Range, TextEdit};
 
     use super::*;
+
+    #[rstest]
+    #[case::unchanged("k: [a, b] # c\n", "k: [a, b] # c\n")]
+    #[case::comment_at_another_place("k: [a, b] # c\n", "k:  # c\n  - a\n  - b\n")]
+    #[case::two_comments_in_another_order("a: 1 # x\nb: 2 # y\n", "b: 2 # y\na: 1 # x\n")]
+    #[case::hash_inside_a_scalar_is_no_comment("k: 'a # b' # c\n", "k: \"a # b\" # c\n")]
+    fn text_with_the_same_comments_passes(#[case] before: &str, #[case] after: &str) {
+        assert_eq!(same_comments(before, after), Ok(()));
+    }
+
+    // Each of these is a change "to block style" made before it was fixed, or
+    // a change to the text of a comment.
+    #[rstest]
+    #[case::lost_comment(
+        "k: [a,\n  # own\n  ]\n",
+        "k:\n  - a\n",
+        "\"# own\" is there 1 time(s) before and 0 time(s) after"
+    )]
+    #[case::comment_printed_twice(
+        "k:\n  # lead\n  [a, b]\n",
+        "k:\n  # lead\n  # lead\n  - a\n  - b\n",
+        "\"# lead\" is there 1 time(s) before and 2 time(s) after"
+    )]
+    #[case::one_of_two_equal_comments_lost(
+        "a: 1 # c\nb: 2 # c\n",
+        "a: 1 # c\nb: 2\n",
+        "\"# c\" is there 2 time(s) before and 1 time(s) after"
+    )]
+    #[case::comment_text_changed(
+        "a: 1 #\tc\n",
+        "a: 1 #  c\n",
+        "\"#\\tc\" is there 1 time(s) before and 0 time(s) after"
+    )]
+    #[case::new_comment(
+        "a: 1\n",
+        "a: 1 # c\n",
+        "\"# c\" is there 0 time(s) before and 1 time(s) after"
+    )]
+    fn text_with_other_comments_fails(
+        #[case] before: &str,
+        #[case] after: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(same_comments(before, after), Err(expected.to_string()));
+    }
 
     // UT-1: single edit replacing a range
     #[test]

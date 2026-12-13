@@ -93,7 +93,7 @@ and a refactor action whose output loads to other data.
 - [x] Keep collection tags in both quick fixes
 - [x] Read comment positions from the AST in "to flow style"
 - [x] End the warning of a single pair at the pair
-- [ ] Add flow comment positions and the data check to the corpus
+- [x] Add flow comment positions and the data check to the corpus
 
 ## Tasks
 
@@ -410,20 +410,20 @@ invariant on every code action compare the comments.
 
 Review path: Reviewer-only
 
-- [ ] `tests/corpus/comment-positions.yaml` holds a case for
+- [x] `tests/corpus/comment-positions.yaml` holds a case for
       each comment position Task 2 lists, for each of the
       three excepted positions, and for a nested flow
       collection that holds a comment
-- [ ] The invariant on refactor code actions fails when the
+- [x] The invariant on refactor code actions fails when the
       text after a `refactor.rewrite` action loads to other
       data than the text before; a unit test shows that
-- [ ] The invariant that applies every code action fails
+- [x] The invariant that applies every code action fails
       when the comments of the text after an action are not
       the comments of the text before, compared by their text
       and their number; a unit test shows that
-- [ ] The description and the failure messages of each
+- [x] The description and the failure messages of each
       changed invariant say what it checks after the change
-- [ ] `cargo test -p rlsp-yaml --test corpus_invariants`
+- [x] `cargo test -p rlsp-yaml --test corpus_invariants`
       passes
 
 ## Decisions

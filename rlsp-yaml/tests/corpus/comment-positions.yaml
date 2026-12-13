@@ -71,6 +71,58 @@ fs: [1, # cp-109 after a comma in a flow sequence
   2]
 fm: {a: b, # cp-110 after a comma in a flow mapping
   c: d}
+fa: [
+  # cp-111 own line before the first element of a flow sequence
+  1,
+  # cp-112 own line between two elements of a flow sequence
+  2]
+fb: {
+  # cp-113 own line before the first entry of a flow mapping
+  a: b,
+  # cp-114 own line between two entries of a flow mapping
+  c: d}
+fc: [1 # cp-115 before a comma in a flow sequence
+  , 2 # cp-116 after the last element of a flow sequence
+  ]
+fd: {a: b # cp-117 before a comma in a flow mapping
+  , c: d # cp-118 after the last entry of a flow mapping
+  }
+fe: {a: # cp-119 on the line of a flow mapping key before its value
+  b}
+ff: [a: # cp-120 inside a single pair of a flow sequence
+  b]
+? [k1, # cp-121 inside a flow sequence used as a block mapping key
+  k2]
+: v
+fg: {? [k3, # cp-122 inside a flow sequence used as a flow mapping key
+  k4] : v}
+fh: [[1, 2], # cp-123 after the closing bracket of a nested flow sequence
+  3]
+fi: {a: {b: c}, # cp-124 after the closing bracket of a nested flow mapping
+  d: e}
+fj: # cp-125 on a key whose value is a flow sequence that holds a comment
+  [1, # cp-126 inside that flow sequence
+  2]
+fk: [1, # cp-127 before a blank line between two elements of a flow sequence
+
+  2]
+fl: [[1, # cp-128 inside a nested flow sequence
+  2], [3, 4]]
+fo: [1,
+  # cp-129 own line before the closing bracket of a flow sequence
+  ]
+fp: [1, [ # cp-130 inside an empty flow sequence
+  ]]
+fq: {a
+  # cp-131 own line between a flow mapping key and its colon
+  : b}
+fr: {a:
+  # cp-132 own line between a colon and its value in a flow mapping
+  b}
+fs2: [1, # cp-133 inside a flow sequence that also has a comment after its closing bracket
+  2] # cp-134 after the closing bracket of a flow sequence that holds a comment
+fm2: {a: b, # cp-135 inside a flow mapping that also has a comment after its closing bracket
+  c: d} # cp-136 after the closing bracket of a flow mapping that holds a comment
 t: *x # cp-47 after an alias value
 u: "multi
   line" # cp-48 after a multi-line double-quoted scalar

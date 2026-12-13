@@ -36,7 +36,7 @@ mod i11_validator_stability;
 mod i1_no_panics;
 mod i2_range_validity;
 mod i3_code_action_round_trip;
-mod i4_scalar_preservation;
+mod i4_refactor_keeps_data;
 mod i5_anchor_loc_invariant;
 mod i6_tag_loc_invariant;
 mod i8_selection_no_panic;
@@ -48,7 +48,7 @@ use std::path::Path;
 use i1_no_panics::check_i1_no_panics;
 use i2_range_validity::check_i2_range_validity;
 use i3_code_action_round_trip::check_i3_code_action_round_trip;
-use i4_scalar_preservation::check_i4_scalar_preservation;
+use i4_refactor_keeps_data::check_i4_refactor_keeps_data;
 use i5_anchor_loc_invariant::check_i5_anchor_loc_invariant;
 use i6_tag_loc_invariant::{check_i6_references_no_panics, check_i6_tag_loc_invariant};
 use i8_selection_no_panic::check_i8_selection_no_panic;
@@ -82,13 +82,13 @@ const INVARIANTS: &[Invariant] = &[
     },
     Invariant {
         id: "I3",
-        description: "Code-action output parses",
+        description: "The text after a code action has no new syntax or validation error and holds the same comments, by text and number",
         check: check_i3_code_action_round_trip,
     },
     Invariant {
         id: "I4",
-        description: "Refactor code actions preserve scalar content",
-        check: check_i4_scalar_preservation,
+        description: "The text after a refactor.rewrite code action loads to the same data as the text before",
+        check: check_i4_refactor_keeps_data,
     },
     Invariant {
         id: "I5",

@@ -603,7 +603,7 @@ mod tests {
 pub mod helpers {
     use std::path::{Path, PathBuf};
 
-    use rlsp_yaml_parser::{CollectionStyle, Document, Node, ScalarStyle, Span as TestSpan};
+    use rlsp_yaml_parser::{Document, Span as TestSpan};
     use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
 
     pub fn with_temp_dir<F: FnOnce(&Path)>(f: F) {
@@ -661,43 +661,5 @@ pub mod helpers {
 
     pub fn load_docs(text: &str) -> Vec<Document<TestSpan>> {
         rlsp_yaml_parser::loader::load(text).expect("valid YAML for test")
-    }
-
-    pub fn zero_span() -> TestSpan {
-        TestSpan { start: 0, end: 0 }
-    }
-
-    pub fn make_scalar(value: &str) -> Node<TestSpan> {
-        Node::Scalar {
-            value: value.to_owned(),
-            style: ScalarStyle::Plain,
-            tag: None,
-            loc: zero_span(),
-            meta: None,
-        }
-    }
-
-    pub fn make_mapping(entries: Vec<(Node<TestSpan>, Node<TestSpan>)>) -> Node<TestSpan> {
-        Node::Mapping {
-            entries,
-            style: CollectionStyle::Block,
-            tag: None,
-            loc: zero_span(),
-            meta: None,
-        }
-    }
-
-    pub fn make_sequence(items: Vec<Node<TestSpan>>) -> Node<TestSpan> {
-        Node::Sequence {
-            items,
-            style: CollectionStyle::Block,
-            tag: None,
-            loc: zero_span(),
-            meta: None,
-        }
-    }
-
-    pub fn make_doc(root: Node<TestSpan>) -> Document<TestSpan> {
-        Document::with_root(root)
     }
 }
