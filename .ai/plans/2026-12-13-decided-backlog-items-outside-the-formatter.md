@@ -51,7 +51,7 @@ documents.
 - [x] Task 3: end of a syntax diagnostic
 - [x] Task 4: tag diagnostics mark the tag
 - [x] Task 5: link over the URL alone in a block scalar
-- [ ] Task 6: no link for a URL with hidden escapes
+- [x] Task 6: no link for a URL with hidden escapes
 - [ ] Task 7: corpus checks at every line start and node start
 - [ ] Task 8: "Convert tabs to spaces" keeps content and comments
 
@@ -247,19 +247,19 @@ link.
 
 Review path: Security-Hybrid
 
-- [ ] A URL that holds `\/`, a URL in a single-quoted scalar
+- [x] A URL that holds `\/`, a URL in a single-quoted scalar
       that holds `''`, and a URL that runs across an escaped
       line break keep their links
-- [ ] A URL that holds a `\x..`, `\u....` or `\U........`
+- [x] A URL that holds a `\x..`, `\u....` or `\U........`
       escape, or any other escape of §5.7 except `\/`, gets
       no link, also when the escape writes
       a `/` or stands in the scheme (`"\x68ttps://x.com"`)
-- [ ] An escape outside the URL's text leaves the link in
+- [x] An escape outside the URL's text leaves the link in
       place, including an escape in trailing punctuation
       that is trimmed from the URL
-- [ ] The doc comment of `find_document_links` states the
+- [x] The doc comment of `find_document_links` states the
       rule
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+- [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
 ### Task 7: Request code actions at every line start and node start in the corpus checks

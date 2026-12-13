@@ -104,10 +104,35 @@ fn range(start: (u32, u32), end: (u32, u32)) -> Value {
 #[case::after_an_escape_sequence("key: \"\\x41 https://example.com\"\n", &[range((0, 11), (0, 30))])]
 #[case::on_a_continuation_line("k: \"a\n  https://x.com\"\n", &[range((1, 2), (1, 15))])]
 #[case::across_an_escaped_line_break("k: \"https://x.com/a\\\n  b\"\n", &[range((0, 4), (1, 3))])]
+// The client opens the decoded URL, so a URL gets a link only when the source
+// shows it: `\/` holds its character, `\x2f` writes a code for it.
+#[case::escaped_slashes_keep_the_link("k: \"https:\\/\\/x.com\\/a\"\n", &[range((0, 4), (0, 22))])]
+#[case::only_the_clean_url_of_two_gets_a_link(
+    "k: \"https://a.com/\\x41 https://b.com\"\n",
+    &[range((0, 23), (0, 36))]
+)]
 #[tokio::test]
 async fn a_document_link_covers_the_source_text_of_its_url(
     #[case] text: &str,
     #[case] expected: &[Value],
 ) {
     assert_eq!(link_ranges(text).await, expected);
+}
+
+// A document whose only URL is written with an escape that hides a character
+// has no link: the handler answers as for a document without a URL.
+#[rstest]
+#[case::hidden_slashes("k: \"https:\\x2f\\x2fevil.example\"\n")]
+#[case::hidden_letter_of_the_scheme("k: \"\\x68ttps://x.com\"\n")]
+#[case::hidden_at_sign_before_the_real_host("k: \"https://good.com\\x40evil.com\"\n")]
+#[tokio::test]
+async fn a_url_written_with_a_hidden_escape_gets_no_document_link(#[case] text: &str) {
+    let uri = "file:///test/hidden-escape.yaml";
+    let mut service = open(text, uri).await;
+
+    let resp = send(&mut service, document_link_request(2, uri)).await;
+
+    let resp = resp.expect("documentLink should return a response");
+    let result = resp.result().expect("documentLink should have a result");
+    assert!(result.is_null(), "{result:?}");
 }

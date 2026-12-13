@@ -6,6 +6,10 @@ double: "tab\t then https://example.com/double"
 double slash escape: "https:\/\/example.com/escaped-slash"
 double escaped break: "https://example.com/long\
   /path"
+# Written with escapes that hide a character: these get no link.
+double hidden slashes: "https:\x2f\x2fexample.com/hidden"
+double hidden letter: "https://example.com/\x61"
+double clean after hidden: "https://example.com/\x61 https://example.com/clean"
 multi line plain: first line
   https://example.com/continuation
 literal: |

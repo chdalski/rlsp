@@ -19,7 +19,8 @@ use tower_lsp::lsp_types::Position;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SourceChar {
     /// The decoded character, the width in source code points (bits 21 to 24),
-    /// and whether an escape wrote it (bit 25).
+    /// whether an escape wrote it (bit 25), and whether that escape shows the
+    /// character (bit 26).
     packed: u32,
     // A character lies on one source line, so one line number serves both ends.
     line: u32,
@@ -29,13 +30,30 @@ pub struct SourceChar {
 const CHAR_BITS: u32 = 21;
 const MAX_WIDTH: u32 = 0xF;
 const ESCAPED_BIT: u32 = 1 << 25;
+const SHOWN_BIT: u32 = 1 << 26;
+
+/// How the source writes a character.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// The character itself.
+    Literal,
+    /// An escape that holds the character: `\/`, or `''` in a single-quoted
+    /// scalar.
+    ShowingEscape,
+    /// Every other escape: the reader sees a code, not the character.
+    HidingEscape,
+}
 
 impl SourceChar {
     /// A character that `width` code points of source wrote, starting at
     /// `start_column` of `line`. The width of an escape is at most the ten
     /// code points of `\U` and its eight digits.
-    fn new(ch: char, escaped: bool, width: u8, line: u32, start_column: u32) -> Self {
-        let flags = if escaped { ESCAPED_BIT } else { 0 };
+    fn new(ch: char, form: Form, width: u8, line: u32, start_column: u32) -> Self {
+        let flags = match form {
+            Form::Literal => 0,
+            Form::ShowingEscape => ESCAPED_BIT | SHOWN_BIT,
+            Form::HidingEscape => ESCAPED_BIT,
+        };
         Self {
             packed: u32::from(ch) | (u32::from(width).min(MAX_WIDTH) << CHAR_BITS) | flags,
             line,
@@ -54,6 +72,15 @@ impl SourceChar {
     #[must_use]
     pub const fn escaped(&self) -> bool {
         self.packed & ESCAPED_BIT != 0
+    }
+
+    /// Whether the source shows the character to its reader: it is written as
+    /// itself, as `\/`, or as `''` in a single-quoted scalar. Every other
+    /// escape (YAML 1.2.2, section 5.7) writes a code for the character, and
+    /// so does a backslash that starts no valid escape.
+    #[must_use]
+    pub const fn shown_in_source(&self) -> bool {
+        self.packed & ESCAPED_BIT == 0 || self.packed & SHOWN_BIT != 0
     }
 
     /// The position of the first source character that wrote this character.
@@ -81,6 +108,7 @@ impl std::fmt::Debug for SourceChar {
         f.debug_struct("SourceChar")
             .field("ch", &self.ch())
             .field("escaped", &self.escaped())
+            .field("shown_in_source", &self.shown_in_source())
             .field("start", &self.start())
             .field("end", &self.end())
             .finish()
@@ -224,22 +252,28 @@ impl<'a> ScalarSource<'a> {
     /// for one, and returns it.
     fn read_char(&mut self) -> Option<SourceChar> {
         let first = self.rest.chars().next()?;
-        let (ch, escaped, code_points, bytes) = if self.double_quoted && first == '\\' {
+        let (ch, form, code_points, bytes) = if self.double_quoted && first == '\\' {
             let after = self.rest.get(1..).unwrap_or("");
             // An escape that is not valid stands for U+FFFD and covers the
             // backslash only; what follows is read as characters.
             let (ch, code_points, bytes) =
                 decode_escape(after).unwrap_or((char::REPLACEMENT_CHARACTER, 0, 0));
-            (ch, true, 1 + code_points, 1 + bytes)
+            // `\/` is the one escape that holds its character.
+            let form = if after.starts_with('/') {
+                Form::ShowingEscape
+            } else {
+                Form::HidingEscape
+            };
+            (ch, form, 1 + code_points, 1 + bytes)
         } else if self.single_quoted && self.rest.starts_with("''") {
-            ('\'', true, 2, 2)
+            ('\'', Form::ShowingEscape, 2, 2)
         } else {
-            (first, false, 1, first.len_utf8())
+            (first, Form::Literal, 1, first.len_utf8())
         };
         let start_column = self.column;
         // The width saturates, so that reading a character always advances.
         let width = u8::try_from(code_points).unwrap_or(u8::MAX);
-        let read = SourceChar::new(ch, escaped, width, self.line, start_column);
+        let read = SourceChar::new(ch, form, width, self.line, start_column);
         self.column = read.end().character;
         self.rest = self.rest.get(bytes..).unwrap_or("");
         Some(read)
@@ -483,6 +517,88 @@ mod tests {
         assert_eq!(only.start(), pos(0, 4));
         let width = u32::try_from(escape.chars().count()).expect("a short escape");
         assert_eq!(only.end(), pos(0, 4 + width));
+    }
+
+    // Of the escapes of YAML 1.2.2 section 5.7, productions [42] to [61], only
+    // `\/` [53] holds the character it writes; `''` [117] does in a
+    // single-quoted scalar.
+    #[rstest]
+    #[case::null("k: \"\\0\"\n")]
+    #[case::bell("k: \"\\a\"\n")]
+    #[case::backspace("k: \"\\b\"\n")]
+    #[case::tab("k: \"\\t\"\n")]
+    #[case::backslash_and_a_tab("k: \"\\\t\"\n")]
+    #[case::line_feed("k: \"\\n\"\n")]
+    #[case::vertical_tab("k: \"\\v\"\n")]
+    #[case::form_feed("k: \"\\f\"\n")]
+    #[case::carriage_return("k: \"\\r\"\n")]
+    #[case::escape("k: \"\\e\"\n")]
+    #[case::space("k: \"\\ \"\n")]
+    #[case::double_quote("k: \"\\\"\"\n")]
+    #[case::backslash("k: \"\\\\\"\n")]
+    #[case::next_line("k: \"\\N\"\n")]
+    #[case::no_break_space("k: \"\\_\"\n")]
+    #[case::line_separator("k: \"\\L\"\n")]
+    #[case::paragraph_separator("k: \"\\P\"\n")]
+    #[case::slash_as_an_8_bit_escape("k: \"\\x2f\"\n")]
+    #[case::slash_as_a_16_bit_escape("k: \"\\u002F\"\n")]
+    #[case::slash_as_a_32_bit_escape("k: \"\\U0000002F\"\n")]
+    #[case::single_quote_as_an_8_bit_escape("k: \"\\x27\"\n")]
+    fn an_escape_that_writes_a_code_does_not_show_its_character(#[case] text: &str) {
+        let lines = lines_of(text);
+
+        let [only] = lines[0].as_slice() else {
+            panic!("one character, got {:?}", lines[0]);
+        };
+        assert!(only.escaped());
+        assert!(!only.shown_in_source());
+    }
+
+    #[rstest]
+    #[case::escaped_slash("k: \"\\/\"\n", '/')]
+    #[case::doubled_single_quote("k: ''''\n", '\'')]
+    fn an_escape_that_holds_its_character_shows_it(#[case] text: &str, #[case] ch: char) {
+        let lines = lines_of(text);
+
+        let [only] = lines[0].as_slice() else {
+            panic!("one character, got {:?}", lines[0]);
+        };
+        assert_eq!(only.ch(), ch);
+        assert!(only.escaped());
+        assert!(only.shown_in_source());
+    }
+
+    #[rstest]
+    #[case::plain("k: a/'\\x41\n")]
+    #[case::double_quoted("k: \"a/'\"\n")]
+    #[case::single_quoted("k: 'a/\\x41'\n")]
+    #[case::literal("k: |\n  a/'\\x41\n")]
+    #[case::characters_after_an_escaped_line_break("k: \"\\\n  ab\"\n")]
+    fn a_character_written_as_itself_is_shown(#[case] text: &str) {
+        let lines = lines_of(text);
+
+        assert!(!lines[0].is_empty());
+        assert!(lines[0].iter().all(SourceChar::shown_in_source));
+    }
+
+    // A backslash that starts no valid escape stands for U+FFFD, which the
+    // source does not show. The loader rejects such a scalar, so the reader
+    // meets it only with a text that is not the loaded one.
+    #[test]
+    fn a_backslash_that_starts_no_escape_does_not_show_its_character() {
+        let text = "k: \"\\q\"\n";
+        let loc = Span { start: 3, end: 7 };
+        let lines: Vec<Vec<SourceChar>> = ScalarSource::new(
+            ScalarStyle::DoubleQuoted,
+            loc,
+            text,
+            &mut Positions::new(text),
+        )
+        .expect("the span fits the text")
+        .collect();
+
+        assert_eq!(lines[0][0].ch(), char::REPLACEMENT_CHARACTER);
+        assert!(!lines[0][0].shown_in_source());
     }
 
     #[rstest]

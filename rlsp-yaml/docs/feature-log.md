@@ -31,6 +31,21 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### No Link for a URL Written with Escapes That Hide It [completed]
+
+**Date:** 2026-12-13
+**Description:** A URL in a double-quoted scalar can be written with escape sequences: `"https:\x2f\x2fexample.com"` is the URL `https://example.com`. The editor underlined the escaped text and opened the decoded URL, which the reader could not see. Such a URL now gets no document link.
+
+- A URL keeps its link when the source shows every character of it. Inside a URL, `\/` and, in a single-quoted scalar, `''` keep the link, and so does a line break escaped with a backslash, which joins two lines of the URL.
+- Every other escape inside the URL removes its link, whatever character it writes: `\x41`, `\u00E9`, `\U0001F600`, `\e`, and the other escapes of YAML 1.2.2 section 5.7.
+- An escape before or after the URL changes nothing, and neither does one in trailing punctuation that is not part of the URL (`"https://example.com/a\x2E"`). Other URLs in the same scalar keep their links.
+- Links of `!include` paths are not part of this change.
+
+**Complexity:** Low
+**Tier:** 2
+
+---
+
 ### A Link in a Block Scalar Covers Its URL [completed]
 
 **Date:** 2026-12-13

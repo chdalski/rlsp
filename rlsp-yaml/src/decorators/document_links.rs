@@ -29,6 +29,15 @@ static URL_REGEX: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
 ///   escaped line break gets a range over both lines. The scalar is read one
 ///   logical line at a time through [`ScalarSource`], in every scalar style,
 ///   so a URL never reaches across a line fold or a line of a block scalar.
+/// - A URL gets a link only when the source shows every character of it: the
+///   client underlines the source and opens the decoded URL, so the two must
+///   read the same. Inside the URL's text, `\/` and, in a single-quoted
+///   scalar, `''` keep the link, and so does an escaped line break, which
+///   writes no character. Every other escape of a double-quoted scalar (YAML
+///   1.2.2, section 5.7) removes it, whatever character it writes:
+///   `"https:\x2f\x2fx.com"` gets no link. An escape outside the URL's text,
+///   also in trailing punctuation that is not part of the URL, changes
+///   nothing.
 /// - If the scalar carries a `!include` tag, treats `value` as a file path and
 ///   resolves it against `base_uri` when provided.
 ///
@@ -132,6 +141,11 @@ fn collect_line_links(cells: &[SourceChar], out: &mut Vec<DocumentLink>) {
         else {
             continue;
         };
+        // The link opens the decoded URL: it is given only where the source
+        // shows that URL.
+        if !url_cells.iter().all(SourceChar::shown_in_source) {
+            continue;
+        }
         if let (Some(start), Some(end)) = (url_cells.first(), url_cells.last()) {
             out.push(DocumentLink {
                 range: Range::new(start.start(), end.end()),
@@ -1136,18 +1150,6 @@ url3: https://another-valid.com
         (0, 26),
         "https://x.com/"
     )]
-    #[case::escape_inside_url(
-        "k: \"https://x.com/a\\x41b\"",
-        (0, 4),
-        (0, 24),
-        "https://x.com/aAb"
-    )]
-    #[case::unicode_escape_inside_url(
-        "k: \"https://x.com/\\u00E9\"",
-        (0, 4),
-        (0, 24),
-        "https://x.com/%C3%A9"
-    )]
     #[case::literal_non_ascii_inside_url(
         "k: \"https://x.com/é\"",
         (0, 4),
@@ -1273,6 +1275,135 @@ url3: https://another-valid.com
         assert_eq!(link_ranges_of(text), one(start, end, target));
     }
 
+    // ========== Escapes inside the URL ==========
+    //
+    // The client underlines the source and opens the decoded URL (LSP 3.17,
+    // Document Link Request: `target`). A URL gets a link only when the source
+    // shows every character of it. Of the escapes of a double-quoted scalar
+    // (YAML 1.2.2 section 5.7, productions [42] to [61]) only `\/` [53] holds
+    // the character it writes; `''` [117] is the one escape of a single-quoted
+    // scalar (section 7.3.2); an escaped line break [112] writes no character
+    // (section 7.3.1).
+
+    #[rstest]
+    // Before this rule the next two cases got links to `https://x.com/aAb`
+    // and `https://x.com/%C3%A9`.
+    #[case::escape_inside_url("k: \"https://x.com/a\\x41b\"")]
+    #[case::unicode_escape_inside_url("k: \"https://x.com/\\u00E9\"")]
+    #[case::first_letter_of_the_scheme("k: \"\\x68ttps://x.com\"")]
+    #[case::letter_inside_the_scheme("k: \"ht\\x74ps://x.com\"")]
+    #[case::colon_of_the_scheme("k: \"https\\x3A//x.com\"")]
+    #[case::slashes_as_8_bit_escapes("k: \"https:\\x2f\\x2fevil.example\"")]
+    #[case::slashes_as_16_bit_escapes("k: \"https:\\u002F\\u002Fevil.example\"")]
+    #[case::slashes_as_32_bit_escapes("k: \"https:\\U0000002F\\U0000002Fevil.example\"")]
+    #[case::escaped_slash_next_to_a_hidden_slash("k: \"https:\\/\\x2fx.com\"")]
+    #[case::escaped_slash_and_a_hidden_letter("k: \"https:\\/\\/x.com\\/\\x61\"")]
+    #[case::letter_of_the_host("k: \"https://x\\x2Ecom/a\"")]
+    #[case::at_sign_that_makes_the_visible_host_userinfo("k: \"https://good.com\\x40evil.com\"")]
+    #[case::astral_character_in_the_path("k: \"https://x.com/\\U0001F600\"")]
+    #[case::null_in_the_path("k: \"https://x.com/a\\0b\"")]
+    #[case::bell_in_the_path("k: \"https://x.com/a\\ab\"")]
+    #[case::backspace_in_the_path("k: \"https://x.com/a\\bb\"")]
+    #[case::escape_character_in_the_path("k: \"https://x.com/a\\eb\"")]
+    #[case::single_quote_as_an_escape_in_a_double_quoted_scalar("k: \"https://x.com/a\\x27b\"")]
+    #[case::mapping_key("\"https://x.com/\\x61\": v")]
+    #[case::flow_sequence_item("[ \"https://x.com/\\x61\" ]")]
+    #[case::after_an_escaped_line_break("k: \"https://x.com/a\\\n  \\x62\"")]
+    fn a_url_with_a_hidden_escape_gets_no_link(#[case] text: &str) {
+        assert_eq!(link_ranges_of(text), []);
+    }
+
+    #[rstest]
+    #[case::escaped_slashes("k: \"https:\\/\\/x.com\\/a\"", (0, 4), (0, 22), "https://x.com/a")]
+    #[case::doubled_quote_in_a_single_quoted_scalar(
+        "k: 'https://x.com/it''s'",
+        (0, 4),
+        (0, 23),
+        "https://x.com/it's"
+    )]
+    #[case::escaped_line_break("k: \"https://x.com/a\\\n  b\"", (0, 4), (1, 3), "https://x.com/ab")]
+    #[case::escaped_crlf_line_break(
+        "k: \"https://x.com/a\\\r\n  b\"\r\n",
+        (0, 4),
+        (1, 3),
+        "https://x.com/ab"
+    )]
+    #[case::backslash_in_a_single_quoted_scalar_is_no_escape(
+        "k: 'https://x.com/a b\\x41'",
+        (0, 4),
+        (0, 19),
+        "https://x.com/a"
+    )]
+    #[case::hidden_escape_before_the_url(
+        "k: \"\\x41 https://x.com\"",
+        (0, 9),
+        (0, 22),
+        "https://x.com/"
+    )]
+    #[case::hidden_escape_after_the_url(
+        "k: \"https://x.com \\x41\"",
+        (0, 4),
+        (0, 17),
+        "https://x.com/"
+    )]
+    #[case::hidden_escape_in_trimmed_punctuation(
+        "k: \"https://x.com/a\\x2E\"",
+        (0, 4),
+        (0, 19),
+        "https://x.com/a"
+    )]
+    #[case::hidden_escape_in_a_trimmed_comma(
+        "k: \"https://x.com/a\\x2C b\"",
+        (0, 4),
+        (0, 19),
+        "https://x.com/a"
+    )]
+    fn a_url_whose_text_the_source_shows_keeps_its_link(
+        #[case] text: &str,
+        #[case] start: (u32, u32),
+        #[case] end: (u32, u32),
+        #[case] target: &str,
+    ) {
+        assert_eq!(link_ranges_of(text), one(start, end, target));
+    }
+
+    // An escape that decodes to a delimiter ends the URL: the link covers the
+    // text before the escape and none of its columns.
+    #[rstest]
+    #[case::tab("\\t")]
+    #[case::space("\\ ")]
+    #[case::double_quote("\\\"")]
+    #[case::backslash("\\\\")]
+    #[case::no_break_space("\\_")]
+    #[case::next_line("\\N")]
+    #[case::line_separator("\\L")]
+    #[case::paragraph_separator("\\P")]
+    #[case::line_feed("\\n")]
+    #[case::carriage_return("\\r")]
+    #[case::vertical_tab("\\v")]
+    #[case::form_feed("\\f")]
+    fn the_link_ends_before_an_escape_that_ends_the_url(#[case] escape: &str) {
+        let text = format!("k: \"https://x.com/a{escape}b\"");
+
+        assert_eq!(
+            link_ranges_of(&text),
+            one((0, 4), (0, 19), "https://x.com/a")
+        );
+    }
+
+    #[test]
+    fn only_the_url_with_the_hidden_escape_loses_its_link() {
+        assert_eq!(
+            link_ranges_of(
+                "k: \"https://a.com/\\x41 https://b.com/C https://c.com/\\x44 https://d.com\""
+            ),
+            [
+                ((0, 23), (0, 38), "https://b.com/C".to_owned()),
+                ((0, 58), (0, 71), "https://d.com/".to_owned()),
+            ]
+        );
+    }
+
     #[rstest]
     #[case::escaped_space("\\x20")]
     #[case::escaped_tab("\\t")]
@@ -1310,13 +1441,10 @@ url3: https://another-valid.com
     }
 
     #[test]
-    fn two_urls_with_escapes_between_and_inside_have_their_own_ranges() {
+    fn a_url_after_escapes_between_and_inside_another_url_has_its_own_range() {
         assert_eq!(
             link_ranges_of("k: \"https://a.com/\\x41 \\x42 https://b.com/C\""),
-            [
-                ((0, 4), (0, 22), "https://a.com/A".to_owned()),
-                ((0, 28), (0, 43), "https://b.com/C".to_owned()),
-            ]
+            one((0, 28), (0, 43), "https://b.com/C")
         );
     }
 
@@ -1365,14 +1493,14 @@ url3: https://another-valid.com
     fn the_length_limit_counts_the_decoded_url(#[case] length: usize, #[case] expected: usize) {
         let prefix = "https://x.com/";
         let tail = length - prefix.len();
-        let plain = format!("k: {prefix}{}", "a".repeat(tail));
-        let escaped = format!("k: \"{prefix}{}\"", "\\x61".repeat(tail));
+        let plain = format!("k: {prefix}{}", "/".repeat(tail));
+        let escaped = format!("k: \"{prefix}{}\"", "\\/".repeat(tail));
 
         assert_eq!(links_of(&plain, None).len(), expected);
         let links = links_of(&escaped, None);
         assert_eq!(links.len(), expected);
         if let Some(link) = links.first() {
-            assert_eq!(link.range.end.character, 4 + 14 + 4 * tail as u32);
+            assert_eq!(link.range.end.character, 4 + 14 + 2 * tail as u32);
         }
     }
 
@@ -1633,6 +1761,19 @@ url3: https://another-valid.com
             ])
         }
 
+        /// The tokens that write a character without showing it, in a
+        /// double-quoted scalar.
+        const HIDING_ESCAPES: &[&str] = &[
+            "\\x41",
+            "\\t",
+            "\\\"",
+            "\\\\",
+            "\\U0001F600",
+            "\\x2E",
+            "\\x20",
+            "\\N",
+        ];
+
         /// The URLs of every scalar's decoded value, as the value-based search
         /// finds them.
         fn targets_by_value(docs: &[Document<Span>]) -> Vec<String> {
@@ -1693,13 +1834,30 @@ url3: https://another-valid.com
                     .iter()
                     .filter_map(|l| l.target.as_ref().map(ToString::to_string))
                     .collect();
-                prop_assert_eq!(found, targets_by_value(&docs));
+                // The URLs of the value, in order, without those the source
+                // does not show; a source without a hiding escape hides none.
+                let by_value = targets_by_value(&docs);
+                let mut rest = by_value.iter();
+                for target in &found {
+                    prop_assert!(rest.any(|by_value| by_value == target), "{:?}", text);
+                }
+                let hides = style == "\"" && HIDING_ESCAPES.iter().any(|e| source.contains(e));
+                if !hides {
+                    prop_assert_eq!(&found, &by_value);
+                }
                 let mut previous = Position::new(0, 0);
                 for link in &links {
                     prop_assert!(previous <= link.range.start && link.range.start < link.range.end);
                     previous = link.range.end;
                     if link.range.start.line == link.range.end.line {
                         let under = text_under(&text, link.range);
+                        if style == "\"" {
+                            prop_assert!(
+                                !under.replace("\\/", "").contains('\\'),
+                                "{:?}",
+                                text
+                            );
+                        }
                         let url = decoded(style, &under).and_then(|v| Url::parse(&v).ok());
                         prop_assert_eq!(url.as_ref(), link.target.as_ref(), "{:?}", text);
                     }

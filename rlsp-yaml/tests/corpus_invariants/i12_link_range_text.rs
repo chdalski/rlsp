@@ -11,6 +11,10 @@ use tower_lsp::lsp_types::{DocumentLink, Position, Url};
 /// The characters the source writes are found without the code that places
 /// the links: in a plain or block scalar they are the source text itself, in a
 /// quoted scalar the value the parser loads from that text between quotes.
+/// In a double-quoted scalar the source must also show the URL: under the
+/// range, a backslash starts `\/` or an escaped line break and nothing else
+/// (YAML 1.2.2 section 5.7; every other escape writes a code for its
+/// character).
 /// Links of `!include` nodes cover the node, not a URL, and are not checked.
 pub fn check_i12_link_range_text(_path: &Path, text: &str) -> Result<(), String> {
     let Ok(docs) = rlsp_yaml_parser::loader::load(text) else {
@@ -44,6 +48,13 @@ fn check_link(
         .find(|(loc, _)| loc.start as usize <= start && end <= loc.end as usize)
         .map(|(_, style)| *style)
         .ok_or_else(|| format!("link range {range:?} is in no scalar"))?;
+    if style == ScalarStyle::DoubleQuoted
+        && let Some(escape) = hiding_escape(source)
+    {
+        return Err(format!(
+            "link range {range:?} covers the escape {escape:?}, which hides the character it writes"
+        ));
+    }
     let written = written_characters(source, style)?;
     if written.contains(char::is_whitespace) {
         return Err(format!(
@@ -60,6 +71,23 @@ fn check_link(
             link.target.as_ref().map(Url::as_str)
         ))
     }
+}
+
+/// The first backslash of `source`, a part of a double-quoted scalar, that
+/// starts something other than `\/` or an escaped line break, with the
+/// character after it.
+fn hiding_escape(source: &str) -> Option<&str> {
+    let mut rest = source;
+    while let Some(at) = rest.find('\\') {
+        let after = rest.get(at + 1..).unwrap_or("");
+        let next = after.chars().next();
+        if !matches!(next, Some('/' | '\n' | '\r')) {
+            let end = at + 1 + next.map_or(0, char::len_utf8);
+            return rest.get(at..end);
+        }
+        rest = after.get(1..).unwrap_or("");
+    }
+    None
 }
 
 /// The characters that `source`, a part of a scalar of `style`, writes.
@@ -137,6 +165,9 @@ mod tests {
     #[case::single_quoted("k: 'it''s https://example.com'\n")]
     #[case::double_quoted_after_an_escape("k: \"\\x41 https://example.com\"\n")]
     #[case::double_quoted_across_an_escaped_line_break("k: \"https://example.com/a\\\n  b\"\n")]
+    #[case::double_quoted_with_escaped_slashes("k: \"https:\\/\\/example.com\\/a\"\n")]
+    #[case::double_quoted_with_a_hidden_escape_gets_no_link("k: \"https:\\x2f\\x2fexample.com\"\n")]
+    #[case::backslash_in_a_single_quoted_scalar("k: 'https://example.com/a b\\x41'\n")]
     #[case::literal("k: |\n  a https://example.com\n  https://example.org b\n")]
     #[case::folded_with_crlf("k: >\r\n  a https://example.com\r\n  b\r\n")]
     #[case::include_is_not_checked("k: !include https://example.com/a.yaml\n")]
@@ -182,6 +213,21 @@ mod tests {
         "# https://example.com\nk: v\n",
         link((0, 2), (0, 21), "https://example.com"),
         "in no scalar"
+    )]
+    #[case::range_over_a_hidden_slash(
+        "k: \"https:\\x2f\\x2fexample.com\"\n",
+        link((0, 4), (0, 29), "https://example.com"),
+        "hides the character"
+    )]
+    #[case::range_over_a_hidden_letter_after_escaped_slashes(
+        "k: \"https:\\/\\/example.com\\/\\x61\"\n",
+        link((0, 4), (0, 32), "https://example.com/a"),
+        "hides the character"
+    )]
+    #[case::range_over_an_escaped_backslash_and_a_slash(
+        "k: \"https://example.com/a\\\\/b\"\n",
+        link((0, 4), (0, 29), "https://example.com/a"),
+        "hides the character"
     )]
     #[case::target_other_than_the_text(
         "k: https://example.com\n",
