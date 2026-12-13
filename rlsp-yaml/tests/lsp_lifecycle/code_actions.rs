@@ -325,6 +325,72 @@ async fn should_answer_to_block_style_after_an_astral_character_in_utf16_columns
     }
 }
 
+// "To block style" moves the comment after the closing bracket: to the key's
+// line with one edit, above a sequence item with two.  Both edits are answered
+// in UTF-16 columns.
+#[tokio::test]
+async fn should_answer_to_block_style_with_the_comment_after_the_closing_bracket() {
+    let edit = |start: u32, end: u32, new_text: &str| {
+        json!({
+            "range": {
+                "start": { "line": 0, "character": start },
+                "end": { "line": 0, "character": end }
+            },
+            "newText": new_text
+        })
+    };
+    for (text, expected) in [
+        (
+            "k: [a, b] # c\n",
+            json!([edit(3, 13, " # c\n  - a\n  - b")]),
+        ),
+        (
+            "- &\u{1F600} [a, b] # c\n",
+            json!([edit(0, 0, "# c\n"), edit(6, 16, "\n  - a\n  - b")]),
+        ),
+    ] {
+        let result = code_action_result(&json!({}), text).await;
+
+        let actions = result.as_array().expect("result should be an array");
+        let action = actions
+            .iter()
+            .find(|a| a["title"] == "Convert flow sequence to block style")
+            .unwrap_or_else(|| panic!("{text:?}: the action is expected; got: {result}"));
+        assert_eq!(
+            action["edit"]["changes"]["file:///test/disabled-action.yaml"], expected,
+            "{text:?}"
+        );
+    }
+}
+
+// Where the block form cannot keep a comment, the action is disabled with the
+// reason, and a client without `disabledSupport` gets none.
+#[tokio::test]
+async fn should_offer_to_block_style_disabled_where_it_cannot_keep_a_comment() {
+    for (text, reason) in [
+        (
+            "[a, b] # c\n",
+            "Block style has no place for the comment after the closing bracket here",
+        ),
+        (
+            "k: [a,\n  # own\n  ]\n",
+            "Block style would lose or move a comment of this collection",
+        ),
+    ] {
+        let with = code_action_result(&disabled_support(), text).await;
+        let without = code_action_result(&json!({}), text).await;
+
+        let actions = with.as_array().expect("result should be an array");
+        let action = actions
+            .iter()
+            .find(|a| a["title"] == "Convert flow sequence to block style")
+            .unwrap_or_else(|| panic!("{text:?}: the action is expected; got: {with}"));
+        assert_eq!(action["disabled"], json!({ "reason": reason }), "{text:?}");
+        assert!(action.get("edit").is_none(), "{action}");
+        assert!(without.is_null(), "{text:?}: {without}");
+    }
+}
+
 #[tokio::test]
 async fn should_keep_the_enabled_action_next_to_the_dropped_disabled_one() {
     // The tab after the comment gives an enabled action on the same line.

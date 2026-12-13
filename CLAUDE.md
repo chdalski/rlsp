@@ -99,6 +99,7 @@ keywords.
 - Use `#[expect(lint, reason = "...")]` instead of `#[allow(lint)]` — enforced by `allow_attributes = "deny"` and `allow_attributes_without_reason = "deny"` in workspace lints
 - `clippy.toml` at the workspace root configures test-specific lint allowances (`allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests`, `allow-indexing-slicing-in-tests = true`) — `unwrap_used`, `expect_used`, `panic`, and `indexing_slicing` do not need `#[expect]` suppression in test code
 - Every commit that changes a file under `rlsp-yaml/integrations/claude-code/` must also bump `plugin.json`'s `version` in the same commit — see Claude Code Plugin Versioning below
+- A code action in `rlsp-yaml/` keeps every comment at its entry; where it cannot, it is offered disabled with the reason, and it never deletes or moves a comment. The one exception is the comment after the closing bracket of a flow collection, which "to block style" puts on the line of the key or above the sequence item — `docs/feature-log.md` describes it
 - Features in `rlsp-yaml/` count columns in code points; the handlers in `src/server.rs` convert every position they read or answer to and from the client's UTF-16 columns through `src/position_encoding.rs`, and no other file in `src/` counts UTF-16 units
 
 ### Claude Code Plugin Versioning

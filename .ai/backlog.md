@@ -52,6 +52,7 @@ share a parent line with one sub-item each.
 - The formatter drops `%YAML` and `%TAG` directives, and blank-line pairing then loses every blank line in the rest of the file; comment plan Task 6 security review.
 - An own-line comment between `k:` and its scalar value prints after the entry, so a suppression comment there hits the neighbour; comment plan Task 7 security review.
 - `- ` keeps a trailing space for null items and nested sequences; comment plan Task 7 test review.
+- "To block style" is offered disabled for a flow collection used as a key that carries a comment and has a value (`k: {[x] # c\n  : 1}`), though the block form prints such a key with `? ` and keeps the comment at the key; the check `key_comment_would_move` in `rlsp-yaml/src/editing/code_actions/flow_to_block.rs` could leave out keys printed with `? `; flow-collections plan Task 7 review.
 - `? b\n` prints `b: ` with a trailing space, as `- ` does for nested sequences; comment plan Task 9 review.
 - An empty value in a flow mapping prints with two spaces before the closing brace: block-to-flow turns `a:\n  b: 1\n  c:\nd: 1\n` into `a: { b: 1, c:  }` (the fixture `block-to-flow-empty-last-value.md` pins it and says so); pre-existing (checked by the reviewer at c36d29d7), Low, cosmetic; block-to-flow plan Task 2 review.
 - Blank-line restoration loses every following blank line after an entry that `format_remove_duplicate_keys` removed; comment plan Task 9 test review.
@@ -299,7 +300,6 @@ share a parent line with one sub-item each.
   - An error sits at the first character that must not be there; where something is missing up to the end of the input, at the end of the input (so the error for a directive without `---` stays where the `---` is missing, parser plan Task 3). No error message names a line.
   - What is complete before an error stands in the events before the error.
   - The server skips exactly the BOMs the parser accepts.
-  - A code action keeps each comment at its entry, or is offered disabled with the reason.
 - `rlsp-yaml-parser/docs/conformance/design-decisions.md` still reads "**User decision:** pending" for a tab after the indentation before a property (valid per [66] and [69], loads here, libfyaml rejects it); user decision of 2026-12-11: keep it, the specification decides; comment plan Task 12.
 - `design-decisions.md` cites a wrong error text for `*a :\n :\n &y\n`, and its heading "[146], [148] — a flow mapping key that is a flow collection over several lines" names other productions than the specification check of 2026-12-10 found for that case ([148], [149]); not checked again.
 

@@ -62,10 +62,10 @@ pub fn code_actions(
         .iter()
         .filter(|diag| ranges_overlap(&diag.range, &range))
         .flat_map(|diag| match diagnostic_code(diag) {
-            Some("flowMap") => flow_to_block(FlowKind::Mapping, docs, diag, uri, options)
+            Some("flowMap") => flow_to_block(FlowKind::Mapping, docs, text, diag, uri, options)
                 .into_iter()
                 .collect::<Vec<_>>(),
-            Some("flowSeq") => flow_to_block(FlowKind::Sequence, docs, diag, uri, options)
+            Some("flowSeq") => flow_to_block(FlowKind::Sequence, docs, text, diag, uri, options)
                 .into_iter()
                 .collect::<Vec<_>>(),
             Some("unusedAnchor") => {

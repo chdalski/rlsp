@@ -223,6 +223,13 @@ const ALLOW_LIST: &[AllowEntry] = &[
         },
     },
     AllowEntry {
+        file: "editing/code_actions/flow_to_block.rs",
+        func: "slice",
+        marker: AllowMarker::CarveOut {
+            reason: "byte-range arithmetic on parser-provided spans: cuts the text between two span offsets, to compare a comment span with the AST's comment and to check that only blanks stand before it, reads no structure",
+        },
+    },
+    AllowEntry {
         file: "decorators/scalar_source.rs",
         func: "strip_break",
         marker: AllowMarker::CarveOut {

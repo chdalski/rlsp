@@ -31,6 +31,22 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The "Convert Flow … to Block Style" Actions Keep Every Comment [completed]
+
+**Date:** 2026-12-13
+**Description:** The quick fixes "Convert flow mapping to block style" and "Convert flow sequence to block style" changed comments without a message: a comment after the closing bracket moved to the last entry, a comment on its own line before the closing bracket was deleted, and a comment on its own line before the opening bracket was printed twice. The fixes now keep every comment, or are offered disabled.
+
+- A comment at an entry between the brackets stays at that entry.
+- A comment after the closing bracket has no place in block style, where nothing stands after a collection. For the value of a key (`k: [a, b] # c`) it goes to the line of the key: `k:  # c`, then `- a` and `- b` below it. For a sequence item (`- [a, b] # c`) it goes to a line of its own above the line of the collection: `# c`, then `- - a` and `  - b`.
+- Where that line cannot take the comment, the action is offered disabled, with the reason "Block style has no place for the comment after the closing bracket here", and it changes nothing: the line of the key already ends in a comment (`k: # a`, then `[x, y] # c` below it), the collection stands on a line below its key, it is the value of a key written with `? `, or it is the root of the document (`[a, b] # c`).
+- Where a comment between the brackets belongs to no entry — on its own line before the closing bracket, inside an empty inner collection, on its own line between a key and its `:` or its value — where a comment follows a key of the mapping and the value stands on a later line (`k: {a: # c`, then `1}`), and where a comment stands on its own line before the opening bracket, the action is offered disabled, with the reason "Block style would lose or move a comment of this collection", and it changes nothing.
+
+A client that does not announce `disabledSupport` gets no action in the disabled cases.
+**Complexity:** Medium
+**Tier:** 1
+
+---
+
 ### The "Convert Flow … to Block Style" Actions Keep Tags, Anchors and Data Where the Collection Sits [completed]
 
 **Date:** 2026-12-13

@@ -89,7 +89,7 @@ and a refactor action whose output loads to other data.
 - [x] Merge the two "to block style" converters
 - [x] Disable "to block style" for an inner flow collection
 - [x] Take the site of the collection from the AST
-- [ ] Apply the comment rule to "to block style"
+- [x] Apply the comment rule to "to block style"
 - [ ] Keep collection tags in both quick fixes
 - [ ] Read comment positions from the AST in "to flow style"
 - [ ] End the warning of a single pair at the pair
@@ -313,28 +313,28 @@ Protocol.
 
 Review path: Security-Hybrid
 
-- [ ] When the edit range holds a comment that the converted
+- [x] When the edit range holds a comment that the converted
       node does not carry — own line before the closing
       bracket, inside an empty flow collection, own line
       between a key and its `:` or value — the action is
       offered disabled with a reason, and no edit
-- [ ] For `k: [a, b] # c` the result is `k:  # c` followed by
+- [x] For `k: [a, b] # c` the result is `k:  # c` followed by
       the block entries; for a sequence item `- [a, b] # c`
       the comment stands on its own line above the `- ` of
       that item; both load to the same data
-- [ ] For `k: [ x #c\n] #d` both comments are present after
-      the conversion as two separate comments
-- [ ] When the key already carries a comment on its line
+- [x] For `k: [ x #c\n  ] #d` both comments are present
+      after the conversion as two separate comments
+- [x] When the key already carries a comment on its line
       (`k: # a\n  [x, y] # c`), when the collection is the
       root (`[a, b] # c`), and when it is the value of an
       explicit key (`? k\n: [a, b] # c`), the action is
       offered disabled with a reason, and no edit
-- [ ] Each case above is tested through `code_actions`, and
+- [x] Each case above is tested through `code_actions`, and
       one through the `textDocument/codeAction` handler
-- [ ] `docs/feature-log.md` tells a user where the fix puts
+- [x] `docs/feature-log.md` tells a user where the fix puts
       the comment after the closing bracket and when it is
       offered disabled
-- [ ] The Conventions of the root `CLAUDE.md` state the rule
+- [x] The Conventions of the root `CLAUDE.md` state the rule
       for every code action and name its one exception, the
       comment after a closing bracket, and the line of `.ai/backlog.md`
       that lists it as a rule no project document holds is
@@ -498,6 +498,49 @@ Review path: Reviewer-only
   from the collection to the key, because block style has no
   slot after a collection and this form is common. No setting
   switches it off — a code action is a choice per click.
+- **The comments between the brackets are compared by
+  text:** "to block style" is offered disabled unless the
+  comments written between the brackets are, as a sorted list
+  of texts, the comments the nodes inside carry. A condition
+  of the Security Engineer's pre-implementation sign-off for
+  Task 7: a count alone lets one lost comment hide behind one
+  printed twice. Two comments with the same text can still
+  change places inside the collection (accepted by the
+  Security Engineer).
+- **A comment on its own line before the opening bracket**
+  (`k:\n  # lead\n  [a, b]`): the loader gives it to the first
+  entry, so the block form would print it a second time.
+  "To block style" is offered disabled. Settled: follows from
+  the rule for every code action.
+- **A comment after a key whose value stands on a later
+  line** (`k: {a: # c\n  1}`): block style prints it after
+  the value, where it loads as the value's comment. "To block
+  style" is offered disabled when a key of the converted
+  mapping carries such a comment and has a value. A demand of
+  the Reviewer on Task 7. Settled: follows from the rule for
+  every code action. A key without a value (`{a: # c\n  }`)
+  keeps its comment and stays convertible.
+- **The collection on a line below its key**
+  (`k:\n  [a, b] # c`): with a comment after the closing
+  bracket, "to block style" is offered disabled. Settled:
+  follows from the rule for every code action — the key's
+  line is not the collection's line, so the exception does
+  not name it.
+- **The comment of a sequence item goes above the
+  collection's line,** at the column of the dashes of the
+  sequence that holds the item. The AST has no span for a
+  dash: for an item on the line below its dash
+  (`-\n  [a, b] # c`) the comment stands between the dash
+  and the entries, and for an item of an item
+  (`- - [a, b] # c`) above the outer item.
+- **Task 7's example `k: [ x #c\n] #d` is written with an
+  indented closing bracket:** as written it does not load —
+  a flow collection that is a block mapping value must be
+  indented on every line — so no action is offered for it.
+- **The one-megabyte bound of "to block style" covers the
+  new text of all edits together,** the comment and its
+  blanks included. A condition of the Security Engineer's
+  pre-implementation sign-off for Task 7.
 - **Key line already holds a comment:** when the key carries
   a comment on its line and the collection has one after its
   closing bracket, "to block style" is offered disabled.

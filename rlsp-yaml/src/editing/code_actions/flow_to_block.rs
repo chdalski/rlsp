@@ -5,7 +5,7 @@ use tower_lsp::lsp_types::{
 };
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, Span};
+use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, ScalarStyle, Span};
 
 use crate::editing::formatter::{YamlFormatOptions, format_subtree};
 
@@ -59,6 +59,19 @@ const KEY_DISABLED_REASON: &str =
 const TOO_LARGE_DISABLED_REASON: &str =
     "The block form of this collection is too large for one edit";
 
+/// Why the action is offered disabled when the comments between the brackets
+/// are not exactly the comments the entries carry: the block form would lose a
+/// comment, print one twice, or move one to another entry.
+const COMMENT_INSIDE_DISABLED_REASON: &str =
+    "Block style would lose or move a comment of this collection";
+
+/// Why the action is offered disabled when the comment after the closing
+/// bracket has no line to go to: block style has no place after a collection,
+/// and only the line of an implicit key or the line above a sequence item can
+/// take the comment.
+const COMMENT_AFTER_DISABLED_REASON: &str =
+    "Block style has no place for the comment after the closing bracket here";
+
 /// The largest replacement text the action writes, in bytes.
 ///
 /// Every line of the block form is indented to the column of the collection,
@@ -74,6 +87,7 @@ const MAX_NEW_TEXT_LEN: usize = 1 << 20;
 pub(super) fn flow_to_block(
     kind: FlowKind,
     docs: &[Document<Span>],
+    text: &str,
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
@@ -92,15 +106,72 @@ pub(super) fn flow_to_block(
     let start = match found.site {
         Site::Key => return Some(disabled_action(kind, KEY_DISABLED_REASON, diag)),
         Site::Value { key } => block_start_of_value(node, key, start_line, idx),
-        Site::Item => block_start_after_properties(node, start_line, idx),
+        Site::Item { .. } => block_start_after_properties(node, start_line, idx),
         Site::Root => block_start_of_root(node, doc.explicit_start, start_line, start_col, idx),
     };
+    let comment_after = match comment_after_bracket(node, loc, doc, text) {
+        Ok(comment) => comment,
+        Err(reason) => return Some(disabled_action(kind, reason, diag)),
+    };
+    // Where the comment after the closing bracket goes: block style has no
+    // place after a collection.
+    let comment_place = match (comment_after, found.site) {
+        (None, _) => None,
+        // Only the line of the key takes the comment: a property on the
+        // collection's line below the key is not that line.
+        (Some(_), Site::Value { key }) if start_of(key, idx).0 == start_line => {
+            Some(CommentPlace::KeyLine)
+        }
+        (Some(_), Site::Item { sequence }) if start_col > 0 => {
+            Some(CommentPlace::LineAbove(start_of(sequence, idx).1))
+        }
+        (Some(_), Site::Value { .. } | Site::Item { .. } | Site::Root | Site::Key) => {
+            return Some(disabled_action(kind, COMMENT_AFTER_DISABLED_REASON, diag));
+        }
+    };
 
+    let rendered = format_subtree(&block_form_of(node), options, 0);
+    if rendered.trim().is_empty() {
+        return None;
+    }
+    let Some(block) = place_block(&rendered, start, start_col) else {
+        return Some(disabled_action(kind, TOO_LARGE_DISABLED_REASON, diag));
+    };
+    let start_position = Position::new(start_line.saturating_sub(1), start_col);
+    let (end_line, end_col) = comment_after.map_or_else(
+        || {
+            let (line, col) = idx.line_column(loc.end);
+            (line, col.saturating_add(1))
+        },
+        |comment| idx.line_column(comment.span.end),
+    );
+    let range = Range::new(
+        start_position,
+        Position::new(end_line.saturating_sub(1), end_col),
+    );
+    let Some(edits) = edits_within_the_size_limit(block, range, comment_after, comment_place)
+    else {
+        return Some(disabled_action(kind, TOO_LARGE_DISABLED_REASON, diag));
+    };
+
+    Some(make_action(
+        kind.title().to_string(),
+        uri,
+        edits,
+        CodeActionKind::REFACTOR_REWRITE,
+        Some(vec![diag.clone()]),
+    ))
+}
+
+/// A copy of the flow collection in block style, without what stays in the
+/// text outside the brackets.
+fn block_form_of(node: &Node<Span>) -> Node<Span> {
     let mut block_node = node.clone();
     // The edit range starts at loc.start (the '{' or '['), so any preceding &anchor/!tag
     // prefix is outside the replaced range. Clear properties from the clone so
     // format_subtree does not re-emit them in new_text and double the single source
-    // occurrence.
+    // occurrence. The collection's own comments are outside the brackets too, and
+    // the comment after the closing bracket is placed by the edit itself.
     if let Node::Mapping {
         style, tag, meta, ..
     }
@@ -114,33 +185,175 @@ pub(super) fn flow_to_block(
             m.anchor = None;
             m.anchor_loc = None;
             m.tag_loc = None;
+            m.leading_comments = None;
+            m.trailing_comment = None;
         }
     }
+    block_node
+}
 
-    let rendered = format_subtree(&block_node, options, 0);
-    if rendered.trim().is_empty() {
-        return None;
-    }
-    let Some(new_text) = place_block(&rendered, start, start_col) else {
-        return Some(disabled_action(kind, TOO_LARGE_DISABLED_REASON, diag));
-    };
-
-    let (end_line, end_col) = idx.line_column(loc.end);
-    let edit_range = Range::new(
-        Position::new(start_line.saturating_sub(1), start_col),
-        Position::new(end_line.saturating_sub(1), end_col.saturating_add(1)),
-    );
-
-    Some(make_action(
-        kind.title().to_string(),
-        uri,
-        vec![TextEdit {
-            range: edit_range,
-            new_text,
+/// The edits that write `block` over `range` and put the comment after the
+/// closing bracket in its place.  `None` when the new text of all edits
+/// together would exceed [`MAX_NEW_TEXT_LEN`].
+fn edits_within_the_size_limit(
+    block: String,
+    range: Range,
+    comment_after: Option<CommentAfter<'_>>,
+    comment_place: Option<CommentPlace>,
+) -> Option<Vec<TextEdit>> {
+    let edits = match (comment_after, comment_place) {
+        (Some(comment), Some(CommentPlace::KeyLine)) => vec![TextEdit {
+            range,
+            new_text: format!(" {}{block}", comment.text),
         }],
-        CodeActionKind::REFACTOR_REWRITE,
-        Some(vec![diag.clone()]),
-    ))
+        (Some(comment), Some(CommentPlace::LineAbove(column))) => {
+            let line_start = Position::new(range.start.line, 0);
+            let column = usize::try_from(column).ok()?;
+            vec![
+                TextEdit {
+                    range: Range::new(line_start, line_start),
+                    new_text: format!("{}{}\n", " ".repeat(column), comment.text),
+                },
+                TextEdit {
+                    range,
+                    new_text: block,
+                },
+            ]
+        }
+        (None, _) | (Some(_), None) => vec![TextEdit {
+            range,
+            new_text: block,
+        }],
+    };
+    let new_text_len = edits
+        .iter()
+        .try_fold(0usize, |len, edit| len.checked_add(edit.new_text.len()));
+    new_text_len
+        .is_some_and(|len| len <= MAX_NEW_TEXT_LEN)
+        .then_some(edits)
+}
+
+/// Where the edit puts the comment after the closing bracket.
+#[derive(Clone, Copy)]
+enum CommentPlace {
+    /// On the line of the key, before the block form below it.
+    KeyLine,
+    /// On a line of its own above the collection's line, at this column: the
+    /// column of the dashes of the sequence that holds the collection.
+    LineAbove(u32),
+}
+
+/// The comment after the closing bracket of a flow collection.
+#[derive(Clone, Copy)]
+struct CommentAfter<'a> {
+    text: &'a str,
+    span: Span,
+}
+
+/// The comment after the closing bracket of `node`, when it has one.
+///
+/// `Err` with the reason to disable the action when the block form cannot keep
+/// every comment where it is: the comments between the brackets are not exactly
+/// the comments the nodes inside carry, or the comment after the bracket is not
+/// the one the collection carries.
+fn comment_after_bracket<'a>(
+    node: &'a Node<Span>,
+    loc: Span,
+    doc: &Document<Span>,
+    text: &str,
+) -> Result<Option<CommentAfter<'a>>, &'static str> {
+    // The spans are in source order.
+    let spans = doc.comment_spans();
+    let first_inside = spans.partition_point(|span| span.start <= loc.start);
+    let first_after = spans.partition_point(|span| span.start <= loc.end);
+    let mut written: Vec<&str> = spans
+        .get(first_inside..first_after)
+        .unwrap_or_default()
+        .iter()
+        .map(|span| slice(text, span.start, span.end))
+        .collect::<Option<_>>()
+        .ok_or(COMMENT_INSIDE_DISABLED_REASON)?;
+    let mut carried = Vec::new();
+    collect_comments_below(node, &mut carried);
+    written.sort_unstable();
+    carried.sort_unstable();
+    if written != carried || key_comment_would_move(node) {
+        return Err(COMMENT_INSIDE_DISABLED_REASON);
+    }
+
+    let idx = doc.line_index();
+    let after = spans.get(first_after).filter(|span| {
+        idx.line_column(span.start).0 == idx.line_column(loc.end).0
+            && slice(text, loc.end.saturating_add(1), span.start)
+                .is_some_and(|between| between.bytes().all(|b| b == b' ' || b == b'\t'))
+    });
+    match (node.trailing_comment(), after) {
+        (None, None) => Ok(None),
+        (Some(comment), Some(span)) if slice(text, span.start, span.end) == Some(comment) => {
+            Ok(Some(CommentAfter {
+                text: comment,
+                span: *span,
+            }))
+        }
+        (Some(_), Some(_) | None) | (None, Some(_)) => Err(COMMENT_AFTER_DISABLED_REASON),
+    }
+}
+
+/// Whether a key of the mapping `node` carries a comment after it and has a
+/// value: block style prints that comment after the value, so it would load as
+/// the value's comment.
+fn key_comment_would_move(node: &Node<Span>) -> bool {
+    matches!(node, Node::Mapping { entries, .. }
+        if entries
+            .iter()
+            .any(|(key, value)| key.trailing_comment().is_some() && !is_absent(value)))
+}
+
+/// A value that is not written: an empty plain scalar without a tag or an
+/// anchor.  (The loader resolves the tag of an untagged node, so `tag` cannot
+/// tell; the tag token can.)
+fn is_absent(node: &Node<Span>) -> bool {
+    node.tag_loc().is_none()
+        && node.anchor().is_none()
+        && matches!(
+            node,
+            Node::Scalar { value, style: ScalarStyle::Plain, .. } if value.is_empty()
+        )
+}
+
+/// The comments of every node below `node`, not those of `node` itself.
+fn collect_comments_below<'a>(node: &'a Node<Span>, comments: &mut Vec<&'a str>) {
+    let mut collect = |child: &'a Node<Span>| {
+        comments.extend(child.leading_comments().iter().map(String::as_str));
+        comments.extend(child.trailing_comment());
+        collect_comments_below(child, comments);
+    };
+    match node {
+        Node::Mapping { entries, .. } => {
+            for (key, value) in entries {
+                collect(key);
+                collect(value);
+            }
+        }
+        Node::Sequence { items, .. } => items.iter().for_each(collect),
+        Node::Scalar { .. } | Node::Alias { .. } => {}
+    }
+}
+
+/// The text between two byte offsets of parser spans.
+fn slice(text: &str, start: u32, end: u32) -> Option<&str> {
+    text.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
+}
+
+/// The line and the column at which `node` starts.
+fn start_of(node: &Node<Span>, idx: &LineIndex) -> (u32, u32) {
+    let start = match node {
+        Node::Scalar { loc, .. }
+        | Node::Mapping { loc, .. }
+        | Node::Sequence { loc, .. }
+        | Node::Alias { loc, .. } => loc.start,
+    };
+    idx.line_column(start)
 }
 
 /// Where the block form starts.
@@ -161,13 +374,7 @@ fn block_start_of_value(
     start_line: u32,
     idx: &LineIndex,
 ) -> BlockStart {
-    let key_start = match key {
-        Node::Scalar { loc, .. }
-        | Node::Mapping { loc, .. }
-        | Node::Sequence { loc, .. }
-        | Node::Alias { loc, .. } => loc.start,
-    };
-    let (key_line, key_col) = idx.line_column(key_start);
+    let (key_line, key_col) = start_of(key, idx);
     if key_line != start_line {
         return block_start_after_properties(node, start_line, idx);
     }
@@ -257,8 +464,8 @@ fn disabled_action(kind: FlowKind, reason: &str, diag: &Diagnostic) -> CodeActio
 enum Site<'a> {
     /// The root node of a document.
     Root,
-    /// An item of a sequence.
-    Item,
+    /// An item of this sequence.
+    Item { sequence: &'a Node<Span> },
     /// The value of the mapping entry with this key.
     Value { key: &'a Node<Span> },
     /// The key of a mapping entry.
@@ -323,7 +530,8 @@ fn find_flow_collection_in_node<'a>(
                 });
             }
             items.iter().find_map(|item| {
-                find_flow_collection_in_node(kind, item, Site::Item, below, diag, idx)
+                let site = Site::Item { sequence: node };
+                find_flow_collection_in_node(kind, item, site, below, diag, idx)
             })
         }
         Node::Scalar { .. } | Node::Alias { .. } => None,
@@ -344,7 +552,10 @@ mod tests {
         cursor_range, docs_for, flow_diags_for, flow_map_action, flow_seq_action, line_range,
         make_diagnostic, make_flow_diag, new_text_for,
     };
-    use super::{BlockStart, MAX_NEW_TEXT_LEN, place_block};
+    use super::{
+        BlockStart, CommentAfter, CommentPlace, MAX_NEW_TEXT_LEN, edits_within_the_size_limit,
+        place_block,
+    };
     use crate::editing::formatter::YamlFormatOptions;
     use crate::test_utils::{data_signature, test_uri};
 
@@ -910,6 +1121,35 @@ mod tests {
         let start_col = u32::try_from(start_col).unwrap();
 
         assert_eq!(place_block("- a\n- a", start, start_col), None);
+    }
+
+    // The size limit holds for the new text of all edits together: the block
+    // form, the comment after the closing bracket, and the blanks before it.
+    // `# c` on the key line adds 4 bytes; on the line above at column 2, 6 bytes.
+    #[rstest]
+    #[case::on_the_key_line_at_the_limit(CommentPlace::KeyLine, 4, true)]
+    #[case::on_the_key_line_one_byte_more(CommentPlace::KeyLine, 3, false)]
+    #[case::on_the_line_above_at_the_limit(CommentPlace::LineAbove(2), 6, true)]
+    #[case::on_the_line_above_one_byte_more(CommentPlace::LineAbove(2), 5, false)]
+    fn edits_with_the_comment_after_the_bracket_stop_at_the_size_limit(
+        #[case] place: CommentPlace,
+        #[case] room: usize,
+        #[case] fits: bool,
+    ) {
+        let block = "x".repeat(MAX_NEW_TEXT_LEN - room);
+        let comment = CommentAfter {
+            text: "# c",
+            span: Span { start: 0, end: 3 },
+        };
+
+        let edits =
+            edits_within_the_size_limit(block, Range::default(), Some(comment), Some(place));
+
+        assert_eq!(edits.is_some(), fits);
+        if let Some(edits) = edits {
+            let len: usize = edits.iter().map(|e| e.new_text.len()).sum();
+            assert_eq!(len, MAX_NEW_TEXT_LEN);
+        }
     }
 
     // ---- AST-based flow_to_block on a mapping (FM-* tests) ----
