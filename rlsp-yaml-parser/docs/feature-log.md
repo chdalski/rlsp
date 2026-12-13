@@ -12,6 +12,29 @@ with existing infrastructure.
 
 ---
 
+### An Anchor Before an Alias Is an Error at the Alias [completed]
+
+**Description:** `parse_events` reports "alias node cannot have an anchor property" at the
+`*` when an anchor on an earlier line would belong to an alias: `&k` then `*a`, `--- &k` then
+`*a`, `x: &k` then an indented `*a`, `- &k` then an indented `*a`, and `? &k` then an
+indented `*a`. `load` reports the same error at the same position.
+- Before, the event stream held the alias and then an anchored empty scalar, and only
+  `load` reported an error, at the end of the input.
+- `- &k` then an indented `*a`, and `? &k` then an indented `*a`, loaded before and are
+  errors now.
+- The anchor stays valid where another node takes it: an empty item, value or key before the
+  alias (`- &k` then `- *a`, `a: &k` then `*y : 1`), or the mapping that the alias opens as
+  its first key (`&k` then `*a : v`).
+
+**Complexity:** Low
+**Comment:** YAML 1.2.2 §7.1: "an alias node must not specify any properties or content";
+[161] `ns-flow-node` puts `c-ns-properties` only before content or an empty node. The same
+anchor inside a flow collection (`[&k` then `*a]`) and a tag before an alias were errors at
+the `*` already.
+**Tier:** 1
+
+---
+
 ### A Document Knows Where Its Comments Stand [completed]
 
 **Description:** `Document::comment_spans()` returns the span of every comment a loaded
@@ -576,16 +599,14 @@ such an input: `&k` then `*a`, `--- &k` then `*a`, `---` then `&k` then `*a`,
 `&k # c` then `*a`, and `x: &k` then `*a` (the alias at the root column or
 indented) now report an error; they loaded before as the alias alone, without
 the anchor. An anchored empty item or value followed by an alias as an entry of its own
-(`- &k` then `- *a`, `x: &k` then `y: *a`) loads as before. `parse_events` still
-yields the same events for these inputs, and the error carries the position of
-the empty scalar after the alias, which can lie on the line after the last one.
+(`- &k` then `- *a`, `x: &k` then `y: *a`) loads as before. For the anchor
+before an alias, `parse_events` reports the error itself since "An Anchor Before
+an Alias Is an Error at the Alias", at the alias.
 `format_yaml` leaves a file with such an input unchanged.
 **Complexity:** Low
 **Comment:** YAML 1.2.2 [207] `l-bare-document` (one block node per document) and
 [104] `c-ns-alias-node` (§7.1: an alias node does not specify properties). libfyaml
-0.9.6 reports "unexpected alias" at the alias for all of these inputs. The
-parser still accepts `- &k` then `  *a` (an alias with a pending anchor inside a
-collection) and loads it as two items.
+0.9.6 reports "unexpected alias" at the alias for all of these inputs.
 **Tier:** 1
 
 ---

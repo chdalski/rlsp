@@ -2384,12 +2384,10 @@ fn flow_plain_scalar_on_the_line_after_a_comment_is_an_error(#[case] input: &str
     assert!(load(input).is_err(), "{input:?}");
 }
 
-/// An anchor on its own line, followed by an alias on the next line, reaches the
-/// loader as an alias and then an anchored empty scalar.  At the root, the
-/// scalar is a second node in a document that holds one (YAML 1.2.2 [207]).
-/// Skipping it dropped its text without a trace; `load` reports an error, as
-/// libfyaml does for an alias that follows properties (§7.1: an alias node
-/// has no properties).
+/// An anchor followed by an alias on the next line would annotate the alias
+/// (YAML 1.2.2 §7.1: an alias node has no properties).  `parse_events` reports
+/// the error at the alias (`conformance/alias_properties.rs`), and `load`
+/// passes it on.
 #[rstest]
 #[case::anchor_line_then_alias("&k\n*a\n")]
 #[case::anchor_on_the_marker_line_then_alias("--- &k\n*a\n")]

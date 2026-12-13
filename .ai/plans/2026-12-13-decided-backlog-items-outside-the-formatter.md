@@ -47,7 +47,7 @@ documents.
 - [x] Clarify the scope and the open design points with the user
 - [x] Consult the design advisor and the security engineer
 - [x] Task 1: documentation of the libfyaml rule
-- [ ] Task 2: error at an alias that follows an anchor
+- [x] Task 2: error at an alias that follows an anchor
 - [ ] Task 3: end of a syntax diagnostic
 - [ ] Task 4: tag diagnostics mark the tag
 - [ ] Task 5: link over the URL alone in a block scalar
@@ -114,32 +114,32 @@ an empty value or to the mapping the alias key opens.
 
 Review path: Security-Hybrid
 
-- [ ] `parse_events` yields the error "alias node cannot have
+- [x] `parse_events` yields the error "alias node cannot have
       an anchor property" at the position of the `*` for
       `&k\n*a\n`, `--- &k\n*a\n`, `---\n&k\n*a\n`,
       `&k # c\n*a\n`, `x: &k\n  *a\n`,
       `a:\n  &k\n  *b\n`, `- &k\n  *a\n`, `- &k\n\n  *a\n` and
       `? &k\n  *a\n`, and `load()` reports the same error at
       the same position
-- [ ] `!t &k\n*a\n` yields an error at the `*`
-- [ ] `x: &k\n*a\n` keeps the error and the position it has
+- [x] `!t &k\n*a\n` yields an error at the `*`
+- [x] `x: &k\n*a\n` keeps the error and the position it has
       before the task
-- [ ] These inputs yield the same events as before the task:
+- [x] These inputs yield the same events as before the task:
       `&k\n*a : v\n`, `a: &k\n*y : 1\n`, `- &k\n- *a\n`,
       `? &k\n: *a\n`, `&k\n- *a\n`, `- &k\n  - *a\n`,
       `a: &k\nb: *c\n`, `&k\n---\n*a\n`, `&k\n...\n*a\n`
-- [ ] The iterator yields nothing after the error
-- [ ] The yaml-test-suite results are unchanged: the
+- [x] The iterator yields nothing after the error
+- [x] The yaml-test-suite results are unchanged: the
       conformance tests of `rlsp-yaml-parser` pass with no
       case added to a skip or exception list
-- [ ] The conformance documents follow the change as the
+- [x] The conformance documents follow the change as the
       section "Conformance Sync" of
       `rlsp-yaml-parser/CLAUDE.md` asks
-- [ ] The feature-log entry on the error for a second root
+- [x] The feature-log entry on the error for a second root
       node and the comments of the loader tests on these
       inputs no longer say that they load or that
       `parse_events` yields no error for them
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+- [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
 ### Task 3: End a syntax diagnostic at the end of its line

@@ -375,8 +375,9 @@ impl<'input> EventIter<'input> {
                         };
                         // YAML 1.2 §7.1: alias nodes cannot have properties (anchor or tag).
                         // An Inline anchor preceding `*alias` is an error — it would annotate
-                        // the alias node, which is illegal.  A Standalone anchor belongs to
-                        // the surrounding collection, not the alias, so it is not an error here.
+                        // the alias node, which is illegal.  A Standalone anchor can belong
+                        // to another node; the check after `settle_before_key` below
+                        // reports one that no other node takes.
                         if matches!(self.pending_anchor, Some(PendingAnchor::Inline(..))) {
                             self.state = IterState::Done;
                             return StepResult::Yield(Err(Error::syntax(
@@ -461,6 +462,21 @@ impl<'input> EventIter<'input> {
                                     return StepResult::Yield(Err(Error::syntax(
                                         star_pos,
                                         "alias node cannot have a tag property".into(),
+                                    )));
+                                }
+                                // The same holds for an anchor on an earlier line
+                                // (YAML 1.2.2 §7.1, [104], [161]): the empty value it
+                                // follows has taken it above, or the mapping the key
+                                // opens takes it below; one that is still pending would
+                                // annotate the alias.
+                                if !opens_mapping
+                                    && (self.pending_anchor.is_some()
+                                        || self.pending_collection_anchor.is_some())
+                                {
+                                    self.state = IterState::Done;
+                                    return StepResult::Yield(Err(Error::syntax(
+                                        star_pos,
+                                        "alias node cannot have an anchor property".into(),
                                     )));
                                 }
                                 if opens_mapping {

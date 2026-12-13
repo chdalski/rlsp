@@ -47,6 +47,7 @@
 )]
 
 pub mod adjacent_value;
+pub mod alias_properties;
 pub mod block_scalar_indent;
 pub mod block_scalar_tab_line;
 pub mod bom_before_marker;
