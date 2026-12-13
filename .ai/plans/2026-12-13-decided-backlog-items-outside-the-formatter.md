@@ -49,7 +49,7 @@ documents.
 - [x] Task 1: documentation of the libfyaml rule
 - [x] Task 2: error at an alias that follows an anchor
 - [x] Task 3: end of a syntax diagnostic
-- [ ] Task 4: tag diagnostics mark the tag
+- [x] Task 4: tag diagnostics mark the tag
 - [ ] Task 5: link over the URL alone in a block scalar
 - [ ] Task 6: no link for a URL with hidden escapes
 - [ ] Task 7: corpus checks at every line start and node start
@@ -190,20 +190,20 @@ the tag's line is suppressed from the line before the tag.
 
 Review path: Reviewer-only
 
-- [ ] Both diagnostics have the range of the tag token for a
+- [x] Both diagnostics have the range of the tag token for a
       tag on the node's line (`k: !t v`), a tag on its own
       line above a collection (`k: !t\n  a: 1\n`), a tag on an
       empty node (`k: !t\n`, `[!t]`) and a tag written with a
       `%TAG` handle (`!e!x a`)
-- [ ] The messages are unchanged
-- [ ] For `k: !t\n  a: 1\n` and `k: !t\n`, a
+- [x] The messages are unchanged
+- [x] For `k: !t\n  a: 1\n` and `k: !t\n`, a
       `# rlsp-yaml-disable-next-line unknownTag` comment on
       the line before the tag's line suppresses the
       diagnostic, and the same holds for `tagTypeMismatch`;
       `docs/configuration.md` describes where the comment goes
-- [ ] A tagged node whose tag has no source position still
+- [x] A tagged node whose tag has no source position still
       gets its diagnostic, on the node's range
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+- [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
 ### Task 5: Link the URL alone in a block scalar

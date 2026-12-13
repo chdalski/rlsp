@@ -66,7 +66,7 @@ Each entry is either a bare tag name or a tag name followed by a space and a typ
 }
 ```
 
-**Type annotations** — when a tag entry ends with ` scalar`, ` mapping`, or ` sequence` (case-insensitive), the server checks that the tagged node's structure matches the declared type. A mismatch emits a `tagTypeMismatch` diagnostic. Tags without a type annotation suppress `unknownTag` diagnostics without any structure check.
+**Type annotations** — when a tag entry ends with ` scalar`, ` mapping`, or ` sequence` (case-insensitive), the server checks that the tagged node's structure matches the declared type. A mismatch emits a `tagTypeMismatch` diagnostic. Tags without a type annotation suppress `unknownTag` diagnostics without any structure check. Both diagnostics mark the tag as it is written, not the value it tags.
 
 | Entry | Tag name | Type check |
 |-------|----------|------------|
@@ -578,6 +578,14 @@ name: second  # duplicateKey suppressed; other codes still reported
 ```
 
 The comment must appear on the line **immediately before** the line to suppress. Only the one following line is affected.
+
+A diagnostic belongs to the line it starts on. `unknownTag` and `tagTypeMismatch` start at the tag, so their comment goes on the line before the tag, also when the tagged value starts a line later:
+
+```yaml
+# rlsp-yaml-disable-next-line unknownTag
+config: !mytag
+  a: 1
+```
 
 ### Suppress the entire file
 

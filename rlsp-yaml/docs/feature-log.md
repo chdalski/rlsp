@@ -31,6 +31,18 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The Tag Diagnostics Mark the Tag [completed]
+
+**Date:** 2026-12-13
+**Description:** `unknownTag` and `tagTypeMismatch` mark the tag as it is written (`!mytag`, `!e!x`, `!<tag:example.com,2000:x>`). Before, they marked the tagged value: for `k: !mytag v` only `v`, for a collection every line of it, and for an empty value an empty range behind the tag, which for `k: !mytag` at the end of a line lay on the next line. The messages are unchanged.
+
+A suppression comment belongs to the line a diagnostic starts on. `# rlsp-yaml-disable-next-line unknownTag` therefore goes on the line before the tag. For a tag on its own line above a collection this is one line higher than before; a comment between the tag's line and the collection no longer suppresses the diagnostic.
+
+**Complexity:** Low
+**Tier:** 2
+
+---
+
 ### A Syntax Error Is Marked up to the End of Its Line [completed]
 
 **Date:** 2026-12-13

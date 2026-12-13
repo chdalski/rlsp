@@ -20,8 +20,10 @@ use super::custom_tag::{CustomTag, TagNodeType};
 /// structure is compared against the expected type. A mismatch emits a `tagTypeMismatch`
 /// diagnostic. Tags without a type annotation only emit `unknownTag` on non-match.
 ///
-/// Diagnostic ranges use the tagged node's full `loc` span. Quoted scalars are never
-/// flagged because the parser stores `tag: None` for them.
+/// The range of a diagnostic is the tag as written in the source
+/// (`Node::tag_loc`), not the node it tags; a tag without a source position
+/// falls back to the node's span. Quoted scalars are never flagged because the
+/// parser stores `tag: None` for them.
 ///
 /// Walks the whole tree, so its stack use follows the nesting depth, which the
 /// loader bounds. Pass documents from a nesting-limited, non-`Resolved` load.
@@ -61,6 +63,7 @@ fn collect_tag_diagnostics<'a>(
         Node::Alias { .. } => None,
     };
     if let Some((tag_str, loc)) = tag_and_loc {
+        let range = span_to_lsp(node.tag_loc().unwrap_or(*loc), idx);
         // Skip tags injected by the Core schema resolver — these are never user-supplied.
         if tag_str.starts_with("tag:yaml.org,2002:") {
             // Fall through to child recursion only.
@@ -84,7 +87,6 @@ fn collect_tag_diagnostics<'a>(
                         Node::Sequence { .. } => "sequence",
                         Node::Alias { .. } => "alias",
                     };
-                    let range = span_to_lsp(*loc, idx);
                     diagnostics.push(Diagnostic {
                         range,
                         severity: Some(DiagnosticSeverity::WARNING),
@@ -98,7 +100,6 @@ fn collect_tag_diagnostics<'a>(
                 }
             }
         } else {
-            let range = span_to_lsp(*loc, idx);
             diagnostics.push(Diagnostic {
                 range,
                 severity: Some(DiagnosticSeverity::WARNING),
@@ -130,6 +131,7 @@ fn collect_tag_diagnostics<'a>(
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
+    use tower_lsp::lsp_types::Position;
 
     use super::*;
     use crate::test_utils::{assert_loads, nested_flow, parse_docs, staircase, text_of};
@@ -205,40 +207,79 @@ mod tests {
         assert!(result.is_empty());
     }
 
-    // ---- Custom Tags Validator: AST-range regression tests ----
+    // ---- Custom Tags Validator: the range is the tag ----
+    //
+    // LSP 3.17, `Diagnostic.range`: "The range at which the message applies".
+    // The message is about the tag, so the range is the tag as written.
 
-    #[test]
-    fn tag_on_mapping_value_range_equals_scalar_loc() {
-        let text = "key: !custom value\n";
-        let docs = parse_docs(text);
-        let allowed = tags_no_type(&["!other"]);
-        let result = validate_custom_tags(&docs, &allowed);
+    const HANDLE: &str = "%TAG !e! tag:example.com,2000:\n---\n";
 
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].range.start.line, 0, "scalar on line 0");
-        // The parser's (idx.line_column(loc.start).1 as usize) for a tagged scalar points to where the
-        // value content begins (after the tag token and separating space).
-        // "key: !custom value" — "value" starts at col 13.
-        assert_eq!(
-            result[0].range.start.character, 13,
-            "scalar value content starts at col 13 (after '!custom ')"
-        );
+    #[rstest]
+    #[case::tag_on_the_line_of_its_scalar("k: !t v\n", "!t", (0, 3), "!t")]
+    #[case::tag_on_a_sequence_item("items:\n  - !t v\n", "!t", (1, 4), "!t")]
+    #[case::tag_on_its_own_line_above_a_collection("k: !t\n  a: 1\n", "!t", (0, 3), "!t")]
+    #[case::tag_on_an_empty_block_node("k: !t\n", "!t", (0, 3), "!t")]
+    #[case::tag_on_an_empty_flow_node("[!t]\n", "!t", (0, 1), "!t")]
+    #[case::tag_written_with_a_handle(
+        &format!("{HANDLE}!e!x a\n"),
+        "tag:example.com,2000:x",
+        (2, 0),
+        "!e!x"
+    )]
+    #[case::verbatim_tag("k: !<tag:example.com,2000:x> v\n", "tag:example.com,2000:x", (0, 3), "!<tag:example.com,2000:x>")]
+    fn both_diagnostics_have_the_range_of_the_tag(
+        #[case] yaml: &str,
+        #[case] name: &str,
+        #[case] start: (u32, u32),
+        #[case] written: &str,
+    ) {
+        let unknown = tag_diagnostics(yaml, &tags_no_type(&["!other"]));
+        // No node is both a mapping and a sequence, so one of the two types
+        // mismatches whatever the node is.
+        let mismatch: Vec<Diagnostic> = [TagNodeType::Mapping, TagNodeType::Sequence]
+            .into_iter()
+            .flat_map(|expected_type| {
+                let allowed = CustomTag {
+                    name: name.to_string(),
+                    expected_type: Some(expected_type),
+                };
+                tag_diagnostics(yaml, &[allowed])
+            })
+            .take(1)
+            .collect();
+
+        for (diagnostics, code) in [(unknown, "unknownTag"), (mismatch, "tagTypeMismatch")] {
+            assert_eq!(diagnostics.len(), 1, "{code}");
+            let diagnostic = &diagnostics[0];
+            assert_eq!(
+                diagnostic.code,
+                Some(NumberOrString::String(code.to_string()))
+            );
+            assert_eq!(
+                diagnostic.range.start,
+                Position::new(start.0, start.1),
+                "{code}"
+            );
+            assert_eq!(text_of(yaml, diagnostic.range), written, "{code}");
+        }
     }
 
     #[test]
-    fn tag_on_sequence_item_range_equals_scalar_loc() {
-        let text = "items:\n  - !custom value\n";
-        let docs = parse_docs(text);
-        let allowed = tags_no_type(&["!other"]);
-        let result = validate_custom_tags(&docs, &allowed);
+    fn a_tag_without_a_source_position_is_reported_on_its_node() {
+        let yaml = "!t value\n";
+        let mut docs = parse_docs(yaml);
+        let Node::Scalar { meta, .. } = &mut docs[0].root else {
+            panic!("the root is a scalar");
+        };
+        meta.as_mut().expect("the tag has a position").tag_loc = None;
 
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].range.start.line, 1, "scalar on line 1");
-        // "  - !custom value" — "value" starts at col 12.
-        assert_eq!(
-            result[0].range.start.character, 12,
-            "scalar value content starts at col 12 (after '  - !custom ')"
-        );
+        let unknown = validate_custom_tags(&docs, &tags_no_type(&["!other"]));
+        let mismatch = validate_custom_tags(&docs, &[sequence_tag_named("!t")]);
+
+        for diagnostics in [unknown, mismatch] {
+            assert_eq!(diagnostics.len(), 1);
+            assert_eq!(text_of(yaml, diagnostics[0].range), "value");
+        }
     }
 
     #[test]
@@ -459,8 +500,12 @@ mod tests {
     }
 
     fn sequence_tag() -> CustomTag {
+        sequence_tag_named("!seq")
+    }
+
+    fn sequence_tag_named(name: &str) -> CustomTag {
         CustomTag {
-            name: "!seq".to_string(),
+            name: name.to_string(),
             expected_type: Some(TagNodeType::Sequence),
         }
     }
@@ -477,10 +522,9 @@ mod tests {
         );
         assert_eq!(result[0].message, "Unknown tag: !bad");
         assert_eq!(result[0].range.start.line, 0);
-        // The range is the scalar's, which starts after the tag.
-        let column = u32::try_from("a: !bad ".len() + d).unwrap();
+        let column = u32::try_from("a: ".len() + d).unwrap();
         assert_eq!(result[0].range.start.character, column);
-        assert_eq!(text_of(&yaml, result[0].range), "x");
+        assert_eq!(text_of(&yaml, result[0].range), "!bad");
     }
 
     #[rstest]
@@ -497,7 +541,7 @@ mod tests {
             result[0].message,
             "Tag !seq expects a sequence but got a scalar"
         );
-        assert_eq!(text_of(&yaml, result[0].range), "x");
+        assert_eq!(text_of(&yaml, result[0].range), "!seq");
     }
 
     #[rstest]

@@ -213,3 +213,49 @@ async fn should_read_the_tags_modeline_on_line_one_with_or_without_a_bom(
         "unknownTag is reported exactly when the modeline is missing"
     );
 }
+
+// A tag diagnostic starts at its tag, so the suppression comment goes on the
+// line before the tag, also when the tagged node starts a line later or is
+// empty.
+#[rstest]
+#[case::unknown_tag_above_a_collection("!other", "unknownTag", "k: !t\n  a: 1\n")]
+#[case::unknown_tag_on_an_empty_node("!other", "unknownTag", "k: !t\n")]
+#[case::type_mismatch_above_a_collection("!t scalar", "tagTypeMismatch", "k: !t\n  a: 1\n")]
+#[case::type_mismatch_on_an_empty_node("!t mapping", "tagTypeMismatch", "k: !t\n")]
+#[tokio::test]
+async fn a_comment_on_the_line_before_the_tag_suppresses_its_diagnostic(
+    #[case] allowed: &str,
+    #[case] code: &str,
+    #[case] yaml: &str,
+) {
+    let (mut service, socket) = LspService::new(Backend::new);
+    tokio::spawn(socket.for_each(|_| async {}));
+    send(
+        &mut service,
+        initialize_request_with_custom_tags(1, &[allowed]),
+    )
+    .await;
+    send(&mut service, initialized_notification()).await;
+
+    let reported = "file:///test/tag-reported.yaml";
+    send(
+        &mut service,
+        did_open_notification(reported, &format!("# a comment\n{yaml}")),
+    )
+    .await;
+    let suppressed = "file:///test/tag-suppressed.yaml";
+    send(
+        &mut service,
+        did_open_notification(
+            suppressed,
+            &format!("# rlsp-yaml-disable-next-line {code}\n{yaml}"),
+        ),
+    )
+    .await;
+
+    let code = Some(NumberOrString::String(code.to_string()));
+    let reported = service.inner().get_diagnostics(reported).unwrap();
+    assert!(reported.iter().any(|d| d.code == code), "{reported:?}");
+    let suppressed = service.inner().get_diagnostics(suppressed).unwrap();
+    assert!(!suppressed.iter().any(|d| d.code == code), "{suppressed:?}");
+}
