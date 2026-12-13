@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-13
 
 ## Goal
@@ -83,7 +83,7 @@ and a refactor action whose output loads to other data.
 
 ## Steps
 
-- [ ] Merge the frame of the two flow renderers
+- [x] Merge the frame of the two flow renderers
 - [ ] Print flow collections with comments in flow style
 - [ ] Make the corpus invariant on code-action output report syntax errors
 - [ ] Merge the two "to block style" converters
@@ -106,9 +106,9 @@ function. Output is unchanged.
 
 Review path: Reviewer-only
 
-- [ ] Both flow renderers build their bracket-and-indent
+- [x] Both flow renderers build their bracket-and-indent
       frame through one shared function
-- [ ] Every existing test passes with its assertions and
+- [x] Every existing test passes with its assertions and
       fixture files unchanged; the frame is pinned by
       `tests/formatter_fixtures.rs`, the unit tests in
       `formatter.rs`, the `block-to-flow` fixtures of

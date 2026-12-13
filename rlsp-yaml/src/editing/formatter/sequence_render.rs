@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 
-use rlsp_fmt::{Doc, concat, flat_alt, group, hard_line, indent, join, line, text};
+use rlsp_fmt::{Doc, concat, hard_line, indent, text};
 use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 
 use super::mapping_render::{
-    Entry, Lead, block_mapping_parts, join_entries, line_end_comment, with_comments_above,
-    with_line_end_comment,
+    Entry, Lead, block_mapping_parts, flow_collection_doc, join_entries, line_end_comment,
+    with_comments_above, with_line_end_comment,
 };
 use super::node_to_doc::renders_empty;
 use super::options::YamlFormatOptions;
@@ -74,18 +74,7 @@ pub(super) fn flow_sequence_to_doc(seq: &[Node<Span>], options: &YamlFormatOptio
         .iter()
         .map(|item| super::node_to_doc::flow_seq_item_to_doc(item, options))
         .collect();
-    let sep = concat(vec![text(","), line()]);
-    let inner = join(&sep, items);
-
-    group(concat(vec![
-        text("["),
-        indent(concat(vec![
-            flat_alt(text(""), line()),
-            inner,
-            flat_alt(text(""), line()),
-            text("]"),
-        ])),
-    ]))
+    flow_collection_doc("[", "]", "", items)
 }
 
 /// Render a single sequence item with its `- ` prefix and the comments above it.

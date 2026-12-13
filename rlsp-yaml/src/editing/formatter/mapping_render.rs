@@ -373,16 +373,28 @@ pub(super) fn flow_mapping_to_doc(
         })
         .collect();
 
+    flow_collection_doc("{", "}", pad, items)
+}
+
+/// Put the items of a flow collection between its brackets: on one line, with
+/// `pad` inside each bracket, when they fit within `print_width`; otherwise one
+/// item per line, indented, with the closing bracket at the items' column.
+pub(super) fn flow_collection_doc(
+    open: &'static str,
+    close: &'static str,
+    pad: &'static str,
+    items: Vec<Doc>,
+) -> Doc {
     let sep = concat(vec![text(","), line()]);
     let inner = join(&sep, items);
 
     group(concat(vec![
-        text("{"),
+        text(open),
         indent(concat(vec![
             flat_alt(text(pad), line()),
             inner,
             flat_alt(text(pad), line()),
-            text("}"),
+            text(close),
         ])),
     ]))
 }
