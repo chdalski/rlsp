@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use tower_lsp::lsp_types::{CodeAction, CodeActionDisabled, CodeActionKind, Range, TextEdit};
+use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Range, TextEdit};
 
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, ScalarStyle, Span};
@@ -10,7 +10,7 @@ use crate::editing::formatter::{
 };
 use crate::lsp_util::offset_to_lsp;
 
-use super::{BLANKS, make_action};
+use super::{BLANKS, disabled_action, make_action};
 
 const TITLE: &str = "Convert block to flow style";
 
@@ -21,15 +21,9 @@ const COMMENT_DISABLED_REASON: &str = "Flow style would lose the comments in thi
 const BLOCK_SCALAR_DISABLED_REASON: &str =
     "Flow style cannot hold the block scalar (| or >) in this collection";
 
-fn disabled_action(reason: &str) -> CodeAction {
-    CodeAction {
-        title: TITLE.to_string(),
-        kind: Some(CodeActionKind::REFACTOR_REWRITE),
-        disabled: Some(CodeActionDisabled {
-            reason: reason.to_string(),
-        }),
-        ..CodeAction::default()
-    }
+/// The action offered disabled for `reason`.
+fn disabled(reason: &str) -> CodeAction {
+    disabled_action(TITLE, CodeActionKind::REFACTOR_REWRITE, reason, None)
 }
 
 pub(super) fn block_to_flow(
@@ -56,7 +50,7 @@ pub(super) fn block_to_flow(
     // output could not keep the `|` or `>` of one. This decides before the
     // comment scan: it is cheaper, and the reason is the more basic one.
     if holds_block_scalar(node) {
-        return Some(disabled_action(BLOCK_SCALAR_DISABLED_REASON));
+        return Some(disabled(BLOCK_SCALAR_DISABLED_REASON));
     }
 
     // The edit replaces the converted range: from right after the key's colon to
@@ -95,7 +89,7 @@ pub(super) fn block_to_flow(
         .get(first_comment_at_or_after_start)
         .is_some_and(|span| span.start < end)
     {
-        return Some(disabled_action(COMMENT_DISABLED_REASON));
+        return Some(disabled(COMMENT_DISABLED_REASON));
     }
 
     let mut flow_node = node.clone();

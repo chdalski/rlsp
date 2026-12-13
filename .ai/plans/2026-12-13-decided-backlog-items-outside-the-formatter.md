@@ -56,7 +56,7 @@ exception.
 - [x] Task 4: tag diagnostics mark the tag
 - [x] Task 5: link over the URL alone in a block scalar
 - [x] Task 6: no link for a URL with hidden escapes
-- [ ] Task 7: one builder for a disabled code action
+- [x] Task 7: one builder for a disabled code action
 - [ ] Task 8: "Convert to block scalar" keeps the value
 - [ ] Task 9: corpus checks at every line start and node start
 - [ ] Task 10: "Convert tabs to spaces" keeps content and comments
@@ -285,12 +285,12 @@ in `rlsp-yaml/tests/lsp_lifecycle/code_actions.rs`.
 
 Review path: Reviewer-only
 
-- [ ] One function builds a disabled code action from its
+- [x] One function builds a disabled code action from its
       title, kind, reason and diagnostics; both style
       conversions use it and hold no builder of their own
-- [ ] The tests named above pass with their assertions
+- [x] The tests named above pass with their assertions
       unchanged
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+- [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
 ### Task 8: Let "Convert to block scalar" keep the value
@@ -517,6 +517,22 @@ Review path: Security-Hybrid
 
 ## Task Notes
 
+- **Task 7:** The code-action fixtures with a
+  `disabled-reason` key and the dispatcher tests in
+  `rlsp-yaml/src/editing/code_actions.rs` that assert a
+  disabled action also pin the behavior; they pass with their
+  assertions unchanged
+- **Task 8:** The lifecycle tests that describe clip chomping
+  or accept a value with or without a final line break
+  (`rlsp-yaml/tests/lsp_lifecycle/utf16_positions.rs`) follow
+  the change like the fixtures and unit tests; the action is
+  offered only for long values, so tests use a value long
+  enough for it
+- **Tasks 8 and 10:** "The same data" means the same number of
+  documents and in each the same nodes with the same tags,
+  the tags the loader resolves included, values, anchors and
+  aliases; "the same comments" means the same comment texts,
+  each as often
 - **Task 8:** Whether a block scalar at the end of the input
   without a final line break loads with or without a line
   break at the end of its value (`k: |\n  text` at the end of

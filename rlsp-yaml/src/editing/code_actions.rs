@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 use tower_lsp::lsp_types::{
-    CodeAction, CodeActionKind, Diagnostic, NumberOrString, TextEdit, WorkspaceEdit,
+    CodeAction, CodeActionDisabled, CodeActionKind, Diagnostic, NumberOrString, TextEdit,
+    WorkspaceEdit,
 };
 
 use std::cell::OnceCell;
@@ -166,6 +167,24 @@ pub(super) fn make_action(
         edit: Some(WorkspaceEdit {
             changes: Some(changes),
             ..WorkspaceEdit::default()
+        }),
+        ..CodeAction::default()
+    }
+}
+
+/// The action without an edit, with the reason why it cannot be applied.
+pub(super) fn disabled_action(
+    title: &str,
+    kind: CodeActionKind,
+    reason: &str,
+    diagnostics: Option<Vec<Diagnostic>>,
+) -> CodeAction {
+    CodeAction {
+        title: title.to_string(),
+        kind: Some(kind),
+        diagnostics,
+        disabled: Some(CodeActionDisabled {
+            reason: reason.to_string(),
         }),
         ..CodeAction::default()
     }

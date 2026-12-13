@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use tower_lsp::lsp_types::{
-    CodeAction, CodeActionDisabled, CodeActionKind, Diagnostic, Position, Range, TextEdit,
-};
+use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, Position, Range, TextEdit};
 
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, ScalarStyle, Span};
@@ -13,7 +11,7 @@ use crate::editing::formatter::{
 
 use crate::validation::validators::flow_style::{Holder, flow_collection_range};
 
-use super::make_action;
+use super::{disabled_action, make_action};
 
 /// Why the action is offered disabled for a flow collection inside another flow
 /// collection: a flow collection cannot hold a block collection.
@@ -98,7 +96,7 @@ pub(super) fn flow_to_block(
 ) -> Option<CodeAction> {
     let (found, doc) = find_flow_collection(kind, docs, diag)?;
     if found.inside_flow {
-        return Some(disabled_action(kind, INNER_DISABLED_REASON, diag));
+        return Some(disabled(kind, INNER_DISABLED_REASON, diag));
     }
     let node = found.node;
     let loc = match node {
@@ -108,14 +106,14 @@ pub(super) fn flow_to_block(
     let idx = doc.line_index();
     let (start_line, start_col) = idx.line_column(loc.start);
     let start = match found.site {
-        Site::Key => return Some(disabled_action(kind, KEY_DISABLED_REASON, diag)),
+        Site::Key => return Some(disabled(kind, KEY_DISABLED_REASON, diag)),
         Site::Value { key } => block_start_of_value(node, key, start_line, idx),
         Site::Item { .. } => block_start_after_properties(node, start_line, idx),
         Site::Root => block_start_of_root(node, doc.explicit_start, start_line, start_col, idx),
     };
     let comment_after = match comment_after_bracket(node, loc, doc, text) {
         Ok(comment) => comment,
-        Err(reason) => return Some(disabled_action(kind, reason, diag)),
+        Err(reason) => return Some(disabled(kind, reason, diag)),
     };
     // Where the comment after the closing bracket goes: block style has no
     // place after a collection.
@@ -130,7 +128,7 @@ pub(super) fn flow_to_block(
             Some(CommentPlace::LineAbove(start_of(sequence, idx).1))
         }
         (Some(_), Site::Value { .. } | Site::Item { .. } | Site::Root | Site::Key) => {
-            return Some(disabled_action(kind, COMMENT_AFTER_DISABLED_REASON, diag));
+            return Some(disabled(kind, COMMENT_AFTER_DISABLED_REASON, diag));
         }
     };
 
@@ -145,7 +143,7 @@ pub(super) fn flow_to_block(
         return None;
     }
     let Some(block) = place_block(&rendered, start, start_col) else {
-        return Some(disabled_action(kind, TOO_LARGE_DISABLED_REASON, diag));
+        return Some(disabled(kind, TOO_LARGE_DISABLED_REASON, diag));
     };
     let start_position = Position::new(start_line.saturating_sub(1), start_col);
     let (end_line, end_col) = comment_after.map_or_else(
@@ -161,7 +159,7 @@ pub(super) fn flow_to_block(
     );
     let Some(edits) = edits_within_the_size_limit(block, range, comment_after, comment_place)
     else {
-        return Some(disabled_action(kind, TOO_LARGE_DISABLED_REASON, diag));
+        return Some(disabled(kind, TOO_LARGE_DISABLED_REASON, diag));
     };
 
     Some(make_action(
@@ -456,17 +454,14 @@ fn place_block(rendered: &str, start: BlockStart, start_col: u32) -> Option<Stri
     })
 }
 
-/// The action without an edit, with the reason why it cannot be applied.
-fn disabled_action(kind: FlowKind, reason: &str, diag: &Diagnostic) -> CodeAction {
-    CodeAction {
-        title: kind.title().to_string(),
-        kind: Some(CodeActionKind::REFACTOR_REWRITE),
-        diagnostics: Some(vec![diag.clone()]),
-        disabled: Some(CodeActionDisabled {
-            reason: reason.to_string(),
-        }),
-        ..CodeAction::default()
-    }
+/// The action for `diag` offered disabled for `reason`.
+fn disabled(kind: FlowKind, reason: &str, diag: &Diagnostic) -> CodeAction {
+    disabled_action(
+        kind.title(),
+        CodeActionKind::REFACTOR_REWRITE,
+        reason,
+        Some(vec![diag.clone()]),
+    )
 }
 
 /// Where a flow collection sits in the document.
