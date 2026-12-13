@@ -91,7 +91,7 @@ and a refactor action whose output loads to other data.
 - [x] Take the site of the collection from the AST
 - [x] Apply the comment rule to "to block style"
 - [x] Keep collection tags in both quick fixes
-- [ ] Read comment positions from the AST in "to flow style"
+- [x] Read comment positions from the AST in "to flow style"
 - [ ] End the warning of a single pair at the pair
 - [ ] Add flow comment positions and the data check to the corpus
 
@@ -370,10 +370,10 @@ document already holds every comment's span
 
 Review path: Reviewer-only
 
-- [ ] The production code of `block_to_flow.rs` takes comment
+- [x] The production code of `block_to_flow.rs` takes comment
       positions from `Document::comment_spans()` and parses
       the text no second time
-- [ ] Every existing test passes with its assertions and
+- [x] Every existing test passes with its assertions and
       fixture files unchanged; the fix is pinned by the unit
       tests in `block_to_flow.rs`, the `block-to-flow`
       fixtures of `tests/code_action_fixtures.rs`, and

@@ -3,9 +3,7 @@
 use tower_lsp::lsp_types::{CodeAction, CodeActionDisabled, CodeActionKind, Range, TextEdit};
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{
-    CollectionStyle, Document, Event, LineIndex, ScalarStyle, Span, parse_events,
-};
+use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, ScalarStyle, Span};
 
 use crate::editing::formatter::{
     SecondaryHandle, YamlFormatOptions, format_subtree, spell_collection_tags,
@@ -66,13 +64,9 @@ pub(super) fn block_to_flow(
     // lies inside it and `format_subtree` prints it again, so it appears once. The
     // trivia after the content, such as a comment on the last line or the blank
     // lines before the next sibling, is outside it and stays.
-    // A `#` inside a scalar is no comment, so only the parser's comment events count.
-    let comments: Vec<Span> = parse_events(text)
-        .filter_map(|event| match event {
-            Ok((Event::Comment { .. }, span)) => Some(span),
-            _ => None,
-        })
-        .collect();
+    // A `#` inside a scalar is no comment, so only the comments the loader found
+    // count.  The document holds their spans in source order.
+    let comments = doc.comment_spans();
     // A mapping's span starts at its first key, after the key's own properties.
     let first_key = match node {
         Node::Mapping { entries, .. } => entries.first().map(|(key, _)| key),
@@ -88,8 +82,8 @@ pub(super) fn block_to_flow(
     .into_iter()
     .flatten()
     .min()?;
-    let start = step_back_over_trivia(text, &comments, first_token, key_loc.end);
-    let end = step_back_over_trivia(text, &comments, loc.end, start);
+    let start = step_back_over_trivia(text, comments, first_token, key_loc.end);
+    let end = step_back_over_trivia(text, comments, loc.end, start);
     if end <= start {
         return None;
     }
