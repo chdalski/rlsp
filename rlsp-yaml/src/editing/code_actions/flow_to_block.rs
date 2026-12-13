@@ -5,148 +5,68 @@ use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, Position, Ran
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, Span};
 
-use crate::editing::formatter::YamlFormatOptions;
+use crate::editing::formatter::{YamlFormatOptions, format_subtree};
+use crate::lsp_util::source_lines;
 
-use super::{block_to_flow::block_text_and_start_col, make_action, span_matches_diag};
+use super::{make_action, span_matches_diag};
 
-pub(super) fn flow_map_to_block(
+/// The kind of flow collection a flow-style diagnostic names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FlowKind {
+    Mapping,
+    Sequence,
+}
+
+impl FlowKind {
+    const fn of(node: &Node<Span>) -> Option<Self> {
+        match node {
+            Node::Mapping {
+                style: CollectionStyle::Flow,
+                ..
+            } => Some(Self::Mapping),
+            Node::Sequence {
+                style: CollectionStyle::Flow,
+                ..
+            } => Some(Self::Sequence),
+            Node::Mapping { .. }
+            | Node::Sequence { .. }
+            | Node::Scalar { .. }
+            | Node::Alias { .. } => None,
+        }
+    }
+
+    const fn title(self) -> &'static str {
+        match self {
+            Self::Mapping => "Convert flow mapping to block style",
+            Self::Sequence => "Convert flow sequence to block style",
+        }
+    }
+}
+
+/// Convert the flow collection of `kind` at the diagnostic's range to block style.
+pub(super) fn flow_to_block(
+    kind: FlowKind,
     docs: &[Document<Span>],
     text: &str,
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Option<CodeAction> {
-    let (node, idx) = find_flow_mapping(docs, diag)?;
-    let Node::Mapping { loc, .. } = node else {
-        return None;
+    let (node, idx) = find_flow_collection(kind, docs, diag)?;
+    let loc = match node {
+        Node::Mapping { loc, .. } | Node::Sequence { loc, .. } => *loc,
+        Node::Scalar { .. } | Node::Alias { .. } => return None,
     };
 
     let mut block_node = node.clone();
-    // The edit range starts at loc.start (the '{'), so any preceding &anchor/!tag prefix is
-    // outside the replaced range. Clear properties from the clone so format_subtree does not
-    // re-emit them in new_text and double the single source occurrence.
+    // The edit range starts at loc.start (the '{' or '['), so any preceding &anchor/!tag
+    // prefix is outside the replaced range. Clear properties from the clone so
+    // format_subtree does not re-emit them in new_text and double the single source
+    // occurrence.
     if let Node::Mapping {
         style, tag, meta, ..
-    } = &mut block_node
-    {
-        *style = CollectionStyle::Block;
-        *tag = None;
-        if let Some(m) = meta.as_mut() {
-            m.anchor = None;
-            m.anchor_loc = None;
-            m.tag_loc = None;
-        }
     }
-
-    let (new_text, edit_start_col) =
-        block_text_and_start_col(&block_node, *loc, text, idx, options);
-    if new_text.trim().is_empty() {
-        return None;
-    }
-
-    let (start_line, _) = idx.line_column(loc.start);
-    let (end_line, end_col) = idx.line_column(loc.end);
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "edit_start_col is a byte column that always fits u32"
-    )]
-    let edit_range = Range::new(
-        Position::new(start_line.saturating_sub(1), edit_start_col as u32),
-        Position::new(end_line.saturating_sub(1), end_col + 1),
-    );
-
-    Some(make_action(
-        "Convert flow mapping to block style".to_string(),
-        uri,
-        vec![TextEdit {
-            range: edit_range,
-            new_text,
-        }],
-        CodeActionKind::REFACTOR_REWRITE,
-        Some(vec![diag.clone()]),
-    ))
-}
-
-/// Walk the AST to find a flow mapping node whose span matches the diagnostic range.
-fn find_flow_mapping<'a>(
-    docs: &'a [Document<Span>],
-    diag: &Diagnostic,
-) -> Option<(&'a Node<Span>, &'a LineIndex)> {
-    for doc in docs {
-        let idx = doc.line_index();
-        if let Some(node) = find_flow_mapping_in_node(&doc.root, diag, idx) {
-            return Some((node, idx));
-        }
-    }
-    None
-}
-
-fn find_flow_mapping_in_node<'a>(
-    node: &'a Node<Span>,
-    diag: &Diagnostic,
-    idx: &LineIndex,
-) -> Option<&'a Node<Span>> {
-    match node {
-        Node::Mapping {
-            style: CollectionStyle::Flow,
-            loc,
-            entries,
-            ..
-        } => {
-            if span_matches_diag(*loc, diag, idx) {
-                return Some(node);
-            }
-            // Search nested nodes
-            for (k, v) in entries {
-                if let Some(found) = find_flow_mapping_in_node(k, diag, idx) {
-                    return Some(found);
-                }
-                if let Some(found) = find_flow_mapping_in_node(v, diag, idx) {
-                    return Some(found);
-                }
-            }
-            None
-        }
-        Node::Mapping { entries, .. } => {
-            for (k, v) in entries {
-                if let Some(found) = find_flow_mapping_in_node(k, diag, idx) {
-                    return Some(found);
-                }
-                if let Some(found) = find_flow_mapping_in_node(v, diag, idx) {
-                    return Some(found);
-                }
-            }
-            None
-        }
-        Node::Sequence { items, .. } => {
-            for item in items {
-                if let Some(found) = find_flow_mapping_in_node(item, diag, idx) {
-                    return Some(found);
-                }
-            }
-            None
-        }
-        Node::Scalar { .. } | Node::Alias { .. } => None,
-    }
-}
-
-pub(super) fn flow_seq_to_block(
-    docs: &[Document<Span>],
-    text: &str,
-    diag: &Diagnostic,
-    uri: &tower_lsp::lsp_types::Url,
-    options: &YamlFormatOptions,
-) -> Option<CodeAction> {
-    let (node, idx) = find_flow_sequence(docs, diag)?;
-    let Node::Sequence { loc, .. } = node else {
-        return None;
-    };
-
-    let mut block_node = node.clone();
-    // The edit range starts at loc.start (the '['), so any preceding &anchor/!tag prefix is
-    // outside the replaced range. Clear properties from the clone so format_subtree does not
-    // re-emit them in new_text and double the single source occurrence.
-    if let Node::Sequence {
+    | Node::Sequence {
         style, tag, meta, ..
     } = &mut block_node
     {
@@ -159,8 +79,7 @@ pub(super) fn flow_seq_to_block(
         }
     }
 
-    let (new_text, edit_start_col) =
-        block_text_and_start_col(&block_node, *loc, text, idx, options);
+    let (new_text, edit_start_col) = block_text_and_start_col(&block_node, loc, text, idx, options);
     if new_text.trim().is_empty() {
         return None;
     }
@@ -177,7 +96,7 @@ pub(super) fn flow_seq_to_block(
     );
 
     Some(make_action(
-        "Convert flow sequence to block style".to_string(),
+        kind.title().to_string(),
         uri,
         vec![TextEdit {
             range: edit_range,
@@ -188,63 +107,82 @@ pub(super) fn flow_seq_to_block(
     ))
 }
 
-/// Walk the AST to find a flow sequence node whose span matches the diagnostic range.
-fn find_flow_sequence<'a>(
+/// Walk the AST to find the flow collection of `kind` whose span matches the diagnostic
+/// range.
+fn find_flow_collection<'a>(
+    kind: FlowKind,
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
 ) -> Option<(&'a Node<Span>, &'a LineIndex)> {
     for doc in docs {
         let idx = doc.line_index();
-        if let Some(node) = find_flow_sequence_in_node(&doc.root, diag, idx) {
+        if let Some(node) = find_flow_collection_in_node(kind, &doc.root, diag, idx) {
             return Some((node, idx));
         }
     }
     None
 }
 
-fn find_flow_sequence_in_node<'a>(
+fn find_flow_collection_in_node<'a>(
+    kind: FlowKind,
     node: &'a Node<Span>,
     diag: &Diagnostic,
     idx: &LineIndex,
 ) -> Option<&'a Node<Span>> {
     match node {
-        Node::Sequence {
-            style: CollectionStyle::Flow,
-            loc,
-            items,
-            ..
-        } => {
-            if span_matches_diag(*loc, diag, idx) {
+        Node::Mapping { loc, entries, .. } => {
+            if FlowKind::of(node) == Some(kind) && span_matches_diag(*loc, diag, idx) {
                 return Some(node);
             }
-            for item in items {
-                if let Some(found) = find_flow_sequence_in_node(item, diag, idx) {
-                    return Some(found);
-                }
-            }
-            None
+            entries.iter().find_map(|(k, v)| {
+                find_flow_collection_in_node(kind, k, diag, idx)
+                    .or_else(|| find_flow_collection_in_node(kind, v, diag, idx))
+            })
         }
-        Node::Sequence { items, .. } => {
-            for item in items {
-                if let Some(found) = find_flow_sequence_in_node(item, diag, idx) {
-                    return Some(found);
-                }
+        Node::Sequence { loc, items, .. } => {
+            if FlowKind::of(node) == Some(kind) && span_matches_diag(*loc, diag, idx) {
+                return Some(node);
             }
-            None
-        }
-        Node::Mapping { entries, .. } => {
-            for (k, v) in entries {
-                if let Some(found) = find_flow_sequence_in_node(k, diag, idx) {
-                    return Some(found);
-                }
-                if let Some(found) = find_flow_sequence_in_node(v, diag, idx) {
-                    return Some(found);
-                }
-            }
-            None
+            items
+                .iter()
+                .find_map(|item| find_flow_collection_in_node(kind, item, diag, idx))
         }
         Node::Scalar { .. } | Node::Alias { .. } => None,
     }
+}
+
+/// Format a block node and compute the replacement text and edit start column.
+///
+/// When the node is a mapping value (`key: {…}` or `key: […]`), inserting block
+/// items inline after `key: ` produces invalid YAML. In that case this function
+/// produces `"\n<indent><first-item>\n<indent><second-item>..."` so the edit
+/// replaces from the `{`/`[` with a newline-plus-properly-indented block form.
+fn block_text_and_start_col(
+    node: &Node<Span>,
+    loc: Span,
+    text: &str,
+    idx: &LineIndex,
+    options: &YamlFormatOptions,
+) -> (String, usize) {
+    let start_col = idx.line_column(loc.start).1 as usize;
+    let line_idx = idx.line_column(loc.start).0.saturating_sub(1) as usize;
+    // The column counts code points, so the prefix is cut at a char boundary.
+    let mapping_value_line = source_lines(text).nth(line_idx).filter(|line| {
+        let prefix = line
+            .char_indices()
+            .nth(start_col)
+            .map_or(*line, |(byte, _)| &line[..byte]);
+        prefix.trim_end().ends_with(':')
+    });
+
+    let Some(line) = mapping_value_line else {
+        return (format_subtree(node, options, start_col), start_col);
+    };
+    let key_indent = line.len() - line.trim_start().len();
+    let base_indent = key_indent + 2;
+    let indent_str = " ".repeat(base_indent);
+    let formatted = format_subtree(node, options, base_indent);
+    (format!("\n{indent_str}{formatted}"), start_col)
 }
 
 #[cfg(test)]
@@ -774,7 +712,7 @@ mod tests {
         );
     }
 
-    // ---- AST-based flow_map_to_block (FM-* tests) ----
+    // ---- AST-based flow_to_block on a mapping (FM-* tests) ----
 
     // FM-1: sequence-item flow mapping produces clean block output, no data loss
     #[test]
@@ -936,7 +874,7 @@ mod tests {
         );
     }
 
-    // ---- AST-based flow_seq_to_block (FS-* tests) ----
+    // ---- AST-based flow_to_block on a sequence (FS-* tests) ----
 
     // FS-1: all-scalars flow sequence
     #[test]

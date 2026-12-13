@@ -103,7 +103,7 @@ fn flow_diagnostic(
     let (start_line_1based, start_col) = idx.line_column(loc.start);
     // The AST end span is at the closing `}` or `]` character (zero-width span).
     // Add 1 so the LSP range end is exclusive — past the delimiter — which
-    // lets flow_map_to_block/flow_seq_to_block extract the full `{...}` slice.
+    // lets `flow_to_block` replace the full `{...}` slice.
     let (end_line_1based, end_col) = idx.line_column(loc.end);
     Diagnostic {
         range: Range::new(

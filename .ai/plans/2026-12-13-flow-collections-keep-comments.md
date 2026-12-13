@@ -86,7 +86,7 @@ and a refactor action whose output loads to other data.
 - [x] Merge the frame of the two flow renderers
 - [x] Print flow collections with comments in flow style
 - [x] Make the corpus invariant on code-action output report syntax errors
-- [ ] Merge the two "to block style" converters
+- [x] Merge the two "to block style" converters
 - [ ] Disable "to block style" for an inner flow collection
 - [ ] Take the site of the collection from the AST
 - [ ] Apply the comment rule to "to block style"
@@ -226,9 +226,9 @@ is unchanged.
 
 Review path: Reviewer-only
 
-- [ ] One function converts both kinds, and one finder
+- [x] One function converts both kinds, and one finder
       locates both kinds
-- [ ] Every existing test passes with its assertions and
+- [x] Every existing test passes with its assertions and
       fixture files unchanged; the fix is pinned by the unit
       tests in `flow_to_block.rs` and `code_actions.rs`,
       `tests/code_action_fixtures.rs`,
@@ -236,7 +236,7 @@ Review path: Reviewer-only
       `tests/code_action_idempotency.rs`, and
       `code_actions.rs`, `utf16_positions.rs` and
       `stack_depth.rs` under `tests/lsp_lifecycle/`
-- [ ] The entry of `.ai/backlog.md` that names the two
+- [x] The entry of `.ai/backlog.md` that names the two
       finders of `flow_to_block.rs` names the one finder
 
 ### Task 5: "To block style" is disabled for an inner flow collection

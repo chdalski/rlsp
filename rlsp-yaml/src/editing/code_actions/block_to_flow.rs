@@ -8,7 +8,7 @@ use rlsp_yaml_parser::{
 };
 
 use crate::editing::formatter::{YamlFormatOptions, format_subtree};
-use crate::lsp_util::{offset_to_lsp, source_lines};
+use crate::lsp_util::offset_to_lsp;
 
 use super::{BLANKS, make_action};
 
@@ -167,40 +167,6 @@ fn step_back_over_trivia(text: &str, comments: &[Span], from: u32, floor: u32) -
         offset -= 1;
     }
     offset.max(floor)
-}
-
-/// Format a block node and compute the replacement text and edit start column.
-///
-/// When the node is a mapping value (`key: {…}` or `key: […]`), inserting block
-/// items inline after `key: ` produces invalid YAML. In that case this function
-/// produces `"\n<indent><first-item>\n<indent><second-item>..."` so the edit
-/// replaces from the `{`/`[` with a newline-plus-properly-indented block form.
-pub(super) fn block_text_and_start_col(
-    node: &Node<Span>,
-    loc: Span,
-    text: &str,
-    idx: &LineIndex,
-    options: &YamlFormatOptions,
-) -> (String, usize) {
-    let start_col = idx.line_column(loc.start).1 as usize;
-    let line_idx = idx.line_column(loc.start).0.saturating_sub(1) as usize;
-    // The column counts code points, so the prefix is cut at a char boundary.
-    let mapping_value_line = source_lines(text).nth(line_idx).filter(|line| {
-        let prefix = line
-            .char_indices()
-            .nth(start_col)
-            .map_or(*line, |(byte, _)| &line[..byte]);
-        prefix.trim_end().ends_with(':')
-    });
-
-    let Some(line) = mapping_value_line else {
-        return (format_subtree(node, options, start_col), start_col);
-    };
-    let key_indent = line.len() - line.trim_start().len();
-    let base_indent = key_indent + 2;
-    let indent_str = " ".repeat(base_indent);
-    let formatted = format_subtree(node, options, base_indent);
-    (format!("\n{indent_str}{formatted}"), start_col)
 }
 
 /// Walk the AST to find the block `Mapping` or `Sequence` to convert when the

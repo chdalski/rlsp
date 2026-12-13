@@ -317,13 +317,13 @@ mod tests {
     }
 
     // INT-1: I4 catches a REFACTOR_REWRITE action that drops a scalar
-    // Uses the destructive flow_map_to_block path on a minimal inline YAML.
+    // Uses the destructive "Convert flow mapping to block style" path on a minimal inline YAML.
     // If the code action does not fire for this input (no matching diagnostic),
     // the invariant will pass and the corpus run provides the integration coverage.
     #[test]
     fn i4_int1_refactor_rewrite_dropping_scalar_fails() {
         // This YAML triggers a flowMap diagnostic and a REFACTOR_REWRITE code action.
-        // The flow_map_to_block action is known to drop the key when the value
+        // The "Convert flow mapping to block style" action is known to drop the key when the value
         // contains ${{ ... }} expressions.
         let text = "env:\n  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n";
         let fake_path = Path::new("inline-test.yml");

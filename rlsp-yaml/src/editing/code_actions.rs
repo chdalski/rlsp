@@ -15,7 +15,7 @@ use crate::lsp_util::source_lines;
 use block_scalar::string_to_block_scalar;
 use block_to_flow::block_to_flow;
 use delete_anchor::{AnchorIndex, delete_unused_anchor};
-use flow_to_block::{flow_map_to_block, flow_seq_to_block};
+use flow_to_block::{FlowKind, flow_to_block};
 use quoted_bool::quoted_bool_to_unquoted;
 use tab_to_spaces::tab_to_spaces;
 use yaml11_bool::{schema_yaml11_bool_type_actions, yaml11_bool_actions};
@@ -62,10 +62,10 @@ pub fn code_actions(
         .iter()
         .filter(|diag| ranges_overlap(&diag.range, &range))
         .flat_map(|diag| match diagnostic_code(diag) {
-            Some("flowMap") => flow_map_to_block(docs, text, diag, uri, options)
+            Some("flowMap") => flow_to_block(FlowKind::Mapping, docs, text, diag, uri, options)
                 .into_iter()
                 .collect::<Vec<_>>(),
-            Some("flowSeq") => flow_seq_to_block(docs, text, diag, uri, options)
+            Some("flowSeq") => flow_to_block(FlowKind::Sequence, docs, text, diag, uri, options)
                 .into_iter()
                 .collect::<Vec<_>>(),
             Some("unusedAnchor") => {
