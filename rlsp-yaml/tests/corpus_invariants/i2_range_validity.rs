@@ -36,13 +36,10 @@ pub fn check_diagnostic_ranges(
             ));
         }
         if r.start.line == r.end.line && r.start.character > r.end.character {
-            // u32::MAX is used as a "to end-of-line" sentinel from parser.rs
-            if r.end.character != u32::MAX {
-                return Err(format!(
-                    "diagnostic {code} range same-line start.character ({}) > end.character ({})",
-                    r.start.character, r.end.character
-                ));
-            }
+            return Err(format!(
+                "diagnostic {code} range same-line start.character ({}) > end.character ({})",
+                r.start.character, r.end.character
+            ));
         }
 
         // Check 2: end.line < line_count (0-based, strict less-than)
@@ -60,26 +57,22 @@ pub fn check_diagnostic_ranges(
         }
 
         // Check 3: character values within the code-point length of their lines,
-        // the unit the features count (skip sentinel u32::MAX — it means "to end
-        // of line"). A column in code points never splits a character.
-        if r.start.character != u32::MAX {
-            let start_line_chars = char_count(lines[r.start.line as usize]);
-            if r.start.character > start_line_chars as u32 {
-                return Err(format!(
-                    "diagnostic {code} start.character ({}) > code-point length of line {} ({})",
-                    r.start.character, r.start.line, start_line_chars
-                ));
-            }
+        // the unit the features count. A column in code points never splits a
+        // character.
+        let start_line_chars = char_count(lines[r.start.line as usize]);
+        if r.start.character > start_line_chars as u32 {
+            return Err(format!(
+                "diagnostic {code} start.character ({}) > code-point length of line {} ({})",
+                r.start.character, r.start.line, start_line_chars
+            ));
         }
 
-        if r.end.character != u32::MAX {
-            let end_line_chars = char_count(lines[r.end.line as usize]);
-            if r.end.character > end_line_chars as u32 {
-                return Err(format!(
-                    "diagnostic {code} end.character ({}) > code-point length of line {} ({})",
-                    r.end.character, r.end.line, end_line_chars
-                ));
-            }
+        let end_line_chars = char_count(lines[r.end.line as usize]);
+        if r.end.character > end_line_chars as u32 {
+            return Err(format!(
+                "diagnostic {code} end.character ({}) > code-point length of line {} ({})",
+                r.end.character, r.end.line, end_line_chars
+            ));
         }
     }
 
@@ -121,7 +114,7 @@ mod tests {
         assert!(result.is_err(), "inverted line range should fail");
     }
 
-    // UT-4: same-line start.character > end.character (non-sentinel) detected as invalid
+    // UT-4: same-line start.character > end.character detected as invalid
     #[test]
     fn i2_ut4_same_line_start_char_after_end_char_fails() {
         // "abcde\n" — range (0,5)-(0,3) is inverted on same line
@@ -177,16 +170,14 @@ mod tests {
         assert!(check_diagnostic_ranges(text, &[make_diag(0, 0, 0, 4)]).is_err());
     }
 
-    // UT-10: sentinel u32::MAX end.character passes check_diagnostic_ranges
+    // UT-10: no column is exempt: `u32::MAX` is past the end of every line
     #[test]
-    fn i2_ut10_sentinel_u32_max_skips_character_bound_check() {
-        // u32::MAX as end.character is the "to end of line" sentinel from parser.rs:59.
-        // A diagnostic with that sentinel on a valid line must not trigger failures.
-        let result = check_diagnostic_ranges("line0\n", &[make_diag(0, 0, 0, u32::MAX)]);
-        assert!(
-            result.is_ok(),
-            "u32::MAX sentinel should pass without triggering char-bound check: {result:?}"
-        );
+    fn i2_ut10_u32_max_column_is_past_the_end_of_the_line() {
+        let end = check_diagnostic_ranges("line0\n", &[make_diag(0, 0, 0, u32::MAX)]);
+        assert!(end.is_err(), "{end:?}");
+
+        let start = check_diagnostic_ranges("line0\n", &[make_diag(0, u32::MAX, 0, u32::MAX)]);
+        assert!(start.is_err(), "{start:?}");
     }
 
     // UT-11: multi-line range with valid endpoints passes check_diagnostic_ranges

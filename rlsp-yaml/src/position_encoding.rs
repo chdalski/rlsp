@@ -58,8 +58,8 @@ impl Astral {
 ///   (LSP 3.17 leaves such a column undefined).
 /// - A column past the end of its line keeps its excess over the line end in
 ///   both directions, so a round trip is exact.
-/// - Arithmetic saturates: the internal column `u32::MAX`, which syntax
-///   diagnostics end at, is the client column `u32::MAX`.
+/// - Arithmetic saturates: the internal column `u32::MAX` is the client column
+///   `u32::MAX`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PositionConverter {
     /// The astral characters of the text in text order, so sorted by line and

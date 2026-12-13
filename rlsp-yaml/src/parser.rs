@@ -2,6 +2,7 @@
 
 use rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH;
 use rlsp_yaml_parser::ErrorKind;
+use rlsp_yaml_parser::Pos;
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::loader::LoaderBuilder;
 use rlsp_yaml_parser::node::Document;
@@ -29,6 +30,10 @@ pub fn parse_yaml(text: &str) -> ParseResult {
 /// collections, returning documents and any parse diagnostics.
 ///
 /// A document nested deeper gives one diagnostic and no documents.
+///
+/// The diagnostic of an error reaches from the error's position to the end of
+/// its line, before the line break. An error at the end of the input, or one
+/// whose position is not in `text`, has an empty range at its position.
 #[must_use]
 pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResult {
     match LoaderBuilder::new()
@@ -64,24 +69,12 @@ pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResul
                     (*pos, err.to_string(), "yamlSyntax")
                 }
                 rlsp_yaml_parser::loader::LoadError::UnexpectedEndOfStream => {
-                    (rlsp_yaml_parser::Pos::ORIGIN, err.to_string(), "yamlSyntax")
+                    (Pos::ORIGIN, err.to_string(), "yamlSyntax")
                 }
-                _ => (rlsp_yaml_parser::Pos::ORIGIN, err.to_string(), "yamlSyntax"),
+                _ => (Pos::ORIGIN, err.to_string(), "yamlSyntax"),
             };
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "LSP line/col are u32; always fits"
-            )]
-            let line = pos.line.saturating_sub(1) as u32;
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "LSP line/col are u32; always fits"
-            )]
-            let col = pos.column as u32;
-            let start = Position::new(line, col);
-            let end = Position::new(line, u32::MAX);
             let diagnostic = Diagnostic {
-                range: Range::new(start, end),
+                range: error_range(pos, text),
                 severity: Some(DiagnosticSeverity::ERROR),
                 code: Some(NumberOrString::String(code.to_string())),
                 message,
@@ -96,6 +89,27 @@ pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResul
     }
 }
 
+/// The range of an error at `pos` in `text`: from the error to the end of its
+/// line, before the line break (`\n`, `\r\n`, or a lone `\r`), in code points.
+///
+/// The end is the length of the whole line, so it counts a byte order mark at
+/// the start of the line, which the column of `pos` does not. The range is
+/// empty when nothing follows the error on its line, as at the end of the
+/// input, and when `pos` is not a position in `text`.
+fn error_range(pos: Pos, text: &str) -> Range {
+    let line = u32::try_from(pos.line.saturating_sub(1)).unwrap_or(u32::MAX);
+    let start = u32::try_from(pos.column).unwrap_or(u32::MAX);
+    let end = text
+        .split_at_checked(pos.byte_offset)
+        .map_or(start, |(before, rest)| {
+            let line_start = before.rfind(['\n', '\r']).map_or(0, |at| at + 1);
+            let rest_of_line = rest.find(['\n', '\r']).map_or(rest, |at| &rest[..at]);
+            let length = before[line_start..].chars().count() + rest_of_line.chars().count();
+            u32::try_from(length).unwrap_or(u32::MAX).max(start)
+        });
+    Range::new(Position::new(line, start), Position::new(line, end))
+}
+
 #[cfg(test)]
 mod tests {
     use std::fmt::Write as _;
@@ -104,6 +118,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::lsp_util::source_lines;
 
     // Group: parse_yaml_no_diagnostics — assert diagnostics.is_empty() + document count
     #[rstest]
@@ -139,6 +154,45 @@ mod tests {
             result.diagnostics[0].severity,
             Some(DiagnosticSeverity::ERROR)
         );
+    }
+
+    // The range of a syntax diagnostic (LSP 3.17, `Range`: the end is
+    // exclusive, and a range up to the end of a line stops before its line
+    // break).
+    #[rstest]
+    #[case::astral_character_counts_once("\u{1F600}: a: b\n")]
+    #[case::line_that_ends_in_crlf("k: a: b\r\nx: 1\r\n")]
+    #[case::line_that_ends_in_a_lone_cr("k: a: b\rx: 1\r")]
+    #[case::last_line_without_a_line_break("x: 1\nk: a: b")]
+    #[case::line_that_starts_with_a_byte_order_mark("\u{FEFF}k: a: b\n")]
+    #[case::line_after_the_byte_order_mark_of_a_later_document("a: 1\n...\n\u{FEFF}k: a: b\n")]
+    fn a_syntax_diagnostic_ends_at_the_end_of_its_line(#[case] text: &str) {
+        let range = parse_yaml(text).diagnostics[0].range;
+
+        let line = source_lines(text).nth(range.start.line as usize).unwrap();
+        let line_end = u32::try_from(line.chars().count()).unwrap();
+        assert_eq!(range.end, Position::new(range.start.line, line_end));
+        assert!(range.start.character < range.end.character, "{range:?}");
+    }
+
+    #[test]
+    fn a_syntax_diagnostic_at_the_end_of_the_input_has_an_empty_range() {
+        let range = parse_yaml("key: [bad\n").diagnostics[0].range;
+
+        assert_eq!(range, Range::new(Position::new(1, 0), Position::new(1, 0)));
+    }
+
+    #[rstest]
+    #[case::past_the_end_of_the_text(Pos { byte_offset: 99, line: 6, column: 3 }, "a\n", (5, 3))]
+    #[case::in_an_empty_text(Pos::ORIGIN, "", (0, 0))]
+    #[case::inside_a_character(Pos { byte_offset: 1, line: 1, column: 0 }, "\u{1F600}x", (0, 0))]
+    fn an_error_position_that_is_not_in_the_text_has_an_empty_range(
+        #[case] pos: Pos,
+        #[case] text: &str,
+        #[case] at: (u32, u32),
+    ) {
+        let position = Position::new(at.0, at.1);
+        assert_eq!(error_range(pos, text), Range::new(position, position));
     }
 
     #[test]

@@ -31,6 +31,19 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Syntax Error Is Marked up to the End of Its Line [completed]
+
+**Date:** 2026-12-13
+**Description:** The diagnostic of a syntax error (`yamlSyntax`, `invalidCharacter`) reaches from the error to the end of its line. Before, its end was column 4294967295, a value outside the range the Language Server Protocol allows for a column, which a client had to clip by itself.
+
+- The end stands before the line break, also for a line that ends in `\r\n` or a lone `\r`.
+- An error at the end of the input has an empty range at that place. `key: [bad` with a line break after it reports the missing bracket on the empty line 2, at column 0. The diagnostic is in the problem list as before; how an editor draws an empty range is its own choice.
+
+**Complexity:** Low
+**Tier:** 2
+
+---
+
 ### The Style Conversions Keep the Tags of Collections [completed]
 
 **Date:** 2026-12-13

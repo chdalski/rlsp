@@ -48,7 +48,7 @@ documents.
 - [x] Consult the design advisor and the security engineer
 - [x] Task 1: documentation of the libfyaml rule
 - [x] Task 2: error at an alias that follows an anchor
-- [ ] Task 3: end of a syntax diagnostic
+- [x] Task 3: end of a syntax diagnostic
 - [ ] Task 4: tag diagnostics mark the tag
 - [ ] Task 5: link over the URL alone in a block scalar
 - [ ] Task 6: no link for a URL with hidden escapes
@@ -153,25 +153,25 @@ the real end of the error line, before its line break (`\n`,
 
 Review path: Reviewer-only
 
-- [ ] A syntax diagnostic ends at the last character of the
+- [x] A syntax diagnostic ends at the last character of the
       line its error starts on, counted in code points
       internally and in UTF-16 units at the client; tests pin
       a line with an astral character, a line that ends in
       `\r\n`, and a line that ends in a lone `\r`
-- [ ] An error at the end of the input after the final line
+- [x] An error at the end of the input after the final line
       break (`key: [bad\n`) has the empty range (1,0)-(1,0)
-- [ ] An error whose position lies outside the text, and an
+- [x] An error whose position lies outside the text, and an
       error in an empty text, give a diagnostic with an empty
       range at the error's position, and no panic
-- [ ] The corpus invariant on diagnostic ranges
+- [x] The corpus invariant on diagnostic ranges
       (`i2_range_validity.rs`) checks the end of a syntax
       diagnostic like every other range and exempts no
       `u32::MAX` column
-- [ ] `position_encoding.rs` still saturates at `u32::MAX`
+- [x] `position_encoding.rs` still saturates at `u32::MAX`
       for positions a client sends, and its tests for that
       pass unchanged; its doc no longer says that syntax
       diagnostics end at that column
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+- [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
 ### Task 4: Mark the tag in `unknownTag` and `tagTypeMismatch`

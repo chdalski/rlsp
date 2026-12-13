@@ -316,13 +316,15 @@ async fn the_duplicate_key_diagnostic_is_published_at_utf16_columns(
     );
 }
 
+// A syntax diagnostic reaches to the end of its line. The client column of
+// that end counts the character outside the BMP as two units.
 #[tokio::test]
-async fn a_syntax_error_after_an_astral_character_keeps_the_end_of_the_line_column() {
+async fn a_syntax_error_after_an_astral_character_ends_at_the_end_of_the_line() {
     let uri = "file:///test/utf16-syntax-error.yaml";
     let text = format!("{ASTRAL}: a: b\n");
     let internal = rlsp_yaml::parser::parse_yaml(&text).diagnostics;
     let internal = internal.first().expect("a syntax error").range;
-    assert_eq!(internal.end.character, u32::MAX);
+    assert_eq!(internal.end.character, 7, "code points of the line");
     assert!(
         internal.start.character > 1,
         "the error is after the character"
@@ -337,7 +339,8 @@ async fn a_syntax_error_after_an_astral_character_keeps_the_end_of_the_line_colu
         published["start"]["character"],
         internal.start.character + 1
     );
-    assert_eq!(published["end"]["character"], u32::MAX);
+    assert_eq!(published["end"]["line"], internal.end.line);
+    assert_eq!(published["end"]["character"], 8);
 }
 
 // A block collection on the line of a `:` is one syntax diagnostic at the start
