@@ -857,15 +857,15 @@ fn flow_collection_key_keeps_its_flow_style(#[case] input: &str, #[case] expecte
 )]
 #[case::comment_in_a_flow_key_inside_the_key(
     "x: 1\n? a: 1\n  ? [b, # c\n     d]\n  : x\n: v\n",
-    "x: 1\n? a: 1\n  # c\n  ? [b, d]\n  : x\n: v\n"
+    "x: 1\n? a: 1\n  ? [\n      b,  # c\n      d\n      ]\n  : x\n: v\n"
 )]
 #[case::comment_in_a_flow_key_at_the_start_of_the_key(
     "x: 1\n? ? [b, # c\n     d]\n  : x\n: v\n",
-    "x: 1\n# c\n? ? [b, d]\n  : x\n: v\n"
+    "x: 1\n? ? [\n      b,  # c\n      d\n      ]\n  : x\n: v\n"
 )]
 #[case::comment_in_a_flow_key_of_the_mapping(
     "x: 1\n? { a: 1, # c\n    b: 2 }\n: v\n",
-    "x: 1\n# c\n? { a: 1, b: 2 }\n: v\n"
+    "x: 1\n? {\n    a: 1,  # c\n    b: 2\n    }\n: v\n"
 )]
 fn comments_inside_a_collection_key_print_where_their_nodes_print(
     #[case] input: &str,

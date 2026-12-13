@@ -84,7 +84,7 @@ and a refactor action whose output loads to other data.
 ## Steps
 
 - [x] Merge the frame of the two flow renderers
-- [ ] Print flow collections with comments in flow style
+- [x] Print flow collections with comments in flow style
 - [ ] Make the corpus invariant on code-action output report syntax errors
 - [ ] Merge the two "to block style" converters
 - [ ] Disable "to block style" for an inner flow collection
@@ -125,12 +125,12 @@ and, for a key that spans lines, "Flow Mappings".
 
 Review path: Security-Hybrid
 
-- [ ] `format_yaml` with default options prints
+- [x] `format_yaml` with default options prints
       `k: [[a, # c\n  b], [x, y]]` as a flow sequence whose
       first item is a multi-line flow sequence with `# c`
       after `a`, and whose second item stays `[x, y]` on one
       line
-- [ ] For each of these positions inside a flow sequence and
+- [x] For each of these positions inside a flow sequence and
       a flow mapping, a test asserts that the comment stays
       at its element (node and slot compared, not only text
       order), that the data is equal, and that formatting the
@@ -145,62 +145,62 @@ Review path: Security-Hybrid
       value is a flow collection that holds a comment; and,
       for blank lines, a blank line between two elements of a
       flow collection that holds a comment
-- [ ] A flow collection without a comment prints as before:
+- [x] A flow collection without a comment prints as before:
       every fixture and test without a comment inside a flow
       collection passes unchanged
-- [ ] With `formatEnforceBlockStyle`, a block-style collection
+- [x] With `formatEnforceBlockStyle`, a block-style collection
       prints its comments as before; a flow collection used
       as a key keeps the comments inside it at their elements
-- [ ] With `formatRemoveDuplicateKeys`, a flow mapping that
+- [x] With `formatRemoveDuplicateKeys`, a flow mapping that
       receives the comment of a removed entry stays flow and
       prints that comment
-- [ ] `{a: # c\n}` — a flow-mapping key that carries a
+- [x] `{a: # c\n}` — a flow-mapping key that carries a
       comment and has no value — prints `a:  # c` with the
       closing bracket on the next line and no empty line
       between them
-- [ ] The three excepted positions (own line before the
+- [x] The three excepted positions (own line before the
       closing bracket, inside an empty flow collection, own
       line between a key and its `:` or value) print where
       the AST holds them, each pinned by a test that names
       the Decisions entry "Three comment positions stay an
       exception"
-- [ ] `settle_collection_styles` and every function only it
+- [x] `settle_collection_styles` and every function only it
       used are removed; no comment or doc comment names the
       removed pass, and the entry of `.ai/backlog.md` on its
       doc comment is removed
-- [ ] No test name, fixture file name, fixture title or
+- [x] No test name, fixture file name, fixture title or
       description, and no code comment says that a flow
       collection with a comment changes to block style; this
       includes the comment in `block_to_flow.rs` that gives
       that as the reason a comment disables the action
-- [ ] The tests in `formatter.rs` that reach block-context
+- [x] The tests in `formatter.rs` that reach block-context
       quoting through a flow collection that changed style
       because of a comment still reach that quoting, through
       `formatEnforceBlockStyle`
-- [ ] "To flow style" gives the same edits as before for
+- [x] "To flow style" gives the same edits as before for
       every existing fixture and test: its printed flow
       collection shows no comment
-- [ ] The outer "to block style" conversion of
+- [x] The outer "to block style" conversion of
       `k: [[a, # c\n  b], [x, y]]`, called through
       `code_actions`, keeps `# c` at `a` and leaves both
       inner sequences in flow style
-- [ ] `tests/corpus/comment-positions.yaml` holds a flow
+- [x] `tests/corpus/comment-positions.yaml` holds a flow
       sequence and a flow mapping, neither nested in a flow
       collection, with a comment inside, and
       `cargo test -p rlsp-yaml --test corpus_invariants`
       passes
-- [ ] `docs/feature-log.md` has a new entry that tells a user
+- [x] `docs/feature-log.md` has a new entry that tells a user
       what the formatter now does with a comment inside a
       flow collection and names the three excepted positions;
       the entry of 2026-10-31 and the sentence on removed
       duplicate keys no longer describe the block-style
       output as current behavior
-- [ ] `docs/configuration.md` tells a user correctly what
+- [x] `docs/configuration.md` tells a user correctly what
       happens to flow collections and to comments inside a
       flow key with `formatEnforceBlockStyle` off and on, and
       what `formatPrintWidth` does to a flow collection that
       does not fit on one line
-- [ ] `.ai/backlog.md` holds the three excepted positions as
+- [x] `.ai/backlog.md` holds the three excepted positions as
       a requirement for the AST plan
 
 ### Task 3: The corpus invariant on code-action output reports syntax errors

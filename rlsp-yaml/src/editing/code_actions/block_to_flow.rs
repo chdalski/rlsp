@@ -272,8 +272,28 @@ fn holds_block_scalar(node: &Node<Span>) -> bool {
     }
 }
 
-/// Recursively set `CollectionStyle::Flow` on every `Mapping` and `Sequence` in the subtree.
+/// Recursively set `CollectionStyle::Flow` on every `Mapping` and `Sequence` in
+/// the subtree, and take the comments off every node.  The action is not offered
+/// when its range holds a comment, so a comment a node still carries lies
+/// outside the range and stays in the text: printed with the node, it would be
+/// there twice.
 fn flip_to_flow(node: &mut Node<Span>) {
+    match node {
+        Node::Scalar { meta, .. } | Node::Mapping { meta, .. } | Node::Sequence { meta, .. } => {
+            if let Some(meta) = meta.as_mut() {
+                meta.leading_comments = None;
+                meta.trailing_comment = None;
+            }
+        }
+        Node::Alias {
+            leading_comments,
+            trailing_comment,
+            ..
+        } => {
+            *leading_comments = None;
+            *trailing_comment = None;
+        }
+    }
     match node {
         Node::Mapping { style, entries, .. } => {
             *style = CollectionStyle::Flow;
@@ -534,6 +554,31 @@ mod tests {
         assert_eq!(apply_block_to_flow_edit(text, 0), expected);
     }
 
+    // A comment after the converted range belongs to a node inside it.  The
+    // action prints the nodes without their comments, so the comment stays in
+    // the text once.
+    #[rstest]
+    #[case::after_the_last_value("a:\n  b: 1\n  c: 2 # n\nd: 1\n", "a: { b: 1, c: 2 } # n\nd: 1\n")]
+    #[case::after_the_last_item("a:\n  - x\n  - y # n\nd: 1\n", "a: [x, y] # n\nd: 1\n")]
+    #[case::after_an_alias("p: &x 1\na:\n  b: *x # n\n", "p: &x 1\na: { b: *x } # n\n")]
+    #[case::after_a_nested_collection(
+        "a:\n  b:\n    - 1\n    - 2 # n\nd: 1\n",
+        "a: { b: [1, 2] } # n\nd: 1\n"
+    )]
+    fn should_print_a_comment_outside_the_converted_range_once(
+        #[case] text: &str,
+        #[case] expected: &str,
+    ) {
+        let line = text.lines().position(|l| l == "a:").unwrap();
+        let line = u32::try_from(line).unwrap();
+        let edit = block_to_flow_edit(text, line).unwrap();
+
+        assert!(!edit.new_text.contains(['#', '\n']), "{:?}", edit.new_text);
+        let applied = apply_block_to_flow_edit(text, line);
+        assert_eq!(applied, expected);
+        assert_loads_as_one_document(&applied);
+    }
+
     #[test]
     fn should_keep_the_line_break_after_the_collection_when_breaks_are_mixed() {
         let text = "a:\r\n  b: 1\r  c: 2 # n\nd: 1\n";
@@ -580,8 +625,8 @@ mod tests {
         }
     }
 
-    // The flow style has no place for the comments inside the collection, so the
-    // action is offered disabled instead of deleting them.
+    // The action prints its flow collection without comments, so it is offered
+    // disabled instead of deleting the comments inside the collection.
     #[test]
     fn should_print_no_comment_inside_the_flow_collection() {
         let text = "a:\n  b: 1 # c\n  d: # e\n    f: 1\n  g: x\n";
@@ -589,9 +634,8 @@ mod tests {
         assert_disabled(&block_to_flow_action(text, 0).expect("the action is offered"));
     }
 
-    // A flow collection that holds a comment is printed in block style by the
-    // formatter and would be invalid inside the flow collection the action
-    // builds, so these comments disable the action too.
+    // The comments of a flow collection inside the converted range are comments
+    // in that range like any other, so they disable the action too.
     #[rstest]
     #[case::flow_sequence_with_comment_inside_a_mapping("a:\n  b: [ # c\n    1]\n  d: 2\n")]
     #[case::flow_sequence_with_comment_inside_a_sequence("a:\n  - [ # c\n    1]\n  - 2\n")]

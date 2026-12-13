@@ -5,9 +5,9 @@ settings:
   format_remove_duplicate_keys: true
 ---
 
-# Test: The moved comment precedes the comment inside a flow collection key
+# Test: The moved comment goes above the entry whose flow collection key holds a comment
 
-The moved comment precedes the comment inside a flow collection key.
+The moved comment goes above the entry. The comment inside the flow collection key stays inside the key.
 
 ## Test-Document
 
@@ -23,8 +23,10 @@ a: 2
 
 ```yaml
 # x
-# in
-? [b, c]
+? [
+    b,  # in
+    c
+    ]
 : v
 a: 2
 ```

@@ -808,10 +808,10 @@ fn every_pinned_input_admits_a_variant() {
 )]
 #[case::plain_bool_word_in_yaml_1_1_stays_plain(OptionSet::Yaml11, "a: y\n", "a: y\n")]
 #[case::quoted_bool_word_in_yaml_1_2_loses_its_quotes(OptionSet::Default, "a: \"y\"\n", "a: y\n")]
-#[case::flow_collection_with_a_comment_turns_block(
+#[case::flow_collection_with_a_comment_stays_flow(
     OptionSet::Default,
     "{\"foo\" # t0\n: \"bar\"} # t1\n",
-    "# t1\nfoo: bar  # t0\n"
+    "{\n  foo:  # t0\n    bar\n  }  # t1\n"
 )]
 #[case::block_scalar_without_content_below_a_comment(
     OptionSet::Default,

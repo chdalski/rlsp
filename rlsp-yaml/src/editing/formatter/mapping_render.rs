@@ -309,6 +309,19 @@ pub(super) const fn is_block_collection(node: &Node<Span>, enforce_block: bool) 
     }
 }
 
+const fn is_flow_collection(node: &Node<Span>) -> bool {
+    matches!(
+        node,
+        Node::Mapping {
+            style: CollectionStyle::Flow,
+            ..
+        } | Node::Sequence {
+            style: CollectionStyle::Flow,
+            ..
+        }
+    )
+}
+
 /// Join the Docs of the entries of a block collection, one per line, and take
 /// the comments above the first one apart.  `empty` is printed for no entry.
 pub(super) fn join_entries<'a>(
@@ -330,7 +343,8 @@ pub(super) fn join_entries<'a>(
 
 /// Render a flow mapping as `{ key: val, key2: val2 }` or `{key: val}` depending
 /// on `bracket_spacing`. Uses `group()` so the printer keeps it on one line when
-/// it fits within `print_width`, and breaks it across lines when it does not.
+/// it fits within `print_width` and holds no comment, and breaks it across lines
+/// when it does not.
 pub(super) fn flow_mapping_to_doc(
     entries: &[(Node<Span>, Node<Span>)],
     options: &YamlFormatOptions,
@@ -339,64 +353,153 @@ pub(super) fn flow_mapping_to_doc(
     // ends in a space and the closing brace sits at the entries' column.
     let pad = if options.bracket_spacing { " " } else { "" };
 
-    let items: Vec<Doc> = entries
+    let items = entries
         .iter()
-        .map(|(key, value)| {
-            let key_doc = super::node_to_doc::flow_item_to_doc(key, options, true);
-            // An implicit key is one line of at most 1024 characters (YAML
-            // 1.2.2 §7.4.2), and a collection key can be longer than that, or
-            // break over lines, whose indentation counts; an explicit key has no
-            // limit.  The group around the prefix breaks when the key's own group
-            // does, since both hold the same text.
-            let key_doc = if needs_explicit_key(key) {
-                let prefix = if may_exceed_implicit_key_limit(key) {
-                    text("? ")
-                } else {
-                    flat_alt(text(""), text("? "))
-                };
-                group(concat(vec![prefix, key_doc]))
-            } else {
-                key_doc
-            };
-            let val_doc = super::node_to_doc::flow_item_to_doc(value, options, false);
-            // Alias keys and tagged empty scalar keys require a space before `:`
-            // to prevent ambiguous re-parsing:
-            //   - `*a: v` → alias name `a:` (alias consumes the colon)
-            //   - `!!str: v` → tag `tag:yaml.org,2002:str:` (`:` is a valid URI char)
-            // Use ` : ` (with leading space) for both to produce `*a : v` / `!!str : v`.
-            let sep = if key_needs_space_before_colon(key) {
-                text(" : ")
-            } else {
-                text(": ")
-            };
-            concat(vec![key_doc, sep, val_doc])
-        })
+        .map(|(key, value)| flow_entry_item(key, value, options))
         .collect();
-
     flow_collection_doc("{", "}", pad, items)
 }
 
+/// One element of a flow collection with its comments: those on their own lines
+/// above it, and the one at the end of its line.
+pub(super) struct FlowItem<'a> {
+    pub(super) above: &'a [String],
+    pub(super) doc: Doc,
+    pub(super) line_end: Option<&'a str>,
+    /// Where the comma after the element goes when `line_end` is set.
+    pub(super) comma: Comma,
+}
+
+/// Where the comma after an element of a flow collection is printed when the
+/// element's line ends in a comment.
+#[derive(Clone, Copy)]
+pub(super) enum Comma {
+    /// Before the comment, on the element's line.
+    OnLine,
+    /// On the next line.  After a mapping entry whose value prints nothing, a
+    /// comment that follows the comma reads as a comment of the next entry.
+    Below,
+}
+
+/// One entry of a flow mapping.  The comment on the key's line prints after the
+/// `:`, and the value then starts on the next line, below the comments above it.
+/// A function of its own, apart from `flow_mapping_to_doc`, so that its
+/// temporaries are not in the frame of every level of nesting.
+fn flow_entry_item<'a>(
+    key: &'a Node<Span>,
+    value: &'a Node<Span>,
+    options: &YamlFormatOptions,
+) -> FlowItem<'a> {
+    let key_doc = super::node_to_doc::flow_item_to_doc(key, options, true);
+    // An implicit key is one line of at most 1024 characters (YAML
+    // 1.2.2 §7.4.2), and a collection key can be longer than that, or
+    // break over lines, whose indentation counts; an explicit key has no
+    // limit.  The group around the prefix breaks when the key's own group
+    // does, since both hold the same text.
+    let key_doc = if needs_explicit_key(key) {
+        let prefix = if may_exceed_implicit_key_limit(key) {
+            text("? ")
+        } else {
+            flat_alt(text(""), text("? "))
+        };
+        group(concat(vec![prefix, key_doc]))
+    } else {
+        key_doc
+    };
+    // Alias keys and tagged empty scalar keys require a space before `:`
+    // to prevent ambiguous re-parsing:
+    //   - `*a: v` → alias name `a:` (alias consumes the colon)
+    //   - `!!str: v` → tag `tag:yaml.org,2002:str:` (`:` is a valid URI char)
+    // Use ` : ` (with leading space) for both to produce `*a : v` / `!!str : v`.
+    let bare_colon = if key_needs_space_before_colon(key) {
+        " :"
+    } else {
+        ":"
+    };
+    let key_comment = line_end_comment(key);
+    let value_comment = line_end_comment(value);
+    let above = key.leading_comments();
+
+    if key_comment.is_none() && value.leading_comments().is_empty() {
+        let value_doc = super::node_to_doc::flow_item_to_doc(value, options, false);
+        return FlowItem {
+            above,
+            doc: concat(vec![key_doc, text(bare_colon), text(" "), value_doc]),
+            line_end: value_comment,
+            comma: Comma::OnLine,
+        };
+    }
+    // A value that prints nothing has no line of its own: the entry ends at
+    // the `:`, and its one comment at the end of that line.
+    if renders_empty(value) && value.leading_comments().is_empty() && value_comment.is_none() {
+        return FlowItem {
+            above,
+            doc: concat(vec![key_doc, text(bare_colon)]),
+            line_end: key_comment,
+            comma: Comma::Below,
+        };
+    }
+    let value_doc = super::node_to_doc::flow_item_to_doc(value, options, false);
+    FlowItem {
+        above,
+        doc: concat(vec![
+            key_doc,
+            text(bare_colon),
+            trailing_comment_doc(key_comment),
+            indent(concat(vec![
+                hard_line(),
+                with_comments_above(
+                    value_doc,
+                    value.leading_comments().iter().map(String::as_str),
+                ),
+            ])),
+        ]),
+        line_end: value_comment,
+        comma: Comma::OnLine,
+    }
+}
+
+/// A comment at the end of a line inside a flow collection, and the line break
+/// that ends it.  The break is unconditional: whatever followed the comment on
+/// its line would be part of it.
+fn flow_line_end_comment(comment: &str) -> Doc {
+    concat(vec![trailing_comment_doc(Some(comment)), hard_line()])
+}
+
 /// Put the items of a flow collection between its brackets: on one line, with
-/// `pad` inside each bracket, when they fit within `print_width`; otherwise one
-/// item per line, indented, with the closing bracket at the items' column.
+/// `pad` inside each bracket, when they fit within `print_width` and none has a
+/// comment; otherwise one item per line, indented, with the closing bracket at
+/// the items' column.  A comment stays at its item: above it, or after the comma
+/// at the end of its line.
 pub(super) fn flow_collection_doc(
     open: &'static str,
     close: &'static str,
     pad: &'static str,
-    items: Vec<Doc>,
+    items: Vec<FlowItem<'_>>,
 ) -> Doc {
-    let sep = concat(vec![text(","), line()]);
-    let inner = join(&sep, items);
+    let mut parts = vec![flat_alt(text(pad), line())];
+    let mut items = items.into_iter().peekable();
+    while let Some(item) = items.next() {
+        let last = items.peek().is_none();
+        parts.push(with_comments_above(
+            item.doc,
+            item.above.iter().map(String::as_str),
+        ));
+        parts.push(match (item.line_end, last, item.comma) {
+            (Some(comment), true, _) => flow_line_end_comment(comment),
+            (Some(comment), false, Comma::OnLine) => {
+                concat(vec![text(","), flow_line_end_comment(comment)])
+            }
+            (Some(comment), false, Comma::Below) => {
+                concat(vec![flow_line_end_comment(comment), text(","), line()])
+            }
+            (None, false, _) => concat(vec![text(","), line()]),
+            (None, true, _) => flat_alt(text(pad), line()),
+        });
+    }
+    parts.push(text(close));
 
-    group(concat(vec![
-        text(open),
-        indent(concat(vec![
-            flat_alt(text(pad), line()),
-            inner,
-            flat_alt(text(pad), line()),
-            text(close),
-        ])),
-    ]))
+    group(concat(vec![text(open), indent(concat(parts))]))
 }
 
 /// The number of characters an implicit key may have (YAML 1.2.2 §7.4.2,
@@ -720,8 +823,8 @@ fn explicit_value_line(
 /// the `? ` line, so the comments above its first entry come back apart from the
 /// Doc.
 fn explicit_key_parts<'a>(key: &'a Node<Span>, options: &YamlFormatOptions) -> Entry<'a> {
-    // A flow collection key stays flow (see `flow_comments`), whatever the
-    // option says about the other collections.
+    // A flow collection key stays flow, whatever the option says about the
+    // other collections.
     let flow_key_options = YamlFormatOptions {
         format_enforce_block_style: false,
         ..options.clone()
@@ -773,6 +876,41 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, options: &YamlFormatOptions) -> E
     }
 }
 
+/// The entry of a block mapping whose key has a comment on its line and whose
+/// value is a flow collection that holds a comment, so that it prints on several
+/// lines.  The comment stays on the key's line, and the collection starts on the
+/// next line: after the collection's last line, the comment would read as the
+/// collection's.  `None` for any other entry.
+fn key_comment_before_flow_value(
+    key: &Node<Span>,
+    value: &Node<Span>,
+    options: &YamlFormatOptions,
+) -> Option<Doc> {
+    let key_comment = key.trailing_comment()?;
+    if options.format_enforce_block_style
+        || is_empty_key(key)
+        || !is_flow_collection(value)
+        || !super::flow_comments::holds_comment(value)
+    {
+        return None;
+    }
+    let bare_colon = if key_needs_space_before_colon(key) {
+        " :"
+    } else {
+        ":"
+    };
+    Some(concat(vec![
+        super::node_to_doc::node_to_doc(key, options, true),
+        text(bare_colon),
+        trailing_comment_doc(Some(key_comment)),
+        indent(concat(vec![
+            hard_line(),
+            value_to_doc(value, options, None),
+            trailing_comment_doc(line_end_comment(value)),
+        ])),
+    ]))
+}
+
 /// A mapping entry's Doc and the comments that print on their own lines above it.
 pub(super) struct Entry<'a> {
     pub(super) above: Vec<&'a str>,
@@ -812,6 +950,10 @@ pub(super) fn entry_to_parts<'a>(
             above,
             doc: explicit.doc,
         };
+    }
+
+    if let Some(doc) = key_comment_before_flow_value(key, value, options) {
+        return Entry { above, doc };
     }
 
     let comments = place_entry_comments(key.trailing_comment(), value.trailing_comment());

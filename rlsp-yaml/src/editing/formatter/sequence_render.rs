@@ -6,8 +6,8 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 
 use super::mapping_render::{
-    Entry, Lead, block_mapping_parts, flow_collection_doc, join_entries, line_end_comment,
-    with_comments_above, with_line_end_comment,
+    Comma, Entry, FlowItem, Lead, block_mapping_parts, flow_collection_doc, join_entries,
+    line_end_comment, with_comments_above, with_line_end_comment,
 };
 use super::node_to_doc::renders_empty;
 use super::options::YamlFormatOptions;
@@ -67,12 +67,18 @@ pub(super) fn block_sequence_parts<'a>(
 }
 
 /// Render a flow sequence as `[item1, item2, item3]`. Uses `group()` so the
-/// printer keeps it on one line when it fits within `print_width`, and breaks it
-/// across lines (one item per line, indented) when it does not.
+/// printer keeps it on one line when it fits within `print_width` and holds no
+/// comment, and breaks it across lines (one item per line, indented) when it
+/// does not.
 pub(super) fn flow_sequence_to_doc(seq: &[Node<Span>], options: &YamlFormatOptions) -> Doc {
-    let items: Vec<Doc> = seq
+    let items = seq
         .iter()
-        .map(|item| super::node_to_doc::flow_seq_item_to_doc(item, options))
+        .map(|item| FlowItem {
+            above: item.leading_comments(),
+            doc: super::node_to_doc::flow_seq_item_to_doc(item, options),
+            line_end: line_end_comment(item),
+            comma: Comma::OnLine,
+        })
         .collect();
     flow_collection_doc("[", "]", "", items)
 }

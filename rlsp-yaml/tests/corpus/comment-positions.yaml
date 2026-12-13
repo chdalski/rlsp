@@ -67,6 +67,10 @@ o: v
   continued # cp-44 after a multi-line plain scalar
 p: [1, 2] # cp-45 after a flow sequence value
 q: {r: s} # cp-46 after a flow mapping value
+fs: [1, # cp-109 after a comma in a flow sequence
+  2]
+fm: {a: b, # cp-110 after a comma in a flow mapping
+  c: d}
 t: *x # cp-47 after an alias value
 u: "multi
   line" # cp-48 after a multi-line double-quoted scalar

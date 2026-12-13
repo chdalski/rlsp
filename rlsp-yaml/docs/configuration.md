@@ -168,7 +168,7 @@ A modeline `$schema=` in the document takes priority over glob-based association
 - **Type:** `integer` (non-negative, written without a decimal point)
 - **Default:** `80`
 
-Maximum line width for the full-document formatter. The formatter tries to fit content on a single line up to this width; if it doesn't fit, it breaks to block style.
+Maximum line width for the full-document formatter. The formatter tries to fit content on a single line up to this width. A flow collection that does not fit keeps its flow style and prints one element per line, with the closing bracket on a line of its own.
 
 ### `formatSingleQuote`
 
@@ -202,9 +202,11 @@ Spec-forced cases still emit as double-quoted regardless of this setting: values
 
 When `true`, the formatter converts all flow-style collections to block style during formatting. Flow mappings (`{a: 1, b: 2}`) become block mappings and flow sequences (`[a, b]`) become block sequences.
 
-When `false` (the default), the formatter preserves the original style — block collections stay block and flow collections stay flow.
+When `false` (the default), the formatter preserves the original style — block collections stay block and flow collections stay flow. A flow collection that holds a comment prints one element per line, with each comment at the element it was written on.
 
-Keys are the exception. A flow collection used as a key (`{a: 1}: v`, `[a]: v`) stays flow, and the comments inside it are printed on their own lines above the entry. A block collection used as a key keeps its block form, also when it holds an entry written with `?` (`? [a]: x` is printed as `? ? [a]`, then `: x`, then `:`), and the comments inside it stay on their nodes.
+When `true`, the comments inside a converted flow collection go where block style has a place for them: above an entry, or at the end of its line.
+
+Keys are the exception. A flow collection used as a key (`{a: 1}: v`, `[a]: v`) stays flow with either value of the setting, and the comments inside it stay at their elements. A block collection used as a key keeps its block form, also when it holds an entry written with `?` (`? [a]: x` is printed as `? ? [a]`, then `: x`, then `:`), and the comments inside it stay on their nodes.
 
 When enabled, the "Convert block to flow style" code action is suppressed — the formatter would revert the conversion on save.
 

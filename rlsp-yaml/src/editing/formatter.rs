@@ -170,7 +170,6 @@ fn settle_documents(
                 dedup::dedup_mapping_keys(&mut doc.root, options.yaml_version);
             }
             mapping_render::spell_collection_tags(&mut doc.root);
-            flow_comments::settle_collection_styles(&mut doc.root);
             quote_block_scalars_with_indent_indicator(
                 &mut doc.root,
                 false,
@@ -1931,6 +1930,69 @@ mod tests {
             .collect()
     }
 
+    /// Where every comment of `yaml` is attached: the comments of each document,
+    /// and for each node, named by its path, its leading comments and its
+    /// trailing comment.
+    fn comment_attachment(yaml: &str, max_nesting_depth: usize) -> String {
+        fn walk(node: &Node<Span>, path: &mut String, out: &mut String) {
+            if !node.leading_comments().is_empty() || node.trailing_comment().is_some() {
+                let _ = writeln!(
+                    out,
+                    "{path} above {:?} line end {:?}",
+                    node.leading_comments(),
+                    node.trailing_comment()
+                );
+            }
+            let len = path.len();
+            match node {
+                Node::Mapping { entries, .. } => {
+                    for (index, (key, value)) in entries.iter().enumerate() {
+                        let _ = write!(path, "/{index}k");
+                        walk(key, path, out);
+                        path.truncate(len);
+                        let _ = write!(path, "/{index}v");
+                        walk(value, path, out);
+                        path.truncate(len);
+                    }
+                }
+                Node::Sequence { items, .. } => {
+                    for (index, item) in items.iter().enumerate() {
+                        let _ = write!(path, "/{index}");
+                        walk(item, path, out);
+                        path.truncate(len);
+                    }
+                }
+                Node::Scalar { .. } | Node::Alias { .. } => {}
+            }
+        }
+        let mut out = String::new();
+        let loader = LoaderBuilder::new()
+            .max_nesting_depth(max_nesting_depth)
+            .build();
+        for doc in loader.load(yaml).expect("test input must parse") {
+            let _ = writeln!(
+                out,
+                "document {:?} {:?} {:?} {:?}",
+                doc.prefix_comments, doc.comments, doc.end_comments, doc.after_end_comments
+            );
+            walk(&doc.root, &mut String::new(), &mut out);
+        }
+        out
+    }
+
+    /// Formatting `yaml` keeps the comments (see `assert_comments_kept`), each at
+    /// the node and in the slot that carried it.
+    fn assert_comments_stay_at_their_elements(yaml: &str, opts: &YamlFormatOptions, label: &str) {
+        assert_comments_kept(yaml, opts, label);
+        let output = format_yaml(yaml, opts);
+        let limit = opts.max_nesting_depth;
+        assert_eq!(
+            comment_attachment(&output, limit),
+            comment_attachment(yaml, limit),
+            "{label}: a comment changed its element: input {yaml:?}, output {output:?}"
+        );
+    }
+
     /// Formatting `input` gives output that loads to the same data, holds the
     /// same comments in the same order, and does not change when formatted again.
     fn assert_comments_kept(yaml: &str, opts: &YamlFormatOptions, label: &str) {
@@ -2218,7 +2280,9 @@ mod tests {
     }
 
     // Scalars whose quoting differs between the flow and the block context, in a
-    // flow collection that changes style because of a comment.
+    // flow collection that holds a comment.  Each option set runs twice: as it
+    // is, where the collection stays flow, and with the enforce-block-style
+    // option, where it prints in block style.
     #[rstest]
     #[case::double_quoted_with_indicators(
         "[ # c\n \"&x\", \"*x\", \"!t\", \"@x\", \"`x\", \"%x\", \"|\", \">\", \"'\", \"? x\", \": x\", \"x #y\", \"x: y\", \"- x\", \" lead\", \"trail \"]\n"
@@ -2284,25 +2348,36 @@ mod tests {
                 input.to_string()
             };
             assert_comments_kept(&input, &opts, name);
+            let block = YamlFormatOptions {
+                format_enforce_block_style: true,
+                ..opts
+            };
+            assert_comments_kept(&input, &block, &format!("{name}, enforce block style"));
         }
     }
 
-    // An implicit key of the longest length the parser accepts stays one in the
-    // block style the collection changes to.
-    #[test]
-    fn flow_mapping_with_comment_keeps_a_key_of_the_longest_accepted_length() {
+    // An implicit key of the longest length the parser accepts stays one, in the
+    // flow mapping and in the block mapping the enforce-block-style option
+    // prints.
+    #[rstest]
+    #[case::flow(false)]
+    #[case::enforce_block_style(true)]
+    fn flow_mapping_with_comment_keeps_a_key_of_the_longest_accepted_length(
+        #[case] format_enforce_block_style: bool,
+    ) {
         let key = "k".repeat(1024);
-        assert_comments_kept(
-            &format!("{{ # c\n {key}: 1}}\n"),
-            &default_opts(),
-            "default",
-        );
+        let opts = YamlFormatOptions {
+            format_enforce_block_style,
+            ..default_opts()
+        };
+        let input = format!("{{ # c\n {key}: 1}}\n");
+        assert!(!format_yaml(&input, &opts).contains("? "));
+        assert_comments_kept(&input, &opts, "longest key");
     }
 
-    // A key written in flow style stays flow, whatever block collections
-    // surround it, and its comments are printed above the entry: a key is one
-    // line after the `? `, which has no place for a comment.  The
-    // enforce-block-style option leaves flow keys alone and is left out here.
+    // A key written in flow style stays flow, whatever collections surround it
+    // and whatever the enforce-block-style option says, and the comments inside
+    // it stay inside it.
     #[rstest]
     #[case::mapping_key_after_the_first_entry("{ x: 1, { # c\n a: 1}: v }\n")]
     #[case::mapping_key_with_nested_comments("{ x: 1, { # c\n a: 1, b: [ # d\n 2]}: v, y: 2 }\n")]
@@ -2325,7 +2400,7 @@ mod tests {
     #[case::sequence_key_in_a_mapping_value("k: { [ { [ a ]: #c\n b } ]: v }\n")]
     #[case::sequence_key_in_a_sequence_item("- { [ { [ a ]: #c\n b } ]: v }\n")]
     #[case::mapping_key_in_a_sequence_key("{ x: 1, [ { # c\n a: 1} ]: v }\n")]
-    fn flow_collection_key_keeps_its_comments_above_the_entry(#[case] input: &str) {
+    fn flow_collection_key_keeps_its_comments(#[case] input: &str) {
         for (name, opts) in option_sets() {
             let input = if opts.line_ending == LineEnding::Crlf {
                 input.replace('\n', "\r\n")
@@ -2336,13 +2411,32 @@ mod tests {
         }
     }
 
-    // The comment after the closing bracket of a collection that changes style
-    // because of another comment has no line of its own in block style: it moves
-    // to the line of the key, or above the first entry when the key is written
-    // with `? `, where a comment after the colon reads as one of the first entry.
-    // It comes before the comments inside the collection, which differs from the
-    // order of the input, so only the comments, the data and the stability of
-    // the output are compared.
+    // The comment after the closing bracket of a flow collection that holds
+    // another comment stays after the bracket.
+    #[rstest]
+    #[case::sequence_value_of_a_flow_key(
+        "{ [ a ]: [ x #c\n ] #d\n }\n",
+        "{\n  [a]: [\n    x  #c\n    ]  #d\n  }\n"
+    )]
+    #[case::mapping_value_of_a_flow_key(
+        "{ [ a ]: { # c\n b: 1 } #d\n }\n",
+        "{\n  [a]: {\n    # c\n    b: 1\n    }  #d\n  }\n"
+    )]
+    #[case::sequence_value_of_an_implicit_key("k: [ x #c\n ] #d\n", "k: [\n  x  #c\n  ]  #d\n")]
+    fn comment_after_the_bracket_of_a_flow_collection_with_a_comment_stays_there(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_comments_stay_at_their_elements(input, &default_opts(), "default");
+    }
+
+    // With the enforce-block-style option, the comment after the closing bracket
+    // has no line of its own: it moves to the line of the key, or above the
+    // first entry when the key is written with `? `, where a comment after the
+    // colon reads as one of the first entry.  It comes before the comments
+    // inside the collection, which differs from the order of the input, so only
+    // the comments, the data and the stability of the output are compared.
     #[rstest]
     #[case::sequence_value_of_an_explicit_key(
         "{ [ a ]: [ x #c\n ] #d\n }\n",
@@ -2353,14 +2447,18 @@ mod tests {
         "? [a]\n:\n  #d\n  # c\n  b: 1\n"
     )]
     #[case::sequence_value_of_an_implicit_key("k: [ x #c\n ] #d\n", "k:  #d\n  - x  #c\n")]
-    fn comment_after_the_bracket_of_a_flipped_value_moves_before_the_comments_inside(
+    fn comment_after_the_bracket_moves_before_the_comments_inside_in_enforced_block_style(
         #[case] input: &str,
         #[case] expected: &str,
     ) {
-        let output = format_yaml(input, &default_opts());
+        let opts = YamlFormatOptions {
+            format_enforce_block_style: true,
+            ..default_opts()
+        };
+        let output = format_yaml(input, &opts);
         assert_eq!(output, expected);
         assert_eq!(data_signature(&output), data_signature(input));
-        assert_eq!(format_yaml(&output, &default_opts()), output);
+        assert_eq!(format_yaml(&output, &opts), output);
         let sorted = |yaml: &str| {
             let mut comments = comment_texts(yaml);
             comments.sort();
@@ -2369,29 +2467,227 @@ mod tests {
         assert_eq!(sorted(&output), sorted(input));
     }
 
-    // The deepest nesting the parser accepts: every level changes style because
-    // of one comment at the bottom.  The loader and the renderers recurse once
-    // per level, so the test runs on a thread with a fixed 2 MiB stack, which a
-    // debug build must not overflow at this depth.
+    // ---- Group: comments stay at their elements in a flow collection ----
+
+    // Each position a comment can have inside a flow collection.  The comment
+    // stays at its element, the data is the same, and the output is stable.
     #[rstest]
-    #[case::sequences("[", "]")]
-    #[case::mappings("{a: ", "}")]
-    fn flow_collections_nested_as_deep_as_the_parser_accepts_keep_a_comment(
+    #[case::sequence_own_line_before_the_first_element("k: [\n  # c\n  a, b]\n")]
+    #[case::sequence_own_line_between_elements("k: [a,\n  # c\n  b]\n")]
+    #[case::sequence_after_a_comma("k: [a, # c\n  b]\n")]
+    #[case::sequence_before_a_comma("k: [a # c\n  , b]\n")]
+    #[case::sequence_after_the_last_element("k: [a, b # c\n  ]\n")]
+    #[case::mapping_own_line_before_the_first_element("k: {\n  # c\n  a: 1, b: 2}\n")]
+    #[case::mapping_own_line_between_elements("k: {a: 1,\n  # c\n  b: 2}\n")]
+    #[case::mapping_after_a_comma("k: {a: 1, # c\n  b: 2}\n")]
+    #[case::mapping_before_a_comma("k: {a: 1 # c\n  , b: 2}\n")]
+    #[case::mapping_after_the_last_element("k: {a: 1 # c\n  }\n")]
+    #[case::mapping_on_the_line_of_a_key_before_its_value("k: {a: # c\n    1, b: 2}\n")]
+    #[case::mapping_on_the_line_of_a_key_without_a_value("k: {a: # c\n  , b: 1}\n")]
+    #[case::mapping_on_the_line_of_the_last_key_without_a_value("{a: # c\n}\n")]
+    #[case::single_pair_of_a_sequence_after_its_value("k: [a: 1 # c\n  , b]\n")]
+    #[case::single_pair_of_a_sequence_on_the_line_of_its_key("k: [a: # c\n    1, b]\n")]
+    #[case::single_pair_of_a_sequence_with_a_flow_key("[[a, # c\n  b]: 1]\n")]
+    #[case::flow_key_of_a_block_mapping("? [a, # c\n  b]\n: 1\n")]
+    #[case::flow_key_of_a_flow_mapping("k: {[a, # c\n  b]: 1}\n")]
+    #[case::after_the_closing_bracket_of_a_nested_sequence("k: [[a, b] # c\n  , d]\n")]
+    #[case::after_the_closing_bracket_of_a_nested_mapping("k: {a: {b: 1} # c\n  , d: 2}\n")]
+    #[case::after_the_closing_bracket_of_the_collection("k: [a, # c\n  b] # d\n")]
+    #[case::after_the_closing_bracket_of_a_sequence_item("- [a, # c\n  b] # d\n")]
+    #[case::block_mapping_key_whose_value_holds_a_comment("k: # d\n  [a, # c\n  b]\n")]
+    #[case::block_mapping_key_and_bracket_of_a_value_that_holds_a_comment(
+        "k: # d\n  {a: 1, # c\n  b: 2} # e\n"
+    )]
+    #[case::nested_on_every_level("k: {a: [1, # c\n  2], b: {c: 3 # d\n  }}\n")]
+    #[case::nested_sequence_beside_a_sequence_without_comment("k: [[a, # c\n  b], [x, y]]\n")]
+    #[case::anchor_and_tag_on_the_collection("k: &a !t [x, # c\n  y]\n")]
+    #[case::alias_element("- &a 1\n- [*a, # c\n  b]\n")]
+    #[case::quoted_scalars_with_indicators("[\"a # b\", # c\n  'x]', {\"k,\": 1}]\n")]
+    #[case::empty_value_before_a_comma("{a: , # c\n  b: 1}\n")]
+    fn comment_in_a_flow_collection_stays_at_its_element(#[case] input: &str) {
+        let base = default_opts;
+        let option_sets = [
+            ("default", base()),
+            (
+                "narrow",
+                YamlFormatOptions {
+                    print_width: 20,
+                    ..base()
+                },
+            ),
+            (
+                "no bracket spacing",
+                YamlFormatOptions {
+                    bracket_spacing: false,
+                    ..base()
+                },
+            ),
+            (
+                "indentless sequences",
+                YamlFormatOptions {
+                    format_indent_sequences: false,
+                    ..base()
+                },
+            ),
+            (
+                "no final newline",
+                YamlFormatOptions {
+                    insert_final_newline: false,
+                    ..base()
+                },
+            ),
+            (
+                "crlf",
+                YamlFormatOptions {
+                    line_ending: LineEnding::Crlf,
+                    ..base()
+                },
+            ),
+            (
+                "cr",
+                YamlFormatOptions {
+                    line_ending: LineEnding::Cr,
+                    ..base()
+                },
+            ),
+        ];
+        for (name, opts) in option_sets {
+            let input = match opts.line_ending {
+                LineEnding::Crlf => input.replace('\n', "\r\n"),
+                LineEnding::Cr => input.replace('\n', "\r"),
+                LineEnding::Lf => input.to_string(),
+            };
+            assert_comments_stay_at_their_elements(&input, &opts, name);
+        }
+    }
+
+    // With the enforce-block-style option, a flow collection used as a key
+    // stays flow and keeps the comments inside it at their elements; the block
+    // collections around it place their comments as the block renderers do.
+    #[rstest]
+    #[case::flow_key_of_a_block_mapping("? [a, # c\n  b]\n: 1\n")]
+    #[case::flow_key_of_a_flow_mapping("k: {[a, # c\n  b]: 1}\n")]
+    #[case::flow_key_of_a_single_pair("[[a, # c\n  b]: 1]\n")]
+    #[case::flow_mapping_key_with_nested_comments("{ x: 1, { # c\n a: 1, b: [ # d\n 2]}: v }\n")]
+    fn comment_in_a_flow_key_stays_at_its_element_in_enforced_block_style(#[case] input: &str) {
+        let opts = YamlFormatOptions {
+            format_enforce_block_style: true,
+            ..default_opts()
+        };
+        assert_comments_stay_at_their_elements(input, &opts, "enforce block style");
+    }
+
+    // A flow collection that holds a comment prints one element per line, each
+    // comment at its element, and a nested flow collection without a comment
+    // stays on one line.
+    #[rstest]
+    #[case::nested_sequence_beside_a_sequence_without_comment(
+        "k: [[a, # c\n  b], [x, y]]\n",
+        "k: [\n  [\n    a,  # c\n    b\n    ],\n  [x, y]\n  ]\n"
+    )]
+    #[case::last_key_without_a_value_has_no_empty_line_before_the_bracket(
+        "{a: # c\n}\n",
+        "{\n  a:  # c\n  }\n"
+    )]
+    #[case::key_without_a_value_has_its_comma_on_the_next_line(
+        "k: {a: # c\n  , b: 1}\n",
+        "k: {\n  a:  # c\n  ,\n  b: 1\n  }\n"
+    )]
+    #[case::comment_before_a_comma_prints_after_it(
+        "k: [a # c\n  , b]\n",
+        "k: [\n  a,  # c\n  b\n  ]\n"
+    )]
+    #[case::flow_key_of_a_flow_mapping_is_explicit(
+        "k: {[a, # c\n  b]: 1}\n",
+        "k: {\n  ? [\n    a,  # c\n    b\n    ]: 1\n  }\n"
+    )]
+    #[case::flow_key_of_a_single_pair_is_explicit(
+        "[[a, # c\n  b]: 1]\n",
+        "[\n  {\n    ? [\n      a,  # c\n      b\n      ]: 1\n    }\n  ]\n"
+    )]
+    #[case::flow_key_of_a_block_mapping_is_explicit(
+        "? [a, # c\n  b]\n: 1\n",
+        "? [\n    a,  # c\n    b\n    ]\n: 1\n"
+    )]
+    #[case::block_mapping_key_comment_stays_on_the_key_line(
+        "k: # d\n  [a, # c\n  b]\n",
+        "k:  # d\n  [\n    a,  # c\n    b\n    ]\n"
+    )]
+    #[case::blank_line_between_two_elements_stays(
+        "k: [\n  a,\n\n  # c\n  b\n  ]\n",
+        "k: [\n  a,\n\n  # c\n  b\n  ]\n"
+    )]
+    fn flow_collection_with_comment_prints_exactly(#[case] input: &str, #[case] expected: &str) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_comments_stay_at_their_elements(input, &default_opts(), "default");
+    }
+
+    // Decisions entry "Three comment positions stay an exception": the loader
+    // attaches these comments outside the collection, and the formatter prints
+    // them where the AST holds them.
+    #[rstest]
+    #[case::own_line_before_the_closing_bracket(
+        "k: [a, b\n  # c\n  ]\nl: 1\n",
+        "k: [a, b]\n# c\nl: 1\n"
+    )]
+    #[case::inside_an_empty_flow_collection("k: [\n  # c\n  ]\nl: 1\n", "k: []\n# c\nl: 1\n")]
+    #[case::own_line_between_a_key_and_its_colon(
+        "k: {a\n  # c\n  : 1}\nl: 1\n",
+        "k: { a: 1 }\n# c\nl: 1\n"
+    )]
+    fn excepted_comment_position_prints_where_the_ast_holds_it(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_comments_stay_at_their_elements(input, &default_opts(), "default");
+    }
+
+    // With the option that removes duplicate keys, the comment of a removed
+    // entry moves above the next entry that stays; the flow mapping stays flow
+    // and prints it.
+    #[test]
+    fn flow_mapping_stays_flow_with_the_comment_of_a_removed_duplicate_key() {
+        let opts = YamlFormatOptions {
+            format_remove_duplicate_keys: true,
+            ..default_opts()
+        };
+        let output = format_yaml("k: {a: 1, # c\n  b: 2, a: 3}\n", &opts);
+        assert_eq!(output, "k: {\n  # c\n  b: 2,\n  a: 3\n  }\n");
+        assert_eq!(format_yaml(&output, &opts), output);
+    }
+
+    // The deepest nesting the parser accepts, with one comment at the bottom or
+    // one on every level: every level stays flow and breaks.  The loader and the
+    // renderers recurse once per level, so the test runs on a thread with a
+    // fixed 2 MiB stack, which a debug build must not overflow at this depth.
+    #[rstest]
+    #[case::sequences_with_a_comment_at_the_bottom("[", " # c\n 1", "]")]
+    #[case::mappings_with_a_comment_at_the_bottom("{a: ", " # c\n 1", "}")]
+    #[case::sequences_with_a_comment_on_every_level("[ # c\n", "1", "]")]
+    #[case::mappings_with_a_comment_on_every_level("{ # c\n a: ", "1", "}")]
+    #[case::mappings_with_a_key_comment_on_every_level("{a: # c\n ", "1", "}")]
+    fn flow_collections_nested_as_deep_as_the_parser_accepts_keep_their_comments(
         #[case] open: &'static str,
+        #[case] innermost: &'static str,
         #[case] close: &'static str,
     ) {
         std::thread::Builder::new()
             .stack_size(2 << 20)
             .spawn(move || {
                 let levels = rlsp_yaml_parser::MAX_COLLECTION_DEPTH - 1;
-                let input = format!("{} # c\n 1{}\n", open.repeat(levels), close.repeat(levels));
+                let input = format!(
+                    "{}{innermost}{}\n",
+                    open.repeat(levels),
+                    close.repeat(levels)
+                );
                 let opts = YamlFormatOptions {
                     max_nesting_depth: rlsp_yaml_parser::MAX_COLLECTION_DEPTH,
                     ..default_opts()
                 };
                 let output = format_yaml(&input, &opts);
-                assert!(!output.contains(['[', '{']), "style did not change");
-                assert_comments_kept(&input, &opts, "limit 512");
+                assert_eq!(output.matches(close).count(), levels, "style changed");
+                assert_comments_stay_at_their_elements(&input, &opts, "limit 512");
             })
             .expect("the thread starts")
             .join()
@@ -2608,23 +2904,35 @@ mod tests {
     #[case::comment_with_trailing_spaces_keeps_them("a: v # c  \n", "a: v  # c  \n")]
     #[case::empty_comment("a: v #\n", "a: v  #\n")]
     #[case::hoisted_empty_comment("k: #\n  v # d\n", "#\nk: v  # d\n")]
-    #[case::flow_sequence_with_comment_becomes_block(
+    #[case::flow_sequence_with_comment_stays_flow(
         "a: [\n  # c\n  1\n  ]\n",
-        "a:\n  # c\n  - 1\n"
+        "a: [\n  # c\n  1\n  ]\n"
     )]
-    #[case::flow_mapping_with_comment_becomes_block(
+    #[case::flow_mapping_with_comment_stays_flow(
         "a: {\n  # c\n  b: 1\n  }\n",
-        "a:\n  # c\n  b: 1\n"
+        "a: {\n  # c\n  b: 1\n  }\n"
     )]
-    #[case::root_flow_sequence_comment_after_bracket("[ # c\n 1]\n", "# c\n- 1\n")]
-    #[case::flow_sequence_comment_before_second_item("[1,\n # c\n 2]\n", "- 1\n# c\n- 2\n")]
-    #[case::flow_sequence_trailing_comment_of_item("a: [1, # c\n 2]\n", "a:\n  - 1  # c\n  - 2\n")]
-    #[case::flow_mapping_comment_on_key_joins_the_value("a: {b: # c\n 1}\n", "a:\n  b: 1  # c\n")]
-    #[case::root_flow_mapping_comment_before_key("{ # c\n b: 1}\n", "# c\nb: 1\n")]
-    #[case::flow_mapping_trailing_comment_of_value("{b: 1, # c\n d: 2}\n", "b: 1  # c\nd: 2\n")]
-    #[case::flow_sequence_item_with_comment_becomes_block(
+    #[case::root_flow_sequence_comment_after_bracket("[ # c\n 1]\n", "[\n  # c\n  1\n  ]\n")]
+    #[case::flow_sequence_comment_before_second_item(
+        "[1,\n # c\n 2]\n",
+        "[\n  1,\n  # c\n  2\n  ]\n"
+    )]
+    #[case::flow_sequence_trailing_comment_of_item(
+        "a: [1, # c\n 2]\n",
+        "a: [\n  1,  # c\n  2\n  ]\n"
+    )]
+    #[case::flow_mapping_comment_on_key_stays_on_the_key_line(
+        "a: {b: # c\n 1}\n",
+        "a: {\n  b:  # c\n    1\n  }\n"
+    )]
+    #[case::root_flow_mapping_comment_before_key("{ # c\n b: 1}\n", "{\n  # c\n  b: 1\n  }\n")]
+    #[case::flow_mapping_trailing_comment_of_value(
+        "{b: 1, # c\n d: 2}\n",
+        "{\n  b: 1,  # c\n  d: 2\n  }\n"
+    )]
+    #[case::flow_sequence_item_with_comment_stays_flow(
         "- [ # c\n  1]\n- x\n",
-        "# c\n- \n  - 1\n- x\n"
+        "- [\n  # c\n  1\n  ]\n- x\n"
     )]
     #[case::flow_comment_on_the_collection_keeps_it_flow("a: [1] # c\n", "a: [1]  # c\n")]
     #[case::flow_mapping_comment_on_the_collection_keeps_it_flow(
@@ -2636,29 +2944,29 @@ mod tests {
         "a: [1,\n # c\n ]\nb: 2\n",
         "a: [1]\n# c\nb: 2\n"
     )]
-    #[case::inner_flow_comment_makes_every_level_block(
+    #[case::inner_flow_comment_breaks_every_level(
         "a: [x, [ # c\n y], z]\n",
-        "a:\n  - x\n  # c\n  - \n    - y\n  - z\n"
+        "a: [\n  x,\n  [\n    # c\n    y\n    ],\n  z\n  ]\n"
     )]
-    #[case::sibling_flow_collections_without_comment_stay_flow(
+    #[case::sibling_flow_collections_without_comment_stay_on_one_line(
         "[ # c\n [1, 2], {a: 1}]\n",
-        "# c\n- [1, 2]\n- { a: 1 }\n"
+        "[\n  # c\n  [1, 2],\n  { a: 1 }\n  ]\n"
     )]
-    #[case::only_the_collection_with_a_comment_changes_style(
+    #[case::only_the_collections_around_a_comment_break(
         "[[ # c\n 1], [2]]\n",
-        "# c\n- \n  - 1\n- [2]\n"
+        "[\n  [\n    # c\n    1\n    ],\n  [2]\n  ]\n"
     )]
-    #[case::comment_on_inner_collection_makes_the_outer_block(
+    #[case::comment_on_inner_collection_breaks_the_outer(
         "[[1] # c\n, 2]\n",
-        "- [1]  # c\n- 2\n"
+        "[\n  [1],  # c\n  2\n  ]\n"
     )]
-    #[case::sibling_without_comment_stays_flow(
+    #[case::sibling_without_comment_stays_on_one_line(
         "a: [1, 2]\nb: [ # c\n 3]\n",
-        "a: [1, 2]\nb:\n  # c\n  - 3\n"
+        "a: [1, 2]\nb: [\n  # c\n  3\n  ]\n"
     )]
-    #[case::anchor_of_flow_collection_with_comment_stays_before_the_items(
+    #[case::anchor_of_flow_collection_with_comment_stays_before_the_bracket(
         "a: &x [ # c\n 1]\n",
-        "a: &x\n  # c\n  - 1\n"
+        "a: &x [\n  # c\n  1\n  ]\n"
     )]
     #[case::quoted_empty_key_is_not_the_empty_key("\"\": 1\n", "\"\": 1\n")]
     #[case::single_quoted_empty_key_is_not_the_empty_key("'': 1\n", "'': 1\n")]
@@ -2667,7 +2975,10 @@ mod tests {
         "&a \"\": x\nb: *a\n"
     )]
     #[case::anchored_plain_empty_key_keeps_its_anchor("&a : x\nb: *a\n", "&a : x\nb: *a\n")]
-    #[case::empty_string_key_of_flow_mapping_with_comment("{ # c\n \"\": 1}\n", "# c\n\"\": 1\n")]
+    #[case::empty_string_key_of_flow_mapping_with_comment(
+        "{ # c\n \"\": 1}\n",
+        "{\n  # c\n  \"\": 1\n  }\n"
+    )]
     #[case::empty_collection_as_first_key_below_properties_is_explicit(
         "&z\n? []\n: 1\n",
         "&z\n? []\n: 1\n"
@@ -2680,33 +2991,33 @@ mod tests {
         "&z\na: 1\n[]: 2\n",
         "&z\na: 1\n[]: 2\n"
     )]
-    #[case::flipped_root_mapping_with_properties_and_empty_collection_key(
+    #[case::root_flow_mapping_with_properties_comment_and_empty_collection_key(
         "&z { # c\n {}: 1}\n",
-        "# c\n&z\n? {}\n: 1\n"
+        "&z {\n  # c\n  {}: 1\n  }\n"
     )]
-    #[case::flipped_mapping_value_with_properties_and_empty_collection_key(
+    #[case::flow_mapping_value_with_properties_comment_and_empty_collection_key(
         "k: &z { # c\n {}: 1}\n",
-        "k: &z\n  # c\n  ? {}\n  : 1\n"
+        "k: &z {\n  # c\n  {}: 1\n  }\n"
     )]
-    #[case::comment_of_flipped_root_with_properties_goes_above_them(
+    #[case::comment_of_root_flow_sequence_with_properties_stays_inside(
         "&z [ # c\n a]\n",
-        "# c\n&z\n- a\n"
+        "&z [\n  # c\n  a\n  ]\n"
     )]
-    #[case::comment_of_flipped_root_mapping_with_a_tag_goes_above_it(
+    #[case::comment_of_root_flow_mapping_with_a_tag_stays_inside(
         "!t { # c\n a: 1}\n",
-        "# c\n!t\na: 1\n"
+        "!t {\n  # c\n  a: 1\n  }\n"
     )]
-    #[case::mapping_key_after_the_first_entry_stays_flow_with_comments_above_the_entry(
+    #[case::mapping_key_after_the_first_entry_keeps_its_comment_inside(
         "{ x: 1, { # c\n a: 1}: v }\n",
-        "x: 1\n# c\n? { a: 1 }\n: v\n"
+        "{\n  x: 1,\n  ? {\n    # c\n    a: 1\n    }: v\n  }\n"
     )]
-    #[case::mapping_key_after_the_first_entry_collects_every_inner_comment_in_order(
+    #[case::mapping_key_after_the_first_entry_keeps_every_inner_comment_at_its_node(
         "{ x: 1, { # c\n a: 1, # d\n b: [ # e\n 2]}: v, y: 2 }\n",
-        "x: 1\n# c\n# d\n# e\n? { a: 1, b: [2] }\n: v\ny: 2\n"
+        "{\n  x: 1,\n  ? {\n    # c\n    a: 1,  # d\n    b: [\n      # e\n      2\n      ]\n    }: v,\n  y: 2\n  }\n"
     )]
-    #[case::mapping_key_as_the_first_entry_stays_flow(
+    #[case::mapping_key_as_the_first_entry_keeps_its_comment_inside(
         "{ { # c\n a: 1}: v, x: 1 }\n",
-        "# c\n? { a: 1 }\n: v\nx: 1\n"
+        "{\n  ? {\n    # c\n    a: 1\n    }: v,\n  x: 1\n  }\n"
     )]
     #[case::block_mapping_key_keeps_its_comments_where_they_are(
         "? a: 1 # c\n  b: 2\n: v\n",
@@ -2720,13 +3031,13 @@ mod tests {
         "!t : &y\n  - 1\n",
         "!t : &y\n  - 1\n"
     )]
-    #[case::tagged_empty_key_after_an_empty_value_is_implicit(
+    #[case::tagged_empty_key_after_an_empty_value_in_a_flow_mapping_with_comment(
         "{ a, !t : 1, # c\n}\n",
-        "a: \n!t : 1  # c\n"
+        "{\n  a: ,\n  !t : 1  # c\n  }\n"
     )]
-    #[case::empty_key_after_an_empty_value_is_implicit(
+    #[case::empty_key_after_an_empty_value_in_a_flow_mapping_with_comment(
         "{ # c\n a, : x, c: 1}\n",
-        "# c\na: \n: x\nc: 1\n"
+        "{\n  # c\n  a: ,\n  : x,\n  c: 1\n  }\n"
     )]
     #[case::explicit_tagged_empty_key_after_an_empty_value_prints_implicit(
         "a:\n? !t\n: 1\nb: 2\n",
@@ -2734,9 +3045,9 @@ mod tests {
     )]
     #[case::explicit_empty_key_after_an_empty_value_prints_implicit("a:\n?\n: x\n", "a: \n: x\n")]
     #[case::tagged_empty_key_after_a_value_stays_implicit("a: 1\n!t : 2\n", "a: 1\n!t : 2\n")]
-    #[case::sequence_key_with_a_comment_stays_flow_with_the_comment_above_the_entry(
+    #[case::sequence_key_keeps_its_comment_inside(
         "{ [ # c\n a ]: v }\n",
-        "# c\n? [a]\n: v\n"
+        "{\n  ? [\n    # c\n    a\n    ]: v\n  }\n"
     )]
     fn comment_position_prints_exactly(#[case] input: &str, #[case] expected: &str) {
         assert_eq!(format_yaml(input, &default_opts()), expected);
@@ -2769,10 +3080,120 @@ mod tests {
         "a: [ # c\n 1]\nb: [2]\n",
         "a:\n  # c\n  - 1\nb:\n  - 2\n"
     )]
-    #[case::inner_flow_collection_without_comment_wraps_inside_the_block_parent(
+    #[case::inner_flow_collection_without_comment_wraps_inside_the_flow_parent(
         YamlFormatOptions { print_width: 10, ..default_opts() },
         "[ # c\n [aaaa, bbbb, cccc, dddd], 1]\n",
-        "# c\n- [\n  aaaa,\n  bbbb,\n  cccc,\n  dddd\n  ]\n- 1\n"
+        "[\n  # c\n  [\n    aaaa,\n    bbbb,\n    cccc,\n    dddd\n    ],\n  1\n  ]\n"
+    )]
+    #[case::enforce_block_flow_sequence_with_comment(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "a: [\n  # c\n  1\n  ]\n",
+        "a:\n  # c\n  - 1\n"
+    )]
+    #[case::enforce_block_flow_mapping_with_comment(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "a: {\n  # c\n  b: 1\n  }\n",
+        "a:\n  # c\n  b: 1\n"
+    )]
+    #[case::enforce_block_root_flow_sequence_comment_after_bracket(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "[ # c\n 1]\n",
+        "# c\n- 1\n"
+    )]
+    #[case::enforce_block_flow_sequence_comment_before_second_item(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "[1,\n # c\n 2]\n",
+        "- 1\n# c\n- 2\n"
+    )]
+    #[case::enforce_block_flow_sequence_trailing_comment_of_item(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "a: [1, # c\n 2]\n",
+        "a:\n  - 1  # c\n  - 2\n"
+    )]
+    #[case::enforce_block_flow_mapping_comment_on_key_joins_the_value(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "a: {b: # c\n 1}\n",
+        "a:\n  b: 1  # c\n"
+    )]
+    #[case::enforce_block_root_flow_mapping_comment_before_key(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "{ # c\n b: 1}\n",
+        "# c\nb: 1\n"
+    )]
+    #[case::enforce_block_flow_mapping_trailing_comment_of_value(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "{b: 1, # c\n d: 2}\n",
+        "b: 1  # c\nd: 2\n"
+    )]
+    #[case::enforce_block_flow_sequence_item_with_comment(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "- [ # c\n  1]\n- x\n",
+        "# c\n- \n  - 1\n- x\n"
+    )]
+    #[case::enforce_block_inner_flow_comment_makes_every_level_block(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "a: [x, [ # c\n y], z]\n",
+        "a:\n  - x\n  # c\n  - \n    - y\n  - z\n"
+    )]
+    #[case::enforce_block_anchor_of_flow_collection_with_comment_stays_before_the_items(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "a: &x [ # c\n 1]\n",
+        "a: &x\n  # c\n  - 1\n"
+    )]
+    #[case::enforce_block_empty_string_key_of_flow_mapping_with_comment(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "{ # c\n \"\": 1}\n",
+        "# c\n\"\": 1\n"
+    )]
+    #[case::enforce_block_root_mapping_with_properties_and_empty_collection_key(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "&z { # c\n {}: 1}\n",
+        "# c\n&z\n? {}\n: 1\n"
+    )]
+    #[case::enforce_block_mapping_value_with_properties_and_empty_collection_key(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "k: &z { # c\n {}: 1}\n",
+        "k: &z\n  # c\n  ? {}\n  : 1\n"
+    )]
+    #[case::enforce_block_comment_of_root_with_properties_goes_above_them(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "&z [ # c\n a]\n",
+        "# c\n&z\n- a\n"
+    )]
+    #[case::enforce_block_comment_of_root_mapping_with_a_tag_goes_above_it(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "!t { # c\n a: 1}\n",
+        "# c\n!t\na: 1\n"
+    )]
+    #[case::enforce_block_flow_mapping_key_after_the_first_entry_keeps_its_comment_inside(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "{ x: 1, { # c\n a: 1}: v }\n",
+        "x: 1\n? {\n    # c\n    a: 1\n    }\n: v\n"
+    )]
+    #[case::enforce_block_flow_mapping_key_keeps_every_inner_comment_at_its_node(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "{ x: 1, { # c\n a: 1, # d\n b: [ # e\n 2]}: v, y: 2 }\n",
+        "x: 1\n? {\n    # c\n    a: 1,  # d\n    b: [\n      # e\n      2\n      ]\n    }\n: v\ny: 2\n"
+    )]
+    #[case::enforce_block_flow_mapping_key_as_the_first_entry_keeps_its_comment_inside(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "{ { # c\n a: 1}: v, x: 1 }\n",
+        "? {\n    # c\n    a: 1\n    }\n: v\nx: 1\n"
+    )]
+    #[case::enforce_block_tagged_empty_key_after_an_empty_value_is_implicit(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "{ a, !t : 1, # c\n}\n",
+        "a: \n!t : 1  # c\n"
+    )]
+    #[case::enforce_block_empty_key_after_an_empty_value_is_implicit(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "{ # c\n a, : x, c: 1}\n",
+        "# c\na: \n: x\nc: 1\n"
+    )]
+    #[case::enforce_block_flow_sequence_key_keeps_its_comment_inside(
+        YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
+        "{ [ # c\n a ]: v }\n",
+        "? [\n    # c\n    a\n    ]\n: v\n"
     )]
     #[case::crlf_header_comment(
         YamlFormatOptions { line_ending: LineEnding::Crlf, ..default_opts() },
