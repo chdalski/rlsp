@@ -7,7 +7,9 @@ use rlsp_yaml_parser::{
     CollectionStyle, Document, Event, LineIndex, ScalarStyle, Span, parse_events,
 };
 
-use crate::editing::formatter::{YamlFormatOptions, format_subtree};
+use crate::editing::formatter::{
+    SecondaryHandle, YamlFormatOptions, format_subtree, spell_collection_tags,
+};
 use crate::lsp_util::offset_to_lsp;
 
 use super::{BLANKS, make_action};
@@ -42,7 +44,8 @@ pub(super) fn block_to_flow(
     if options.format_enforce_block_style {
         return None;
     }
-    let (node, key_loc, idx) = find_innermost_block_collection(docs, line_idx)?;
+    let (node, key_loc, doc) = find_innermost_block_collection(docs, line_idx)?;
+    let idx = doc.line_index();
     let loc = node_loc(node);
 
     let loc_start_line = idx.line_column(loc.start).0 as usize;
@@ -106,6 +109,9 @@ pub(super) fn block_to_flow(
         Node::Mapping { .. } | Node::Sequence { .. } => flip_to_flow(&mut flow_node),
         Node::Scalar { .. } | Node::Alias { .. } => return None,
     }
+
+    // The `%TAG` directives of the document stay above the edit.
+    spell_collection_tags(&mut flow_node, SecondaryHandle::below_directives(&doc.tags));
 
     let base_indent = idx.line_column(key_loc.start).1 as usize + 2;
     let formatted = format_subtree(&flow_node, options, base_indent);
@@ -171,24 +177,23 @@ fn step_back_over_trivia(text: &str, comments: &[Span], from: u32, floor: u32) -
 
 /// Walk the AST to find the block `Mapping` or `Sequence` to convert when the
 /// cursor is on `line_idx` (LSP 0-based).
-fn find_innermost_block_collection<'a>(
-    docs: &'a [Document<Span>],
+fn find_innermost_block_collection(
+    docs: &[Document<Span>],
     line_idx: usize,
-) -> Option<(&'a Node<Span>, &'a Span, &'a LineIndex)> {
+) -> Option<(&Node<Span>, &Span, &Document<Span>)> {
     let parser_line = line_idx + 1;
-    let mut best: Option<(&'a Node<Span>, &'a Span, &'a LineIndex)> = None;
-    for doc in docs {
-        let idx = doc.line_index();
-        find_innermost_block_in_node(&doc.root, parser_line, &mut best, idx);
-    }
-    best
+    docs.iter().rev().find_map(|doc| {
+        let mut best = None;
+        find_innermost_block_in_node(&doc.root, parser_line, &mut best, doc.line_index());
+        best.map(|(node, key_loc)| (node, key_loc, doc))
+    })
 }
 
 fn find_innermost_block_in_node<'a>(
     node: &'a Node<Span>,
     parser_line: usize,
-    best: &mut Option<(&'a Node<Span>, &'a Span, &'a LineIndex)>,
-    idx: &'a LineIndex,
+    best: &mut Option<(&'a Node<Span>, &'a Span)>,
+    idx: &LineIndex,
 ) {
     match node {
         Node::Mapping { entries, .. } => {
@@ -196,7 +201,7 @@ fn find_innermost_block_in_node<'a>(
                 if idx.line_column(node_loc(k).start).0 as usize == parser_line
                     && is_block_collection(v)
                 {
-                    *best = Some((v, node_loc(k), idx));
+                    *best = Some((v, node_loc(k)));
                 }
                 find_innermost_block_in_node(k, parser_line, best, idx);
                 find_innermost_block_in_node(v, parser_line, best, idx);

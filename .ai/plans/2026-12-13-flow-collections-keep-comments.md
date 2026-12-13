@@ -90,7 +90,7 @@ and a refactor action whose output loads to other data.
 - [x] Disable "to block style" for an inner flow collection
 - [x] Take the site of the collection from the AST
 - [x] Apply the comment rule to "to block style"
-- [ ] Keep collection tags in both quick fixes
+- [x] Keep collection tags in both quick fixes
 - [ ] Read comment positions from the AST in "to flow style"
 - [ ] End the warning of a single pair at the pair
 - [ ] Add flow comment positions and the data check to the corpus
@@ -350,15 +350,15 @@ Properties" applies.
 
 Review path: Security-Hybrid
 
-- [ ] "To block style" on `k: [!!set {a, b}, c]`, and on the
+- [x] "To block style" on `k: [!!set {a, b}, c]`, and on the
       same input with `!!omap` and with `!`, keeps the tag;
       the result loads to the same data
-- [ ] "To flow style" on `a: !!set\n  x:\n  y:\n`, and on an
+- [x] "To flow style" on `a: !!set\n  x:\n  y:\n`, and on an
       `!!omap` sequence, keeps the tag; the result loads to
       the same data
-- [ ] The other callers of `format_subtree` give the same
+- [x] The other callers of `format_subtree` give the same
       edits as before: their existing tests pass unchanged
-- [ ] `docs/feature-log.md` tells a user that both fixes keep
+- [x] `docs/feature-log.md` tells a user that both fixes keep
       collection tags
 
 ### Task 9: "To flow style" reads comment positions from the AST
@@ -602,6 +602,26 @@ Review path: Reviewer-only
   collections.** Settled: follows from the decision above —
   same cause (`format_subtree` skips the pass that spells
   collection tags), same function.
+- **Both quick fixes spell the tags on their own copy of the
+  collection** before they call `format_subtree`, which stays
+  as it is: the scalar callers get the same text by
+  construction, and the subtree is not copied a second time
+  (a remark of the Security Engineer on Task 8).
+- **A core tag that `!!` cannot write takes the verbatim
+  form** (`!<tag:yaml.org,2002:a,b>`): a name with a
+  character a shorthand cannot hold unescaped, or no name. A
+  condition of the Security Engineer's pre-implementation
+  sign-off for Task 8: with the tags spelled, both quick
+  fixes would write YAML that does not load for such a tag.
+  The pass is shared with the formatter, whose output for
+  such a tag did not load before and loads now; no other
+  formatter output changes.
+- **Below a `%TAG !!` directive that gives `!!` another
+  prefix, both quick fixes write a core tag verbatim** — the
+  directive stays in the text above the edit, where `!!set`
+  would load as another tag. A condition of the Security
+  Engineer's pre-implementation sign-off for Task 8. The
+  formatter prints no directive and keeps `!!set`.
 - **"Convert block to flow style" prints its flow collection
   without comments.** Settled: follows from rule
   `introduced-defects.md` — without it the new flow renderers

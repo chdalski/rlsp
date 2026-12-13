@@ -31,8 +31,35 @@ pub(super) fn collection_properties(anchor: Option<&str>, tag: Option<&str>) -> 
     }
 }
 
-/// Spell out the tag of a collection that the renderers would drop, so that they
-/// print it.  They drop `!!map` on a mapping and `!!seq` on a sequence because
+/// What the handle `!!` stands for in the text a tag is printed into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecondaryHandle {
+    /// The core schema prefix: `!!set` is the core tag `set`.
+    Core,
+    /// Another prefix, set by a `%TAG !!` directive that stays in the text: a
+    /// core tag cannot be written with `!!` there.
+    Redefined,
+}
+
+impl SecondaryHandle {
+    /// The meaning of `!!` in a document with these `%TAG` directives
+    /// (`Document::tags`), for text that stays below them.
+    #[must_use]
+    pub fn below_directives(tags: &[(String, String)]) -> Self {
+        let redefined = tags
+            .iter()
+            .any(|(handle, prefix)| handle == "!!" && prefix != CORE_TAG_PREFIX);
+        if redefined {
+            Self::Redefined
+        } else {
+            Self::Core
+        }
+    }
+}
+
+/// Spell out the tag of a collection that the renderers would drop.
+///
+/// They drop `!!map` on a mapping and `!!seq` on a sequence because
 /// they say nothing the kind does not.  Two tags say something:
 ///
 /// - a core tag of another type (`!!set` on a mapping, `!!omap` on a sequence,
@@ -43,17 +70,31 @@ pub(super) fn collection_properties(anchor: Option<&str>, tag: Option<&str>) -> 
 ///   one tag whose span is one byte long (`!!seq` is not).
 ///
 /// The tag becomes its short form (`!!set`, `!`), which is not a core URI, so
-/// `collection_properties` keeps it.
-pub(super) fn spell_collection_tags(node: &mut Node<Span>) {
-    fn spell(tag: &mut Option<Cow<'static, str>>, natural: &str, non_specific: bool) {
+/// `collection_properties` keeps it.  A core tag becomes its verbatim form
+/// (`!<tag:yaml.org,2002:set>`) where the short form would not load to the same
+/// tag: `secondary` says that `!!` has another meaning in the text, or the part
+/// after the prefix holds a character a shorthand cannot hold unescaped (the
+/// loader decodes `%2C` in `!!a%2Cb` to `,`), or is empty.
+pub fn spell_collection_tags(node: &mut Node<Span>, secondary: SecondaryHandle) {
+    fn spell(
+        tag: &mut Option<Cow<'static, str>>,
+        natural: &str,
+        non_specific: bool,
+        secondary: SecondaryHandle,
+    ) {
         if non_specific {
             *tag = Some(Cow::Borrowed("!"));
-        } else if let Some(suffix) = tag
+        } else if let Some(core) = tag
             .as_deref()
             .filter(|t| is_core_schema_tag(t) && *t != natural)
-            .map(|t| t.trim_start_matches(CORE_TAG_PREFIX).to_owned())
         {
-            *tag = Some(Cow::Owned(format!("!!{suffix}")));
+            let suffix = core.trim_start_matches(CORE_TAG_PREFIX);
+            let spelled = if secondary == SecondaryHandle::Core && is_plain_tag_suffix(suffix) {
+                format!("!!{suffix}")
+            } else {
+                format!("!<{core}>")
+            };
+            *tag = Some(Cow::Owned(spelled));
         }
     }
     let non_specific = node
@@ -61,18 +102,31 @@ pub(super) fn spell_collection_tags(node: &mut Node<Span>) {
         .is_some_and(|span| span.end - span.start == 1);
     match node {
         Node::Mapping { entries, tag, .. } => {
-            spell(tag, "tag:yaml.org,2002:map", non_specific);
+            spell(tag, "tag:yaml.org,2002:map", non_specific, secondary);
             for (key, value) in entries.iter_mut() {
-                spell_collection_tags(key);
-                spell_collection_tags(value);
+                spell_collection_tags(key, secondary);
+                spell_collection_tags(value, secondary);
             }
         }
         Node::Sequence { items, tag, .. } => {
-            spell(tag, "tag:yaml.org,2002:seq", non_specific);
-            items.iter_mut().for_each(spell_collection_tags);
+            spell(tag, "tag:yaml.org,2002:seq", non_specific, secondary);
+            for item in items {
+                spell_collection_tags(item, secondary);
+            }
         }
         Node::Scalar { .. } | Node::Alias { .. } => {}
     }
+}
+
+/// Whether a shorthand tag can hold `suffix` as it is: not empty, and only the
+/// characters of a tag (YAML 1.2.2 `ns-tag-char`: a URI character other than `!`
+/// and the flow indicators).  A `%` is left out: the loader has decoded the
+/// escapes of a shorthand, so a `%` in the stored tag would need one.
+fn is_plain_tag_suffix(suffix: &str) -> bool {
+    !suffix.is_empty()
+        && suffix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-#;/?:@&=+$_.~*'()".contains(&b))
 }
 
 /// The colon that ends a key whose value is a block collection, followed by the

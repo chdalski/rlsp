@@ -31,6 +31,21 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The Style Conversions Keep the Tags of Collections [completed]
+
+**Date:** 2026-12-13
+**Description:** The quick fixes "Convert flow mapping to block style", "Convert flow sequence to block style" and "Convert block to flow style" dropped some tags of the collections they printed, and the data changed without a message. They now keep them.
+
+- "To block style" dropped the tag of a flow collection inside the converted one: `k: [!!set {a, b}, c]` became `- { a: , b:  }`, a plain mapping. It now gives `- !!set { a: , b:  }`.
+- "To flow style" dropped the tag of the converted collection and of every collection inside it: `b: !!set` with its entries below became `b: { x:  }`. It now gives `b: !!set { x:  }`.
+- This holds for `!!set`, `!!omap`, a core tag of another type such as `!!str` on a sequence, and the non-specific tag `!`. The tags `!!map` on a mapping and `!!seq` on a sequence say nothing the collection does not, and are still left out. A tag of your own (`!mytag`) was kept before and still is.
+
+A core tag is written in its long form (`!<tag:yaml.org,2002:set>`) where `!!set` would not mean the same: below a `%TAG !!` directive that gives `!!` another meaning, and for a tag whose name holds a character that `!!` cannot carry unescaped, such as a comma. The formatter writes the long form for such a name too; its output did not load as YAML before.
+**Complexity:** Low
+**Tier:** 1
+
+---
+
 ### The "Convert Flow … to Block Style" Actions Keep Every Comment [completed]
 
 **Date:** 2026-12-13

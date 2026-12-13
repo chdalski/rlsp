@@ -599,6 +599,32 @@ fn properties_of_an_empty_collection_stay_on_its_line(#[case] input: &str) {
 #[case::set_as_a_key("? !!set {a}\n: !!omap [b]\n", "? !!set { a:  }\n: !!omap [b]\n")]
 #[case::anchor_and_set("o: &x !!set {a}\n", "o: &x !!set { a:  }\n")]
 #[case::map_on_a_mapping_is_implied("- !!map {a: 1}\n- !!seq [a]\n", "- { a: 1 }\n- [a]\n")]
+// A shorthand holds every tag character that is no flow indicator.
+#[case::core_tag_with_a_dot("k: [!!a.b {x: 1}, c]\n", "k: [!!a.b { x: 1 }, c]\n")]
+#[case::core_tag_with_an_underscore("k: !!a_b {x: 1}\n", "k: !!a_b { x: 1 }\n")]
+#[case::core_tag_with_other_tag_characters(
+    "k: !!a~*'();/?:@&=+$#b {x: 1}\n",
+    "k: !!a~*'();/?:@&=+$#b { x: 1 }\n"
+)]
+// A shorthand cannot hold these tags: the loader decodes `%2C` to `,`, and `!!`
+// alone is no tag.  They take the verbatim form.
+#[case::core_tag_with_an_escaped_comma(
+    "k: [!!a%2Cb {x: 1}, c]\n",
+    "k: [!<tag:yaml.org,2002:a,b> { x: 1 }, c]\n"
+)]
+#[case::core_prefix_without_a_suffix(
+    "k: !<tag:yaml.org,2002:> {x: 1}\n",
+    "k: !<tag:yaml.org,2002:> { x: 1 }\n"
+)]
+#[case::core_tag_with_an_escape_kept_verbatim(
+    "k: !<tag:yaml.org,2002:a%20b> {x: 1}\n",
+    "k: !<tag:yaml.org,2002:a%20b> { x: 1 }\n"
+)]
+// The formatter prints no directive, so `!!` is the core handle in its output.
+#[case::verbatim_core_tag_below_a_directive_that_redefines_the_handle(
+    "%TAG !! tag:other:\n---\nk: !<tag:yaml.org,2002:set> {x: }\n",
+    "---\nk: !!set { x:  }\n"
+)]
 fn core_tag_of_another_type_stays_on_a_collection(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);
     assert_data_kept_under_every_option_set(input);

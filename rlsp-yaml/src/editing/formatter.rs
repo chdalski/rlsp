@@ -18,6 +18,7 @@ pub mod options;
 mod scalar_render;
 mod sequence_render;
 
+pub(crate) use mapping_render::{SecondaryHandle, spell_collection_tags};
 pub(crate) use node_to_doc::prints_block_header;
 pub use options::YamlFormatOptions;
 
@@ -31,6 +32,9 @@ pub use options::YamlFormatOptions;
 ///
 /// Empty collections (`{}`, `[]`) are emitted inline regardless of their
 /// `CollectionStyle`, matching `node_to_doc`'s short-circuit behavior.
+///
+/// The renderers drop core tags.  A caller that passes a collection runs
+/// [`spell_collection_tags`] on it first, or `!!set`, `!!omap` and `!` are lost.
 #[must_use]
 pub fn format_subtree(
     node: &Node<Span>,
@@ -169,7 +173,8 @@ fn settle_documents(
             if options.format_remove_duplicate_keys {
                 dedup::dedup_mapping_keys(&mut doc.root, options.yaml_version);
             }
-            mapping_render::spell_collection_tags(&mut doc.root);
+            // The output holds no directive, so `!!` is the core handle in it.
+            mapping_render::spell_collection_tags(&mut doc.root, SecondaryHandle::Core);
             quote_block_scalars_with_indent_indicator(
                 &mut doc.root,
                 false,

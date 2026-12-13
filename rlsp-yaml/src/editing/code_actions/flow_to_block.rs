@@ -7,7 +7,9 @@ use tower_lsp::lsp_types::{
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, ScalarStyle, Span};
 
-use crate::editing::formatter::{YamlFormatOptions, format_subtree};
+use crate::editing::formatter::{
+    SecondaryHandle, YamlFormatOptions, format_subtree, spell_collection_tags,
+};
 
 use super::{make_action, span_matches_diag};
 
@@ -130,7 +132,13 @@ pub(super) fn flow_to_block(
         }
     };
 
-    let rendered = format_subtree(&block_form_of(node), options, 0);
+    let mut block_node = block_form_of(node);
+    // The `%TAG` directives of the document stay above the edit.
+    spell_collection_tags(
+        &mut block_node,
+        SecondaryHandle::below_directives(&doc.tags),
+    );
+    let rendered = format_subtree(&block_node, options, 0);
     if rendered.trim().is_empty() {
         return None;
     }
