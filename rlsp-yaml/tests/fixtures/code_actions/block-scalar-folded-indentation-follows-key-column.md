@@ -16,6 +16,6 @@ applies-action: folded
 ## Expected-Document
 
 ```yaml
-  key: >
+  key: >-
     aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ```

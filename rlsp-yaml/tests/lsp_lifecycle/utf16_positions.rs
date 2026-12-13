@@ -155,8 +155,7 @@ async fn the_block_scalar_action_edits_from_and_to_utf16_columns(
         );
         // The edit replaces the quoted scalar, and its trailing comment when it
         // has one, which the block header then carries; the key stays, and the
-        // value is the same text plus the final line break that clip chomping
-        // keeps.
+        // value is the same text: the header strips the final line break.
         let edited = apply_action(&text, uri, action);
         if text.contains("# ") {
             assert_eq!(
@@ -165,11 +164,7 @@ async fn the_block_scalar_action_edits_from_and_to_utf16_columns(
                 "{edited:?}"
             );
         }
-        assert_eq!(
-            scalar_of(&edited, &key).trim_end_matches('\n'),
-            value,
-            "{edited:?}"
-        );
+        assert_eq!(scalar_of(&edited, &key), value, "{edited:?}");
     }
 }
 

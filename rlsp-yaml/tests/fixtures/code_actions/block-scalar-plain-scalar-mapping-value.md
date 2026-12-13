@@ -16,6 +16,6 @@ description: this is a very long plain scalar value that exceeds forty chars
 ## Expected-Document
 
 ```yaml
-description: |
+description: |-
   this is a very long plain scalar value that exceeds forty chars
 ```

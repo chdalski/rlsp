@@ -130,6 +130,86 @@ async fn should_offer_block_to_flow_disabled_to_a_client_that_supports_disabled_
     }
 }
 
+/// A value long enough for "Convert to block scalar".
+const LONG_VALUE: &str = "this is a long string that exceeds forty chars";
+
+#[tokio::test]
+async fn should_offer_block_scalar_with_a_header_that_keeps_the_value() {
+    let capabilities = json!({ "textDocument": { "codeAction": { "disabledSupport": true } } });
+    let text = format!("\u{1F600}: \"{LONG_VALUE}\" # c\nb: 1\n");
+
+    let result = code_action_result(&capabilities, &text).await;
+
+    let actions = result.as_array().expect("result should be an array");
+    for (title, header) in [
+        ("Convert to block scalar (literal)", "|-  # c\n"),
+        ("Convert to block scalar (folded)", ">-  # c\n"),
+    ] {
+        let action = actions
+            .iter()
+            .find(|a| a["title"] == title)
+            .unwrap_or_else(|| panic!("{title} expected; got: {result}"));
+        assert!(action.get("disabled").is_none(), "{action}");
+        let edit = &action["edit"]["changes"]["file:///test/disabled-action.yaml"][0];
+        let new_text = edit["newText"].as_str().expect("the new text");
+        assert!(new_text.starts_with(header), "{new_text:?}");
+        // The key holds one character of two UTF-16 units: the scalar starts
+        // at column 4 for the client, and the edit ends at the end of the line.
+        assert_eq!(
+            edit["range"],
+            json!({
+                "start": { "line": 0, "character": 4 },
+                "end": { "line": 0, "character": 56 }
+            })
+        );
+        let edited = format!("\u{1F600}: {new_text}\nb: 1\n");
+        let docs = rlsp_yaml_parser::load(&edited).expect("the edited text loads");
+        let rlsp_yaml_parser::Node::Mapping { entries, .. } = &docs[0].root else {
+            panic!("a mapping expected: {edited:?}");
+        };
+        assert!(
+            matches!(&entries[0].1, rlsp_yaml_parser::Node::Scalar { value, .. } if value == LONG_VALUE),
+            "{edited:?}"
+        );
+        assert_eq!(docs[0].comment_spans().len(), 1, "{edited:?}");
+    }
+}
+
+#[tokio::test]
+async fn should_offer_block_scalar_disabled_when_the_edit_would_change_the_document() {
+    let capabilities = json!({ "textDocument": { "codeAction": { "disabledSupport": true } } });
+
+    for (text, reason) in [
+        (
+            format!("k: \"{LONG_VALUE}\"\n  # note\nm: 1\n"),
+            "The block scalar would change the value or the comments of the document",
+        ),
+        (
+            format!("k: \"{LONG_VALUE}\\n   \"\nm: 1\n"),
+            "A block scalar cannot hold this value",
+        ),
+    ] {
+        let result = code_action_result(&capabilities, &text).await;
+
+        let actions = result.as_array().expect("result should be an array");
+        for title in [
+            "Convert to block scalar (literal)",
+            "Convert to block scalar (folded)",
+        ] {
+            let action = actions
+                .iter()
+                .find(|a| a["title"] == title)
+                .unwrap_or_else(|| panic!("{title} expected; got: {result}"));
+            assert_eq!(action["disabled"], json!({ "reason": reason }));
+            assert_eq!(action["kind"], "refactor.rewrite");
+            assert!(
+                action.get("edit").is_none(),
+                "no edit expected; got: {action}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn should_offer_no_disabled_action_to_a_client_without_disabled_support() {
     for capabilities in [

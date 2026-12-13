@@ -16,6 +16,6 @@ description: !mytag "this is a long string that exceeds forty characters"
 ## Expected-Document
 
 ```yaml
-description: !mytag |
+description: !mytag |-
   this is a long string that exceeds forty characters
 ```

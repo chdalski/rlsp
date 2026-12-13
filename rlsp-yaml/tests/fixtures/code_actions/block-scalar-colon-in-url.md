@@ -16,6 +16,6 @@ homepage: "https://example.com/very-long-path-that-exceeds-forty-chars"
 ## Expected-Document
 
 ```yaml
-homepage: |
+homepage: |-
   https://example.com/very-long-path-that-exceeds-forty-chars
 ```

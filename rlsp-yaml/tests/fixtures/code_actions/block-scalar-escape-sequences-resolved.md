@@ -16,7 +16,7 @@ summary: "line one\nline two\ttabbed\\backslash\"quote and more padding here"
 ## Expected-Document
 
 ```yaml
-summary: |
+summary: |-
   line one
   line two	tabbed\backslash"quote and more padding here
 ```

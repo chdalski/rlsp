@@ -18,6 +18,6 @@ commands:
 
 ```yaml
 commands:
-  - |
+  - |-
     this is a very long sequence item value that exceeds forty characters
 ```

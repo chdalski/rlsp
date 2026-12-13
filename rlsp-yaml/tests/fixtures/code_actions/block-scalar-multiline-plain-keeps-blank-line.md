@@ -22,7 +22,7 @@ other: 1
 ## Expected-Document
 
 ```yaml
-description: |
+description: |-
   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbb
 
 other: 1

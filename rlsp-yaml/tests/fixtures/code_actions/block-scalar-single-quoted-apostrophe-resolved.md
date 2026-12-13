@@ -16,6 +16,6 @@ note: 'it''s a long string that should exceed the forty character threshold'
 ## Expected-Document
 
 ```yaml
-note: |
+note: |-
   it's a long string that should exceed the forty character threshold
 ```

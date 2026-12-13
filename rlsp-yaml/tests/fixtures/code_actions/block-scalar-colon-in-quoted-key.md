@@ -16,6 +16,6 @@ applies-action: literal
 ## Expected-Document
 
 ```yaml
-"foo:bar": |
+"foo:bar": |-
   this is a long mapping value that exceeds forty characters
 ```

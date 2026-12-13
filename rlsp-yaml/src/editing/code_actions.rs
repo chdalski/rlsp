@@ -27,6 +27,7 @@ mod block_to_flow;
 mod delete_anchor;
 mod flow_to_block;
 mod quoted_bool;
+mod same_data;
 mod tab_to_spaces;
 mod yaml11_bool;
 mod yaml11_octal;

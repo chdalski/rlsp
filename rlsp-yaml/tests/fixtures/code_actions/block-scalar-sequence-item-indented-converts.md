@@ -21,6 +21,6 @@ parent:
 
 ```yaml
 parent:
-  - |
+  - |-
     this is a very long scalar value that exceeds forty characters
 ```

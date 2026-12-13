@@ -16,6 +16,6 @@ key: "contains \\backslash and \"quote\" here plus some extra padding chars"
 ## Expected-Document
 
 ```yaml
-key: |
+key: |-
   contains \backslash and "quote" here plus some extra padding chars
 ```

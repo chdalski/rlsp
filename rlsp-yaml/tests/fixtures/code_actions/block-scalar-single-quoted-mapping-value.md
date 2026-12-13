@@ -16,6 +16,6 @@ description: 'this is a very long single-quoted scalar that exceeds forty chars'
 ## Expected-Document
 
 ```yaml
-description: |
+description: |-
   this is a very long single-quoted scalar that exceeds forty chars
 ```

@@ -57,7 +57,7 @@ exception.
 - [x] Task 5: link over the URL alone in a block scalar
 - [x] Task 6: no link for a URL with hidden escapes
 - [x] Task 7: one builder for a disabled code action
-- [ ] Task 8: "Convert to block scalar" keeps the value
+- [x] Task 8: "Convert to block scalar" keeps the value
 - [ ] Task 9: corpus checks at every line start and node start
 - [ ] Task 10: "Convert tabs to spaces" keeps content and comments
 
@@ -312,13 +312,13 @@ from what the code prints.
 
 Review path: Security-Hybrid
 
-- [ ] For a value that ends without a line break the action
+- [x] For a value that ends without a line break the action
       writes `|-` or `>-`; for a value that ends in one line
       break it writes `|` or `>`
-- [ ] For every enabled offer, the text after the edit loads
+- [x] For every enabled offer, the text after the edit loads
       to the same data as the text before and holds the same
       comments, by text and number
-- [ ] The action is offered disabled with a reason when the
+- [x] The action is offered disabled with a reason when the
       text after its edit does not load, loads to other
       data, or holds other comments. Each of these is such a
       case, with `<a>` a text long enough for the action:
@@ -326,18 +326,18 @@ Review path: Security-Hybrid
       become content), `k: "<a>\n\n"\nm: 1\n`,
       `k: "<a>\rb"\n`, and a value that holds a byte order
       mark
-- [ ] The action is offered disabled with a reason when the
+- [x] The action is offered disabled with a reason when the
       formatter prints the value in another style than a
       block scalar (`k: "<a>\n   "`); no offer under the
       title "Convert to block scalar" writes a quoted scalar
-- [ ] One function answers whether a text after an edit
+- [x] One function answers whether a text after an edit
       loads to the same data and comments as the text
       before; it is written so that Task 10 uses it for the
       tab action
-- [ ] A test through `textDocument/codeAction` shows an
+- [x] A test through `textDocument/codeAction` shows an
       enabled offer that writes `|-` and a disabled offer
       with its reason
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+- [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
 ### Task 9: Request code actions at every line start and node start in the corpus checks

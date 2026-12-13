@@ -8,7 +8,30 @@ use rlsp_yaml_parser::{Chomp, CollectionStyle, Document, LineIndex, ScalarStyle,
 use crate::editing::formatter::{YamlFormatOptions, format_subtree, prints_block_header};
 use crate::lsp_util::offset_to_lsp;
 
-use super::{BLANKS, block_to_flow::node_loc, make_action};
+use super::same_data::keeps_data_and_comments;
+use super::{BLANKS, block_to_flow::node_loc, disabled_action, make_action};
+
+/// Why the action is offered disabled when the formatter prints the value in
+/// another style than a block scalar.
+const NOT_A_BLOCK_SCALAR_REASON: &str = "A block scalar cannot hold this value";
+
+/// Why the action is offered disabled when the text after the edit would not
+/// load to the same data and comments.
+const CHANGES_DOCUMENT_REASON: &str =
+    "The block scalar would change the value or the comments of the document";
+
+/// The chomping that keeps the end of `value`: a block scalar's content ends
+/// without a line break (strip), with one (clip), or with every line break
+/// that follows it (keep).
+fn chomp_for(value: &str) -> Chomp {
+    if value.ends_with("\n\n") {
+        Chomp::Keep
+    } else if value.ends_with('\n') {
+        Chomp::Clip
+    } else {
+        Chomp::Strip
+    }
+}
 
 pub(super) fn string_to_block_scalar(
     docs: &[Document<Span>],
@@ -38,6 +61,11 @@ pub(super) fn string_to_block_scalar(
     }
     let blanks_end = trailing_blanks_end(text, scalar_loc.end);
 
+    let chomp = chomp_for(scalar_value(scalar));
+    let disabled = |title: &str, reason| {
+        disabled_action(title, CodeActionKind::REFACTOR_REWRITE, reason, None)
+    };
+
     let make_block_action = |style: ScalarStyle, title: &str| -> Option<CodeAction> {
         let mut block_scalar = scalar.clone();
         // Clear anchor, anchor_loc, tag, and tag_loc from the clone before formatting.
@@ -61,33 +89,34 @@ pub(super) fn string_to_block_scalar(
                 m.leading_comments = None;
             }
         }
+        if !prints_block_header(&block_scalar) {
+            return Some(disabled(title, NOT_A_BLOCK_SCALAR_REASON));
+        }
         // The trailing comment follows the scalar on its line.  After the block
         // scalar it would be part of the value, so the edit replaces it too and
-        // the header carries it.  When the header cannot carry it, the comment
-        // stays where it is: after the replaced text, at the end of the line.
-        let range_end = comment_end.filter(|_| prints_block_header(&block_scalar));
-        let edit_end = range_end.unwrap_or(blanks_end);
-        if range_end.is_none()
-            && let Node::Scalar {
-                meta: Some(meta), ..
-            } = &mut block_scalar
-        {
-            meta.trailing_comment = None;
-        }
+        // the header carries it.
+        let edit_end = comment_end.unwrap_or(blanks_end);
         let new_text = format_subtree(&block_scalar, options, base_indent);
         if new_text.trim().is_empty() {
             return None;
         }
+        let range = Range::new(
+            lsp_position(text, idx, scalar_loc.start)?,
+            lsp_position(text, idx, edit_end)?,
+        );
+        let after = [
+            text.get(..usize::try_from(scalar_loc.start).ok()?)?,
+            &new_text,
+            text.get(usize::try_from(edit_end).ok()?..)?,
+        ]
+        .concat();
+        if !keeps_data_and_comments(docs, text, &after, options.max_nesting_depth) {
+            return Some(disabled(title, CHANGES_DOCUMENT_REASON));
+        }
         Some(make_action(
             title.to_string(),
             uri,
-            vec![TextEdit {
-                range: Range::new(
-                    lsp_position(text, idx, scalar_loc.start)?,
-                    lsp_position(text, idx, edit_end)?,
-                ),
-                new_text,
-            }],
+            vec![TextEdit { range, new_text }],
             CodeActionKind::REFACTOR_REWRITE,
             None,
         ))
@@ -95,17 +124,25 @@ pub(super) fn string_to_block_scalar(
 
     [
         make_block_action(
-            ScalarStyle::Literal(Chomp::Clip),
+            ScalarStyle::Literal(chomp),
             "Convert to block scalar (literal)",
         ),
         make_block_action(
-            ScalarStyle::Folded(Chomp::Clip),
+            ScalarStyle::Folded(chomp),
             "Convert to block scalar (folded)",
         ),
     ]
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// The value of a scalar node; empty for every other node.
+fn scalar_value(node: &Node<Span>) -> &str {
+    match node {
+        Node::Scalar { value, .. } => value,
+        Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => "",
+    }
 }
 
 /// The position of a byte offset of `text`.  `None` when the offset is not a
@@ -241,11 +278,12 @@ mod tests {
     use tower_lsp::lsp_types::{Position, TextEdit};
 
     use crate::editing::formatter::YamlFormatOptions;
+    use crate::parser::{parse_yaml, parse_yaml_with_limit};
     use crate::test_utils::{parse_docs, test_uri};
 
-    use super::super::CodeAction;
     use super::super::test_helpers::{apply_block_scalar_edit, apply_text_edit};
-    use super::string_to_block_scalar;
+    use super::super::{CodeAction, CodeActionKind};
+    use super::{CHANGES_DOCUMENT_REASON, NOT_A_BLOCK_SCALAR_REASON, string_to_block_scalar};
 
     fn count(haystack: &str, needle: &str) -> usize {
         let mut count = 0;
@@ -384,7 +422,7 @@ mod tests {
             edit.new_text
         );
         assert!(
-            edit.new_text.starts_with("|  # keep me\n"),
+            edit.new_text.starts_with("|-  # keep me\n"),
             "the comment must be on the header line: {:?}",
             edit.new_text
         );
@@ -664,7 +702,7 @@ mod tests {
             .find(|l| l.contains("# c"))
             .expect("the comment is in the result");
         assert!(
-            comment_line.contains("|  # c") || comment_line.contains(">  # c"),
+            comment_line.contains("|-  # c") || comment_line.contains(">-  # c"),
             "the comment must be on the header line: {result:?}"
         );
         assert!(
@@ -672,30 +710,12 @@ mod tests {
             "new_text must not carry the leading comment: {:?}",
             edit.new_text
         );
-        let expected: Vec<String> = scalar_values(&yaml)
-            .into_iter()
-            .map(|v| if v == text { format!("{v}\n") } else { v })
-            .collect();
+        assert!(scalar_values(&yaml).iter().any(|v| v == text), "{yaml:?}");
         assert_eq!(
             scalar_values(&result),
-            expected,
+            scalar_values(&yaml),
             "the value must not change: {result:?}"
         );
-    }
-
-    // A value that cannot be a block scalar is printed double-quoted; the
-    // comment stays after it, at the end of the line.
-    #[test]
-    fn converting_a_value_without_a_header_leaves_the_comment_in_place() {
-        let yaml = "a: \"this is a long string that\\n \\nexceeds forty chars\" # c\n";
-        let (result, edit) = apply_action(yaml, 0, "literal");
-        assert_eq!(count(&result, "# c"), 1, "one comment: {result:?}");
-        assert!(
-            !edit.new_text.contains("# c"),
-            "new_text must not carry the comment: {:?}",
-            edit.new_text
-        );
-        assert_eq!(scalar_values(&result), scalar_values(yaml));
     }
 
     // The edit replaces only the line of the scalar: the lines around it, and the
@@ -705,7 +725,7 @@ mod tests {
         let yaml = format!("before: 1 # keep\na: \"{LONG_TEXT}\" # c\nafter: 2 # keep\n");
         let (result, _) = apply_action(&yaml, 1, "literal");
         assert!(
-            result.starts_with("before: 1 # keep\na: |  # c\n"),
+            result.starts_with("before: 1 # keep\na: |-  # c\n"),
             "{result:?}"
         );
         assert!(result.ends_with("\nafter: 2 # keep\n"), "{result:?}");
@@ -714,9 +734,8 @@ mod tests {
     // ---- Blanks after the converted scalar ----
 
     /// Applies the action named `kind` for the scalar on `line` of `yaml` and
-    /// checks what every conversion keeps: the values (the converted one gains
-    /// the final line break of a block scalar), the comments, no blank at the
-    /// end of a line, and `tail` (the line break after the scalar and
+    /// checks what every conversion keeps: the values, the comments, no blank
+    /// at the end of a line, and `tail` (the line break after the scalar and
     /// everything behind it) byte for byte.
     fn assert_converted(yaml: &str, line: usize, kind: &str, tail: &str) -> (String, TextEdit) {
         assert!(
@@ -724,17 +743,11 @@ mod tests {
             "the tail must end the input: {yaml:?}"
         );
         let (result, edit) = apply_action(yaml, line, kind);
-        let expected: Vec<String> = scalar_values(yaml)
-            .into_iter()
-            .map(|v| {
-                if v.chars().count() >= 40 {
-                    format!("{v}\n")
-                } else {
-                    v
-                }
-            })
-            .collect();
-        assert_eq!(scalar_values(&result), expected, "values: {result:?}");
+        assert_eq!(
+            scalar_values(&result),
+            scalar_values(yaml),
+            "values: {result:?}"
+        );
         assert_eq!(count(&result, "# c"), count(yaml, "# c"), "{result:?}");
         assert!(result.ends_with(tail), "tail: {result:?}");
         // A line that ends in blanks is one of the input's own, or the header
@@ -955,34 +968,164 @@ mod tests {
         assert_eq!(edit.range.end, Position::new(1, 31), "{edit:?}");
     }
 
-    // A value that cannot be a block scalar is printed double-quoted: the
-    // blanks before a comment that stays behind are its separator, and blanks
-    // at the end of the line go.
-    #[rstest]
-    #[case::one_blank(" ")]
-    #[case::many_blanks("     ")]
-    #[case::tab("\t")]
-    fn converting_a_value_without_a_header_keeps_the_separator_of_the_comment(
-        #[case] blanks: &str,
-    ) {
-        let yaml = format!(
-            "a: \"this is a long string that\\n \\nexceeds forty chars\"{blanks}# c\nb: 1\n"
-        );
-        let (result, edit) = apply_action(&yaml, 0, "literal");
-        assert_eq!(scalar_values(&result), scalar_values(&yaml));
-        assert!(
-            result.ends_with(&format!("\"{blanks}# c\nb: 1\n")),
-            "{result:?}"
-        );
-        assert!(!edit.new_text.contains("# c"), "{:?}", edit.new_text);
+    // ---- The header keeps the end of the value ----
+
+    /// A text long enough for the action.
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    fn actions_with_options(yaml: &str, options: &YamlFormatOptions) -> Vec<CodeAction> {
+        string_to_block_scalar(&parse_yaml(yaml).documents, yaml, 0, &test_uri(), options)
     }
 
+    fn new_text_of(action: &CodeAction) -> &str {
+        &action
+            .edit
+            .as_ref()
+            .expect("the action has an edit")
+            .changes
+            .as_ref()
+            .unwrap()[&test_uri()][0]
+            .new_text
+    }
+
+    /// Checks that both actions are offered for line 0 of `yaml`, and that
+    /// each is disabled for `reason` and has no edit.
+    fn assert_both_disabled(actions: &[CodeAction], reason: &str) {
+        let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Convert to block scalar (literal)",
+                "Convert to block scalar (folded)"
+            ]
+        );
+        for action in actions {
+            assert_eq!(
+                action.disabled.as_ref().map(|d| d.reason.as_str()),
+                Some(reason),
+                "{action:?}"
+            );
+            assert_eq!(action.edit, None, "{action:?}");
+            assert_eq!(action.kind, Some(CodeActionKind::REFACTOR_REWRITE));
+        }
+    }
+
+    // YAML 1.2.2 §8.1.1.2: with strip chomping (`-`) the final line break is
+    // not content; with clip chomping (no indicator) it is.
+    #[rstest]
+    #[case::no_line_break_at_the_end(format!("k: \"{A}\"\nm: 1\n"), "|-\n", ">-\n")]
+    #[case::one_line_break_at_the_end(format!("k: \"{A}\\n\"\nm: 1\n"), "|\n", ">\n")]
+    #[case::a_line_break_inside_only(format!("k: \"{A}\\nb\"\nm: 1\n"), "|-\n", ">-\n")]
+    fn the_header_follows_the_end_of_the_value(
+        #[case] yaml: String,
+        #[case] literal: &str,
+        #[case] folded: &str,
+    ) {
+        let actions = actions_with_options(&yaml, &YamlFormatOptions::default());
+
+        assert_eq!(actions.len(), 2, "{actions:?}");
+        assert!(new_text_of(&actions[0]).starts_with(literal), "{actions:?}");
+        assert!(new_text_of(&actions[1]).starts_with(folded), "{actions:?}");
+        for kind in ["literal", "folded"] {
+            let (result, _) = apply_action(&yaml, 0, kind);
+            assert_eq!(scalar_values(&result), scalar_values(&yaml), "{result:?}");
+        }
+    }
+
+    // The text after the edit would not load to the same data and comments:
+    // the comment line below would be content, the formatter prints no blank
+    // line at the end of a block scalar, a block scalar holds no carriage
+    // return and no byte order mark.
+    #[rstest]
+    #[case::an_indented_comment_line_below(format!("k: \"{A}\"\n  # note\nm: 1\n"))]
+    #[case::two_line_breaks_at_the_end(format!("k: \"{A}\\n\\n\"\nm: 1\n"))]
+    #[case::a_carriage_return_in_the_value(format!("k: \"{A}\\rb\"\n"))]
+    #[case::a_byte_order_mark_in_the_value(format!("k: \"{A}\\uFEFFb\"\n"))]
+    fn an_edit_that_would_change_the_document_is_offered_disabled(#[case] yaml: String) {
+        let actions = actions_with_options(&yaml, &YamlFormatOptions::default());
+
+        assert_both_disabled(&actions, CHANGES_DOCUMENT_REASON);
+    }
+
+    // The formatter prints such a value double-quoted: under the title of the
+    // action no quoted scalar is written.
+    #[rstest]
+    #[case::a_line_of_spaces_at_the_end(format!("k: \"{A}\\n   \"\n"))]
+    #[case::a_line_of_one_space_inside(
+        "a: \"this is a long string that\\n \\nexceeds forty chars\" # c\nb: 1\n".to_string()
+    )]
+    fn a_value_that_cannot_be_a_block_scalar_is_offered_disabled(#[case] yaml: String) {
+        let actions = actions_with_options(&yaml, &YamlFormatOptions::default());
+
+        assert_both_disabled(&actions, NOT_A_BLOCK_SCALAR_REASON);
+    }
+
+    // The text after the edit is loaded with the nesting limit of the options.
+    // A text that does not load within it shows nothing, so no edit is offered.
     #[test]
-    fn converting_a_value_without_a_header_drops_the_blanks_at_the_end_of_the_line() {
-        let yaml = "a: \"this is a long string that\\n \\nexceeds forty chars\"  \nb: 1\n";
-        let (result, _) = apply_action(yaml, 0, "literal");
-        assert_eq!(scalar_values(&result), scalar_values(yaml));
-        assert!(result.ends_with("\"\nb: 1\n"), "{result:?}");
+    fn a_document_deeper_than_the_nesting_limit_is_offered_disabled() {
+        let yaml = format!("k: \"{A}\"\nx:\n  y:\n    z: 1\n");
+        let limit = (1..64)
+            .find(|&limit| parse_yaml_with_limit(&yaml, limit).diagnostics.is_empty())
+            .expect("the text loads within some limit");
+        let with_limit = |max_nesting_depth| YamlFormatOptions {
+            max_nesting_depth,
+            ..YamlFormatOptions::default()
+        };
+
+        let at_the_limit = actions_with_options(&yaml, &with_limit(limit));
+        assert!(new_text_of(&at_the_limit[0]).starts_with("|-\n"));
+        assert!(new_text_of(&at_the_limit[1]).starts_with(">-\n"));
+        let above_the_limit = actions_with_options(&yaml, &with_limit(limit + 1));
+        assert!(new_text_of(&above_the_limit[0]).starts_with("|-\n"));
+        assert_both_disabled(
+            &actions_with_options(&yaml, &with_limit(limit - 1)),
+            CHANGES_DOCUMENT_REASON,
+        );
+    }
+
+    // Aliases are compared by name and never expanded: a document whose
+    // aliases would expand to a huge tree still gets the action.
+    #[rstest]
+    #[case::one_alias(format!("k: &a \"{A}\"\nm: *a\n"))]
+    #[case::aliases_of_aliases(
+        std::iter::once(format!("k: &l0 \"{A}\"\n"))
+            .chain((1..=9).map(|level| {
+                let aliases = vec![format!("*l{}", level - 1); 9].join(", ");
+                format!("l{level}: &l{level} [{aliases}]\n")
+            }))
+            .collect::<String>()
+    )]
+    fn a_document_with_aliases_gets_the_action(#[case] yaml: String) {
+        let actions = actions_with_options(&yaml, &YamlFormatOptions::default());
+
+        assert_eq!(actions.len(), 2, "{actions:?}");
+        assert!(new_text_of(&actions[0]).starts_with("|-\n"), "{actions:?}");
+        assert!(new_text_of(&actions[1]).starts_with(">-\n"), "{actions:?}");
+    }
+
+    // Whatever the line breaks and a byte order mark at the start: an edit
+    // that is offered keeps the values.
+    #[rstest]
+    #[case::crlf(format!("k: \"{A}\"\r\nm: 1\r\n"))]
+    #[case::crlf_and_a_line_break_in_the_value(format!("k: \"{A}\\nb\"\r\nm: 1\r\n"))]
+    #[case::byte_order_mark_at_the_start(format!("\u{FEFF}k: \"{A}\"\nm: 1\n"))]
+    #[case::byte_order_mark_and_crlf(format!("\u{FEFF}k: \"{A}\"\r\nm: 1\r\n"))]
+    #[case::end_of_input_after_the_scalar(format!("k: \"{A}\""))]
+    #[case::end_of_input_and_a_line_break_in_the_value(format!("k: \"{A}\\n\""))]
+    fn an_offered_edit_keeps_the_values(#[case] yaml: String) {
+        let actions = actions_with_options(&yaml, &YamlFormatOptions::default());
+
+        assert_eq!(actions.len(), 2, "{actions:?}");
+        for action in &actions {
+            let Some(edit) = &action.edit else {
+                assert!(action.disabled.is_some(), "{action:?}");
+                continue;
+            };
+            let edit = &edit.changes.as_ref().unwrap()[&test_uri()][0];
+            let result = apply_text_edit(&yaml, edit);
+            assert_eq!(scalar_values(&result), scalar_values(&yaml), "{result:?}");
+        }
     }
 
     // Blanks inside the quotes are part of the value; the ones after the closing
@@ -992,11 +1135,7 @@ mod tests {
         let yaml = format!("a: \"{LONG_TEXT}   \"   \nb: 1\n");
         let (result, _) = apply_action(&yaml, 0, kind);
         let values = scalar_values(&result);
-        assert!(
-            values.contains(&format!("{LONG_TEXT}   "))
-                || values.contains(&format!("{LONG_TEXT}   \n")),
-            "{result:?}"
-        );
+        assert!(values.contains(&format!("{LONG_TEXT}   ")), "{result:?}");
         assert!(result.ends_with("\nb: 1\n"), "{result:?}");
     }
 

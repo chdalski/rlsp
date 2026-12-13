@@ -16,6 +16,6 @@ description: &myanchor "this is a long string that exceeds forty characters"
 ## Expected-Document
 
 ```yaml
-description: &myanchor |
+description: &myanchor |-
   this is a long string that exceeds forty characters
 ```

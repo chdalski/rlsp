@@ -16,6 +16,6 @@ applies-action: literal
 ## Expected-Document
 
 ```yaml
-- |
+- |-
   this is a very long plain scalar sequence item that exceeds forty chars
 ```
