@@ -11,7 +11,10 @@ for that change: decided corrections to the parser's alias
 error, to the ranges of diagnostics and document links, to
 the "Convert tabs to spaces" action and to the corpus checks
 on code actions, and the agreed wording of two parser
-documents.
+documents. The wider corpus checks show that "Convert to
+block scalar" changes the value it converts; the plan
+corrects that action too, so that the checks pass without an
+exception.
 
 ## Context
 
@@ -40,7 +43,8 @@ documents.
   of YAML 1.2.2, then its prose; libfyaml decides nothing.
 - Risk categories: untrusted input parsing (Tasks 2, 5, 6),
   a link target taken from untrusted text (Tasks 5, 6), data
-  integrity of an edit (Task 8).
+  integrity of an edit (Tasks 8, 10), loading the text of an
+  untrusted document a second time (Tasks 8, 10).
 
 ## Steps
 
@@ -52,8 +56,10 @@ documents.
 - [x] Task 4: tag diagnostics mark the tag
 - [x] Task 5: link over the URL alone in a block scalar
 - [x] Task 6: no link for a URL with hidden escapes
-- [ ] Task 7: corpus checks at every line start and node start
-- [ ] Task 8: "Convert tabs to spaces" keeps content and comments
+- [ ] Task 7: one builder for a disabled code action
+- [ ] Task 8: "Convert to block scalar" keeps the value
+- [ ] Task 9: corpus checks at every line start and node start
+- [ ] Task 10: "Convert tabs to spaces" keeps content and comments
 
 ## Tasks
 
@@ -262,7 +268,79 @@ Review path: Security-Hybrid
 - [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
-### Task 7: Request code actions at every line start and node start in the corpus checks
+### Task 7: Build a disabled code action in one place
+
+The two style conversions
+(`rlsp-yaml/src/editing/code_actions/block_to_flow.rs` and
+`flow_to_block.rs`) each hold their own function that builds
+a code action offered disabled with a reason. Tasks 8 and 10
+offer two more actions disabled. One function builds the
+disabled form for all of them. Behavior is unchanged. The
+tests that pin it: the unit tests of both files that assert a
+disabled action and its reason, and
+`should_offer_block_to_flow_disabled_to_a_client_that_supports_disabled_actions`
+and
+`should_offer_no_disabled_action_to_a_client_without_disabled_support`
+in `rlsp-yaml/tests/lsp_lifecycle/code_actions.rs`.
+
+Review path: Reviewer-only
+
+- [ ] One function builds a disabled code action from its
+      title, kind, reason and diagnostics; both style
+      conversions use it and hold no builder of their own
+- [ ] The tests named above pass with their assertions
+      unchanged
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+      `cargo build` and `cargo test` pass
+
+### Task 8: Let "Convert to block scalar" keep the value
+
+The actions "Convert to block scalar (literal)" and
+"(folded)"
+(`rlsp-yaml/src/editing/code_actions/block_scalar.rs`) always
+write the header `|` or `>`, which adds a line break to a
+value that ends without one: `k: "long text"` loads to
+`long text` before the edit and to `long text\n` after it.
+The header's chomping indicator must follow the end of the
+value (YAML 1.2.2 §8.1.1.2 Block Chomping Indicator, §8.1.2
+Literal Style, §8.1.3 Folded Style), and the action must not
+be applied where its result still differs: it is offered
+disabled with a reason (LSP 3.17 § Code Action Request,
+`disabled`). The expected texts of the fixtures and unit
+tests that hold `|` or `>` today come from §8.1.1.2, not
+from what the code prints.
+
+Review path: Security-Hybrid
+
+- [ ] For a value that ends without a line break the action
+      writes `|-` or `>-`; for a value that ends in one line
+      break it writes `|` or `>`
+- [ ] For every enabled offer, the text after the edit loads
+      to the same data as the text before and holds the same
+      comments, by text and number
+- [ ] The action is offered disabled with a reason when the
+      text after its edit does not load, loads to other
+      data, or holds other comments. Each of these is such a
+      case, with `<a>` a text long enough for the action:
+      `k: "<a>"\n  # note\nm: 1\n` (the comment line would
+      become content), `k: "<a>\n\n"\nm: 1\n`,
+      `k: "<a>\rb"\n`, and a value that holds a byte order
+      mark
+- [ ] The action is offered disabled with a reason when the
+      formatter prints the value in another style than a
+      block scalar (`k: "<a>\n   "`); no offer under the
+      title "Convert to block scalar" writes a quoted scalar
+- [ ] One function answers whether a text after an edit
+      loads to the same data and comments as the text
+      before; it is written so that Task 10 uses it for the
+      tab action
+- [ ] A test through `textDocument/codeAction` shows an
+      enabled offer that writes `|-` and a disabled offer
+      with its reason
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+      `cargo build` and `cargo test` pass
+
+### Task 9: Request code actions at every line start and node start in the corpus checks
 
 The two corpus invariants on code actions
 (`i3_code_action_round_trip.rs` and
@@ -291,7 +369,7 @@ Review path: Reviewer-only
       passes, and `cargo fmt --check` and
       `cargo clippy --all-targets` pass
 
-### Task 8: Let "Convert tabs to spaces" keep content and comments
+### Task 10: Let "Convert tabs to spaces" keep content and comments
 
 The action (`rlsp-yaml/src/editing/code_actions/tab_to_spaces.rs`)
 replaces every tab of the cursor line, so it changes a tab
@@ -317,7 +395,9 @@ Review path: Security-Hybrid
       disabled with a reason when the text after the edit
       does not load, loads to other data, or holds other
       comments; `- |\n  a\n \t\n- b\n` is such a case (the
-      edit would add a line to the block scalar)
+      edit would add a line to the block scalar). The check
+      is the function of Task 8 and the disabled form the
+      builder of Task 7; the action holds no copy of either
 - [ ] For every enabled offer in a document that loads, the
       text after the edit loads to the same data and holds
       the same comments; a corpus file with tabs in a
@@ -407,6 +487,45 @@ Review path: Security-Hybrid
 - **The corpus checks request actions at column 0 of every
   line and at the start of every node.** A node start is
   needed because some actions need a column inside a scalar.
+
+- **"Convert to block scalar" is corrected in this plan.**
+  The wider corpus checks of Task 9 fail on it in most corpus
+  files, and those checks take no exception.
+- **The chomping indicator follows the end of the value.**
+  Follows from the decision to correct the action: `|` and
+  `>` add a line break that the value does not hold.
+- **"Convert to block scalar" checks its own result** and is
+  offered disabled when the text after the edit does not
+  load, loads to other data, or holds other comments. The
+  chomping indicator alone leaves inputs that change, and
+  the check also covers inputs nobody has found yet.
+  Accepted: the document is loaded once more for each offer
+  of the action.
+- **"Convert to block scalar" is offered disabled when the
+  value cannot be a block scalar.** Today it writes a
+  double-quoted scalar under its title. A user can no longer
+  apply the action there.
+- **The comparison "loads to the same data" exists twice on
+  purpose**: in the server for the actions, and in the test
+  code of the corpus checks. Moving the corpus checks'
+  comparison into the server was declined: the corpus checks
+  would then judge the actions with the code the actions use
+  on themselves.
+- **Only the builder of a disabled action is shared ahead of
+  the correction** (Task 7). Without it Tasks 8 and 10 would
+  add a third and a fourth copy.
+
+## Task Notes
+
+- **Task 8:** Whether a block scalar at the end of the input
+  without a final line break loads with or without a line
+  break at the end of its value (`k: |\n  text` at the end of
+  the file; YAML 1.2.2 production [165]) is not checked; if
+  the task meets it, it goes to `.ai/backlog.md` as an open
+  conformance question and the task does not decide it
+- **Task 9:** The stash "Task 7 corpus request helper, waits
+  for the block-scalar fix" holds the attempt made before the
+  revision; continue from it
 
 ## Non-Goals
 
