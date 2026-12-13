@@ -30,63 +30,121 @@ pub fn validate_flow_style(
     let mut diagnostics = Vec::new();
     for doc in docs {
         let idx = doc.line_index();
-        collect_flow_style_diagnostics(&doc.root, &mut diagnostics, severity, idx);
+        collect_flow_style_diagnostics(&doc.root, Holder::Other, &mut diagnostics, severity, idx);
     }
     diagnostics
+}
+
+/// What holds a node, as far as the range of a flow collection needs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Holder {
+    /// A flow sequence: the node is one of its items and can be a single pair.
+    FlowSequence,
+    /// Anything else.
+    Other,
+}
+
+impl Holder {
+    /// The holder that the sequence `node` is for its items.
+    pub(crate) const fn of_items(node: &Node<Span>) -> Self {
+        match node {
+            Node::Sequence {
+                style: CollectionStyle::Flow,
+                ..
+            } => Self::FlowSequence,
+            Node::Sequence { .. }
+            | Node::Mapping { .. }
+            | Node::Scalar { .. }
+            | Node::Alias { .. } => Self::Other,
+        }
+    }
+}
+
+/// The range of the flow-style warning for the flow collection at `loc`.
+///
+/// The span of a flow collection ends at its closing bracket, the bracket not
+/// included, so the range ends one column later.  A single pair in a flow
+/// sequence (`a: 1` in `[a: 1, b]`) has no bracket: its span ends at the `,` or
+/// `]` that follows it, and so does the range.
+pub(crate) fn flow_collection_range(
+    node: &Node<Span>,
+    loc: Span,
+    holder: Holder,
+    idx: &LineIndex,
+) -> Range {
+    let (start_line, start_col) = idx.line_column(loc.start);
+    let (end_line, end_col) = idx.line_column(loc.end);
+    let closing_bracket =
+        u32::from(!(holder == Holder::FlowSequence && starts_at_its_key(node, loc)));
+    Range::new(
+        Position::new(start_line.saturating_sub(1), start_col),
+        Position::new(end_line.saturating_sub(1), end_col + closing_bracket),
+    )
+}
+
+/// Whether the mapping `node` starts where its first key starts: a `{` or the
+/// `?` of an explicit key would stand before the key.  In a flow sequence this
+/// is a single pair with an implicit key.  (A property of the key stands before
+/// the span of the key and of the pair alike.)
+fn starts_at_its_key(node: &Node<Span>, loc: Span) -> bool {
+    let Node::Mapping { entries, .. } = node else {
+        return false;
+    };
+    entries.first().is_some_and(|(key, _)| {
+        let key_loc = match key {
+            Node::Scalar { loc, .. }
+            | Node::Mapping { loc, .. }
+            | Node::Sequence { loc, .. }
+            | Node::Alias { loc, .. } => loc,
+        };
+        key_loc.start == loc.start
+    })
 }
 
 /// Recursively walk a node and emit diagnostics for non-empty flow collections.
 fn collect_flow_style_diagnostics(
     node: &Node<Span>,
+    holder: Holder,
     diagnostics: &mut Vec<Diagnostic>,
     severity: DiagnosticSeverity,
     idx: &LineIndex,
 ) {
-    match node {
+    let code_and_message = match node {
         Node::Mapping {
             style: CollectionStyle::Flow,
             entries,
-            loc,
             ..
         } if !entries.is_empty() => {
-            diagnostics.push(flow_diagnostic(
-                "flowMap",
-                "Flow mapping style: use block style instead",
-                severity,
-                *loc,
-                idx,
-            ));
-            for (key, value) in entries {
-                collect_flow_style_diagnostics(key, diagnostics, severity, idx);
-                collect_flow_style_diagnostics(value, diagnostics, severity, idx);
-            }
-        }
-        Node::Mapping { entries, .. } => {
-            for (key, value) in entries {
-                collect_flow_style_diagnostics(key, diagnostics, severity, idx);
-                collect_flow_style_diagnostics(value, diagnostics, severity, idx);
-            }
+            Some(("flowMap", "Flow mapping style: use block style instead"))
         }
         Node::Sequence {
             style: CollectionStyle::Flow,
             items,
-            loc,
             ..
-        } if !items.is_empty() => {
-            diagnostics.push(flow_diagnostic(
-                "flowSeq",
-                "Flow sequence style: use block style instead",
-                severity,
-                *loc,
-                idx,
-            ));
-            for item in items {
-                collect_flow_style_diagnostics(item, diagnostics, severity, idx);
+        } if !items.is_empty() => Some(("flowSeq", "Flow sequence style: use block style instead")),
+        Node::Mapping { .. } | Node::Sequence { .. } | Node::Scalar { .. } | Node::Alias { .. } => {
+            None
+        }
+    };
+    match node {
+        Node::Mapping { entries, loc, .. } => {
+            if let Some((code, message)) = code_and_message {
+                let range = flow_collection_range(node, *loc, holder, idx);
+                diagnostics.push(flow_diagnostic(code, message, severity, range));
+            }
+            for (key, value) in entries {
+                collect_flow_style_diagnostics(key, Holder::Other, diagnostics, severity, idx);
+                collect_flow_style_diagnostics(value, Holder::Other, diagnostics, severity, idx);
             }
         }
-        Node::Sequence { items, .. } => {
+        Node::Sequence { items, loc, .. } => {
+            if let Some((code, message)) = code_and_message {
+                let range = flow_collection_range(node, *loc, holder, idx);
+                diagnostics.push(flow_diagnostic(code, message, severity, range));
+            }
+            let holder = Holder::of_items(node);
             for item in items {
-                collect_flow_style_diagnostics(item, diagnostics, severity, idx);
+                collect_flow_style_diagnostics(item, holder, diagnostics, severity, idx);
             }
         }
         Node::Scalar { .. } | Node::Alias { .. } => {}
@@ -97,19 +155,10 @@ fn flow_diagnostic(
     code: &str,
     message: &str,
     severity: DiagnosticSeverity,
-    loc: Span,
-    idx: &LineIndex,
+    range: Range,
 ) -> Diagnostic {
-    let (start_line_1based, start_col) = idx.line_column(loc.start);
-    // The AST end span is at the closing `}` or `]` character (zero-width span).
-    // Add 1 so the LSP range end is exclusive — past the delimiter — which
-    // lets `flow_to_block` replace the full `{...}` slice.
-    let (end_line_1based, end_col) = idx.line_column(loc.end);
     Diagnostic {
-        range: Range::new(
-            Position::new(start_line_1based.saturating_sub(1), start_col),
-            Position::new(end_line_1based.saturating_sub(1), end_col + 1),
-        ),
+        range,
         severity: Some(severity),
         code: Some(NumberOrString::String(code.to_string())),
         message: message.to_string(),
@@ -454,6 +503,55 @@ jobs:
     //
     // The validator reads whole documents: a flow collection is reported
     // wherever it sits.  `d` is the number of collections around the node.
+
+    /// The code and the range of every flow-style warning for `yaml`, the range
+    /// as `(start column, end column)` on line 0.
+    fn flow_codes_and_columns(yaml: &str) -> Vec<(String, u32, u32)> {
+        validate_flow_style(&parse_docs(yaml), &ValidationSettings::default())
+            .into_iter()
+            .map(|d| {
+                let code = match d.code {
+                    Some(NumberOrString::String(code)) => code,
+                    Some(NumberOrString::Number(_)) | None => String::new(),
+                };
+                assert_eq!((d.range.start.line, d.range.end.line), (0, 0), "{yaml:?}");
+                (code, d.range.start.character, d.range.end.character)
+            })
+            .collect()
+    }
+
+    // The range of a flow collection ends after its closing bracket.  A single
+    // pair in a flow sequence has no bracket of its own: its range ends where
+    // the `,` or `]` after it starts.
+    #[rstest]
+    #[case::two_single_pairs("[a: 1, b: 2]\n", &[("flowSeq", 0, 12), ("flowMap", 1, 5), ("flowMap", 7, 11)])]
+    #[case::single_pair_before_the_closing_bracket("[a: 1]\n", &[("flowSeq", 0, 6), ("flowMap", 1, 5)])]
+    #[case::single_pair_with_a_key_property("[&x a: 1, b]\n", &[("flowSeq", 0, 12), ("flowMap", 4, 8)])]
+    #[case::flow_mapping_in_a_flow_sequence("[{a: 1}, b]\n", &[("flowSeq", 0, 11), ("flowMap", 1, 7)])]
+    #[case::flow_mapping_as_a_value("k: {a: 1}\n", &[("flowMap", 3, 9)])]
+    #[case::flow_mapping_in_a_block_sequence("- {a: 1}\n", &[("flowMap", 2, 8)])]
+    fn the_range_of_a_flow_collection_ends_after_its_last_character(
+        #[case] yaml: &str,
+        #[case] expected: &[(&str, u32, u32)],
+    ) {
+        let expected: Vec<(String, u32, u32)> = expected
+            .iter()
+            .map(|&(code, start, end)| (code.to_string(), start, end))
+            .collect();
+
+        assert_eq!(flow_codes_and_columns(yaml), expected);
+    }
+
+    // Decisions entry "Single pair in a flow sequence": the AST does not tell a
+    // pair with an explicit key from a flow mapping in braces, so its range
+    // stays one column too long and covers the `,` or `]` after it.
+    #[test]
+    fn the_range_of_a_single_pair_with_an_explicit_key_covers_one_column_more() {
+        assert_eq!(
+            flow_codes_and_columns("[? a : 1]\n"),
+            [("flowSeq".to_string(), 0, 9), ("flowMap".to_string(), 1, 9)]
+        );
+    }
 
     fn flow_codes_and_texts(yaml: &str) -> Vec<(String, String)> {
         assert_loads(yaml);

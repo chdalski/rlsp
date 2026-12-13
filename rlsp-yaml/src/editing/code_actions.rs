@@ -7,7 +7,7 @@ use tower_lsp::lsp_types::{
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-use rlsp_yaml_parser::{Document, LineIndex, Span};
+use rlsp_yaml_parser::{Document, Span};
 
 use crate::editing::formatter::YamlFormatOptions;
 use crate::lsp_util::source_lines;
@@ -150,18 +150,6 @@ pub(super) const fn diagnostic_code(diag: &Diagnostic) -> Option<&str> {
 const fn ranges_overlap(a: &tower_lsp::lsp_types::Range, b: &tower_lsp::lsp_types::Range) -> bool {
     a.start.line <= b.end.line && b.start.line <= a.end.line
 }
-pub(super) fn span_matches_diag(loc: Span, diag: &Diagnostic, idx: &LineIndex) -> bool {
-    let start_line = idx.line_column(loc.start).0.saturating_sub(1);
-    let start_col = idx.line_column(loc.start).1;
-    let end_line = idx.line_column(loc.end).0.saturating_sub(1);
-    let end_col = idx.line_column(loc.end).1 + 1;
-
-    diag.range.start.line == start_line
-        && diag.range.start.character == start_col
-        && diag.range.end.line == end_line
-        && diag.range.end.character == end_col
-}
-
 pub(super) fn make_action(
     title: String,
     uri: &tower_lsp::lsp_types::Url,

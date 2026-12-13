@@ -92,7 +92,7 @@ and a refactor action whose output loads to other data.
 - [x] Apply the comment rule to "to block style"
 - [x] Keep collection tags in both quick fixes
 - [x] Read comment positions from the AST in "to flow style"
-- [ ] End the warning of a single pair at the pair
+- [x] End the warning of a single pair at the pair
 - [ ] Add flow comment positions and the data check to the corpus
 
 ## Tasks
@@ -389,16 +389,16 @@ specification applies for the range of a `Diagnostic`.
 
 Review path: Reviewer-only
 
-- [ ] For `[a: 1, b: 2]` the `flowMap` warning of the first
+- [x] For `[a: 1, b: 2]` the `flowMap` warning of the first
       pair covers `a: 1` and not the comma; for `[a: 1]` it
       does not cover `]`
-- [ ] The range of a flow collection is computed in one
+- [x] The range of a flow collection is computed in one
       place, which the validator and the code-action match
       both use
-- [ ] For a single pair with an explicit key (`[? a : 1]`)
+- [x] For a single pair with an explicit key (`[? a : 1]`)
       the range is as before; a test pins it and names the
       Decisions entry "Single pair in a flow sequence"
-- [ ] The `publishDiagnostics` test for a single pair in
+- [x] The `publishDiagnostics` test for a single pair in
       `tests/lsp_lifecycle/utf16_positions.rs` asserts the
       new range, and its doc comment describes it
 

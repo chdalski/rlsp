@@ -11,7 +11,9 @@ use crate::editing::formatter::{
     SecondaryHandle, YamlFormatOptions, format_subtree, spell_collection_tags,
 };
 
-use super::{make_action, span_matches_diag};
+use crate::validation::validators::flow_style::{Holder, flow_collection_range};
+
+use super::make_action;
 
 /// Why the action is offered disabled for a flow collection inside another flow
 /// collection: a flow collection cannot hold a block collection.
@@ -514,9 +516,16 @@ fn find_flow_collection_in_node<'a>(
 ) -> Option<Found<'a>> {
     let node_kind = FlowKind::of(node);
     let below = inside_flow || node_kind.is_some();
+    let holder = match site {
+        Site::Item { sequence } => Holder::of_items(sequence),
+        Site::Root | Site::Value { .. } | Site::Key => Holder::Other,
+    };
+    let is_warned = |loc: Span| {
+        node_kind == Some(kind) && flow_collection_range(node, loc, holder, idx) == diag.range
+    };
     match node {
         Node::Mapping { loc, entries, .. } => {
-            if node_kind == Some(kind) && span_matches_diag(*loc, diag, idx) {
+            if is_warned(*loc) {
                 return Some(Found {
                     node,
                     site,
@@ -530,7 +539,7 @@ fn find_flow_collection_in_node<'a>(
             })
         }
         Node::Sequence { loc, items, .. } => {
-            if node_kind == Some(kind) && span_matches_diag(*loc, diag, idx) {
+            if is_warned(*loc) {
                 return Some(Found {
                     node,
                     site,
