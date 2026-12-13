@@ -85,7 +85,7 @@ and a refactor action whose output loads to other data.
 
 - [x] Merge the frame of the two flow renderers
 - [x] Print flow collections with comments in flow style
-- [ ] Make the corpus invariant on code-action output report syntax errors
+- [x] Make the corpus invariant on code-action output report syntax errors
 - [ ] Merge the two "to block style" converters
 - [ ] Disable "to block style" for an inner flow collection
 - [ ] Take the site of the collection from the AST
@@ -211,9 +211,9 @@ text does not load. Make it report the parser's errors.
 
 Review path: Reviewer-only
 
-- [ ] A unit test shows that the invariant's error collection
+- [x] A unit test shows that the invariant's error collection
       reports an error for a text that does not load
-- [ ] `cargo test -p rlsp-yaml --test corpus_invariants`
+- [x] `cargo test -p rlsp-yaml --test corpus_invariants`
       passes
 
 ### Task 4: One converter for "to block style"

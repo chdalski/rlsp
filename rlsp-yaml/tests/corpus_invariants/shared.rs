@@ -190,12 +190,16 @@ pub fn collect_all_diagnostics(
     all
 }
 
-/// Collect all Error-severity diagnostics from parse + validators.
+/// Collect all Error-severity diagnostics of `text`: the parser's, which a text
+/// that does not load gives, and the validators'.  The validators alone see
+/// nothing wrong in such a text, since they read the documents that did load.
 pub fn collect_error_diagnostics(text: &str) -> Vec<tower_lsp::lsp_types::Diagnostic> {
     let parse_result = parse_yaml(text);
-    let docs = parse_result.documents;
-    collect_all_diagnostics(&docs)
+    let validator_diagnostics = collect_all_diagnostics(&parse_result.documents);
+    parse_result
+        .diagnostics
         .into_iter()
+        .chain(validator_diagnostics)
         .filter(|d| d.severity == Some(DiagnosticSeverity::ERROR))
         .collect()
 }
@@ -237,8 +241,29 @@ mod tests {
     use std::io::Write as _;
     use std::path::Path;
 
-    use super::documents_equivalent;
+    use tower_lsp::lsp_types::DiagnosticSeverity;
+
     use super::helpers::{collect_from, load_docs, skip_list_contains, with_temp_dir};
+    use super::{collect_error_diagnostics, documents_equivalent};
+
+    // `k: [[a, b]` with the inner sequence turned into block style, as a code
+    // action once wrote it: a block sequence inside a flow sequence.
+    #[test]
+    fn error_diagnostics_hold_the_syntax_error_of_a_text_that_does_not_load() {
+        let errors = collect_error_diagnostics("k: [\n  - a\n  - b, d]\n");
+
+        assert!(!errors.is_empty());
+        assert!(
+            errors
+                .iter()
+                .all(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+        );
+    }
+
+    #[test]
+    fn error_diagnostics_are_empty_for_a_text_that_loads() {
+        assert!(collect_error_diagnostics("k: [[a, b], d]\n").is_empty());
+    }
 
     #[test]
     fn skip_list_lookup_matches_on_filename_only() {
