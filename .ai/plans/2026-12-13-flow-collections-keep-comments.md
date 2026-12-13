@@ -88,7 +88,7 @@ and a refactor action whose output loads to other data.
 - [x] Make the corpus invariant on code-action output report syntax errors
 - [x] Merge the two "to block style" converters
 - [x] Disable "to block style" for an inner flow collection
-- [ ] Take the site of the collection from the AST
+- [x] Take the site of the collection from the AST
 - [ ] Apply the comment rule to "to block style"
 - [ ] Keep collection tags in both quick fixes
 - [ ] Read comment positions from the AST in "to flow style"
@@ -282,23 +282,23 @@ of the Language Server Protocol.
 
 Review path: Security-Hybrid
 
-- [ ] The finder returns where the collection sits — value
+- [x] The finder returns where the collection sits — value
       of a key, sequence item, key, or root — and no code of
       the fix reads YAML structure from the text of a line
-- [ ] For `items: !mytag [a, b, c]`,
+- [x] For `items: !mytag [a, b, c]`,
       `config: &myanchor {a: 1, b: 2}`, `- !t [a, b]` and
       `- &x {a: 1, b: 2}`, the result loads to the same data
       and keeps the property on the collection
-- [ ] For `- k: {a: 1, b: 2}` and
+- [x] For `- k: {a: 1, b: 2}` and
       `outer:\n  - k: {a: 1}\n    m: 2`, the result loads to
       the same data
-- [ ] For a flow collection used as a key (`[a, b]: 1`,
+- [x] For a flow collection used as a key (`[a, b]: 1`,
       `{a: 1}: v`), the action is offered disabled with a
       reason, and no edit
-- [ ] The existing anchor and tag tests of the fix assert
+- [x] The existing anchor and tag tests of the fix assert
       that the result loads to the same data, not only that
       the property text occurs
-- [ ] `docs/feature-log.md` tells a user what changed for
+- [x] `docs/feature-log.md` tells a user what changed for
       these three cases
 
 ### Task 7: "To block style" follows the comment rule
@@ -521,6 +521,27 @@ Review path: Reviewer-only
   without any message, and the fix sits in the function this
   plan rebuilds. The action takes the site of the collection
   from the AST, not from the text of the line.
+- **"To block style" writes no replacement text above one
+  megabyte** and is offered disabled there: every line of the
+  block form is indented to a column the document sets, so
+  the text grows with the square of the document size. A
+  condition of the Security Engineer's pre-implementation
+  sign-off for Task 6, which widens the columns the indent is
+  taken from.
+- **A flow collection used as a key is disabled also when the
+  key is written with `? `**, which converted correctly
+  before: the AST does not tell an explicit key from an
+  implicit one. Follows from the Task 6 criterion "a flow
+  collection used as a key".
+- **The root on the line of the `---` marker** (`--- [a, b]`)
+  is converted below the marker; its result did not load
+  before. Same cause as the three defects above (the place
+  was read from the text of the line), fixed with them in
+  Task 6. The AST has no span for the marker, so a root that
+  does not start at column 0 of a document with a marker
+  counts as on the marker's line: a root indented on the
+  line below the marker (`---\n  [a, b]`) now leaves a line
+  of spaces above the block entries; the data is the same.
 - **Corpus invariant "Code-action output parses" reports
   syntax errors**, and the invariant on refactor actions also
   compares the loaded data before and after — these are the

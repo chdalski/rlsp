@@ -257,6 +257,74 @@ async fn should_offer_to_block_style_disabled_for_an_inner_flow_collection() {
     assert_eq!(without.as_slice(), std::slice::from_ref(outer));
 }
 
+// A flow collection used as a mapping key gets "to block style" disabled.
+#[tokio::test]
+async fn should_offer_to_block_style_disabled_for_a_flow_collection_used_as_a_key() {
+    for (text, title) in [
+        ("[a, b]: 1\n", "Convert flow sequence to block style"),
+        ("{a: 1}: v\n", "Convert flow mapping to block style"),
+        ("? [a, b]\n: 1\n", "Convert flow sequence to block style"),
+    ] {
+        let with = code_action_result(&disabled_support(), text).await;
+        let without = code_action_result(&json!({}), text).await;
+
+        let actions = with.as_array().expect("result should be an array");
+        let action = actions
+            .iter()
+            .find(|a| a["title"] == title)
+            .unwrap_or_else(|| panic!("{text:?}: {title:?} expected; got: {with}"));
+        assert_eq!(
+            action["disabled"],
+            json!({ "reason": "A flow collection used as a mapping key cannot be converted to block style" })
+        );
+        assert!(action.get("edit").is_none(), "{action}");
+        // The key has no other action, so the answer is empty.
+        assert!(without.is_null(), "{text:?}: {without}");
+    }
+}
+
+// The edit of "to block style" is answered in UTF-16 columns, and its indent
+// counts the astral character before the collection as one column.
+#[tokio::test]
+async fn should_answer_to_block_style_after_an_astral_character_in_utf16_columns() {
+    for (text, title, start, end, new_text) in [
+        (
+            "\u{1F600}: !t [a, b]\n",
+            "Convert flow sequence to block style",
+            7,
+            13,
+            "\n  - a\n  - b",
+        ),
+        (
+            "- \u{1F600}: {a: 1}\n",
+            "Convert flow mapping to block style",
+            6,
+            12,
+            "\n    a: 1",
+        ),
+    ] {
+        let result = code_action_result(&json!({}), text).await;
+
+        let actions = result.as_array().expect("result should be an array");
+        let action = actions
+            .iter()
+            .find(|a| a["title"] == title)
+            .unwrap_or_else(|| panic!("{text:?}: {title:?} expected; got: {result}"));
+        let edits = &action["edit"]["changes"]["file:///test/disabled-action.yaml"];
+        assert_eq!(
+            edits,
+            &json!([{
+                "range": {
+                    "start": { "line": 0, "character": start },
+                    "end": { "line": 0, "character": end }
+                },
+                "newText": new_text
+            }]),
+            "{text:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn should_keep_the_enabled_action_next_to_the_dropped_disabled_one() {
     // The tab after the comment gives an enabled action on the same line.

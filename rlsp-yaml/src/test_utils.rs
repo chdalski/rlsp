@@ -2,14 +2,79 @@
 
 use std::fmt::Write as _;
 
-use rlsp_yaml_parser::Span;
-use rlsp_yaml_parser::node::Document;
+use rlsp_yaml_parser::node::{Document, Node};
+use rlsp_yaml_parser::{LoaderBuilder, Span};
 use tower_lsp::lsp_types::{Range, Url};
+
+use crate::editing::formatter::YamlFormatOptions;
 
 /// Parse YAML text into documents. Returns an empty vec on parse error.
 #[must_use]
 pub fn parse_docs(text: &str) -> Vec<Document<Span>> {
     rlsp_yaml_parser::load(text).unwrap_or_default()
+}
+
+/// The shape of the data of `yaml`: structure, scalar values, aliases,
+/// anchors and tags; not spans, styles or comments.
+///
+/// # Panics
+///
+/// Panics when `yaml` does not load.
+#[must_use]
+pub fn data_signature(yaml: &str) -> String {
+    data_signature_within(yaml, YamlFormatOptions::default().max_nesting_depth)
+}
+
+/// [`data_signature`] of a `yaml` that loads within `max_nesting_depth`.
+///
+/// # Panics
+///
+/// Panics when `yaml` does not load within `max_nesting_depth`.
+#[must_use]
+pub fn data_signature_within(yaml: &str, max_nesting_depth: usize) -> String {
+    fn walk(node: &Node<Span>, out: &mut String) {
+        let props = format!("&{:?} !{:?}", node.anchor(), node_tag(node));
+        match node {
+            Node::Scalar { value, .. } => {
+                let _ = write!(out, "S{props}{value:?};");
+            }
+            Node::Alias { name, .. } => {
+                let _ = write!(out, "A{name};");
+            }
+            Node::Mapping { entries, .. } => {
+                let _ = write!(out, "M{props}(");
+                for (key, value) in entries {
+                    walk(key, out);
+                    walk(value, out);
+                }
+                out.push_str(");");
+            }
+            Node::Sequence { items, .. } => {
+                let _ = write!(out, "Q{props}[");
+                for item in items {
+                    walk(item, out);
+                }
+                out.push_str("];");
+            }
+        }
+    }
+    fn node_tag(node: &Node<Span>) -> Option<&str> {
+        match node {
+            Node::Scalar { tag, .. } | Node::Mapping { tag, .. } | Node::Sequence { tag, .. } => {
+                tag.as_deref()
+            }
+            Node::Alias { .. } => None,
+        }
+    }
+    let mut out = String::new();
+    let loader = LoaderBuilder::new()
+        .max_nesting_depth(max_nesting_depth)
+        .build();
+    for doc in loader.load(yaml).expect("test input must parse") {
+        walk(&doc.root, &mut out);
+        out.push('\n');
+    }
+    out
 }
 
 /// The text a client would replace for a single-line `range`: columns are

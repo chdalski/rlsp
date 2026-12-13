@@ -7,13 +7,17 @@
 //    while satisfying the action's trigger precondition.
 // 2. Dispatches code_actions(...) and applies the matching action's first TextEdit.
 // 3. Asserts: for each property literal in the input, count(input) == count(output).
+// 4. Asserts that the output loads, and for a change of collection style that
+//    it loads to the same data, so the property is still on the same node.
 //
 // delete_anchor is intentionally excluded — its purpose is to remove an anchor.
 
 #![expect(missing_docs, reason = "test code")]
 
 mod common;
+mod loaded_data;
 use common::*;
+use loaded_data::data_signature;
 
 use rlsp_yaml::editing::code_actions::code_actions;
 use rlsp_yaml::editing::formatter::YamlFormatOptions;
@@ -90,10 +94,10 @@ const BLOCK_TO_FLOW_FIRST_KEY_TAG: &str = "key:\n  !mytag a: 1\n  b: 2\n";
 const BLOCK_TO_FLOW_ANCHOR_AND_TAG_WITH_COMMENT: &str =
     "key: &a !mytag\n  a: 1\n  b: 2 # n\nnext: 1\n";
 
-// flow_to_block (flow mapping): anchor/tag before the flow-map node. edit_start_col = loc.start
-// (the '{' position), so the &anchor/!tag prefix is outside the replaced range. The source
-// occurrence is preserved by the source buffer; the clone originally re-emitted the property
-// in new_text. Fix: clear anchor/tag from the clone before format_subtree.
+// flow_to_block (flow mapping): anchor/tag before the flow-map node. The edit starts at the
+// '{', so the &anchor/!tag prefix is outside the replaced range and stays in the text; the
+// printed clone has its anchor and tag cleared so they do not occur twice. The block form
+// starts on the line below the property, which keeps the property on the collection.
 const FLOW_TO_BLOCK_MAP_ANCHOR: &str = "config: &anchor {a: 1, b: 2}\n";
 const FLOW_TO_BLOCK_MAP_TAG: &str = "config: !mytag {a: 1, b: 2}\n";
 const FLOW_TO_BLOCK_MAP_ANCHOR_AND_TAG: &str = "config: &a !mytag {a: 1, b: 2}\n";
@@ -335,4 +339,11 @@ fn property_preservation_invariant(
 
     let output = apply_text_edit(input, edit);
     assert_properties_preserved(input, &output, &properties);
+    // A property that only occurs in the text is not enough: the output loads,
+    // and after a change of style the property is still on the same node.
+    let after = data_signature(&output);
+    assert!(after.is_some(), "{output:?} does not load");
+    if title_substr.starts_with("flow ") || title_substr == "block to flow" {
+        assert_eq!(after, data_signature(input), "{input:?} became {output:?}");
+    }
 }

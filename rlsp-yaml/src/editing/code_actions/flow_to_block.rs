@@ -8,7 +8,6 @@ use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, Span};
 
 use crate::editing::formatter::{YamlFormatOptions, format_subtree};
-use crate::lsp_util::source_lines;
 
 use super::{make_action, span_matches_diag};
 
@@ -49,16 +48,37 @@ impl FlowKind {
     }
 }
 
-/// Convert the flow collection of `kind` at the diagnostic's range to block style.
+/// Why the action is offered disabled for a flow collection used as a mapping
+/// key: the block form of a key needs the `? ` indicator, and the AST does not
+/// say whether the key is written with it.
+const KEY_DISABLED_REASON: &str =
+    "A flow collection used as a mapping key cannot be converted to block style";
+
+/// Why the action is offered disabled when the block form would exceed
+/// [`MAX_NEW_TEXT_LEN`].
+const TOO_LARGE_DISABLED_REASON: &str =
+    "The block form of this collection is too large for one edit";
+
+/// The largest replacement text the action writes, in bytes.
+///
+/// Every line of the block form is indented to the column of the collection,
+/// and both the column and the number of lines are as large as the document
+/// allows, so the text grows with the square of the document size.  A megabyte
+/// holds the block form of any collection written by hand: ten thousand
+/// entries of fifty characters at an indent of fifty.
+const MAX_NEW_TEXT_LEN: usize = 1 << 20;
+
+/// The action that converts the flow collection of `kind` at the diagnostic's
+/// range to block style, or that action disabled when the block form cannot
+/// stand where the collection is.
 pub(super) fn flow_to_block(
     kind: FlowKind,
     docs: &[Document<Span>],
-    text: &str,
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Option<CodeAction> {
-    let (found, idx) = find_flow_collection(kind, docs, diag)?;
+    let (found, doc) = find_flow_collection(kind, docs, diag)?;
     if found.inside_flow {
         return Some(disabled_action(kind, INNER_DISABLED_REASON, diag));
     }
@@ -66,6 +86,14 @@ pub(super) fn flow_to_block(
     let loc = match node {
         Node::Mapping { loc, .. } | Node::Sequence { loc, .. } => *loc,
         Node::Scalar { .. } | Node::Alias { .. } => return None,
+    };
+    let idx = doc.line_index();
+    let (start_line, start_col) = idx.line_column(loc.start);
+    let start = match found.site {
+        Site::Key => return Some(disabled_action(kind, KEY_DISABLED_REASON, diag)),
+        Site::Value { key } => block_start_of_value(node, key, start_line, idx),
+        Site::Item => block_start_after_properties(node, start_line, idx),
+        Site::Root => block_start_of_root(node, doc.explicit_start, start_line, start_col, idx),
     };
 
     let mut block_node = node.clone();
@@ -89,20 +117,18 @@ pub(super) fn flow_to_block(
         }
     }
 
-    let (new_text, edit_start_col) = block_text_and_start_col(&block_node, loc, text, idx, options);
-    if new_text.trim().is_empty() {
+    let rendered = format_subtree(&block_node, options, 0);
+    if rendered.trim().is_empty() {
         return None;
     }
+    let Some(new_text) = place_block(&rendered, start, start_col) else {
+        return Some(disabled_action(kind, TOO_LARGE_DISABLED_REASON, diag));
+    };
 
-    let (start_line, _) = idx.line_column(loc.start);
     let (end_line, end_col) = idx.line_column(loc.end);
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "edit_start_col is a byte column that always fits u32"
-    )]
     let edit_range = Range::new(
-        Position::new(start_line.saturating_sub(1), edit_start_col as u32),
-        Position::new(end_line.saturating_sub(1), end_col + 1),
+        Position::new(start_line.saturating_sub(1), start_col),
+        Position::new(end_line.saturating_sub(1), end_col.saturating_add(1)),
     );
 
     Some(make_action(
@@ -115,6 +141,102 @@ pub(super) fn flow_to_block(
         CodeActionKind::REFACTOR_REWRITE,
         Some(vec![diag.clone()]),
     ))
+}
+
+/// Where the block form starts.
+#[derive(Clone, Copy)]
+enum BlockStart {
+    /// At the column of the opening bracket.
+    Inline,
+    /// On a new line, indented by this many spaces: a block collection cannot
+    /// follow the key or a property on their line.
+    NewLine(u32),
+}
+
+/// The block form of a mapping value goes below the key when the key is on the
+/// collection's line, indented two columns from the start of the entry.
+fn block_start_of_value(
+    node: &Node<Span>,
+    key: &Node<Span>,
+    start_line: u32,
+    idx: &LineIndex,
+) -> BlockStart {
+    let key_start = match key {
+        Node::Scalar { loc, .. }
+        | Node::Mapping { loc, .. }
+        | Node::Sequence { loc, .. }
+        | Node::Alias { loc, .. } => loc.start,
+    };
+    let (key_line, key_col) = idx.line_column(key_start);
+    if key_line != start_line {
+        return block_start_after_properties(node, start_line, idx);
+    }
+    let entry_col =
+        leftmost_property_on_line(key, key_line, idx).map_or(key_col, |c| c.min(key_col));
+    BlockStart::NewLine(entry_col.saturating_add(2))
+}
+
+/// The block form goes below a property of the collection that is on the
+/// collection's line, at the property's column; without one it stays inline.
+fn block_start_after_properties(node: &Node<Span>, start_line: u32, idx: &LineIndex) -> BlockStart {
+    leftmost_property_on_line(node, start_line, idx).map_or(BlockStart::Inline, BlockStart::NewLine)
+}
+
+/// The root of a document goes below the `---` marker and below its own
+/// properties.  The marker has no span, so a root that does not start at
+/// column 0 of a document with a marker counts as being on the marker's line.
+fn block_start_of_root(
+    node: &Node<Span>,
+    explicit_start: bool,
+    start_line: u32,
+    start_col: u32,
+    idx: &LineIndex,
+) -> BlockStart {
+    match block_start_after_properties(node, start_line, idx) {
+        BlockStart::Inline if explicit_start && start_col > 0 => BlockStart::NewLine(0),
+        start @ (BlockStart::Inline | BlockStart::NewLine(_)) => start,
+    }
+}
+
+/// The column of the leftmost of the node's own anchor and tag on `line`.
+fn leftmost_property_on_line(node: &Node<Span>, line: u32, idx: &LineIndex) -> Option<u32> {
+    [node.anchor_loc(), node.tag_loc()]
+        .into_iter()
+        .flatten()
+        .map(|property| idx.line_column(property.start))
+        .filter(|(property_line, _)| *property_line == line)
+        .map(|(_, column)| column)
+        .min()
+}
+
+/// The replacement text: `rendered`, which starts at column 0, with every line
+/// after the first indented to where the block form starts.  `None` when the
+/// text would exceed [`MAX_NEW_TEXT_LEN`]; it is then not built.
+fn place_block(rendered: &str, start: BlockStart, start_col: u32) -> Option<String> {
+    let (indent, on_new_line) = match start {
+        BlockStart::Inline => (start_col, false),
+        BlockStart::NewLine(indent) => (indent, true),
+    };
+    let indent = usize::try_from(indent).ok()?;
+    let indented_lines = rendered
+        .matches('\n')
+        .count()
+        .checked_add(usize::from(on_new_line))?;
+    // Each indented line adds its indent; the line break before the block adds one byte.
+    let len = indented_lines
+        .checked_mul(indent)?
+        .checked_add(rendered.len())?
+        .checked_add(usize::from(on_new_line))?;
+    if len > MAX_NEW_TEXT_LEN {
+        return None;
+    }
+    let line_break = format!("\n{}", " ".repeat(indent));
+    let body = rendered.replace('\n', &line_break);
+    Some(if on_new_line {
+        format!("{line_break}{body}")
+    } else {
+        body
+    })
 }
 
 /// The action without an edit, with the reason why it cannot be applied.
@@ -130,34 +252,47 @@ fn disabled_action(kind: FlowKind, reason: &str, diag: &Diagnostic) -> CodeActio
     }
 }
 
+/// Where a flow collection sits in the document.
+#[derive(Clone, Copy)]
+enum Site<'a> {
+    /// The root node of a document.
+    Root,
+    /// An item of a sequence.
+    Item,
+    /// The value of the mapping entry with this key.
+    Value { key: &'a Node<Span> },
+    /// The key of a mapping entry.
+    Key,
+}
+
 /// A flow collection the finder located.
 struct Found<'a> {
     node: &'a Node<Span>,
+    site: Site<'a>,
     /// Whether another flow collection holds the node, as an entry, a key or a
     /// value, however deep.
     inside_flow: bool,
 }
 
 /// Walk the AST to find the flow collection of `kind` whose span matches the diagnostic
-/// range.
+/// range, and the document that holds it.
 fn find_flow_collection<'a>(
     kind: FlowKind,
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
-) -> Option<(Found<'a>, &'a LineIndex)> {
-    for doc in docs {
-        let idx = doc.line_index();
-        if let Some(found) = find_flow_collection_in_node(kind, &doc.root, false, diag, idx) {
-            return Some((found, idx));
-        }
-    }
-    None
+) -> Option<(Found<'a>, &'a Document<Span>)> {
+    docs.iter().find_map(|doc| {
+        find_flow_collection_in_node(kind, &doc.root, Site::Root, false, diag, doc.line_index())
+            .map(|found| (found, doc))
+    })
 }
 
-/// `inside_flow` says whether a flow collection lies above `node`.
+/// `site` says where `node` sits, and `inside_flow` whether a flow collection
+/// lies above it.
 fn find_flow_collection_in_node<'a>(
     kind: FlowKind,
     node: &'a Node<Span>,
+    site: Site<'a>,
     inside_flow: bool,
     diag: &Diagnostic,
     idx: &LineIndex,
@@ -167,57 +302,32 @@ fn find_flow_collection_in_node<'a>(
     match node {
         Node::Mapping { loc, entries, .. } => {
             if node_kind == Some(kind) && span_matches_diag(*loc, diag, idx) {
-                return Some(Found { node, inside_flow });
+                return Some(Found {
+                    node,
+                    site,
+                    inside_flow,
+                });
             }
-            entries.iter().find_map(|(k, v)| {
-                find_flow_collection_in_node(kind, k, below, diag, idx)
-                    .or_else(|| find_flow_collection_in_node(kind, v, below, diag, idx))
+            entries.iter().find_map(|(key, value)| {
+                find_flow_collection_in_node(kind, key, Site::Key, below, diag, idx).or_else(|| {
+                    find_flow_collection_in_node(kind, value, Site::Value { key }, below, diag, idx)
+                })
             })
         }
         Node::Sequence { loc, items, .. } => {
             if node_kind == Some(kind) && span_matches_diag(*loc, diag, idx) {
-                return Some(Found { node, inside_flow });
+                return Some(Found {
+                    node,
+                    site,
+                    inside_flow,
+                });
             }
-            items
-                .iter()
-                .find_map(|item| find_flow_collection_in_node(kind, item, below, diag, idx))
+            items.iter().find_map(|item| {
+                find_flow_collection_in_node(kind, item, Site::Item, below, diag, idx)
+            })
         }
         Node::Scalar { .. } | Node::Alias { .. } => None,
     }
-}
-
-/// Format a block node and compute the replacement text and edit start column.
-///
-/// When the node is a mapping value (`key: {…}` or `key: […]`), inserting block
-/// items inline after `key: ` produces invalid YAML. In that case this function
-/// produces `"\n<indent><first-item>\n<indent><second-item>..."` so the edit
-/// replaces from the `{`/`[` with a newline-plus-properly-indented block form.
-fn block_text_and_start_col(
-    node: &Node<Span>,
-    loc: Span,
-    text: &str,
-    idx: &LineIndex,
-    options: &YamlFormatOptions,
-) -> (String, usize) {
-    let start_col = idx.line_column(loc.start).1 as usize;
-    let line_idx = idx.line_column(loc.start).0.saturating_sub(1) as usize;
-    // The column counts code points, so the prefix is cut at a char boundary.
-    let mapping_value_line = source_lines(text).nth(line_idx).filter(|line| {
-        let prefix = line
-            .char_indices()
-            .nth(start_col)
-            .map_or(*line, |(byte, _)| &line[..byte]);
-        prefix.trim_end().ends_with(':')
-    });
-
-    let Some(line) = mapping_value_line else {
-        return (format_subtree(node, options, start_col), start_col);
-    };
-    let key_indent = line.len() - line.trim_start().len();
-    let base_indent = key_indent + 2;
-    let indent_str = " ".repeat(base_indent);
-    let formatted = format_subtree(node, options, base_indent);
-    (format!("\n{indent_str}{formatted}"), start_col)
 }
 
 #[cfg(test)]
@@ -234,8 +344,9 @@ mod tests {
         cursor_range, docs_for, flow_diags_for, flow_map_action, flow_seq_action, line_range,
         make_diagnostic, make_flow_diag, new_text_for,
     };
+    use super::{BlockStart, MAX_NEW_TEXT_LEN, place_block};
     use crate::editing::formatter::YamlFormatOptions;
-    use crate::test_utils::test_uri;
+    use crate::test_utils::{data_signature, test_uri};
 
     fn count(haystack: &str, needle: &str) -> usize {
         let mut count = 0;
@@ -326,6 +437,10 @@ mod tests {
             1,
             "final document must contain the anchor exactly once: {result:?}"
         );
+        // The block form starts below the property, which stays on the collection:
+        // the result loads to the same data, tags and anchors included.
+        assert_eq!(data_signature(&result), data_signature(text));
+        assert_eq!(result, "config: &myanchor \n  a: 1\n  b: 2\n");
     }
 
     #[test]
@@ -342,6 +457,10 @@ mod tests {
             1,
             "final document must contain the user tag exactly once: {result:?}"
         );
+        // The block form starts below the property, which stays on the collection:
+        // the result loads to the same data, tags and anchors included.
+        assert_eq!(data_signature(&result), data_signature(text));
+        assert_eq!(result, "config: !mytag \n  a: 1\n  b: 2\n");
     }
 
     #[test]
@@ -368,6 +487,10 @@ mod tests {
             1,
             "final document must contain the user tag exactly once: {result:?}"
         );
+        // The block form starts below the property, which stays on the collection:
+        // the result loads to the same data, tags and anchors included.
+        assert_eq!(data_signature(&result), data_signature(text));
+        assert_eq!(result, "config: &a !mytag \n  a: 1\n  b: 2\n");
     }
 
     #[test]
@@ -384,6 +507,10 @@ mod tests {
             1,
             "final document must contain the anchor exactly once: {result:?}"
         );
+        // The block form starts below the property, which stays on the collection:
+        // the result loads to the same data, tags and anchors included.
+        assert_eq!(data_signature(&result), data_signature(text));
+        assert_eq!(result, "items: &myanchor \n  - a\n  - b\n  - c\n");
     }
 
     #[test]
@@ -400,6 +527,10 @@ mod tests {
             1,
             "final document must contain the user tag exactly once: {result:?}"
         );
+        // The block form starts below the property, which stays on the collection:
+        // the result loads to the same data, tags and anchors included.
+        assert_eq!(data_signature(&result), data_signature(text));
+        assert_eq!(result, "items: !mytag \n  - a\n  - b\n  - c\n");
     }
 
     #[test]
@@ -426,6 +557,10 @@ mod tests {
             1,
             "final document must contain the user tag exactly once: {result:?}"
         );
+        // The block form starts below the property, which stays on the collection:
+        // the result loads to the same data, tags and anchors included.
+        assert_eq!(data_signature(&result), data_signature(text));
+        assert_eq!(result, "items: &a !mytag \n  - a\n  - b\n  - c\n");
     }
 
     // ---- Flow map to block ----
@@ -745,6 +880,36 @@ mod tests {
             "pre-quoted item preserved and plain item unquoted: {:?}",
             edits[0].new_text
         );
+    }
+
+    // The replacement text stops at `MAX_NEW_TEXT_LEN`: the largest text is
+    // still written whole, and one byte more gives none.
+    #[rstest]
+    #[case::inline(BlockStart::Inline, 0, MAX_NEW_TEXT_LEN - 7)]
+    #[case::on_a_new_line(BlockStart::NewLine(524_284), 524_284, 0)]
+    fn place_block_writes_a_text_of_the_largest_size(
+        #[case] start: BlockStart,
+        #[case] indent: usize,
+        #[case] start_col: usize,
+    ) {
+        let start_col = u32::try_from(start_col).unwrap();
+        let text = place_block("- a\n- a", start, start_col).expect("text at the limit");
+
+        assert_eq!(text.len(), MAX_NEW_TEXT_LEN);
+        let indent = indent.max(start_col as usize);
+        assert!(text.ends_with(&format!("\n{}- a", " ".repeat(indent))));
+    }
+
+    #[rstest]
+    #[case::inline(BlockStart::Inline, MAX_NEW_TEXT_LEN - 6)]
+    #[case::on_a_new_line(BlockStart::NewLine(524_285), 0)]
+    fn place_block_writes_nothing_beyond_the_largest_size(
+        #[case] start: BlockStart,
+        #[case] start_col: usize,
+    ) {
+        let start_col = u32::try_from(start_col).unwrap();
+
+        assert_eq!(place_block("- a\n- a", start, start_col), None);
     }
 
     // ---- AST-based flow_to_block on a mapping (FM-* tests) ----

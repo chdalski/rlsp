@@ -323,6 +323,7 @@ mod tests {
 
     use super::*;
     use crate::server::YamlVersion;
+    use crate::test_utils::{data_signature, data_signature_within};
 
     fn default_opts() -> YamlFormatOptions {
         YamlFormatOptions::default()
@@ -1866,59 +1867,6 @@ mod tests {
     }
 
     // ---- Group: comments at every node position ----
-
-    /// The shape of the data of `yaml`: structure, scalar values, aliases,
-    /// anchors and tags; not spans, styles or comments.
-    fn data_signature(yaml: &str) -> String {
-        data_signature_within(yaml, YamlFormatOptions::default().max_nesting_depth)
-    }
-
-    /// `data_signature` of a `yaml` that loads within `max_nesting_depth`.
-    fn data_signature_within(yaml: &str, max_nesting_depth: usize) -> String {
-        fn walk(node: &Node<Span>, out: &mut String) {
-            let props = format!("&{:?} !{:?}", node.anchor(), node_tag(node));
-            match node {
-                Node::Scalar { value, .. } => {
-                    let _ = write!(out, "S{props}{value:?};");
-                }
-                Node::Alias { name, .. } => {
-                    let _ = write!(out, "A{name};");
-                }
-                Node::Mapping { entries, .. } => {
-                    let _ = write!(out, "M{props}(");
-                    for (key, value) in entries {
-                        walk(key, out);
-                        walk(value, out);
-                    }
-                    out.push_str(");");
-                }
-                Node::Sequence { items, .. } => {
-                    let _ = write!(out, "Q{props}[");
-                    for item in items {
-                        walk(item, out);
-                    }
-                    out.push_str("];");
-                }
-            }
-        }
-        fn node_tag(node: &Node<Span>) -> Option<&str> {
-            match node {
-                Node::Scalar { tag, .. }
-                | Node::Mapping { tag, .. }
-                | Node::Sequence { tag, .. } => tag.as_deref(),
-                Node::Alias { .. } => None,
-            }
-        }
-        let mut out = String::new();
-        let loader = LoaderBuilder::new()
-            .max_nesting_depth(max_nesting_depth)
-            .build();
-        for doc in loader.load(yaml).expect("test input must parse") {
-            walk(&doc.root, &mut out);
-            out.push('\n');
-        }
-        out
-    }
 
     /// The text of every comment of `yaml`, in source order.
     fn comment_texts(yaml: &str) -> Vec<String> {

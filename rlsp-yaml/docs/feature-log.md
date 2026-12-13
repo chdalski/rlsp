@@ -31,6 +31,21 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The "Convert Flow … to Block Style" Actions Keep Tags, Anchors and Data Where the Collection Sits [completed]
+
+**Date:** 2026-12-13
+**Description:** The quick fixes "Convert flow mapping to block style" and "Convert flow sequence to block style" decided from the text of the line where the block form goes, and three kinds of input went wrong. The fixes now take the place of the collection from the parsed document.
+
+- A tag or an anchor before the collection (`items: !mytag [a, b, c]`, `config: &myanchor {a: 1, b: 2}`, `- !t [a, b]`, `- &x {a: 1, b: 2}`, `!t [a, b]`): the result did not load as YAML. The block form now starts on the line below the tag or anchor, which stays on the collection (`items: !mytag`, then `- a`, `- b`, `- c` below it).
+- A mapping value inside a sequence item (`- k: {a: 1, b: 2}`): the entries were indented too little, so they loaded as siblings of `k` and the data changed without a message. They are now indented below `k`.
+- A flow collection used as a mapping key (`[a, b]: 1`, `{a: 1}: v`): the result changed the data or did not load. The action is now offered disabled, with the reason "A flow collection used as a mapping key cannot be converted to block style", and it changes nothing. This also holds for a key written with `? `, which the action converted correctly before: the parsed document does not tell the two forms apart.
+
+Two more changes come with it. A collection on the line of the document marker (`--- [a, b]`) is converted to block entries below the marker; the result did not load before. When the block form would be larger than one megabyte — a collection far to the right with very many entries — the action is offered disabled with the reason "The block form of this collection is too large for one edit". A client that does not announce `disabledSupport` gets no action in the disabled cases.
+**Complexity:** Medium
+**Tier:** 1
+
+---
+
 ### The "Convert Flow … to Block Style" Actions Are Disabled Inside a Flow Collection [completed]
 
 **Date:** 2026-12-13
