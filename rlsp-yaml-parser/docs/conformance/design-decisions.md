@@ -284,7 +284,8 @@ scanners started from: the tag read as `"\t!t"` and the anchor as `"&a"`, which 
 form can repeat. A tab as the first character of the line stays an error (§6.1: tabs are
 not indentation), except before a flow collection delimiter.
 
-**User decision:** pending; reported by the lead.
+**User decision:** keep accepting it; the specification decides, not libfyaml. [69] allows
+white space after the indentation, and [66] counts a tab as white space.
 
 **Enforcement site:** `trimmed` in `EventIter::step_in_document()` in
 `src/event_iter/step.rs`, which the tag, anchor and alias branches read.

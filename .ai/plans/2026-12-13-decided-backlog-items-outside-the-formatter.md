@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-13
 
 ## Goal
@@ -46,7 +46,7 @@ documents.
 
 - [x] Clarify the scope and the open design points with the user
 - [x] Consult the design advisor and the security engineer
-- [ ] Task 1: documentation of the libfyaml rule
+- [x] Task 1: documentation of the libfyaml rule
 - [ ] Task 2: error at an alias that follows an anchor
 - [ ] Task 3: end of a syntax diagnostic
 - [ ] Task 4: tag diagnostics mark the tag
@@ -91,13 +91,13 @@ into `docs/conformance/design-decisions.md`."
 
 Review path: Reviewer-only
 
-- [ ] Steps 2 and 3 of the section carry the wording above
-- [ ] The entry on a tab between the indentation and a
+- [x] Steps 2 and 3 of the section carry the wording above
+- [x] The entry on a tab between the indentation and a
       property or alias in `design-decisions.md` states the
       decision and its reason, and no "pending" remains in it;
       no other entry of the section "Deviations from
       libfyaml" changes
-- [ ] No other file under `rlsp-yaml-parser/` tells an agent
+- [x] No other file under `rlsp-yaml-parser/` tells an agent
       that libfyaml decides a conformance question
 
 ### Task 2: Report an anchor before an alias as an error at the alias
