@@ -59,7 +59,7 @@ exception.
 - [x] Task 7: one builder for a disabled code action
 - [x] Task 8: "Convert to block scalar" keeps the value
 - [x] Task 9: corpus checks at every line start and node start
-- [ ] Task 10: "Convert tabs to spaces" keeps content and comments
+- [x] Task 10: "Convert tabs to spaces" keeps content and comments
 
 ## Tasks
 
@@ -384,33 +384,33 @@ capability `disabledSupport`).
 
 Review path: Security-Hybrid
 
-- [ ] The action replaces only the tabs in the run of blanks
+- [x] The action replaces only the tabs in the run of blanks
       at the start of the line; a tab between tokens, in a
       scalar or in a comment stays
-- [ ] The action is not offered for a line whose only tabs
+- [x] The action is not offered for a line whose only tabs
       are ones it does not replace
-- [ ] In a document that loads, a content line of a literal
+- [x] In a document that loads, a content line of a literal
       or folded block scalar is not changed
-- [ ] In a document that loads, the action is offered
+- [x] In a document that loads, the action is offered
       disabled with a reason when the text after the edit
       does not load, loads to other data, or holds other
       comments; `- |\n  a\n \t\n- b\n` is such a case (the
       edit would add a line to the block scalar). The check
       is the function of Task 8 and the disabled form the
       builder of Task 7; the action holds no copy of either
-- [ ] For every enabled offer in a document that loads, the
+- [x] For every enabled offer in a document that loads, the
       text after the edit loads to the same data and holds
       the same comments; a corpus file with tabs in a
       comment, in quoted, plain and block-scalar content, in
       separation and in indentation runs through the corpus
       invariants
-- [ ] A document that does not load because of a tab in its
+- [x] A document that does not load because of a tab in its
       indentation still gets the action, and applying it on
       that line removes the tab
-- [ ] The reason the parser-boundary audit gives for this
+- [x] The reason the parser-boundary audit gives for this
       file and the descriptions of the tab-to-spaces fixtures
       state what the action does after the task
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+- [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
 ## Decisions

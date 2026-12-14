@@ -91,19 +91,18 @@ pub fn code_actions(
     // Context-driven actions (not tied to diagnostics)
     let line_idx = range.start.line as usize;
     let col = range.start.character as usize;
-    let context_actions: Vec<CodeAction> =
-        source_lines(text).nth(line_idx).map_or(vec![], |line| {
-            let mut actions: Vec<CodeAction> = [
-                tab_to_spaces(line, line_idx, uri, options),
-                quoted_bool_to_unquoted(docs, line_idx, col, uri, options),
-                block_to_flow(docs, text, line_idx, uri, options),
-            ]
-            .into_iter()
-            .flatten()
-            .collect();
-            actions.extend(string_to_block_scalar(docs, text, line_idx, uri, options));
-            actions
-        });
+    let context_actions: Vec<CodeAction> = source_lines(text).nth(line_idx).map_or(vec![], |_| {
+        let mut actions: Vec<CodeAction> = [
+            tab_to_spaces(text, docs, line_idx, uri, options),
+            quoted_bool_to_unquoted(docs, line_idx, col, uri, options),
+            block_to_flow(docs, text, line_idx, uri, options),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        actions.extend(string_to_block_scalar(docs, text, line_idx, uri, options));
+        actions
+    });
 
     diag_actions.chain(context_actions).collect()
 }
@@ -609,7 +608,7 @@ mod tests {
         #[values("\r\n", "\r")] line_break: &str,
     ) {
         let applied = assert_parity(
-            "a: 1\nb:\t2\nc: 3\n",
+            "a: 1\n\tb: 2\nc: 3\n",
             line_break,
             cursor_range(1, 0),
             false,
@@ -619,7 +618,7 @@ mod tests {
 
         assert_eq!(
             applied,
-            format!("a: 1{line_break}b:  2{line_break}c: 3{line_break}")
+            format!("a: 1{line_break}  b: 2{line_break}c: 3{line_break}")
         );
     }
 
@@ -628,7 +627,7 @@ mod tests {
         #[values("\r\n", "\r")] line_break: &str,
     ) {
         let applied = assert_parity(
-            "a:\t1\nb:\t2\n",
+            "\ta: 1\n\tb: 2\n",
             line_break,
             cursor_range(0, 0),
             false,
@@ -636,14 +635,14 @@ mod tests {
             TABS,
         );
 
-        assert_eq!(applied, format!("a:  1{line_break}b:\t2{line_break}"));
+        assert_eq!(applied, format!("  a: 1{line_break}\tb: 2{line_break}"));
     }
 
     #[rstest]
     fn should_offer_nothing_when_the_tab_is_on_another_line(
         #[values("\r\n", "\r")] line_break: &str,
     ) {
-        let broken = "a:\t1\nb: 2\nc: 3\n".replace('\n', line_break);
+        let broken = "\ta: 1\nb: 2\nc: 3\n".replace('\n', line_break);
 
         assert!(actions_of(&broken, cursor_range(2, 0), false).is_empty());
     }
@@ -653,7 +652,7 @@ mod tests {
         #[values("\r\n", "\r")] line_break: &str,
     ) {
         let applied = assert_parity(
-            "a: 1\n\nb:\t2\n",
+            "a: 1\n\n\tb: 2\n",
             line_break,
             cursor_range(2, 0),
             false,
@@ -663,13 +662,13 @@ mod tests {
 
         assert_eq!(
             applied,
-            format!("a: 1{line_break}{line_break}b:  2{line_break}")
+            format!("a: 1{line_break}{line_break}  b: 2{line_break}")
         );
     }
 
     #[test]
     fn should_count_each_break_once_when_breaks_are_mixed() {
-        let text = "a: 1\r\nb:\t2\rc: 3\n";
+        let text = "a: 1\r\n\tb: 2\rc: 3\n";
 
         let actions = actions_of(text, cursor_range(1, 0), false);
 
@@ -677,9 +676,9 @@ mod tests {
         let edit = edit_of(&actions[0]);
         assert_eq!(
             edit.range,
-            Range::new(Position::new(1, 0), Position::new(1, 4))
+            Range::new(Position::new(1, 0), Position::new(1, 1))
         );
-        assert_eq!(edit.new_text, "b:  2");
+        assert_eq!(edit.new_text, "  ");
     }
 
     #[rstest]
@@ -777,8 +776,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::after_the_last_break("a:\t1\n", 1, &[])]
-    #[case::without_a_final_break("a:\t1", 0, &[TABS])]
+    #[case::after_the_last_break("\ta: 1\n", 1, &[])]
+    #[case::without_a_final_break("\ta: 1", 0, &[TABS])]
     #[case::empty_text("", 0, &[])]
     fn should_see_no_line_after_the_last_break(
         #[case] template: &str,
@@ -798,7 +797,7 @@ mod tests {
         #[values("\r\n", "\r")] line_break: &str,
         #[values(3, u32::MAX)] line: u32,
     ) {
-        let broken = "a:\t1\nb: 2\n".replace('\n', line_break);
+        let broken = "\ta: 1\nb: 2\n".replace('\n', line_break);
 
         assert!(actions_of(&broken, cursor_range(line, 0), false).is_empty());
     }
@@ -961,7 +960,7 @@ mod tests {
         validate_unused_anchors,
         &[("Delete unused anchor", false)]
     )]
-    #[case::tab_to_spaces("a:\t1\n", 0, no_diagnostics, &[("Convert tabs to spaces", false)])]
+    #[case::tab_to_spaces("\ta: 1\n", 0, no_diagnostics, &[("Convert tabs to spaces", false)])]
     #[case::quoted_bool(
         "enabled: \"true\"\n",
         9,

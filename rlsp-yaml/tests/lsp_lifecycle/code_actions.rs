@@ -473,15 +473,15 @@ async fn should_offer_to_block_style_disabled_where_it_cannot_keep_a_comment() {
 
 #[tokio::test]
 async fn should_keep_the_enabled_action_next_to_the_dropped_disabled_one() {
-    // The tab after the comment gives an enabled action on the same line.
-    let text = "a: # note\t\n  b: 1\n";
+    // The quoted key gives an enabled action on the same line.
+    let text = "\"true\": # note\n  b: 1\n";
 
     let without = code_action_result(&json!({}), text).await;
     let with = code_action_result(&disabled_support(), text).await;
 
     assert!(!titles(&without).contains(&"Convert block to flow style"));
-    assert!(titles(&without).contains(&"Convert tabs to spaces"));
-    assert!(titles(&with).contains(&"Convert tabs to spaces"));
+    assert!(titles(&without).contains(&"Convert quoted string to true"));
+    assert!(titles(&with).contains(&"Convert quoted string to true"));
     assert_eq!(titles(&with).len(), titles(&without).len() + 1);
     assert!(titles(&with).contains(&"Convert block to flow style"));
 }
@@ -876,7 +876,7 @@ fn titles_of(actions: &[serde_json::Value]) -> Vec<&str> {
 #[tokio::test]
 async fn should_offer_the_context_actions_of_a_lone_cr_document_through_the_server() {
     let uri = "file:///test/context-actions-cr.yaml";
-    let lf = "x: 1\nb:\t2\nouter:\n  a: 1\n  b: 2\n";
+    let lf = "x: 1\n\t# c\nouter:\n  a: 1\n  b: 2\n";
     let cr = lf.replace('\n', "\r");
 
     let tab_lf = actions_on_line(lf, uri, 1).await;
@@ -890,7 +890,7 @@ async fn should_offer_the_context_actions_of_a_lone_cr_document_through_the_serv
     assert_eq!(flow_cr, flow_lf);
     assert_eq!(
         apply_action(&cr, uri, &tab_cr[0]),
-        "x: 1\rb:  2\router:\r  a: 1\r  b: 2\r"
+        "x: 1\r  # c\router:\r  a: 1\r  b: 2\r"
     );
     assert_eq!(
         apply_action(&cr, uri, &flow_cr[0]).replace('\r', "\n"),
@@ -906,9 +906,10 @@ async fn should_offer_the_context_actions_of_a_lone_cr_document_through_the_serv
 const FLOW_MAPPING: &str = "config: {a: 1, b: 2}\n";
 const FLOW_MAPPING_RANGE: ((u32, u32), (u32, u32)) = ((0, 8), (0, 20));
 
-/// A tab gives line 0 a `quickfix` action and the block mapping a
-/// `refactor.rewrite` action.
-const BOTH_KINDS: &str = "a:\t\n  b: 1\n";
+/// The quoted key gives line 0 a `quickfix` action and the block mapping a
+/// `refactor.rewrite` action, for a cursor in the key.
+const BOTH_KINDS: &str = "\"true\":\n  b: 1\n";
+const BOTH_KINDS_RANGE: ((u32, u32), (u32, u32)) = ((0, 1), (0, 1));
 
 /// The answer to a code-action request for `range` of `text` whose context
 /// holds `context`, from a server whose client announced `capabilities`.
@@ -1011,7 +1012,7 @@ async fn should_answer_the_rewrite_action_to_a_request_for_its_kind_or_a_kind_ab
 
 #[tokio::test]
 async fn should_answer_exactly_the_quick_fixes_of_a_range_with_actions_of_both_kinds() {
-    let range = ((0, 0), (0, 0));
+    let range = BOTH_KINDS_RANGE;
     let unfiltered = result_without_only(BOTH_KINDS, range).await;
     let result = result_for_kinds(BOTH_KINDS, range, &["quickfix"]).await;
 
@@ -1037,7 +1038,7 @@ async fn should_answer_no_action_to_a_kind_that_is_a_text_prefix_or_lies_below()
         ["."],
         ["refactor.rewrit\u{e9}"],
     ] {
-        let result = result_for_kinds(BOTH_KINDS, ((0, 0), (0, 0)), &only).await;
+        let result = result_for_kinds(BOTH_KINDS, BOTH_KINDS_RANGE, &only).await;
 
         assert!(result.is_null(), "only {only:?}: {result}");
     }
@@ -1045,7 +1046,7 @@ async fn should_answer_no_action_to_a_kind_that_is_a_text_prefix_or_lies_below()
 
 #[tokio::test]
 async fn should_answer_every_action_to_a_request_that_names_no_kind_or_the_empty_kind() {
-    let range = ((0, 0), (0, 0));
+    let range = BOTH_KINDS_RANGE;
     let unfiltered = result_without_only(BOTH_KINDS, range).await;
     assert_eq!(actions_of(&unfiltered).len(), 2, "{unfiltered}");
 
@@ -1091,11 +1092,11 @@ async fn should_answer_a_request_with_a_very_long_kind_or_very_many_kinds() {
     let many: Vec<String> = (0..10_000).map(|n| format!("unknown.kind{n}")).collect();
     let many: Vec<&str> = many.iter().map(String::as_str).collect();
 
-    let for_long = result_for_kinds(BOTH_KINDS, ((0, 0), (0, 0)), &[&long]).await;
-    let for_many = result_for_kinds(BOTH_KINDS, ((0, 0), (0, 0)), &many).await;
+    let for_long = result_for_kinds(BOTH_KINDS, BOTH_KINDS_RANGE, &[&long]).await;
+    let for_many = result_for_kinds(BOTH_KINDS, BOTH_KINDS_RANGE, &many).await;
     let for_many_and_one = result_for_kinds(
         BOTH_KINDS,
-        ((0, 0), (0, 0)),
+        BOTH_KINDS_RANGE,
         &[many.as_slice(), &["quickfix"]].concat(),
     )
     .await;
@@ -1204,4 +1205,117 @@ async fn should_still_answer_a_code_action_request_of_a_client_without_literal_s
     assert_eq!(titles(&result), ["Convert block to flow style"]);
     assert_eq!(result[0]["kind"], "refactor.rewrite");
     assert!(result[0]["edit"].is_object(), "{result}");
+}
+
+// ---- Convert tabs to spaces, through the server -----------------------------
+
+/// The text of the first value of the root mapping of `text`.
+fn first_value(text: &str) -> String {
+    use rlsp_yaml_parser::Node;
+
+    let docs = rlsp_yaml_parser::load(text).expect("the text loads");
+    let Node::Mapping { entries, .. } = &docs.first().expect("a document").root else {
+        unreachable!("a mapping at the root of {text:?}");
+    };
+    let Some((_, Node::Scalar { value, .. })) = entries.first() else {
+        unreachable!("a scalar as the first value of {text:?}");
+    };
+    value.clone()
+}
+
+// The edit covers the blanks at the start of the line: applied by a client it
+// gives the text with two spaces for the tab, which loads to the same value.
+// The byte order mark takes one column, and it stays.
+#[tokio::test]
+async fn should_replace_the_leading_tab_of_a_line_and_keep_the_data() {
+    for (text, line, columns) in [
+        ("k: \"a\r\n \tb\"\r\nm: 1\r\n", 1, (0, 2)),
+        ("k: \"a\r \tb\"\rm: 1\r", 1, (0, 2)),
+        ("k: \"a\n \tb\"\nm: 1\n", 1, (0, 2)),
+        ("\u{FEFF}\t# c\nk: v\n", 0, (1, 2)),
+    ] {
+        let range = ((line, 0), (line, 0));
+        let result = code_action_result_with_context(
+            &disabled_support(),
+            text,
+            range,
+            &json!({ "diagnostics": [] }),
+        )
+        .await;
+
+        let action = actions_of(&result)
+            .into_iter()
+            .find(|a| a["title"] == "Convert tabs to spaces")
+            .unwrap_or_else(|| panic!("the tab action expected for {text:?}; got: {result}"));
+        assert!(action.get("disabled").is_none(), "{action}");
+        assert_eq!(action["kind"], "quickfix");
+        let edit = &action["edit"]["changes"]["file:///test/requested-kinds.yaml"][0];
+        assert_eq!(
+            edit["range"],
+            json!({
+                "start": { "line": line, "character": columns.0 },
+                "end": { "line": line, "character": columns.1 }
+            }),
+            "{text:?}"
+        );
+        let new_text = edit["newText"].as_str().expect("the new text");
+        assert_eq!(new_text.replace(' ', ""), "", "{text:?}");
+        // Each of these lines holds one tab, in its leading blanks, and the
+        // blanks before it are part of the edit.
+        let edited = text
+            .replacen(" \t", new_text, 1)
+            .replacen('\t', new_text, 1);
+        assert!(!edited.contains('\t'), "{edited:?}");
+        assert_eq!(edited.starts_with('\u{FEFF}'), text.starts_with('\u{FEFF}'));
+        assert_eq!(first_value(&edited), first_value(text), "{edited:?}");
+    }
+}
+
+// Decisions entry "The test for the disabled tab action pins an input that
+// loads only through a kept deviation" of the decided-backlog plan: with
+// spaces for the tab, the third line would be content of the block scalar.
+#[tokio::test]
+async fn should_offer_the_tab_action_disabled_when_the_edit_would_change_the_document() {
+    let text = "- |\n  a\n \t\n- b\n";
+    let range = ((2, 0), (2, 0));
+    let context = json!({ "diagnostics": [] });
+
+    let with = code_action_result_with_context(&disabled_support(), text, range, &context).await;
+    let without = code_action_result_with_context(&json!({}), text, range, &context).await;
+
+    let action = actions_of(&with)
+        .into_iter()
+        .find(|a| a["title"] == "Convert tabs to spaces")
+        .unwrap_or_else(|| panic!("the tab action expected; got: {with}"));
+    assert_eq!(
+        action["disabled"],
+        json!({ "reason": "Replacing the tabs would change the value or the comments of the document" })
+    );
+    assert_eq!(action["kind"], "quickfix");
+    assert!(action.get("edit").is_none(), "{action}");
+    assert!(
+        !titles_of(&actions_of(&without)).contains(&"Convert tabs to spaces"),
+        "{without}"
+    );
+}
+
+#[tokio::test]
+async fn should_offer_no_tab_action_for_a_tab_it_does_not_replace_or_a_line_off_the_text() {
+    let context = json!({ "diagnostics": [] });
+    for (text, line) in [
+        ("k:\tv # a\tb\n", 0),
+        ("k: \"a\tb\"\n", 0),
+        ("\u{FEFF}", 0),
+        ("\u{FEFF}\n\tk: v\n", 0),
+        ("\tk: v\n", 7),
+    ] {
+        let range = ((line, 0), (line, 0));
+        let result =
+            code_action_result_with_context(&disabled_support(), text, range, &context).await;
+
+        assert!(
+            !titles_of(&actions_of(&result)).contains(&"Convert tabs to spaces"),
+            "{text:?}: {result}"
+        );
+    }
 }

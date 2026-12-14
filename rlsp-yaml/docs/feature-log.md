@@ -46,6 +46,18 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### "Convert tabs to spaces" Replaces Only the Tabs at the Start of the Line [completed]
+
+**Date:** 2026-12-14
+**Description:** The quick fix "Convert tabs to spaces" replaced every tab of the cursor line, also a tab inside a quoted or plain scalar, in a block scalar or in a comment, and so changed values and comments. It now replaces only the tabs in the spaces and tabs at the start of the line, each with two spaces. A tab between a key and its value, in a scalar or in a comment stays, and a line whose only tabs lie there gets no action.
+
+In a document that loads, the action also checks its result: it is offered disabled, and changes nothing, when the document after the edit would not load to the same data and comments, with the reason "Replacing the tabs would change the value or the comments of the document". This is the case for a tab at the start of a block scalar's content, where the tab is part of the value. A document that does not load, for example because of a tab in its indentation, still gets the action; nothing can be compared there. A client that does not announce `disabledSupport` gets no disabled action.
+
+**Complexity:** Low
+**Tier:** 2
+
+---
+
 ### "Convert to block scalar" Keeps the Value [completed]
 
 **Date:** 2026-12-13

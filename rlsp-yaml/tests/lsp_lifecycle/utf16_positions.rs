@@ -481,7 +481,7 @@ async fn the_delete_anchor_action_edits_at_utf16_columns_and_carries_the_publish
 )]
 #[case::yaml11_boolean("{A}: yes\n", "Quote value", 0, 0, None)]
 #[case::yaml11_octal("{A}: 0755\n", "Quote as string", 0, 0, None)]
-#[case::tabs("{A}: v\t# c\n", "Convert tabs to spaces", 0, 0, None)]
+#[case::tabs("\t# {A}\nk: v\n", "Convert tabs to spaces", 0, 0, None)]
 #[case::quoted_boolean("{A}: \"true\"\n", "Convert quoted string to true", 0, 4, None)]
 #[case::block_scalar(
     "{A}: \"this is a long string that goes on and on and on for ever\"\n",

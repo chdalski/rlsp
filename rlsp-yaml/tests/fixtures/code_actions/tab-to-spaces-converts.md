@@ -5,7 +5,10 @@ cursor: 0:0
 applies-action: tabs to spaces
 ---
 
-# Test: Convert tabs to spaces
+# Test: Convert the tab at the start of a line to spaces
+
+The tab in the indentation keeps the document from loading. The action
+replaces it with two spaces and leaves the rest of the line as it is.
 
 ## Test-Document
 

@@ -1,0 +1,24 @@
+# Tabs in every place where a document that loads can hold one.
+# A comment with a	tab inside.
+	# A comment line after a tab.
+plain: a	b
+double: "a	b"
+single: 'a	b'
+separation:	value
+before-comment: value	# c
+multi-line-double: "first
+ 	second"
+multi-line-plain: first
+ 	second
+flow: [a,
+ 	b]
+literal: |
+  a	b
+  	after the indentation
+folded: >
+  a	b
+  	after the indentation
+sequence:
+  - a
+	
+  - b

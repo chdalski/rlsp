@@ -247,7 +247,7 @@ const ALLOW_LIST: &[AllowEntry] = &[
         file: "editing/code_actions/tab_to_spaces.rs",
         func: "tab_to_spaces",
         marker: AllowMarker::CarveOut {
-            reason: "pre-parse whitespace: YAML forbids tabs for indentation (§6.1); operates on raw text before parsing",
+            reason: "pre-parse whitespace: replaces the tabs in the blanks at the start of a line, in a text that may not load (YAML forbids tabs for indentation, §6.1); reads no structure from the text and compares the loaded data before and after the edit",
         },
     },
     AllowEntry {
