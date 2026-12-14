@@ -23,6 +23,8 @@ mod folded_scalars;
 mod mappings;
 mod nested_collections;
 mod nested_flow_block_mixing;
+#[path = "../position_support/mod.rs"]
+mod position_support;
 mod probe_dispatch;
 mod quoted_scalars;
 mod scalar_dispatch;
@@ -33,14 +35,21 @@ mod stream;
 mod tags;
 
 use rlsp_yaml_parser::{
-    Chomp, CollectionStyle, Error, Event, LineIndex, MAX_ANCHOR_NAME_BYTES, MAX_COLLECTION_DEPTH,
+    Chomp, CollectionStyle, Error, Event, MAX_ANCHOR_NAME_BYTES, MAX_COLLECTION_DEPTH,
     MAX_COMMENT_LEN, MAX_DIRECTIVES_PER_DOC, MAX_TAG_HANDLE_BYTES, MAX_TAG_LEN, Node, ScalarStyle,
     Schema, Span, parse_events,
 };
 
-/// Resolve `offset` to `(line, col)` using a `LineIndex` built from `source`.
+/// The line (from 1) and the column (from 0) of the byte `offset` of `source`,
+/// counted from the text.
 fn line_col(source: &str, offset: u32) -> (u32, u32) {
-    LineIndex::new(source).line_column(offset)
+    let (_, line, column) = position_support::position_at(source, offset as usize);
+    // A count beyond `u32` saturates, so the caller's comparison with its
+    // expected value fails.
+    (
+        u32::try_from(line).unwrap_or(u32::MAX),
+        u32::try_from(column).unwrap_or(u32::MAX),
+    )
 }
 
 // ---------------------------------------------------------------------------

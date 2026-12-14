@@ -9,6 +9,8 @@ use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Error, ErrorKind, load, parse_events};
 use rstest::rstest;
 
+use super::position_support::position_at;
+
 const BOM: char = '\u{FEFF}';
 
 /// The first error of `parse_events`, after a check that `load` gives the
@@ -31,14 +33,7 @@ const fn described(error: &Error) -> (&ErrorKind, &str, (usize, usize, usize)) {
 
 /// The position of the last BOM of `input` as (byte offset, line, column).
 fn last_bom(input: &str) -> (usize, usize, usize) {
-    let byte_offset = input.rfind(BOM).unwrap();
-    let before = &input[..byte_offset];
-    let line_start = before.rfind(['\n', '\r']).map_or(0, |at| at + 1);
-    (
-        byte_offset,
-        1 + before.matches('\n').count(),
-        input[line_start..byte_offset].chars().count(),
-    )
+    position_at(input, input.rfind(BOM).unwrap())
 }
 
 #[rstest]

@@ -31,15 +31,3 @@ pub fn tree_depth(root: &Node<Span>) -> usize {
     }
     deepest
 }
-
-/// Position of the byte `offset` of `input`: the offset, the line (from 1) and
-/// the column (from 0).
-pub fn position_at(input: &str, offset: usize) -> (usize, usize, usize) {
-    let before = &input[..offset];
-    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
-    (
-        offset,
-        before.matches('\n').count() + 1,
-        offset - line_start,
-    )
-}

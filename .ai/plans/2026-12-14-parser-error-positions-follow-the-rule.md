@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-14
 
 ## Goal
@@ -84,7 +84,7 @@ user of the editor reads.
 
 - [x] Take the inventory of the error sites and consult the design advisor
 - [x] Put the open cases to the user
-- [ ] Task 1: one shared check for the position of an error
+- [x] Task 1: one shared check for the position of an error
 - [ ] Task 2: line and column from the byte offset; the rule in the documents
 - [ ] Task 3: diagnostic texts of the server without a position
 - [ ] Task 4: errors in quoted scalars
@@ -111,25 +111,25 @@ changes tests only.
 
 Review path: Reviewer-only
 
-- [ ] One helper in the shared test support of
+- [x] One helper in the shared test support of
       `rlsp-yaml-parser/tests/` checks that an input's first
       error stands at a character the test names in the text,
       or at the end of the input, and compares byte offset,
       line and column; it counts code points, treats `\n`,
       `\r\n` and a lone `\r` as line breaks, and counts a byte
       order mark as one column
-- [ ] `robustness.rs` and `tree_support/mod.rs` use this one
+- [x] `robustness.rs` and `tree_support/mod.rs` use this one
       counting; no other helper function in
       `rlsp-yaml-parser/tests/` computes a line and column
       from a text
-- [ ] A test runs every yaml-test-suite case and every
+- [x] A test runs every yaml-test-suite case and every
       generated input set of `tests/robustness.rs`, and for
       each input that ends in an error it compares the error's
       line and column with the ones the helper counts at the
       error's byte offset; it exempts one condition, an input
       with a byte order mark before the error on the error's
       line, and every other input matches
-- [ ] No file under `rlsp-yaml-parser/src/` or `rlsp-yaml/`
+- [x] No file under `rlsp-yaml-parser/src/` or `rlsp-yaml/`
       changes; the tests that used the replaced helpers pass
       with their assertions unchanged
 

@@ -18,6 +18,7 @@ use rlsp_yaml_parser::ScalarStyle;
 use rlsp_yaml_parser::loader::{LoadError, LoaderBuilder, load};
 use rlsp_yaml_parser::node::Node;
 
+mod position_support;
 mod tree_support;
 
 // ---------------------------------------------------------------------------
@@ -2732,7 +2733,7 @@ fn resolved_depth_or_error_pos(input: &str, limit: usize) -> Result<usize, (usiz
 /// Where the last `marker` stands in `input`: byte offset, line (from 1), and
 /// column (from 0).
 fn position_of_last(input: &str, marker: &str) -> (usize, usize, usize) {
-    tree_support::position_at(input, input.rfind(marker).unwrap())
+    position_support::position_at(input, input.rfind(marker).unwrap())
 }
 
 /// An alias that stands in `n` collections and expands to `m` levels reaches

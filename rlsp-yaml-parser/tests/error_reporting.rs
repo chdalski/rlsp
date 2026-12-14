@@ -11,6 +11,7 @@
     reason = "test code"
 )]
 
+mod position_support;
 mod support;
 
 use rstest::rstest;
@@ -3163,8 +3164,8 @@ fn invalid_character_in_trailing_comment_is_one_error_at_its_position(
     let byte_offset = input.find(bad).unwrap();
     assert_eq!(err.kind, ErrorKind::InvalidCharacter);
     assert_eq!(
-        (err.pos.line, err.pos.column, err.pos.byte_offset),
-        (1, input[..byte_offset].chars().count(), byte_offset)
+        (err.pos.byte_offset, err.pos.line, err.pos.column),
+        position_support::position_at(&input, byte_offset)
     );
     let expected_message = if matches!(bad, '\0' | '\u{FEFF}') {
         format!("invalid character U+{:04X} in comment", u32::from(bad))
@@ -3302,16 +3303,10 @@ fn invalid_character_in_a_comment_is_one_error_at_its_position(
 
     let err = first_error(&input).unwrap();
     let byte_offset = input.find(bad).unwrap();
-    let before = &input[..byte_offset];
-    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
     assert_eq!(err.kind, ErrorKind::InvalidCharacter, "input: {input:?}");
     assert_eq!(
-        (err.pos.line, err.pos.column, err.pos.byte_offset),
-        (
-            1 + before.matches('\n').count(),
-            input[line_start..byte_offset].chars().count(),
-            byte_offset
-        ),
+        (err.pos.byte_offset, err.pos.line, err.pos.column),
+        position_support::position_at(&input, byte_offset),
         "input: {input:?}"
     );
 }

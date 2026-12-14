@@ -58,6 +58,9 @@ pub mod comment_events;
 pub mod comment_storage;
 pub mod continuation_line_key;
 pub mod empty_document;
+pub mod error_line_and_column;
+#[path = "../error_offset_support/mod.rs"]
+mod error_offset_support;
 pub mod escaped_line_break;
 pub mod event_tree;
 pub mod flow_scalar_tab_line;
@@ -67,6 +70,8 @@ pub mod loader;
 pub mod marker_line_anchor;
 pub mod plain_continuation_colon;
 pub mod plain_scalar_comments;
+#[path = "../position_support/mod.rs"]
+mod position_support;
 pub mod property_separation;
 pub mod stream;
 pub mod stream_end_position;

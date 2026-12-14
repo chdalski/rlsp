@@ -5,6 +5,9 @@
 
 #![expect(clippy::unwrap_used, missing_docs, reason = "test code")]
 
+mod error_offset_support;
+mod error_position_support;
+mod position_support;
 mod support;
 mod tree_support;
 
@@ -660,7 +663,7 @@ fn a_chain_of_aliases_that_passes_the_default_limit_is_an_error_at_its_last_alia
     link: ChainLink,
 ) {
     let (input, aliases) = alias_chain(256 - base.levels(), base, link);
-    let last = tree_support::position_at(&input, aliases[aliases.len() - 1]);
+    let last = position_support::position_at(&input, aliases[aliases.len() - 1]);
     assert_eq!(load_chain(input, None, TWO_MIB), Err(last));
 }
 
@@ -676,7 +679,7 @@ fn a_chain_of_a_thousand_aliases_is_an_error_at_the_alias_that_passes_the_limit_
     link: ChainLink,
 ) {
     let (input, aliases) = alias_chain(1000, ChainBase::Scalar, link);
-    let first_over = tree_support::position_at(&input, aliases[256]);
+    let first_over = position_support::position_at(&input, aliases[256]);
     assert!(input[aliases[256]..].starts_with("*a255"));
     assert_eq!(load_chain(input, None, TWO_MIB), Err(first_over));
 }
@@ -689,14 +692,14 @@ fn a_chain_of_aliases_holds_a_raised_limit_on_a_sixteen_mib_stack(
     let (input, _) = alias_chain(511, ChainBase::Scalar, link);
     assert_eq!(load_chain(input, Some(512), SIXTEEN_MIB), Ok(512));
     let (input, aliases) = alias_chain(512, ChainBase::Scalar, link);
-    let last = tree_support::position_at(&input, aliases[512]);
+    let last = position_support::position_at(&input, aliases[512]);
     assert_eq!(load_chain(input, Some(512), SIXTEEN_MIB), Err(last));
 }
 
 #[test]
 fn an_alias_of_a_collection_in_a_collection_passes_the_limit_by_the_collections_around_it() {
     let input = format!("x: &a {0}v{1}\ny: [*a]\n", "[".repeat(255), "]".repeat(255));
-    let at_alias = tree_support::position_at(&input, input.find("*a").unwrap());
+    let at_alias = position_support::position_at(&input, input.find("*a").unwrap());
     assert_eq!(load_chain(input, Some(256), TWO_MIB), Err(at_alias));
 }
 
@@ -1351,12 +1354,13 @@ fn marker_line_scalar_inputs_terminate_within_the_event_budget() {
     }
 }
 
-#[test]
-fn marker_line_scalar_never_panics_on_marker_alphabet_strings() {
+/// `--- ` followed by up to 23 symbols of an alphabet of marker-line
+/// characters, drawn by a small deterministic generator that keeps the tests
+/// reproducible.
+fn marker_alphabet_strings() -> Vec<String> {
     const ALPHABET: [&str; 14] = [
         "-", " ", "\t", "x", "日", "\r", "\n", "#", ":", "%", ".", "\"", "\0", "\u{FEFF}",
     ];
-    // A small deterministic generator keeps the test reproducible.
     let mut state: u64 = 0x2545_F491_4F6C_DD1D;
     let mut next = || {
         state ^= state << 13;
@@ -1364,13 +1368,52 @@ fn marker_line_scalar_never_panics_on_marker_alphabet_strings() {
         state ^= state << 17;
         state
     };
-    for _ in 0..20_000 {
-        let length = usize::try_from(next() % 24).unwrap();
-        let mut input = String::from("--- ");
-        for _ in 0..length {
-            let pick = usize::try_from(next() % 14).unwrap();
-            input.push_str(ALPHABET[pick]);
-        }
+    (0..20_000)
+        .map(|_| {
+            let length = usize::try_from(next() % 24).unwrap();
+            let mut input = String::from("--- ");
+            for _ in 0..length {
+                let pick = usize::try_from(next() % 14).unwrap();
+                input.push_str(ALPHABET.get(pick).unwrap());
+            }
+            input
+        })
+        .collect()
+}
+
+/// The alphabet of the document prefix: byte order marks and white space.
+const PREFIX_BLANKS: [&str; 4] = ["\u{FEFF}", "\n", " ", "\t"];
+
+/// The alphabet of what stands between documents.
+const BETWEEN_DOCUMENTS: [&str; 8] = ["\u{FEFF}", "\n", " ", "#", "-", ".", "%", "a"];
+
+/// The alphabet of explicit keys and what stands around them.
+const EXPLICIT_KEY_TOKENS: [&str; 12] = [
+    "?", ":", "-", "a", " ", "\n", "&a", "!t", "*x", "[a]", "---", "...",
+];
+
+// The line and the column of an error are the ones of its byte offset, for
+// every input of the generated sets of this file that ends in an error.
+#[test]
+fn an_error_of_a_generated_input_has_the_line_and_column_of_its_byte_offset() {
+    let inputs = marker_alphabet_strings()
+        .into_iter()
+        .chain(strings_over(&PREFIX_BLANKS, 7))
+        .chain(strings_over(&BETWEEN_DOCUMENTS, 6))
+        .chain(strings_over(&EXPLICIT_KEY_TOKENS, 5));
+    let off: Vec<String> = inputs
+        .filter_map(|input| {
+            error_offset_support::error_off_its_byte_offset(&input)
+                .map(|why| format!("{input:?}: {why}"))
+        })
+        .take(20)
+        .collect();
+    assert!(off.is_empty(), "{}", off.join("\n"));
+}
+
+#[test]
+fn marker_line_scalar_never_panics_on_marker_alphabet_strings() {
+    for input in marker_alphabet_strings() {
         let events = bounded_events(&input);
         assert!(events.len() < 10_000, "no end in sight for {input:?}");
         for item in parse_events(&input).take(10_000).flatten() {
@@ -1413,7 +1456,7 @@ fn bom_and_blank_lines_between_documents_never_panic_or_emit_an_empty_document()
     // must parse without an error and without a document.  A BOM after a
     // blank or another BOM on the same line is outside that claim: one is
     // content, the other an error.
-    for input in strings_over(&["\u{FEFF}", "\n", " ", "\t"], 7) {
+    for input in strings_over(&PREFIX_BLANKS, 7) {
         let events = bounded_events(&input);
         assert!(events.len() < 10_000, "no end in sight for {input:?}");
         let load_result = load(&input);
@@ -1436,8 +1479,7 @@ fn bom_and_blank_lines_between_documents_never_panic_or_emit_an_empty_document()
 
 #[test]
 fn bom_between_documents_never_panics_on_prefix_alphabet_strings() {
-    let alphabet = ["\u{FEFF}", "\n", " ", "#", "-", ".", "%", "a"];
-    for input in strings_over(&alphabet, 6) {
+    for input in strings_over(&BETWEEN_DOCUMENTS, 6) {
         let events = bounded_events(&input);
         assert!(events.len() < 10_000, "no end in sight for {input:?}");
         if let Some(position) = events.iter().position(Result::is_err) {
@@ -1633,20 +1675,8 @@ fn is_well_formed(input: &str) -> Option<bool> {
 
 #[test]
 fn explicit_key_alphabet_strings_end_balanced_or_in_one_error() {
-    const ALPHABET: [&str; 12] = [
-        "?", ":", "-", "a", " ", "\n", "&a", "!t", "*x", "[a]", "---", "...",
-    ];
     // Every string of up to five tokens.
-    let mut inputs = vec![String::new()];
-    let mut layer = vec![String::new()];
-    for _ in 0..5 {
-        layer = layer
-            .iter()
-            .flat_map(|prefix| ALPHABET.iter().map(move |token| format!("{prefix}{token}")))
-            .collect();
-        inputs.extend(layer.iter().cloned());
-    }
-    for input in &inputs {
+    for input in &strings_over(&EXPLICIT_KEY_TOKENS, 5) {
         let events = bounded_events(input);
         assert!(events.len() < 10_000, "no end in sight for {input:?}");
         if let Some(position) = events.iter().position(Result::is_err) {
@@ -1803,22 +1833,6 @@ e: # \x07
 // ===========================================================================
 // Group: a long flow line is tokenized with a running column
 // ===========================================================================
-
-/// The 1-based line and 0-based codepoint column of byte `at` of `input`,
-/// counted from the text; `\n`, `\r\n` and `\r` each end a line.
-fn line_and_column(input: &str, at: usize) -> (usize, usize) {
-    let (mut line, mut column) = (1, 0);
-    let mut chars = input[..at].chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\n' || (c == '\r' && chars.peek() != Some(&'\n')) {
-            line += 1;
-            column = 0;
-        } else if c != '\r' {
-            column += 1;
-        }
-    }
-    (line, column)
-}
 
 /// A flow sequence on one line: `[`, `lead`, `q i0 q, q i1 q, …`, `suffix`,
 /// `]`, with `q` the quote character.  Returns the text and the byte range of
@@ -2049,19 +2063,9 @@ fn the_loaded_spans_of_the_items_on_a_flow_line_match_their_text_offsets(#[case]
     }
 }
 
-/// An error at `needle`, the last one in `input`: the position of its first
-/// byte, counted from the text.
+/// An error at `needle`, the last one in `input`.
 fn assert_error_at_last(input: &str, needle: &str) {
-    let error = parse_events(input).find_map(Result::err);
-    assert!(error.is_some(), "no error in {input:?}");
-    let error = error.unwrap();
-    let at = input.rfind(needle).unwrap();
-    let (line, column) = line_and_column(input, at);
-    assert_eq!(
-        (error.pos.byte_offset, error.pos.line, error.pos.column),
-        (at, line, column),
-        "{error}"
-    );
+    error_position_support::assert_first_error_at(input, input.rfind(needle).unwrap());
 }
 
 #[rstest]
@@ -2115,10 +2119,9 @@ fn a_computed_error_position_is_the_one_of_the_text(
 ) {
     let error = parse_events(input).find_map(Result::err).unwrap();
     let at = input.rfind(needle).unwrap();
-    let (line, column) = line_and_column(input, at);
     assert_eq!(
         (expected.byte_offset, expected.line, expected.column),
-        (at, line, column),
+        position_support::position_at(input, at),
         "the expectation of the case is computed from the text"
     );
     assert_eq!(error.pos, expected, "{error}");
@@ -2161,10 +2164,9 @@ fn an_implicit_key_after_a_long_prefix_is_judged_and_placed_by_its_own_text(
     } else {
         let error = error.unwrap();
         let at = input.rfind(':').unwrap();
-        let (line, column) = line_and_column(&input, at);
         assert_eq!(
             (error.pos.byte_offset, error.pos.line, error.pos.column),
-            (at, line, column),
+            position_support::position_at(&input, at),
             "{error}"
         );
     }
@@ -2301,6 +2303,16 @@ mod generated_node_properties {
                 input
             );
             let _ = load(&input);
+        }
+
+        // The line and the column of an error are the ones of its byte offset.
+        #[test]
+        fn an_error_around_node_properties_has_the_line_and_column_of_its_byte_offset(
+            characters in proptest::collection::vec(character(), 0..24),
+        ) {
+            let input: String = characters.into_iter().collect();
+            let off = error_offset_support::error_off_its_byte_offset(&input);
+            prop_assert!(off.is_none(), "{:?}: {:?}", input, off);
         }
     }
 }
