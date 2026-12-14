@@ -58,7 +58,7 @@ exception.
 - [x] Task 6: no link for a URL with hidden escapes
 - [x] Task 7: one builder for a disabled code action
 - [x] Task 8: "Convert to block scalar" keeps the value
-- [ ] Task 9: corpus checks at every line start and node start
+- [x] Task 9: corpus checks at every line start and node start
 - [ ] Task 10: "Convert tabs to spaces" keeps content and comments
 
 ## Tasks
@@ -354,18 +354,18 @@ line and of every node.
 
 Review path: Reviewer-only
 
-- [ ] Both invariants check the actions of one request with
+- [x] Both invariants check the actions of one request with
       all diagnostics over the whole file, and of one request
       at column 0 of every line and at the start of every
       node
-- [ ] One helper builds these requests; neither invariant
+- [x] One helper builds these requests; neither invariant
       holds its own copy of the request code
-- [ ] No skip list and no weakened assertion hides an action
+- [x] No skip list and no weakened assertion hides an action
       that fails an invariant. A failure whose cause lies in
       the test code is fixed in this task; a failure whose
       cause lies in a code action stops the task until the
       user has decided on it
-- [ ] `cargo test -p rlsp-yaml --test corpus_invariants`
+- [x] `cargo test -p rlsp-yaml --test corpus_invariants`
       passes, and `cargo fmt --check` and
       `cargo clippy --all-targets` pass
 

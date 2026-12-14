@@ -1,60 +1,22 @@
 use std::path::Path;
 
-use rlsp_yaml::editing::code_actions::code_actions;
-use rlsp_yaml::editing::formatter::YamlFormatOptions;
 use rlsp_yaml::parser::parse_yaml;
-use tower_lsp::lsp_types::{CodeActionKind, Position, Range};
+use tower_lsp::lsp_types::CodeActionKind;
 
-use super::i2_range_validity::char_count;
 use super::i3_code_action_round_trip::apply_text_edits;
-use super::shared::{collect_all_diagnostics, documents_equivalent, fmt_range};
+use super::shared::{OfferedEdit, documents_equivalent, fmt_range, offered_edits};
 
 /// A `refactor.rewrite` action changes how the data is written, not the data:
 /// the text after each such action loads to the same data as the text before.
 /// (A quick fix may change the data on purpose, so only these actions count.)
+/// The actions are those of [`offered_edits`].
 pub fn check_i4_refactor_keeps_data(path: &Path, text: &str) -> Result<(), String> {
-    let parse_result = parse_yaml(text);
-    let all_diagnostics = collect_all_diagnostics(&parse_result.documents);
-
-    let lines: Vec<&str> = text.lines().collect();
-    let last_line = lines.len().saturating_sub(1) as u32;
-    let last_char = lines.last().map_or(0, |l| char_count(l) as u32);
-    let whole_file = Range::new(Position::new(0, 0), Position::new(last_line, last_char));
-
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown");
-    let uri = tower_lsp::lsp_types::Url::parse(&format!("file:///corpus/{file_name}"))
-        .expect("valid URI");
-
-    let actions = code_actions(
-        &parse_result.documents,
-        text,
-        whole_file,
-        &all_diagnostics,
-        &uri,
-        &YamlFormatOptions::default(),
-    );
-
-    for action in &actions {
+    for OfferedEdit { action, edits } in &offered_edits(path, text) {
         if action.kind.as_ref() != Some(&CodeActionKind::REFACTOR_REWRITE) {
             continue;
         }
-        let Some(edit) = &action.edit else {
-            continue;
-        };
-        let Some(changes) = &edit.changes else {
-            continue;
-        };
-        let Some(text_edits) = changes.get(&uri) else {
-            continue;
-        };
-        if text_edits.is_empty() {
-            continue;
-        }
 
-        let edited = apply_text_edits(text, text_edits);
+        let edited = apply_text_edits(text, edits);
         if let Err(difference) = same_loaded_data(text, &edited) {
             let (diag_code, diag_range) = action
                 .diagnostics

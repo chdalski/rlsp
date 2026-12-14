@@ -1,14 +1,16 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use rlsp_yaml::editing::code_actions::code_actions;
+use rlsp_yaml::editing::formatter::YamlFormatOptions;
 use rlsp_yaml::parser::parse_yaml;
 use rlsp_yaml::validation::ValidationSettings;
 use rlsp_yaml::validation::validators::{
     validate_custom_tags, validate_duplicate_keys, validate_flow_style, validate_key_ordering,
     validate_unused_anchors, validate_yaml11_compat,
 };
-use rlsp_yaml_parser::{Document, Node, Span};
-use tower_lsp::lsp_types::{DiagnosticSeverity, Range};
+use rlsp_yaml_parser::{Document, LineIndex, Node, Span};
+use tower_lsp::lsp_types::{CodeAction, DiagnosticSeverity, Position, Range, TextEdit, Url};
 
 use crate::Invariant;
 
@@ -190,6 +192,100 @@ pub fn collect_all_diagnostics(
     all
 }
 
+/// A code action the server offers for a corpus file, with the edits it makes
+/// to that file.
+pub struct OfferedEdit {
+    pub action: CodeAction,
+    pub edits: Vec<TextEdit>,
+}
+
+/// Every code action with an edit that the server offers for `text`: the
+/// actions of one request over the whole file, and of one request with an
+/// empty range at column 0 of every line and at the start of every node
+/// (LSP 3.17, Code Action Request: `range` is the range the command was
+/// invoked for). An action bound to the cursor line is offered only by a
+/// request on that line.
+///
+/// Each request carries all diagnostics of the validators, as the server
+/// passes the diagnostics it holds for the document. An action offered by
+/// several requests with the same edits is returned once.
+pub fn offered_edits(path: &Path, text: &str) -> Vec<OfferedEdit> {
+    let docs = parse_yaml(text).documents;
+    let diagnostics = collect_all_diagnostics(&docs);
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("unknown");
+    let uri = Url::parse(&format!("file:///corpus/{file_name}")).expect("valid URI");
+
+    let mut seen = HashSet::new();
+    request_ranges(&docs, text)
+        .into_iter()
+        .flat_map(|range| {
+            code_actions(
+                &docs,
+                text,
+                range,
+                &diagnostics,
+                &uri,
+                &YamlFormatOptions::default(),
+            )
+        })
+        .filter_map(|action| {
+            let edits = action.edit.as_ref()?.changes.as_ref()?.get(&uri)?.clone();
+            (!edits.is_empty()).then_some(OfferedEdit { action, edits })
+        })
+        .filter(|offered| seen.insert(format!("{:?}|{:?}", offered.action.title, offered.edits)))
+        .collect()
+}
+
+/// The ranges of the requests of [`offered_edits`]: the whole file, then an
+/// empty range at column 0 of every line and at the start of every node, each
+/// position once.
+pub fn request_ranges(docs: &[Document<Span>], text: &str) -> Vec<Range> {
+    let lines: Vec<&str> = text.lines().collect();
+    let last_line = lines.len().saturating_sub(1) as u32;
+    let last_char = lines.last().map_or(0, |l| l.chars().count() as u32);
+    let whole_file = Range::new(Position::new(0, 0), Position::new(last_line, last_char));
+
+    let line_starts = (0..lines.len() as u32).map(|line| Position::new(line, 0));
+    let mut node_starts = Vec::new();
+    for doc in docs {
+        collect_node_starts(&doc.root, doc.line_index(), &mut node_starts);
+    }
+    let mut seen = HashSet::new();
+    let cursors = line_starts
+        .chain(node_starts)
+        .filter(|position| seen.insert((position.line, position.character)))
+        .map(|position| Range::new(position, position));
+    std::iter::once(whole_file).chain(cursors).collect()
+}
+
+fn collect_node_starts(node: &Node<Span>, index: &LineIndex, out: &mut Vec<Position>) {
+    let loc = match node {
+        Node::Scalar { loc, .. }
+        | Node::Mapping { loc, .. }
+        | Node::Sequence { loc, .. }
+        | Node::Alias { loc, .. } => *loc,
+    };
+    let (line, column) = index.line_column(loc.start);
+    out.push(Position::new(line.saturating_sub(1), column));
+    match node {
+        Node::Mapping { entries, .. } => {
+            for (key, value) in entries {
+                collect_node_starts(key, index, out);
+                collect_node_starts(value, index, out);
+            }
+        }
+        Node::Sequence { items, .. } => {
+            for item in items {
+                collect_node_starts(item, index, out);
+            }
+        }
+        Node::Scalar { .. } | Node::Alias { .. } => {}
+    }
+}
+
 /// Collect all Error-severity diagnostics of `text`: the parser's, which a text
 /// that does not load gives, and the validators'.  The validators alone see
 /// nothing wrong in such a text, since they read the documents that did load.
@@ -244,7 +340,7 @@ mod tests {
     use tower_lsp::lsp_types::DiagnosticSeverity;
 
     use super::helpers::{collect_from, load_docs, skip_list_contains, with_temp_dir};
-    use super::{collect_error_diagnostics, documents_equivalent};
+    use super::{collect_error_diagnostics, documents_equivalent, offered_edits, request_ranges};
 
     // `k: [[a, b]` with the inner sequence turned into block style, as a code
     // action once wrote it: a block sequence inside a flow sequence.
@@ -263,6 +359,87 @@ mod tests {
     #[test]
     fn error_diagnostics_are_empty_for_a_text_that_loads() {
         assert!(collect_error_diagnostics("k: [[a, b], d]\n").is_empty());
+    }
+
+    fn cursor(line: u32, character: u32) -> tower_lsp::lsp_types::Range {
+        let position = tower_lsp::lsp_types::Position::new(line, character);
+        tower_lsp::lsp_types::Range::new(position, position)
+    }
+
+    #[test]
+    fn requests_cover_the_whole_file_every_line_start_and_every_node_start() {
+        let text = "a:\n  - b\n  - c: d\n# end\n";
+        let docs = load_docs(text);
+
+        let ranges = request_ranges(&docs, text);
+
+        let whole_file = tower_lsp::lsp_types::Range::new(
+            tower_lsp::lsp_types::Position::new(0, 0),
+            tower_lsp::lsp_types::Position::new(3, 5),
+        );
+        assert_eq!(
+            ranges,
+            [
+                whole_file,
+                // Line starts; (0, 0) is also the start of the root mapping
+                // and of its key `a`.
+                cursor(0, 0),
+                cursor(1, 0),
+                cursor(2, 0),
+                cursor(3, 0),
+                // The sequence and `b` start at (1, 2) and (1, 4), the mapping
+                // and `c` at (2, 4), `d` at (2, 7).
+                cursor(1, 2),
+                cursor(1, 4),
+                cursor(2, 4),
+                cursor(2, 7),
+            ]
+        );
+    }
+
+    #[test]
+    fn requests_of_a_text_that_does_not_load_cover_the_file_and_its_lines() {
+        let text = "a: [\nb\n";
+
+        let ranges = request_ranges(&[], text);
+
+        assert_eq!(ranges.len(), 3);
+        assert_eq!(ranges[1..], [cursor(0, 0), cursor(1, 0)]);
+    }
+
+    // "Convert block to flow style" is offered on the line of a block
+    // mapping's key: the request over the whole file reaches it for line 0
+    // only, the requests at the line starts for every line.
+    #[test]
+    fn an_action_bound_to_the_cursor_line_is_offered_for_every_line() {
+        let text = "first:\n  a: 1\nsecond:\n  b: 2\n";
+
+        let offered = offered_edits(Path::new("inline-test.yml"), text);
+
+        let to_flow: Vec<u32> = offered
+            .iter()
+            .filter(|o| o.action.title == "Convert block to flow style")
+            .map(|o| o.edits[0].range.start.line)
+            .collect();
+        assert!(to_flow.contains(&0), "{to_flow:?}");
+        assert!(to_flow.contains(&2), "{to_flow:?}");
+    }
+
+    #[test]
+    fn an_action_offered_by_several_requests_with_the_same_edits_is_returned_once() {
+        let text = "k: [a, b]\n";
+
+        let offered = offered_edits(Path::new("inline-test.yml"), text);
+
+        let mut keys: Vec<String> = offered
+            .iter()
+            .map(|o| format!("{:?}|{:?}", o.action.title, o.edits))
+            .collect();
+        let all = keys.len();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), all);
+        assert!(all > 0);
     }
 
     #[test]

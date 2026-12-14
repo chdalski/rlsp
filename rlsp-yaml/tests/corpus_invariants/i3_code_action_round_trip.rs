@@ -1,62 +1,21 @@
 use std::path::Path;
 
-use rlsp_yaml::editing::code_actions::code_actions;
-use rlsp_yaml::editing::formatter::YamlFormatOptions;
-use rlsp_yaml::parser::parse_yaml;
 use rlsp_yaml_parser::{Event, parse_events};
-use tower_lsp::lsp_types::{Position, Range, TextEdit};
+use tower_lsp::lsp_types::{Position, TextEdit};
 
-use super::i2_range_validity::char_count;
 use super::shared::{
-    collect_all_diagnostics, collect_error_diagnostics, error_key, error_key_set, fmt_range,
+    OfferedEdit, collect_error_diagnostics, error_key, error_key_set, fmt_range, offered_edits,
 };
 
 /// The text after each code action has no error the text before did not have,
-/// and holds the same comments, compared by their text and their number.
+/// and holds the same comments, compared by their text and their number. The
+/// actions are those of [`offered_edits`].
 pub fn check_i3_code_action_round_trip(path: &Path, text: &str) -> Result<(), String> {
-    let parse_result = parse_yaml(text);
-    let docs = parse_result.documents;
-    let all_diagnostics = collect_all_diagnostics(&docs);
-
     // Build pre-edit error set: only DiagnosticSeverity::Error entries.
     let pre_edit_errors = error_key_set(&collect_error_diagnostics(text));
 
-    let lines: Vec<&str> = text.lines().collect();
-    let last_line = lines.len().saturating_sub(1) as u32;
-    let last_char = lines.last().map_or(0, |l| char_count(l) as u32);
-    let whole_file = Range::new(Position::new(0, 0), Position::new(last_line, last_char));
-
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown");
-    let uri = tower_lsp::lsp_types::Url::parse(&format!("file:///corpus/{file_name}"))
-        .expect("valid URI");
-
-    let actions = code_actions(
-        &docs,
-        text,
-        whole_file,
-        &all_diagnostics,
-        &uri,
-        &YamlFormatOptions::default(),
-    );
-
-    for action in &actions {
-        let Some(edit) = &action.edit else {
-            continue;
-        };
-        let Some(changes) = &edit.changes else {
-            continue;
-        };
-        let Some(text_edits) = changes.get(&uri) else {
-            continue;
-        };
-        if text_edits.is_empty() {
-            continue;
-        }
-
-        let edited = apply_text_edits(text, text_edits);
+    for OfferedEdit { action, edits } in &offered_edits(path, text) {
+        let edited = apply_text_edits(text, edits);
         let post_edit_diagnostics = collect_error_diagnostics(&edited);
         let post_edit_errors = error_key_set(&post_edit_diagnostics);
         let new_error_keys: Vec<_> = post_edit_errors.difference(&pre_edit_errors).collect();
