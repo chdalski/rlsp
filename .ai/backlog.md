@@ -119,6 +119,7 @@ share a parent line with one sub-item each.
   - The formatter writes `k: "\uFEFF"` as a raw BOM, and the output does not load.
   - `k:\n  \t[a]: 1` loads a block mapping after a tab, and a test pins it.
   - A line that holds only a tab after a block scalar at the end of a document (`|\n a\n\t\n`) is an error, though the specification allows it there as a comment line; a test pins the error.
+- A quoted key with a character that must not be there reports the error kind `Syntax`, the same character in a quoted value `InvalidCharacter`: `"k\x01": v` against `- "k\x01"`; `ConsumedMapping::QuotedKeyError(e.pos, e.message)` drops the kind (`rlsp-yaml-parser/src/event_iter/block/mapping.rs`), so the server gives the code `yamlSyntax` where it gives `invalidCharacter` for the value; the position is right; not checked at an earlier commit; inventory of error sites for plan `2026-12-14-parser-error-positions-follow-the-rule`.
 
 ## Tests
 
