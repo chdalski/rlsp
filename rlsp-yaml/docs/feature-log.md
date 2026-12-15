@@ -31,6 +31,15 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Key Suggestions from the Document Come in Document Order [completed]
+
+**Date:** 2026-12-15
+**Description:** Where key completion offers the keys of the document itself — the other keys of a mapping, or the keys of the other items of a sequence — it lists each key once, in the order in which the keys first appear in the document. The order used to differ from one start of the server to the next. When there are more distinct keys than the server offers at once, it offers the first ones of the document, where it used to pick them arbitrarily. Editors that sort suggestions by name show the same list as before. Keys that a schema contributes come in no fixed order, as before.
+**Complexity:** Low
+**Tier:** 3
+
+---
+
 ### The Message of a Load Error Names No Position [completed]
 
 **Date:** 2026-12-15

@@ -37,45 +37,48 @@ pub(super) fn present_keys(
         .collect()
 }
 
-/// Return all keys in `mapping` in declaration order.
+/// Return the distinct keys of `mapping` in the order of their first
+/// occurrence.
 ///
 /// Non-scalar keys (complex mapping-as-key, sequence-as-key) are skipped.
 pub(super) fn collect_sibling_keys_ast(mapping: &Node<Span>) -> Vec<String> {
-    let Node::Mapping { entries, .. } = mapping else {
-        return Vec::new();
-    };
-    entries
-        .iter()
-        .filter_map(|(key_node, _)| scalar_key(key_node).map(ToString::to_string))
-        .collect()
+    distinct_in_order(scalar_keys(mapping))
 }
 
-/// Return the union of all keys across every item in `sequence`.
+/// Return the distinct keys across every item in `sequence`, in the order of
+/// their first occurrence.
 ///
 /// Items that are not mappings (e.g. scalar items) contribute no keys.
-pub(super) fn collect_sequence_sibling_keys(sequence: &Node<Span>) -> HashSet<String> {
+pub(super) fn collect_sequence_sibling_keys(sequence: &Node<Span>) -> Vec<String> {
     let Node::Sequence { items, .. } = sequence else {
-        return HashSet::new();
+        return Vec::new();
     };
-    items
-        .iter()
-        .flat_map(|item| {
-            if let Node::Mapping { entries, .. } = item {
-                entries
-                    .iter()
-                    .filter_map(|(k, _)| scalar_key(k).map(ToString::to_string))
-                    .collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            }
-        })
+    distinct_in_order(items.iter().flat_map(scalar_keys))
+}
+
+/// The scalar keys of `node` in declaration order; none when it is no mapping.
+fn scalar_keys(node: &Node<Span>) -> impl Iterator<Item = &str> {
+    let entries = if let Node::Mapping { entries, .. } = node {
+        entries.as_slice()
+    } else {
+        &[]
+    };
+    entries.iter().filter_map(|(key, _)| scalar_key(key))
+}
+
+/// The first occurrence of each key, in the order of `keys`.
+///
+/// The answer of a completion request follows this order, so it must not
+/// depend on the iteration order of a hash set.
+fn distinct_in_order<'a>(keys: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    keys.filter(|key| seen.insert(*key))
+        .map(ToString::to_string)
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use rstest::rstest;
 
     use super::{collect_sequence_sibling_keys, collect_sibling_keys_ast, present_keys};
@@ -146,6 +149,7 @@ mod tests {
     #[case::declaration_order("a: 1\nb: 2\nc: 3\n", vec!["a", "b", "c"])]
     #[case::single_key("only: val\n", vec!["only"])]
     #[case::utf8("café: 1\ntea: 2\n", vec!["café", "tea"])]
+    #[case::duplicate_key_at_its_first_occurrence("a: 1\nb: 2\na: 3\n", vec!["a", "b"])]
     fn collect_sibling_keys_ast_test(#[case] yaml: &str, #[case] expected: Vec<&str>) {
         let docs = parse_docs(yaml);
         let keys = collect_sibling_keys_ast(&docs[0].root);
@@ -172,16 +176,13 @@ mod tests {
     #[case::utf8("- café: latte\n- tea: matcha\n", &["café", "tea"])]
     #[case::dedup("- name: foo\n- name: bar\n", &["name"])]
     #[case::single_item("- x: 1\n  y: 2\n", &["x", "y"])]
+    #[case::first_occurrence_across_items("- b: 1\n  a: 2\n- c: 3\n  a: 4\n", &["b", "a", "c"])]
+    #[case::scalar_items_between_mappings("- z: 1\n- foo\n- y: 2\n", &["z", "y"])]
     fn collect_sequence_sibling_keys_test(#[case] yaml: &str, #[case] expected: &[&str]) {
         let docs = parse_docs(yaml);
         // The root is a sequence in these test cases.
         let keys = collect_sequence_sibling_keys(&docs[0].root);
-        let expected_set: HashSet<&str> = expected.iter().copied().collect();
-        let actual_set: HashSet<&str> = keys.iter().map(String::as_str).collect();
-        assert_eq!(
-            actual_set, expected_set,
-            "key set mismatch for yaml={yaml:?}"
-        );
+        assert_eq!(keys, expected, "key order mismatch for yaml={yaml:?}");
     }
 
     #[test]

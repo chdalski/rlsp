@@ -51,7 +51,7 @@ the user before anything is pushed.
 
 - [x] Settle the design and the open questions with the user
 - [x] Add a realistic input to the parser's benchmarks
-- [ ] Make completion yield the keys of the document in document order
+- [x] Make completion yield the keys of the document in document order
 - [ ] Add the guard script, its allowance file and the tests of its comparison
 - [ ] Wire the guard into the project's conventions and the Completion procedure
 
@@ -99,24 +99,24 @@ contributes keep their order.
 
 Review path: Security-Hybrid
 
-- [ ] On a key of a mapping, in an item of a sequence, and on a blank line of
+- [x] On a key of a mapping, in an item of a sequence, and on a blank line of
       a sequence, completion without a schema returns the sibling keys in the
       order of their first occurrence in the document, each once, without the
       key under the cursor where it left that key out before
-- [ ] With more distinct sibling keys than the cap allows, completion returns
+- [x] With more distinct sibling keys than the cap allows, completion returns
       the first ones in document order
-- [ ] Tests through `complete_at` assert both, with the order of the returned
+- [x] Tests through `complete_at` assert both, with the order of the returned
       items compared as returned, not sorted first
-- [ ] On a key, completion builds no set of present keys when no schema
+- [x] On a key, completion builds no set of present keys when no schema
       applies there
-- [ ] Every existing completion test passes; the comment of the test helper
+- [x] Every existing completion test passes; the comment of the test helper
       that sorts labels says correctly why it sorts
-- [ ] `rlsp-yaml/docs/feature-log.md` tells a user the order of key
+- [x] `rlsp-yaml/docs/feature-log.md` tells a user the order of key
       suggestions from the document and which ones a long list keeps
-- [ ] Ten runs of the guard case `completion/realistic` under the guard's
+- [x] Ten runs of the guard case `completion/realistic` under the guard's
       valgrind call give counts within 0.4 % of each other, and the review
       request reports them and the count before the task
-- [ ] `cargo test -p rlsp-yaml`, `cargo fmt --check` and
+- [x] `cargo test -p rlsp-yaml`, `cargo fmt --check` and
       `cargo clippy --all-targets` pass
 
 ### Task 3: The guard script compares instruction counts with the last release

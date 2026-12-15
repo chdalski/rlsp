@@ -26,11 +26,8 @@ pub(super) fn complete_on_key<'a>(
     sequence: Option<&'a Node<Span>>,
     schema: Option<&ParsedSchema>,
 ) -> Vec<CompletionItem> {
-    let present = docs.first().map_or_else(HashSet::new, |d| {
-        present_keys(mapping, cursor_line, d.line_index())
-    });
-    let structural_keys: HashSet<String> = sequence.map_or_else(
-        || collect_sibling_keys_ast(mapping).into_iter().collect(),
+    let structural_keys = sequence.map_or_else(
+        || collect_sibling_keys_ast(mapping),
         collect_sequence_sibling_keys,
     );
     let structural = keys_to_items(structural_keys.into_iter().filter(|k| k != &key).collect());
@@ -40,7 +37,9 @@ pub(super) fn complete_on_key<'a>(
     {
         let schema_properties = collect_schema_properties_keys(s, resolved_schema);
         let schema_exclude: HashSet<String> = if schema_properties.contains(&key) {
-            let mut ex = present;
+            let mut ex = docs.first().map_or_else(HashSet::new, |d| {
+                present_keys(mapping, cursor_line, d.line_index())
+            });
             ex.insert(key);
             ex
         } else {

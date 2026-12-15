@@ -86,11 +86,7 @@ pub fn complete_at(
                     return schema_key_completions(s, items_schema, &HashSet::new());
                 }
             }
-            keys_to_items(
-                collect_sequence_sibling_keys(sequence)
-                    .into_iter()
-                    .collect(),
-            )
+            keys_to_items(collect_sequence_sibling_keys(sequence))
         }
         CursorLocation::InBlankMapping {
             enclosing_path,
@@ -884,8 +880,98 @@ mod tests {
         assert_eq!(sorted_labels(&result), expected);
     }
 
-    /// The labels of `items`, sorted: structural keys come from a `HashSet`, so
-    /// their order is not stable.
+    #[rstest]
+    #[case::on_a_key_of_a_mapping("c: 1\na: 2\nb: 3\n", pos(1, 0), "OnKey", &["c", "b"][..])]
+    #[case::a_duplicate_key_once_at_its_first_occurrence(
+        "b: 1\na: 2\nb: 3\nc: 4\n",
+        pos(3, 0),
+        "OnKey",
+        &["b", "a"][..]
+    )]
+    #[case::on_a_key_of_a_sequence_item(
+        "items:\n  - b: 1\n    a: 2\n  - c: 3\n    a: 4\n  - d: 5\n",
+        pos(5, 4),
+        "OnKey",
+        &["b", "a", "c"][..]
+    )]
+    #[case::in_a_sequence_item_without_its_own_keys(
+        "items:\n  - b: 1\n    a: 2\n  - c: 3\n    a: 4\n  - b: 5\n    \n",
+        pos(6, 4),
+        "InSequenceItem",
+        &["a", "c"][..]
+    )]
+    #[case::in_a_sequence_outside_its_items(
+        "items:\n  - b: 1\n    a: 2\n  - c: 3\n    a: 4\n",
+        pos(3, 0),
+        "InBlankSequence",
+        &["b", "a", "c"][..]
+    )]
+    fn keys_of_the_document_come_in_the_order_of_their_first_occurrence(
+        #[case] yaml: &str,
+        #[case] position: Position,
+        #[case] location: &str,
+        #[case] expected: &[&str],
+    ) {
+        let docs = parse_docs(yaml);
+        assert!(
+            location_summary(&docs, position).starts_with(location),
+            "the case must reach the {location} path"
+        );
+
+        let result = complete_at(&docs, position, None);
+
+        assert_eq!(labels(&result), expected);
+    }
+
+    #[rstest]
+    #[case::a_blank_line_of_a_mapping_with_a_duplicate_key("a: 1\nb: 2\na: 3\n\n", pos(3, 0))]
+    #[case::a_key_whose_only_siblings_are_not_scalars("? [x]\n: 1\nb: 2\n", pos(2, 0))]
+    #[case::a_sequence_of_scalars("items:\n  - foo\n  - bar\n", pos(2, 0))]
+    fn a_position_without_a_key_to_offer_returns_nothing(
+        #[case] yaml: &str,
+        #[case] position: Position,
+    ) {
+        let docs = parse_docs(yaml);
+
+        let result = complete_at(&docs, position, None);
+
+        assert!(result.is_empty(), "got: {:?}", labels(&result));
+    }
+
+    /// More distinct keys than `MAX_COMPLETION_ITEMS`, named so that their
+    /// document order is their numeric order.
+    fn numbered_keys() -> Vec<String> {
+        (0..MAX_COMPLETION_ITEMS + 50)
+            .map(|i| format!("key{i:03}"))
+            .collect()
+    }
+
+    #[test]
+    fn on_a_key_a_mapping_with_more_keys_than_the_cap_keeps_the_first_ones() {
+        let keys = numbered_keys();
+        let entries: Vec<String> = keys.iter().map(|k| format!("{k}: 1\n")).collect();
+        let docs = parse_docs(&format!("{}last: 1\n", entries.concat()));
+        let last_line = u32::try_from(keys.len()).unwrap();
+
+        let result = complete_at(&docs, pos(last_line, 0), None);
+
+        assert_eq!(labels(&result), &keys[..MAX_COMPLETION_ITEMS]);
+    }
+
+    #[test]
+    fn outside_its_items_a_sequence_with_more_keys_than_the_cap_keeps_the_first_ones() {
+        let keys = numbered_keys();
+        let items: Vec<String> = keys.iter().map(|k| format!("  - {k}: 1\n")).collect();
+        let docs = parse_docs(&format!("items:\n{}", items.concat()));
+        let last_item_line = u32::try_from(keys.len()).unwrap();
+
+        let result = complete_at(&docs, pos(last_item_line, 0), None);
+
+        assert_eq!(labels(&result), &keys[..MAX_COMPLETION_ITEMS]);
+    }
+
+    /// The labels of `items`, sorted: keys from a schema come from a `HashMap`,
+    /// so their order is not stable.
     fn sorted_labels(items: &[CompletionItem]) -> Vec<&str> {
         let mut ls = labels(items);
         ls.sort_unstable();
