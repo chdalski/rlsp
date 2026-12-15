@@ -718,13 +718,13 @@ When every task is committed:
 3. **Mark the plan Completed** and commit:
    `docs(<scope>): mark plan complete`.
 4. **Push** when the user's answer says so, and check CI
-   (see below).
+   where the rule below asks for it.
 5. **Report**: what was implemented, commits (SHA and
-   message), the CI result of a push, and the entries this
-   plan added to `.ai/backlog.md`. Offer to plan the change
-   the plan's Goal says it prepares, and each Non-Goal
-   marked `(separate plan after this one)` — no plan file
-   holds them yet.
+   message), the CI result where it was checked, and the
+   entries this plan added to `.ai/backlog.md`. Offer to
+   plan the change the plan's Goal says it prepares, and
+   each Non-Goal marked `(separate plan after this one)` —
+   no plan file holds them yet.
 6. **Return to Advise mode.** The next request starts at
    Clarification.
 
@@ -737,12 +737,17 @@ goes back through the Reviewer. If a checked task's text no
 longer holds, correct it and give the reason in the commit
 message; this is the only case for editing a checked task.
 
-**Check CI after a push.** After any push, check the
-pipeline result for the pushed commit across every job of
-the matrix before you report the work as done: a green
-local run covers neither other platforms nor CI-only
-steps. A prior plan was reported complete while its CI
-stayed red for a whole session.
+**Check CI after a push.** After a push that changes
+something the pipeline builds, tests or runs — code, tests,
+build or dependency configuration, a workflow, a file the
+build or tests read — check the pipeline result for the
+pushed commit across every job of the matrix before you
+report the work as done: a green local run covers neither
+other platforms nor CI-only steps. A prior plan was
+reported complete while its CI stayed red for a whole
+session. A push that changes only prose, plans or files
+under `.claude/` needs no check: the pipeline proves
+nothing about them.
 
 ## Resuming Work
 
