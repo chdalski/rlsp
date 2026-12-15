@@ -1,6 +1,42 @@
 # Changelog
 
 
+## [0.15.1] - 2026-12-15
+
+### Bug Fixes
+
+- Disable "to block style" inside a flow collection (6979d66)
+- Take the site of "to block style" from the AST (cd4c909)
+- Keep every comment in "to block style" (7514af7)
+- Keep collection tags in both style conversions (3024a17)
+- End the warning of a single flow pair at the pair (faf7239)
+- End a syntax diagnostic at the end of its line (67de769)
+- Mark the tag in unknownTag and tagTypeMismatch (34b00db)
+- Link the URL alone in a block scalar (a31c0b4)
+- Give no link to a URL written with hidden escapes (6c5290a)
+- Let "Convert to block scalar" keep the value (87254bc)
+- Let "Convert tabs to spaces" keep content and comments (d1331f8)
+- Count a byte order mark in an error's column (ce01af6)
+- Name no position in the message of a load error (b86ef10)
+
+### Features
+
+- Keep flow collections with comments in flow style (6ae0d49)
+
+### Performance
+
+- Scan small collections for the selected sibling (5f4d1ed)
+- Resolve each key offset once in semantic tokens (aa2948f)
+- Read comment tokens from the loaded documents (1ddea49)
+
+### Refactoring
+
+- Share one span containment check (b091fc7)
+- Share the frame of the two flow renderers (68c72fa)
+- Merge the two flow-to-block converters (25e113d)
+- Read "to flow style" comments from the AST (5b47648)
+- Build a disabled code action in one place (2a93777)
+
 ## [0.15.0] - 2026-12-09
 
 ### Bug Fixes
