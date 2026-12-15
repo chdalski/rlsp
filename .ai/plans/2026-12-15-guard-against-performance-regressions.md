@@ -54,6 +54,7 @@ the user before anything is pushed.
 - [x] Make completion yield the keys of the document in document order
 - [x] Add the guard script, its allowance file and the tests of its comparison
 - [x] Wire the guard into the project's conventions and the Completion procedure
+- [ ] Record the loss the guard reported at the end of this plan
 
 ## Tasks
 
@@ -210,6 +211,25 @@ Review path: Reviewer-only
 - [x] Every other step of `.claude/CLAUDE.md` that describes what happens
       between the last task and the push agrees with the new text
 
+### Task 5: The loss the guard reported for this plan is recorded
+
+The guard, run at the end of this plan against the last release, reports the
+case `rlsp-yaml-parser:throughput:throughput/rlsp_events/parse_events/medium_10KB`
+at a ratio of 1.0111. The user accepted it. The allowance file gets its first
+allowance, and the Conventions say what caused the report, so that the next
+agent who changes a bench file expects it.
+
+Review path: Reviewer-only
+
+- [ ] `scripts/perf-guard-allowances` holds one allowance: for that case, with
+      a release tag of the reference commit, the ratio the guard printed, and
+      this plan's name
+- [ ] The Conventions in the root `CLAUDE.md` say that a change to the bench
+      file of a guard case can shift the counts of its cases without any
+      change to the crate's code
+- [ ] The review request reports a run of the guard with its default
+      reference that exits zero and reports no allowance as stale
+
 ## Decisions
 
 - **What is measured:** instructions counted by valgrind's callgrind tool, not
@@ -321,6 +341,15 @@ Review path: Reviewer-only
 - **The builds of other references are removed before a new reference is
   built:** each takes several hundred
   megabytes.
+- **The loss on `parse_events/medium_10KB` at the end of this plan is
+  accepted:** the parser's code is unchanged since the release, and every
+  function of the parser counts the same in both profiles. The difference
+  lies in the bench binary's own loop that counts and drops the events, which
+  the compiler lays out differently since Task 1 changed the bench file.
+  Declined: hardening the bench first, which changes the file again and still
+  needs the allowance until the next release; and taking the realistic parser
+  input out again, which leaves the parser's comment and position paths
+  unmeasured.
 
 ## Non-Goals
 
