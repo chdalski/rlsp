@@ -54,7 +54,7 @@ the user before anything is pushed.
 - [x] Make completion yield the keys of the document in document order
 - [x] Add the guard script, its allowance file and the tests of its comparison
 - [x] Wire the guard into the project's conventions and the Completion procedure
-- [ ] Record the loss the guard reported at the end of this plan
+- [x] Record the loss the guard reported at the end of this plan
 
 ## Tasks
 
@@ -221,13 +221,13 @@ agent who changes a bench file expects it.
 
 Review path: Reviewer-only
 
-- [ ] `scripts/perf-guard-allowances` holds one allowance: for that case, with
+- [x] `scripts/perf-guard-allowances` holds one allowance: for that case, with
       a release tag of the reference commit, the ratio the guard printed, and
       this plan's name
-- [ ] The Conventions in the root `CLAUDE.md` say that a change to the bench
+- [x] The Conventions in the root `CLAUDE.md` say that a change to the bench
       file of a guard case can shift the counts of its cases without any
       change to the crate's code
-- [ ] The review request reports a run of the guard with its default
+- [x] The review request reports a run of the guard with its default
       reference that exits zero and reports no allowance as stale
 
 ## Decisions

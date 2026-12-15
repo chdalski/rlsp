@@ -12,3 +12,4 @@
 #
 # At most one allowance applies to a case: a further accepted loss replaces
 # the line. A line is added only after the user accepted the loss.
+rlsp-yaml-parser-v0.12.1 rlsp-yaml-parser:throughput:throughput/rlsp_events/parse_events/medium_10KB 1.0111 2026-12-15-guard-against-performance-regressions
