@@ -12,8 +12,8 @@ reconciliation. See `README.md` for the full methodology description.
 
 **Verdict taxonomy:** Strict-conformant (SC), Stricter-than-spec (ST), Not-applicable
 (NA). All Lenient findings from the original audit were either fixed or carry open
-follow-up entries in the project queue. Open unfixed findings (NC1, L2/L3, L7, L11,
-L12–L17) are documented in `README.md`'s open-findings table and are not listed here.
+follow-up entries in the project queue. Open unfixed findings (NC1, L2/L3, L7, L11) are
+documented in `README.md`'s open-findings table and are not listed here.
 
 ---
 
@@ -362,7 +362,7 @@ falls back to `!!str`.
 
 ## Error Semantics and Resource Limits (23 requirements)
 
-**Final tally:** SC: 16, Lenient (unfixed): 7
+**Final tally:** SC: 22, Lenient (unfixed): 1
 
 This area covers error production, error structure, no-panic guarantees, error-position
 accuracy, and enforced resource limits.
@@ -377,12 +377,12 @@ accuracy, and enforced resource limits.
 | 6 | Error position points to offending byte — implicit-key 1024 limit | SC |
 | 7 | Error position points to offending byte — directive count limit | SC |
 | 8 | Error position — Phase 1 [59]/[60]/[61] numeric escape rejections | SC |
-| 9 | Error position — `%YAML` major-0 rejection | Lenient (L12, unfixed) |
-| 10 | Error position — u8 digit-overflow | Lenient (L13, unfixed) |
-| 11 | Error position — unterminated single-quoted scalar | Lenient (L14, unfixed) |
-| 12 | Error position — resolved-tag overflow | Lenient (L15, unfixed) |
-| 13 | Error position — `MAX_ANCHOR_NAME_BYTES` overflow | Lenient (L16, unfixed) |
-| 14 | Error position — `LoadError` variants carry no pos field | Lenient (L17, unfixed) |
+| 9 | Error position — `%YAML` major-0 rejection | SC (L12, fixed) |
+| 10 | Error position — u8 digit-overflow | SC (L13, fixed) |
+| 11 | Error position — unterminated single-quoted scalar | SC (L14, fixed) |
+| 12 | Error position — resolved-tag overflow | SC (L15, fixed) |
+| 13 | Error position — `MAX_ANCHOR_NAME_BYTES` overflow | SC (L16, fixed) |
+| 14 | Error position — `LoadError` variants carry a position | SC (L17, fixed) |
 | 15 | `MAX_COLLECTION_DEPTH = 512` — limit enforced | SC |
 | 16 | `MAX_ANCHOR_NAME_BYTES = 1024` — limit enforced (multi-byte verified) | SC |
 | 17 | `MAX_TAG_LEN = 4096` — limit enforced | SC |
@@ -441,17 +441,19 @@ Rule 4 holds for the messages of parse errors. The `Display` texts of `Error` an
 `LoadError` print the position, because a user of the library has no editor that shows
 the place.
 
-#### Error sites that do not follow the rule yet
+#### Error sites that do not follow the rule
 
-Items 9–14 of the table above name six sites as the audit found them. No site is known
-today but the deviations that stay.
-
-#### Deviations that stay
+Items 9–14 of the table above are the six sites the audit found; each follows the rule
+now: an unsupported `%YAML` version stands at its major number, a version number too
+large for its type at its first digit, an unterminated single-quoted scalar at the end of
+the input, a tag, an anchor name or an alias name over its length limit at its `!`, `&`
+or `*`, and every `LoadError` variant that has a place carries its position. These
+deviate and stay as they are:
 
 | Error | Why it stays |
 |-------|--------------|
 | The two errors on a key over several lines in a flow collection | The check that raises them is to be rewritten for multi-line implicit keys in flow sequences; its positions are decided with that change |
-| Position of an error in a resolved tag | The handling of percent-encoding in tags is to be rewritten; the position is counted in the resolved tag, not in the source, until then |
+| A character that is wrong in a resolved tag stands at the `!` of the tag, not at the character | The handling of percent-encoding in tags is to be rewritten; the place of the character in the source is decided with that change |
 
 ### The rule on the events before an error
 

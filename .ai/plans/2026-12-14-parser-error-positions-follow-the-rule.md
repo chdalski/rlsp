@@ -93,7 +93,7 @@ user of the editor reads.
 - [x] Task 7: errors in tags and anchors
 - [x] Task 8: errors in block structure
 - [x] Task 9: errors in flow collections
-- [ ] Task 10: close the list of deviating sites
+- [x] Task 10: close the list of deviating sites
 
 ## Tasks
 
@@ -448,13 +448,13 @@ is planned.
 
 Review path: Reviewer-only
 
-- [ ] The list of sites that do not follow the rule in
+- [x] The list of sites that do not follow the rule in
       `prose.md` holds only the kept deviations the Decisions
       name, each with the reason it stays
-- [ ] No document under `rlsp-yaml-parser/docs/conformance/`
+- [x] No document under `rlsp-yaml-parser/docs/conformance/`
       lists the findings on imprecise error positions as open
       or unfixed, in its tables, its tallies or its prose
-- [ ] No document of `rlsp-yaml-parser/docs/` names a position
+- [x] No document of `rlsp-yaml-parser/docs/` names a position
       for an error that the parser does not report
 
 ## Decisions

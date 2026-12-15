@@ -85,8 +85,11 @@ The audit initially identified 28 Lenient findings (11 Phase 1 BNF + 17 Phase 2 
   L8 (post-concatenation tag URI), L9 (signed octal int), L10 (signed hex int).
 - **Phase 2 remaining as Lenient or Non-conformant:** NC1 (BOM-less UTF-32 detection),
   L2/L3 (NUL in directives, deduped), L7 (empty shorthand suffix, deduped),
-  L11 (1 MiB cap bypass), L12–L17 (error-position imprecision) — these were not in scope
-  for the current fix batch and remain open in the follow-up queue.
+  L11 (1 MiB cap bypass) — these were not in scope for the current fix batch and remain
+  open in the follow-up queue.
+- **Fixed later (6):** L12–L17 (error-position imprecision). A parse error stands where
+  the rule on error positions puts it; `prose.md` ("The rule on error positions") names
+  the rule and the deviations that stay.
 
 Of the Phase 1 productions, only [1], [27] and [34] carry the `Lenient` label again, for
 implicit keys (see "[1] c-printable" in `design-decisions.md`).
@@ -125,13 +128,13 @@ Notes:
 
 ### Phase 2 — Prose (130 entries)
 
-After applying fixes to L1, L4, L5, L6, L8, L9, L10:
+After applying fixes to L1, L4, L5, L6, L8, L9, L10 and L12–L17:
 
 | Verdict | Count |
 |---------|-------|
-| Strict-conformant | 114 |
+| Strict-conformant | 120 |
 | Stricter-than-spec | 4 |
-| Lenient (unfixed) | 10 |
+| Lenient (unfixed) | 4 |
 | Non-conformant (unfixed) | 1 |
 | Indeterminate (re-verdicted SC) | 1 |
 | **Total** | **130** |
@@ -146,8 +149,8 @@ Per-area breakdown:
 | §10.1 Failsafe Schema | 8 | 0 | 0 | 0 | 0 | 8 |
 | §10.2 JSON Schema | 13 | 0 | 0 | 0 | 0 | 13 |
 | §10.3 Core Schema | 18 | 1 | 0 | 0 | 0 | 19 |
-| Error semantics + limits | 16 | 0 | 7 | 0 | 0 | 23 |
-| **Total** | **114** | **4** | **10** | **1** | **1** | **130** |
+| Error semantics + limits | 22 | 0 | 1 | 0 | 0 | 23 |
+| **Total** | **120** | **4** | **4** | **1** | **1** | **130** |
 
 ---
 
@@ -427,7 +430,6 @@ reconciliation). Full per-requirement detail is in [prose.md](prose.md).
 |----|------|-------------|----------|
 | NC1 | §5.2 | BOM-less UTF-32 detection arms missing | Non-conformant |
 | L11 | Error limits | 1 MiB quoted-scalar cap bypassed on no-escape borrow path | Lenient, DoS-relevant |
-| L12–L17 | Error limits | Error-position imprecision (6 cases) | Lenient |
 
 ---
 
