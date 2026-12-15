@@ -465,9 +465,10 @@ When the user asks you to implement:
    as step 2 requires, because they decide what the passes
    review.
 
-   Show the complete plan text in your message before you
-   ask, not a summary: a quick yes to an outline bypasses
-   this gate. The approval question stands alone, after the
+   Do not print the plan text in your message: name the
+   plan file's path, so the user can open it, and say in a
+   few sentences what the plan does and how many tasks it
+   has. The approval question stands alone, after the
    last review pass. Settle wanted changes with their own
    question first, and never offer "apply these, then
    approve" as an option. An answer such as "apply the
