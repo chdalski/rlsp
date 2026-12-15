@@ -1,0 +1,14 @@
+# Losses of speed that the user accepted, read by scripts/perf-guard.sh.
+#
+# One allowance per line:
+#
+#   <release tag> <guard case> <accepted ratio> <plan>
+#
+# The tag is a release tag on the reference commit; the allowance ends with
+# the next release. The guard case is written as the guard prints it. The
+# accepted ratio is the ratio the guard printed when the user accepted the
+# loss; the case then passes up to that ratio times 1.01. The plan is the
+# file name, without `.md`, of the plan that recorded the acceptance.
+#
+# At most one allowance applies to a case: a further accepted loss replaces
+# the line. A line is added only after the user accepted the loss.

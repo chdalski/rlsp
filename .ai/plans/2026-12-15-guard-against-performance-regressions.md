@@ -52,7 +52,7 @@ the user before anything is pushed.
 - [x] Settle the design and the open questions with the user
 - [x] Add a realistic input to the parser's benchmarks
 - [x] Make completion yield the keys of the document in document order
-- [ ] Add the guard script, its allowance file and the tests of its comparison
+- [x] Add the guard script, its allowance file and the tests of its comparison
 - [ ] Wire the guard into the project's conventions and the Completion procedure
 
 ## Tasks
@@ -141,35 +141,35 @@ The guard cases are:
 
 Review path: Security-Hybrid
 
-- [ ] Run without arguments, the script measures every guard case at the
+- [x] Run without arguments, the script measures every guard case at the
       reference and at the current state and prints the reference it used,
       as commit and tags, and one row per case: name, count at the reference,
       current count, ratio, limit
-- [ ] The script exits non-zero and names the cases when a ratio is above its
+- [x] The script exits non-zero and names the cases when a ratio is above its
       limit; it exits zero when none is
-- [ ] An allowance that applies sets the limit of its case to its accepted
+- [x] An allowance that applies sets the limit of its case to its accepted
       ratio times 1.01; a stale allowance changes no limit and is reported as
       stale; two allowances that apply to one case fail the run
-- [ ] A guard case that the reference lacks is reported as without reference
+- [x] A guard case that the reference lacks is reported as without reference
       and does not fail the run; a guard case that the current state lacks
       fails it
-- [ ] The script fails, with a message that names the cause, when valgrind is
+- [x] The script fails, with a message that names the cause, when valgrind is
       not found, when a build fails, when a bench binary reports an error, and
       when a case counts zero instructions; it never skips a case silently
-- [ ] Given a commit as argument, the script uses that commit as the reference
-- [ ] The build of a reference is reused by a later run against the same
+- [x] Given a commit as argument, the script uses that commit as the reference
+- [x] The build of a reference is reused by a later run against the same
       reference; nothing the script writes appears in `git status`
-- [ ] Tests feed the comparison with fixed counts, without valgrind, and
+- [x] Tests feed the comparison with fixed counts, without valgrind, and
       cover: a ratio above the limit, a ratio at the limit, an allowance that
       applies, an allowance that names the other of two tags on the reference
       commit, a stale allowance, two allowances that apply to one case, a case
       without reference, a case missing in the current state, and a zero count
-- [ ] CI runs these tests
-- [ ] The review request reports a run with `HEAD` as the reference, in which
+- [x] CI runs these tests
+- [x] The review request reports a run with `HEAD` as the reference, in which
       every ratio is between 0.995 and 1.005, and a run against a copy of the
       repository with a deliberately added cost in the parser, which exits
       non-zero and names a parser case and a server case
-- [ ] The review request reports the duration of a run with a reference that
+- [x] The review request reports the duration of a run with a reference that
       was not built before and of a run with one that was
 
 ### Task 4: The guard is part of the conventions and of Completion
