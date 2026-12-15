@@ -303,6 +303,7 @@ share a parent line with one sub-item each.
 - Rules the user set on 2026-12-11 that no project document holds yet; each goes into the docs with the plan that applies it:
   - The server skips exactly the BOMs the parser accepts.
 - `design-decisions.md` cites a wrong error text for `*a :\n :\n &y\n`, and its heading "[146], [148] — a flow mapping key that is a flow collection over several lines" names other productions than the specification check of 2026-12-10 found for that case ([148], [149]); not checked again.
+- Wording of the Completion procedure in `.claude/CLAUDE.md`: step 2 could call the new tasks "a revision" as step 3 does, and step 3's "or that the plan did not meet its trigger" reads oddly for a project that names no measurement ("where step 2 applies"); performance guard plan Task 4 review.
 
 ## Tooling & CI
 

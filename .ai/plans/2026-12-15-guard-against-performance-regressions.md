@@ -53,7 +53,7 @@ the user before anything is pushed.
 - [x] Add a realistic input to the parser's benchmarks
 - [x] Make completion yield the keys of the document in document order
 - [x] Add the guard script, its allowance file and the tests of its comparison
-- [ ] Wire the guard into the project's conventions and the Completion procedure
+- [x] Wire the guard into the project's conventions and the Completion procedure
 
 ## Tasks
 
@@ -184,30 +184,30 @@ goes to the user, and stays as it is.
 
 Review path: Reviewer-only
 
-- [ ] The root `CLAUDE.md` gives the guard's command under Build and Test and
+- [x] The root `CLAUDE.md` gives the guard's command under Build and Test and
       in its Conventions
-- [ ] From the Conventions an agent can tell: whether its plan triggers the
+- [x] From the Conventions an agent can tell: whether its plan triggers the
       guard — its commits change a file under the `src/` directory of
       `rlsp-yaml-parser`, `rlsp-yaml` or `rlsp-fmt`; what to install before
       running it; which changes to a benchmark case break the guard; and how
       a loss is recorded — only after the user accepted it, as an allowance
       that names the plan and replaces an allowance that applies to the same
       case, added by a task that also removes the stale allowances
-- [ ] The Conventions give no value of the limit
-- [ ] The Completion procedure in `.claude/CLAUDE.md` tells the lead to run
+- [x] The Conventions give no value of the limit
+- [x] The Completion procedure in `.claude/CLAUDE.md` tells the lead to run
       the performance measurement that the project's `CLAUDE.md` names, with
       its default reference, when the plan meets the trigger named there,
       before the user review, and to show its result in the user review
-- [ ] It tells the lead that a case above its limit goes to the user with two
+- [x] It tells the lead that a case above its limit goes to the user with two
       answers: optimize, as new tasks of the plan, or accept, as a new task
       of the plan that adds the allowance and passes the Reviewer; a case
       within its limit needs no decision
-- [ ] It tells the lead that a measurement that fails for another reason goes
+- [x] It tells the lead that a measurement that fails for another reason goes
       to the user with its cause, and that nothing is pushed on a missing
       measurement without the user's answer
-- [ ] The procedure names no script, path, tag pattern or number of this
+- [x] The procedure names no script, path, tag pattern or number of this
       project
-- [ ] Every other step of `.claude/CLAUDE.md` that describes what happens
+- [x] Every other step of `.claude/CLAUDE.md` that describes what happens
       between the last task and the push agrees with the new text
 
 ## Decisions

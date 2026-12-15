@@ -705,27 +705,44 @@ When every task is committed:
    adding task slices (with the user's approval) or asking
    the user to lower the target — see
    `no-silent-target-weakening.md`.
-2. **User review.** Present the plan's work via
+2. **Measure performance.** When the project's `CLAUDE.md`
+   names a performance measurement and the plan meets the
+   trigger it gives, run the measurement with its default
+   reference, before the user review. A case within its
+   limit needs no decision. A case above its limit goes to
+   the user with two answers: optimize, as new tasks of this
+   plan, or accept the loss, as a new task of this plan that
+   records it the way the project's `CLAUDE.md` says and
+   passes the Reviewer. Then measure again. A measurement
+   that fails for another reason — a tool it needs is
+   missing, a build fails — goes to the user with its cause:
+   nothing is pushed on a missing measurement without the
+   user's answer. A loss nobody measured is found many plans
+   later, when no one can say which change caused it.
+3. **User review.** Present the plan's work via
    `AskUserQuestion`, per task: what was implemented, the
    Reviewer's summary, the commit (SHA and message), each
    gate demand the task took, accepted risks from the
    Security Engineer, and the entries added to
-   `.ai/backlog.md`. Nothing is pushed before the user's
+   `.ai/backlog.md`; and the result of the performance
+   measurement, or that the plan did not meet its trigger.
+   Nothing is pushed before the user's
    answer: this review is the promise that nothing leaves
    the machine without the user's sign-off. A change the
    user asks for is a new task of this plan — a revision —
    and runs through the gates; commits are not rewritten.
-3. **Mark the plan Completed** and commit:
+4. **Mark the plan Completed** and commit:
    `docs(<scope>): mark plan complete`.
-4. **Push** when the user's answer says so, and check CI
+5. **Push** when the user's answer says so, and check CI
    where the rule below asks for it.
-5. **Report**: what was implemented, commits (SHA and
-   message), the CI result where it was checked, and the
+6. **Report**: what was implemented, commits (SHA and
+   message), the CI result where it was checked, the result
+   of the performance measurement where it ran, and the
    entries this plan added to `.ai/backlog.md`. Offer to
    plan the change the plan's Goal says it prepares, and
    each Non-Goal marked `(separate plan after this one)` —
    no plan file holds them yet.
-6. **Return to Advise mode.** The next request starts at
+7. **Return to Advise mode.** The next request starts at
    Clarification.
 
 **A rebase can change an approved task.** When a rebase

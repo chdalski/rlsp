@@ -22,6 +22,13 @@ cargo clean            # clean stale build artifacts
 > by the new toolchain. CI does clean builds, so an incremental local pass
 > is not equivalent.
 
+### Performance Guard
+
+```sh
+scripts/perf-guard.sh            # compare instruction counts with the last release (needs valgrind)
+bash scripts/perf-guard-test.sh  # test the guard's comparison (no valgrind; cargo test does not run it)
+```
+
 ### VS Code Extension
 
 ```sh
@@ -100,6 +107,9 @@ keywords.
 - `clippy.toml` at the workspace root configures test-specific lint allowances (`allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests`, `allow-indexing-slicing-in-tests = true`) — `unwrap_used`, `expect_used`, `panic`, and `indexing_slicing` do not need `#[expect]` suppression in test code
 - Every commit that changes a file under `rlsp-yaml/integrations/claude-code/` must also bump `plugin.json`'s `version` in the same commit — see Claude Code Plugin Versioning below
 - A code action in `rlsp-yaml/` keeps every comment at its entry; where it cannot, it is offered disabled with the reason, and it never deletes or moves a comment. The one exception is the comment after the closing bracket of a flow collection, which "to block style" puts on the line of the key or above the sequence item — `docs/feature-log.md` describes it
+- A plan whose commits change a file under the `src/` directory of `rlsp-yaml-parser`, `rlsp-yaml` or `rlsp-fmt` runs the performance measurement `scripts/perf-guard.sh` at its end, before the user review. It needs `valgrind` on `PATH` and libfyaml where the linker finds it; the script's header and its list of guard cases say what it measures and against which reference
+- A benchmark case the guard measures keeps its name and its input and measures through `Bencher::iter`: the guard runs the reference's own bench code, so a renamed case has no reference and a changed input compares different work. A guard case must also count the same from run to run — code that iterates a hash set or map does not
+- A loss the guard reports is recorded only after the user accepted it: as a line in `scripts/perf-guard-allowances` that names the plan and replaces an allowance that applies to the same case, added by a task that also removes the allowances the guard reports as stale. A change to `scripts/perf-guard.sh` is checked with `bash scripts/perf-guard-test.sh`
 - Features in `rlsp-yaml/` count columns in code points; the handlers in `src/server.rs` convert every position they read or answer to and from the client's UTF-16 columns through `src/position_encoding.rs`, and no other file in `src/` counts UTF-16 units
 
 ### Claude Code Plugin Versioning
