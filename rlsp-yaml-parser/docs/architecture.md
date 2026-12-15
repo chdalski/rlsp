@@ -200,7 +200,10 @@ It owns the `Lexer` and all parser state. `parse_events(input)` constructs an
 `Iterator::next` is a tight loop:
 
 1. Drain the event queue (`VecDeque<(Event, Span)>`) if non-empty.
-2. Return the held error, if there is one (see below).
+2. Return the held error, if there is one (see below). This is the one exit
+   of every error: here `next` sets the error's line and column to the ones
+   of its byte offset in the text (`line_column_at`, `src/pos.rs`), so the
+   column counts a byte order mark before the error on its line.
 3. Call the appropriate step function for the current state.
 4. If the step returns `StepResult::Continue`, loop; if it returns
    `StepResult::Yield(Ok(event))`, return `event`.  A
@@ -638,6 +641,13 @@ it increments `line` and resets `column`; for other characters it increments
 with an ASCII fast path: if the prefix is pure ASCII, the column equals the
 byte offset (1 byte = 1 codepoint). Non-ASCII input falls back to
 `chars().count()`.
+
+The parser works with columns that do not count a byte order mark at the
+start of a line: such a column is also the indentation of the rest of the
+line, and the mark is no part of the indentation. The `Pos` of an error that
+the parser returns is different. Its line and column are computed from its
+byte offset where the error leaves the event stream, as `LineIndex` counts
+them for spans, and its column counts the mark.
 
 `Span` is a half-open `[start, end)` range of `Pos` values covering the input
 bytes that contributed to an event or AST node. Zero-width spans (equal start

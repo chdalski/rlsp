@@ -85,7 +85,7 @@ user of the editor reads.
 - [x] Take the inventory of the error sites and consult the design advisor
 - [x] Put the open cases to the user
 - [x] Task 1: one shared check for the position of an error
-- [ ] Task 2: line and column from the byte offset; the rule in the documents
+- [x] Task 2: line and column from the byte offset; the rule in the documents
 - [ ] Task 3: diagnostic texts of the server without a position
 - [ ] Task 4: errors in quoted scalars
 - [ ] Task 5: errors in block scalars and after a scalar
@@ -148,31 +148,31 @@ against it.
 
 Review path: Security-Hybrid
 
-- [ ] For every error the parser returns, line and column are
+- [x] For every error the parser returns, line and column are
       the ones of its byte offset in the text, a byte order
       mark counted as one column: `"\u{FEFF}k: \x07"` 1:4,
       `"\u{FEFF}- [a, \x01]"` 1:7, `"# c\n\u{FEFF}a: @x"` 2:4,
       `"\u{FEFF}\u{FEFF}a"` 1:1
-- [ ] The test of Task 1 over the yaml-test-suite and the
+- [x] The test of Task 1 over the yaml-test-suite and the
       robustness inputs has no exemption left: line and column
       match for every input
-- [ ] No input without a byte order mark before the error on
+- [x] No input without a byte order mark before the error on
       the error's line changes its error position: every test
       that asserts a position passes with its assertion
       unchanged, except the tests on a line after a byte order
       mark; `tests/conformance/bom_prefix.rs` asserts one
       column more on the mark's line and the same position on
       every other line
-- [ ] The event stream of every input that loads is unchanged:
+- [x] The event stream of every input that loads is unchanged:
       the conformance tests of `rlsp-yaml-parser` pass with
       their expected events unchanged
-- [ ] In `rlsp-yaml`, the syntax diagnostic on a line after a
+- [x] In `rlsp-yaml`, the syntax diagnostic on a line after a
       byte order mark starts at the column a span-based range
       gives for the same byte, and `"\u{FEFF}a: [x"` has the
       empty range at the end of the input; the comment of
       `error_range` no longer says that the column does not
       count the mark
-- [ ] `rlsp-yaml-parser/docs/conformance/prose.md` states the
+- [x] `rlsp-yaml-parser/docs/conformance/prose.md` states the
       four rules of Context in place of the section
       "Position-precision design contract", and lists the
       error sites that do not follow them yet, grouped as
@@ -181,7 +181,7 @@ Review path: Security-Hybrid
       column counts a byte order mark, and
       `docs/architecture.md` says where an error's line and
       column are computed and that the column counts the mark
-- [ ] `rlsp-yaml-parser/docs/feature-log.md` has an entry on
+- [x] `rlsp-yaml-parser/docs/feature-log.md` has an entry on
       the rule and on the column after a byte order mark
 
 ### Task 3: Show the server's diagnostic texts without a position

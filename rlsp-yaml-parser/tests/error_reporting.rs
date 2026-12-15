@@ -3577,7 +3577,7 @@ fn a_block_sequence_indicator_after_a_node_property_is_reported_at_the_dash(
 #[case::flow_key_then_an_entry_and_a_comment("[a]: - v # c\n", 5, 1, 5)]
 #[case::multibyte_text_in_a_flow_key("[é]: - v\n", 6, 1, 5)]
 #[case::multibyte_alias_key("*é : - v\n", 6, 1, 5)]
-#[case::flow_key_after_a_byte_order_mark("\u{FEFF}[a]: - v\n", 8, 1, 5)]
+#[case::flow_key_after_a_byte_order_mark("\u{FEFF}[a]: - v\n", 8, 1, 6)]
 #[case::flow_key_in_a_nested_item("- - [a]: - v\n", 9, 1, 9)]
 #[case::flow_key_in_a_nested_mapping_value("a:\n  [x]: - v\n", 10, 2, 7)]
 #[case::flow_key_on_a_later_line("ok: 1\n[x]: - v\n", 11, 2, 5)]
@@ -3651,7 +3651,7 @@ fn an_inline_block_collection_in_a_value_is_reported_at_the_start_of_the_value(
 #[case::flow_key_on_a_later_line("a: 1\n[x]:2\n", 8, 2, 3)]
 #[case::flow_key_in_a_later_document("a: 1\n---\n[x]:2\n", 12, 3, 3)]
 #[case::flow_key_after_multibyte_text("é: [x]:2\n", 7, 1, 6)]
-#[case::flow_key_after_a_byte_order_mark("\u{FEFF}[x]:2\n", 6, 1, 3)]
+#[case::flow_key_after_a_byte_order_mark("\u{FEFF}[x]:2\n", 6, 1, 4)]
 fn a_colon_glued_to_the_text_after_a_flow_key_is_reported_at_the_colon(
     #[case] input: &str,
     #[case] byte_offset: usize,

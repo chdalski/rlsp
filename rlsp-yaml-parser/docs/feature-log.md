@@ -12,6 +12,31 @@ with existing infrastructure.
 
 ---
 
+### The Column of an Error Counts a Byte Order Mark; One Rule on Error Positions [completed]
+
+**Description:** The line and the column of every error of `parse_events` and `load` are the
+ones of its byte offset in the text. A byte order mark before the error on its line counts as
+one column: `"\u{FEFF}k: \x07"` reports the control character at line 1, column 4, where it
+reported column 3 before.
+- Every other error keeps its position.
+- The byte offset of an error, its message and its kind do not change.
+- An editor that takes the column of an error and the columns of a `LineIndex` now gets the
+  same column for the same byte.
+
+The parser's documents now state one rule on where an error stands
+(`docs/conformance/prose.md`, "The rule on error positions"): at the first character that
+must not be there; at the start of a construct that is wrong as a whole; where a missing part
+belongs; and no message names a position. That document lists the error sites that do not
+follow the rule yet.
+
+**Complexity:** Low
+**Comment:** YAML 1.2.2 §3.3.1 asks for "a mechanism for reporting such errors" and defines
+no position. The columns the parser works with still leave out a byte order mark at the start
+of a line, because such a column is also the indentation of the rest of the line.
+**Tier:** 1
+
+---
+
 ### An Anchor Before an Alias Is an Error at the Alias [completed]
 
 **Description:** `parse_events` reports "alias node cannot have an anchor property" at the

@@ -6,6 +6,10 @@
 ///
 /// Used internally by the lexer and for error reporting. Consumers that need
 /// line/column from a `Span` should use [`LineIndex`] instead.
+///
+/// In the `Pos` of an error that the parser returns, `line` and `column` are
+/// the ones of `byte_offset` in the text, as [`LineIndex`] counts them: the
+/// column counts a byte order mark before the error on its line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pos {
     /// Byte offset from the start of the input (0-based).
@@ -187,6 +191,35 @@ pub struct LineIndex {
     step: usize,
     /// Full source kept for codepoint-column computation.
     source: String,
+}
+
+/// Line (from 1) and column (from 0, in code points) of the byte `offset` of
+/// `source`, counted as [`LineIndex::line_column`] counts them: `\n`, `\r\n`
+/// and a lone `\r` each end a line, and every other character is one column,
+/// a byte order mark too.
+///
+/// `None` when `offset` is not a position in `source`: past its end or inside
+/// a character.
+///
+/// Reads the text before `offset` once and allocates nothing, so it serves
+/// the one position of an error without the index a [`LineIndex`] builds.
+pub fn line_column_at(source: &str, offset: usize) -> Option<(usize, usize)> {
+    let before = source.get(..offset)?;
+    let bytes = before.as_bytes();
+    let mut line = 1usize;
+    let mut line_start = 0usize;
+    for at in memchr::memchr2_iter(b'\r', b'\n', bytes) {
+        // The `\n` of a CRLF pair belongs to the break at its `\r`: the line
+        // it ended is counted already, and the next one starts after it.
+        let ends_a_crlf_pair =
+            at.checked_sub(1).and_then(|before| bytes.get(before..=at)) == Some(b"\r\n".as_slice());
+        if !ends_a_crlf_pair {
+            line += 1;
+        }
+        line_start = at + 1;
+    }
+    let column = before.get(line_start..)?.chars().count();
+    Some((line, column))
 }
 
 /// Number of characters that start within `bytes` (every byte that is not a
@@ -987,6 +1020,78 @@ mod tests {
 
     fn text_from(parts: &[&str]) -> String {
         parts.concat()
+    }
+
+    // -----------------------------------------------------------------------
+    // line_column_at
+    // -----------------------------------------------------------------------
+
+    #[rstest]
+    #[case::empty_text("", 0, Some((1, 0)))]
+    #[case::start("ab", 0, Some((1, 0)))]
+    #[case::end_of_the_text("ab", 2, Some((1, 2)))]
+    #[case::past_the_end("ab", 3, None)]
+    #[case::past_the_end_of_an_empty_text("", 1, None)]
+    #[case::after_a_two_byte_character("\u{e9}x", 2, Some((1, 1)))]
+    #[case::inside_a_two_byte_character("\u{e9}x", 1, None)]
+    #[case::inside_a_three_byte_character("\u{65e5}x", 2, None)]
+    #[case::inside_a_four_byte_character("\u{1F600}x", 3, None)]
+    #[case::after_a_four_byte_character("\u{1F600}x", 4, Some((1, 1)))]
+    #[case::at_a_lone_byte_order_mark("\u{FEFF}", 0, Some((1, 0)))]
+    #[case::second_byte_of_a_byte_order_mark("\u{FEFF}", 1, None)]
+    #[case::third_byte_of_a_byte_order_mark("\u{FEFF}", 2, None)]
+    #[case::after_a_byte_order_mark("\u{FEFF}", 3, Some((1, 1)))]
+    #[case::byte_order_mark_on_a_later_line("a\n\u{FEFF}b", 5, Some((2, 1)))]
+    #[case::after_a_line_feed("a\nb", 2, Some((2, 0)))]
+    #[case::after_a_lone_carriage_return("a\rb", 2, Some((2, 0)))]
+    #[case::at_the_line_feed_of_a_crlf_pair("a\r\nb", 2, Some((2, 0)))]
+    #[case::after_a_crlf_pair("a\r\nb", 3, Some((2, 0)))]
+    #[case::after_two_crlf_pairs("a\r\n\r\nb", 6, Some((3, 1)))]
+    #[case::after_a_line_feed_and_a_carriage_return("a\n\rb", 3, Some((3, 0)))]
+    fn line_column_at_counts_from_the_text(
+        #[case] source: &str,
+        #[case] offset: usize,
+        #[case] expected: Option<(usize, usize)>,
+    ) {
+        assert_eq!(line_column_at(source, offset), expected);
+    }
+
+    proptest! {
+        // The one position of an error is counted as the positions of spans
+        // are: at every character boundary of a text, `line_column_at` agrees
+        // with `LineIndex::line_column`, and inside a character it gives none.
+        #[test]
+        fn line_column_at_agrees_with_the_line_index_at_every_character_boundary(
+            parts in proptest::collection::vec(
+                prop_oneof![
+                    Just("\n"),
+                    Just("\r"),
+                    Just("\r\n"),
+                    Just("\u{FEFF}"),
+                    Just("a"),
+                    Just("\u{e9}"),
+                    Just("\u{65e5}"),
+                    Just("\u{1F600}"),
+                ],
+                0..40,
+            ),
+        ) {
+            let source = parts.concat();
+            let index = LineIndex::new(&source);
+            for offset in 0..=source.len() {
+                let got = line_column_at(&source, offset);
+                if source.is_char_boundary(offset) {
+                    let (line, column) = index.line_column(u32::try_from(offset).unwrap());
+                    prop_assert_eq!(
+                        got,
+                        Some((line as usize, column as usize)),
+                        "offset {} of {:?}", offset, source
+                    );
+                } else {
+                    prop_assert_eq!(got, None, "offset {} of {:?}", offset, source);
+                }
+            }
+        }
     }
 
     proptest! {

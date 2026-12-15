@@ -12,9 +12,6 @@ use crate::position_support::position_at;
 /// an error: its line and column must be the ones counted from the text at
 /// its byte offset.
 ///
-/// One condition is exempt: a byte order mark before the error on the error's
-/// line.  The parser does not count the mark in the column there.
-///
 /// The check reads a bounded number of events, so a stream that never ends is
 /// an input without an error here and not a test that hangs.
 pub fn error_off_its_byte_offset(input: &str) -> Option<String> {
@@ -24,8 +21,6 @@ pub fn error_off_its_byte_offset(input: &str) -> Option<String> {
         return Some(format!("{error}: byte {at} is inside a character"));
     }
     let (_, line, column) = position_at(input, at);
-    let line_start = input[..at].rfind(['\n', '\r']).map_or(0, |end| end + 1);
-    let mark_before_the_error = input[line_start..at].contains('\u{FEFF}');
-    ((error.pos.line, error.pos.column) != (line, column) && !mark_before_the_error)
+    ((error.pos.line, error.pos.column) != (line, column))
         .then(|| format!("{error}: the text has line {line}, column {column} at byte {at}"))
 }

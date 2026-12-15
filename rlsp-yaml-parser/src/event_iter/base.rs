@@ -11,7 +11,7 @@ use crate::event::{Event, EventMeta, ScalarStyle, make_meta};
 use crate::lexer::Lexer;
 use crate::lexer::plain::is_reserved_plain_start;
 use crate::lines::Line;
-use crate::pos::{Pos, Span};
+use crate::pos::{Pos, Span, line_column_at};
 use crate::{EventIter, zero_span};
 
 /// Whether an empty node, or a node, takes the pending Inline properties (see
@@ -578,7 +578,16 @@ impl<'input> Iterator for EventIter<'input> {
                 return Some(Ok(self.with_empty_root(event)));
             }
             // The queue is empty: the held error comes next, and ends the stream.
-            if let Some(error) = self.pending_error.take() {
+            if let Some(mut error) = self.pending_error.take() {
+                // The one exit of every error.  Its line and column are the
+                // ones of its byte offset in the text, so they count a byte
+                // order mark, which the columns the parser works with do not.
+                // An offset that is no position in the text keeps the line
+                // and column its site gave.
+                if let Some((line, column)) = line_column_at(self.input, error.pos.byte_offset) {
+                    error.pos.line = line;
+                    error.pos.column = column;
+                }
                 return Some(Err(error));
             }
 

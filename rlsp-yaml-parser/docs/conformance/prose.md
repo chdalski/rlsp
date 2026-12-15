@@ -416,24 +416,103 @@ structured `Error` or `LoadError` values. Production `unreachable!()` calls are
 caller-side invariant guards on private functions, not user-reachable. This is a real
 implementation strength.
 
-### Position-precision design contract
+### The rule on error positions
 
-The parser has a precision asymmetry: most error positions point to the start-of-construct
-where parsing began, not the offending byte where the violation occurred. The
-implicit-key 1024 limit (item 6) is the exception — it correctly captures the
-offending byte. Items 9–14 (L12–L17) are the known imprecise cases:
+The YAML specification asks only for "a mechanism for reporting such errors" (§3.3.1)
+and defines no position. The parser names the position of an error by this rule. An
+error names one point.
 
-| Error class | Reported position | Should point to |
-|-------------|-------------------|-----------------|
-| `%YAML` major != 1 rejection | `%` at column 0 | The major digit |
-| `%YAML` u8 digit-overflow | `%` at column 0 | The first digit beyond the limit |
-| Unterminated single-quoted scalar | EOF | The opening `'` |
-| Resolved-tag overflow | `---` line position | The offending `!handle!` token |
-| `MAX_ANCHOR_NAME_BYTES` overflow | `&` start-of-anchor | The first byte beyond the limit |
-| `LoadError` variants (UndefinedAlias, CircularAlias, limits) | (no pos field) | The offending node |
+1. The error stands at the first character that must not be there.
+2. Where a construct is wrong as a whole, the error stands at its start. This holds
+   for a construct that is over a length limit and for an escape in a double-quoted
+   scalar.
+3. Where something is missing, the error stands at the place where the missing part
+   belongs: inside a line at that place, up to the end of the input at the end of the
+   input.
+4. No message names a position; the position stands in the field of the error.
 
-These are usability defects, not spec-conformance defects (the spec is silent on position
-precision). They are tracked in the follow-up queue.
+The line and the column of an error are the ones of its byte offset in the text: the
+line counts from 1, the column from 0 in code points, and a byte order mark before the
+error on its line counts as one column. `EventIter::next` computes them where the
+error leaves the event stream (`src/event_iter/base.rs`, `line_column_at` in
+`src/pos.rs`).
+
+Rule 4 holds for the messages of parse errors. The `Display` texts of `Error` and
+`LoadError` print the position, because a user of the library has no editor that shows
+the place.
+
+#### Error sites that do not follow the rule yet
+
+Items 9–14 of the table above name six sites as the audit found them. The sites below
+are the ones known today, by area, each with the position the rule gives.
+
+Quoted scalars (`src/lexer/quoted.rs`):
+
+| Error | Position by the rule |
+|-------|----------------------|
+| Unterminated single-quoted scalar | The end of the input, as for a double-quoted scalar |
+| Continuation line with too little indentation | Its first character that is not a blank |
+| Quoted scalar over the length limit | Its opening quote |
+
+Block scalars and content after a scalar (`src/lexer/block.rs`,
+`src/event_iter/base.rs`, the quoted-key path of `src/event_iter/block/mapping.rs`):
+
+| Error | Position by the rule |
+|-------|----------------------|
+| Content after a block scalar indicator | The first character of the content |
+| Content after the closing quote of a quoted scalar | The first character of the content |
+| Blank line of a block scalar that is indented more than the content | The first blank beyond the content's indentation |
+
+Directives (`src/event_iter/directives.rs`); most of these report the `%` today:
+
+| Error | Position by the rule |
+|-------|----------------------|
+| Non-printable character in a directive's name or parameter | That character |
+| Content after the last parameter | Its first character |
+| Malformed `%TAG` handle | The handle's first character |
+| Character a `%TAG` prefix must not hold | That character; the message names a byte offset today |
+| Missing `.` of a `%YAML` version, missing `%TAG` prefix | The place where the part belongs |
+| `%TAG` handle or prefix over its length limit | The first character of that handle or prefix |
+| Wrong character in or after a `%YAML` version | That character |
+
+Tags and anchors (`src/event_iter/properties.rs`, the messages of
+`src/event_iter/directive_scope.rs`); errors in a tag report its `!` today:
+
+| Error | Position by the rule |
+|-------|----------------------|
+| Wrong character in a verbatim tag | That character |
+| Missing end of a verbatim tag, missing suffix after a tag handle, missing name after `&` or `*` | The place where the part belongs |
+| Empty verbatim tag `!<>` | Its `>`, where the URI belongs |
+| Anchor or alias name over its length limit | Its `&` or `*` |
+| Messages that name a byte offset | No position in the message |
+
+Block structure (`src/event_iter/step.rs`, `src/event_iter/block/sequence.rs`,
+`src/event_iter/block/mapping.rs`, the marker lines of `src/lexer.rs`):
+
+| Error | Position by the rule |
+|-------|----------------------|
+| Wrong line at the column of an open block sequence or mapping | Its first character that is not a blank |
+| Tab in indentation after spaces or after an indicator | The tab |
+| Content after the root node, closing bracket outside a flow collection | Its first character |
+| Property glued to its content | The first character after the property |
+| Content after a complete node on the line of a `---` | That content |
+| Implicit block key over 1024 characters | The first character of the key |
+
+Flow collections (`src/event_iter/flow.rs`):
+
+| Error | Position by the rule |
+|-------|----------------------|
+| Continuation line with too little indentation | Its first character that is not a blank |
+| Property glued to its content | The first character after the property |
+| Implicit flow key over 1024 characters | The first character of the key |
+| Plain scalar over the length limit that spans several lines | Its first character |
+
+#### Deviations that stay
+
+| Error | Why it stays |
+|-------|--------------|
+| The two errors on a key over several lines in a flow collection | The check that raises them is to be rewritten for multi-line implicit keys in flow sequences; its positions are decided with that change |
+| Position of an error in a resolved tag | The handling of percent-encoding in tags is to be rewritten; the position is counted in the resolved tag, not in the source, until then |
 
 ### Open finding: L11 — 1 MiB quoted-scalar cap bypass on no-escape borrow path
 

@@ -58,8 +58,8 @@ fn bom_in_a_comment_is_an_error_at_the_bom(#[case] input: &str) {
 }
 
 // The BOM at the stream start is the document prefix; the one in the comment
-// is the error.  A column does not count a stripped BOM, as on every line
-// that starts with one.
+// is the error.  Its column counts the BOM at the stream start, as the column
+// of every error does.
 #[test]
 fn bom_in_a_comment_after_a_bom_at_the_stream_start_is_an_error_at_the_second_bom() {
     assert_eq!(
@@ -67,7 +67,7 @@ fn bom_in_a_comment_after_a_bom_at_the_stream_start_is_an_error_at_the_second_bo
         (
             &ErrorKind::InvalidCharacter,
             "invalid character U+FEFF in comment",
-            (6, 1, 3)
+            (6, 1, 4)
         )
     );
 }

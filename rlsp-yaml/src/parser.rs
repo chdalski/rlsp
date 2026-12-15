@@ -92,8 +92,8 @@ pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResul
 /// The range of an error at `pos` in `text`: from the error to the end of its
 /// line, before the line break (`\n`, `\r\n`, or a lone `\r`), in code points.
 ///
-/// The end is the length of the whole line, so it counts a byte order mark at
-/// the start of the line, which the column of `pos` does not. The range is
+/// Both ends count a byte order mark on the line as one character: the column
+/// of `pos` does, and the end is the length of the whole line. The range is
 /// empty when nothing follows the error on its line, as at the end of the
 /// input, and when `pos` is not a position in `text`.
 fn error_range(pos: Pos, text: &str) -> Range {
@@ -114,11 +114,12 @@ fn error_range(pos: Pos, text: &str) -> Range {
 mod tests {
     use std::fmt::Write as _;
 
+    use rlsp_yaml_parser::LineIndex;
     use rlsp_yaml_parser::node::Node;
     use rstest::rstest;
 
     use super::*;
-    use crate::lsp_util::source_lines;
+    use crate::lsp_util::{source_lines, span_to_lsp};
 
     // Group: parse_yaml_no_diagnostics — assert diagnostics.is_empty() + document count
     #[rstest]
@@ -180,6 +181,30 @@ mod tests {
         let range = parse_yaml("key: [bad\n").diagnostics[0].range;
 
         assert_eq!(range, Range::new(Position::new(1, 0), Position::new(1, 0)));
+    }
+
+    // The column of a parse error counts a byte order mark before it, so the
+    // diagnostic starts where a range made from a span starts for that byte.
+    #[rstest]
+    #[case::control_character_after_the_mark("\u{FEFF}k: \x07x\n", "\x07")]
+    #[case::astral_character_after_the_mark("\u{FEFF}\u{1F600}: \x07x\n", "\x07")]
+    #[case::mark_on_a_later_line("a: 1\n...\n\u{FEFF}k: \x07x\n", "\x07")]
+    fn a_syntax_diagnostic_after_a_byte_order_mark_starts_where_a_span_of_its_byte_starts(
+        #[case] text: &str,
+        #[case] wrong: &str,
+    ) {
+        let range = parse_yaml(text).diagnostics[0].range;
+
+        let at = u32::try_from(text.find(wrong).unwrap()).unwrap();
+        let of_the_span = span_to_lsp(Span { start: at, end: at }, &LineIndex::new(text));
+        assert_eq!(range.start, of_the_span.start);
+    }
+
+    #[test]
+    fn a_syntax_diagnostic_at_the_end_of_an_input_with_a_byte_order_mark_has_an_empty_range() {
+        let range = parse_yaml("\u{FEFF}a: [x").diagnostics[0].range;
+
+        assert_eq!(range, Range::new(Position::new(0, 6), Position::new(0, 6)));
     }
 
     #[rstest]

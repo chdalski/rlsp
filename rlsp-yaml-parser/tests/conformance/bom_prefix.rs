@@ -7,7 +7,9 @@
 //
 // `compare` states that as a test: the events, the error and the loaded tree of
 // `prefix + BOM + x` are those of `prefix + x`, with every position at or after
-// the BOM moved by its three bytes.  The comparison has two exemptions, both
+// the BOM moved by its three bytes, and the column of an error on the BOM's
+// line one higher, because an error's column counts the BOM.  The comparison
+// has two exemptions, both
 // compared for equality and not skipped: `StreamStart`, and an implicit
 // `DocumentStart` at the start of the BOM's line, keep the span they have
 // without the BOM, because they stand before the BOM.
@@ -17,10 +19,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use rlsp_yaml_parser::loader::LoadError;
-use rlsp_yaml_parser::{Error, Event, Node, Span, load, parse_events};
+use rlsp_yaml_parser::{Error, Event, Node, Pos, Span, load, parse_events};
 use rstest::rstest;
 
 use super::load_cases_from_file;
+use super::position_support::position_at;
 
 const BOM: char = '\u{FEFF}';
 const BOM_LEN: usize = 3;
@@ -140,6 +143,17 @@ fn compare(prefix: &str, x: &str) -> Option<String> {
             plain_at + BOM_LEN
         }
     };
+    // Where an error at `at` without the BOM stands with it: its byte offset
+    // moved, the same line, and one column more on the BOM's line.
+    let (_, bom_line, _) = position_at(&plain, bom_at);
+    let moved_pos = |at: Pos| {
+        let on_the_bom_line = at.line == bom_line && at.byte_offset >= bom_at;
+        (
+            moved(at.byte_offset),
+            at.line,
+            at.column + usize::from(on_the_bom_line),
+        )
+    };
     let (plain_events, plain_error) = collect(&plain);
     let (marked_events, marked_error) = collect(&marked);
 
@@ -193,9 +207,8 @@ fn compare(prefix: &str, x: &str) -> Option<String> {
     match (&plain_error, &marked_error) {
         (None, None) => {}
         (Some(a), Some(b)) => {
-            if (&a.message, &a.kind, a.pos.line, a.pos.column)
-                != (&b.message, &b.kind, b.pos.line, b.pos.column)
-                || b.pos.byte_offset != moved(a.pos.byte_offset)
+            if (&a.message, &a.kind) != (&b.message, &b.kind)
+                || (b.pos.byte_offset, b.pos.line, b.pos.column) != moved_pos(a.pos)
             {
                 return Some(format!("error {a:?} without the BOM, {b:?} with it"));
             }
@@ -219,11 +232,7 @@ fn compare(prefix: &str, x: &str) -> Option<String> {
                 kind: bk,
                 ..
             }),
-        ) if (am, ak, a.line, a.column) == (bm, bk, b.line, b.column)
-            && b.byte_offset == moved(a.byte_offset) =>
-        {
-            None
-        }
+        ) if (am, ak) == (bm, bk) && (b.byte_offset, b.line, b.column) == moved_pos(*a) => None,
         (a, b) => Some(format!("load: {a:?} without the BOM, {b:?} with it")),
     }
 }
