@@ -114,7 +114,7 @@ Review path: Security-Hybrid
 - [ ] `rlsp-yaml/docs/feature-log.md` tells a user the order of key
       suggestions from the document and which ones a long list keeps
 - [ ] Ten runs of the guard case `completion/realistic` under the guard's
-      valgrind call give counts within 0.2 % of each other, and the review
+      valgrind call give counts within 0.4 % of each other, and the review
       request reports them and the count before the task
 - [ ] `cargo test -p rlsp-yaml`, `cargo fmt --check` and
       `cargo clippy --all-targets` pass
@@ -294,6 +294,12 @@ Review path: Reviewer-only
   between about 0.3 % and 1.7 % may or may not exceed the limit. A run that
   fails on this case alone in that time goes to the user like any case above
   its limit. The next release ends the window.
+- **The completion case may still spread by up to 0.4 % between runs**
+  (lowered by the user from 0.2 %): forty runs after the change spread by
+  0.28 %. What remains comes from lookups in the schema's hash map of
+  properties, whose probing follows the random hash seed; a fixed seed would
+  remove it and open the map to chosen collisions. It stays below the band
+  Task 3 requires.
 - **The order is that of first occurrence in the document** (follows the
   pattern at `rlsp-yaml/src/completion/navigation.rs`, where
   `collect_sibling_keys_ast` already returns declaration order), **built from
