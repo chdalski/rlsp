@@ -443,17 +443,8 @@ the place.
 
 #### Error sites that do not follow the rule yet
 
-Items 9–14 of the table above name six sites as the audit found them. The sites below
-are the ones known today, by area, each with the position the rule gives.
-
-Flow collections (`src/event_iter/flow.rs`):
-
-| Error | Position by the rule |
-|-------|----------------------|
-| Continuation line with too little indentation | Its first character that is not a blank |
-| Property glued to its content | The first character after the property |
-| Implicit flow key over 1024 characters | The first character of the key |
-| Plain scalar over the length limit that spans several lines | Its first character |
+Items 9–14 of the table above name six sites as the audit found them. No site is known
+today but the deviations that stay.
 
 #### Deviations that stay
 

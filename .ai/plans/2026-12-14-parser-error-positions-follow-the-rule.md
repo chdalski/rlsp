@@ -92,7 +92,7 @@ user of the editor reads.
 - [x] Task 6: errors in directives
 - [x] Task 7: errors in tags and anchors
 - [x] Task 8: errors in block structure
-- [ ] Task 9: errors in flow collections
+- [x] Task 9: errors in flow collections
 - [ ] Task 10: close the list of deviating sites
 
 ## Tasks
@@ -422,23 +422,23 @@ below are errors.
 
 Review path: Security-Hybrid
 
-- [ ] A continuation line of a flow collection with too little
+- [x] A continuation line of a flow collection with too little
       indentation is an error at its first character that is
       not a blank: `k:\n  x: [a,\n  b]\n` 3:2
-- [ ] A property glued to its content is an error at the first
+- [x] A property glued to its content is an error at the first
       character after the property: `[!t"x"]` 1:3,
       `[&a[x]]` 1:3
-- [ ] An implicit flow key over 1024 characters is an error at
+- [x] An implicit flow key over 1024 characters is an error at
       the first character of the key, and a plain scalar over
       the length limit that spans several lines at its first
       character
-- [ ] The errors of this file the rule already fits keep their
+- [x] The errors of this file the rule already fits keep their
       positions, among them the unterminated flow collection at
       the end of the input, the missing comma, the `?` after a
       property and the nesting depth at the bracket over the
       limit; the two checks on a key over several lines keep
       their positions; the tests on them pass unchanged
-- [ ] The rows of these sites are gone from the list in
+- [x] The rows of these sites are gone from the list in
       `prose.md`
 
 ### Task 10: Close the list of deviating sites

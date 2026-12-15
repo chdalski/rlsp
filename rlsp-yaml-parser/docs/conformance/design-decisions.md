@@ -248,10 +248,10 @@ both "At most 1024 characters altogether"; §7.4.3: "the `:` indicator must appe
 and a pair whose key is a flow sequence of 1200 characters. It also loads a block mapping
 whose implicit key has 1100 characters, which [193] limits in the same way (§8.2.2).
 
-**Parser behavior:** rejects them at the `:` (`implicit flow key exceeds 1024 Unicode
-characters`; for the block key, the message of the block mapping). The entries of a flow
-mapping ([145], [148]) carry no limit in the specification, and both parsers load
-`{<1100 characters>: v}`.
+**Parser behavior:** rejects them at the first character of the key (`implicit flow key
+exceeds 1024 Unicode characters`; for the block key, the message of the block mapping).
+The entries of a flow mapping ([145], [148]) carry no limit in the specification, and both
+parsers load `{<1100 characters>: v}`.
 
 **libfyaml issue tracker** (<https://github.com/pantoniou/libfyaml/issues>, searched for
 "1024", "implicit key length", "simple key", and "key too long"): no issue about this.
@@ -714,7 +714,7 @@ load. It rejects a tag glued to its content (`!t[x]`, `!t"x"`: "invalid tag term
 an anchor glued to a control character (`&a\x01 x`).
 
 **Parser behavior:** rejects them with "anchor must be separated from node content by
-whitespace" at the first character after the anchor (in a flow collection at the `&`). [161] puts `s-separate` between the properties and the content, so a
+whitespace" at the first character after the anchor. [161] puts `s-separate` between the properties and the content, so a
 node whose content starts right after its anchor has no production; anchor and tag follow one
 rule, as libfyaml already applies it to the tag.
 

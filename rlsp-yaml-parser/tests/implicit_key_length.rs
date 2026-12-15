@@ -596,16 +596,16 @@ fn m1_flow_map_overlong_key_yields_the_whole_key() {
 }
 
 #[test]
-fn m2_flow_seq_error_position_points_to_colon_indicator() {
-    // `[` at byte 0, 1025-char key at bytes 1–1025, `:` at byte 1026.
+fn m2_flow_seq_error_position_is_the_first_character_of_the_key() {
+    // `[` at byte 0, the key of 1025 characters starts at byte 1.
     let key = "a".repeat(1025);
     let input = format!("[{key}: value]");
     let err = parse_events(&input)
         .find_map(std::result::Result::err)
         .expect("expected a parse error");
     assert_eq!(
-        err.pos.byte_offset, 1026,
-        "error byte_offset should point to the ':' at byte 1026"
+        err.pos.byte_offset, 1,
+        "the error stands at the first character of the key"
     );
 }
 
@@ -887,18 +887,20 @@ fn flow_mapping_key_of_64_kibibytes_loads() {
 }
 
 #[rstest]
-#[case::plain_key("[{item}: v]")]
-#[case::flow_sequence_as_key("[LIST: v]")]
-#[case::flow_mapping_as_key("[{a: {item}}: v]")]
-#[case::pair_inside_a_flow_mapping_key("{[{item}: v]: w}")]
-#[case::pair_inside_a_flow_mapping_value("{k: [{item}: v]}")]
-fn single_pair_in_a_flow_sequence_with_a_long_key_is_an_error(#[case] template: &str) {
+#[case::plain_key("[{item}: v]", 1)]
+#[case::flow_sequence_as_key("[LIST: v]", 1)]
+#[case::flow_mapping_as_key("[{a: {item}}: v]", 1)]
+#[case::pair_inside_a_flow_mapping_key("{[{item}: v]: w}", 2)]
+#[case::pair_inside_a_flow_mapping_value("{k: [{item}: v]}", 5)]
+fn single_pair_in_a_flow_sequence_with_a_long_key_is_an_error(
+    #[case] template: &str,
+    #[case] key_start: usize,
+) {
     let input = with_long_parts(template);
     let error = parse_events(&input)
         .find_map(Result::err)
         .expect("an error");
     assert!(error.message.contains("1024"), "message: {}", error.message);
-    let colon = input.rfind(": v").expect("the `:` of the pair");
-    assert_eq!(error.pos.byte_offset, colon, "input: {template}");
+    assert_eq!(error.pos.byte_offset, key_start, "input: {template}");
     assert!(load(&input).is_err(), "input: {template}");
 }

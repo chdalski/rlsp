@@ -1091,7 +1091,8 @@ fn flow_collections_cut_or_broken_anywhere_end_in_one_last_error() {
 }
 
 /// A plain scalar that goes over `MAX_SCALAR_LEN` on a continuation line is an
-/// error; the scalar before it keeps its span and its text.
+/// error at its first character; the scalar before it keeps its span and its
+/// text.
 #[test]
 fn flow_scalar_over_the_limit_leaves_the_event_before_it_unchanged() {
     let input = format!("[a\n {}", "b".repeat(MAX_SCALAR_LEN));
@@ -1103,7 +1104,7 @@ fn flow_scalar_over_the_limit_leaves_the_event_before_it_unchanged() {
             "DocumentStart 0..0",
             "SequenceStart Flow 0..0",
             "Scalar a 1..2",
-            "Err Syntax 2:1",
+            "Err Syntax 1:1",
         ]
     );
 }

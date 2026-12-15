@@ -2163,7 +2163,7 @@ fn an_implicit_key_after_a_long_prefix_is_judged_and_placed_by_its_own_text(
         assert!(error.is_none(), "{error:?}");
     } else {
         let error = error.unwrap();
-        let at = input.rfind(':').unwrap();
+        let at = item.len() * 1_000 + "[".len();
         assert_eq!(
             (error.pos.byte_offset, error.pos.line, error.pos.column),
             position_support::position_at(&input, at),

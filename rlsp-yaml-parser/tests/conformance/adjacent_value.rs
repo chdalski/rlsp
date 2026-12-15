@@ -439,8 +439,8 @@ fn over_long_flow_key_at_the_root_reports_the_length_error_of_the_form_in_a_valu
     let key = flow_sequence_of(1_101);
     assert_eq!(key.chars().count(), 1_101);
     let message = "implicit flow key exceeds 1024 Unicode characters (YAML 1.2 §7.4.3)";
-    assert_error(&format!("[{key}:2]\n"), message, 1 + key.len());
-    assert_error(&format!("x: [{key}:2]\n"), message, 4 + key.len());
+    assert_error(&format!("[{key}:2]\n"), message, 1);
+    assert_error(&format!("x: [{key}:2]\n"), message, 4);
 }
 
 /// A flow sequence whose items stand on `lines` lines.

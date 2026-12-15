@@ -22,7 +22,7 @@ use crate::event::{CollectionStyle, Event, ScalarStyle, make_meta};
 use crate::lexer::scan_plain_line_flow;
 use crate::limits::{MAX_COLLECTION_DEPTH, MAX_SCALAR_LEN};
 use crate::lines::BreakType;
-use crate::pos::{Pos, Span};
+use crate::pos::{Pos, Span, advance_within_line};
 use crate::{EventIter, empty_scalar_event, zero_span};
 
 /// A JSON-like node (YAML 1.2.2 [157] `c-flow-json-content`).  Only after such
@@ -331,10 +331,10 @@ impl<'input> EventIter<'input> {
         /// and `?` must not change what the outer key is.
         #[derive(Clone, Copy)]
         struct FlowKey {
-            /// Byte offset in `self.input` where the key started: the start of
-            /// the scalar, alias or collection in key position.  The input from
-            /// here to the `:` is counted against the limit.
-            start_byte: usize,
+            /// Where the key started: the start of the scalar, alias or
+            /// collection in key position.  The input from here to the `:` is
+            /// counted against the limit, and a key over it is an error here.
+            start: Pos,
             /// A `?` introduced the key.  The limit applies to implicit keys
             /// only.
             explicit: bool,
@@ -447,7 +447,7 @@ impl<'input> EventIter<'input> {
         // not recursion — security requirement).
         let mut flow_stack: Vec<FlowFrame> = Vec::new();
         // The key being read in each open collection, one entry per `flow_stack`
-        // entry.  `self.input[start_byte..colon_byte]` is counted against the
+        // entry.  `self.input[start.byte_offset..colon_byte]` is counted against the
         // YAML 1.2 §7.4.3 limit of 1024 characters for the implicit key of a
         // single pair in a flow sequence.
         let mut key_stack: Vec<FlowKey> = Vec::new();
@@ -462,6 +462,9 @@ impl<'input> EventIter<'input> {
         // (YAML 1.2.2 [71] `b-l-trimmed`); with none, the line break folds to a
         // space ([72] `b-as-space`), both through [74] `s-flow-folded`.
         let mut blank_lines_before: usize = 0;
+        // Where the plain scalar read last starts.  A scalar that grows over
+        // the length limit on a later line is an error here.
+        let mut plain_scalar_start: Option<Pos> = None;
         // Standalone properties before a flow collection at the column of a
         // mapping that lacks a node there (`a: &y\n[x]: 1`, `? &y\n[x]: 1`) belong
         // to that empty node if the collection turns out to be a key.  Only the
@@ -669,7 +672,7 @@ impl<'input> EventIter<'input> {
                 {
                     let trimmed = next_line.content.trim();
                     if !trimmed.is_empty() && next_line.indent <= min_indent {
-                        let err_pos = next_line.pos;
+                        let err_pos = next_line.first_content_pos();
                         self.state = IterState::Done;
                         return StepResult::Yield(Err(Error::syntax(
                             err_pos,
@@ -732,10 +735,10 @@ impl<'input> EventIter<'input> {
                 if in_key_position(flow_stack.last())
                     && let Some(key) = key_stack.last_mut()
                 {
-                    key.start_byte = open_pos.byte_offset;
+                    key.start = open_pos;
                 }
                 key_stack.push(FlowKey {
-                    start_byte: open_pos.byte_offset,
+                    start: open_pos,
                     explicit: false,
                 });
 
@@ -1388,7 +1391,7 @@ impl<'input> EventIter<'input> {
                 if in_key_position(flow_stack.last())
                     && let Some(key) = key_stack.last_mut()
                 {
-                    key.start_byte = cur_abs_pos.byte_offset;
+                    key.start = cur_abs_pos;
                 }
 
                 // Consume the current line from the buffer and replace it with
@@ -1717,22 +1720,19 @@ impl<'input> EventIter<'input> {
                             ..
                         })
                     );
-                    let key_of_frame = key_stack.last().copied();
                     if has_key
-                        && key_of_frame.is_some_and(|key| !key.explicit)
                         && !explicit_key_in_seq
+                        && let Some(key) = key_stack.last().filter(|key| !key.explicit)
                     {
                         let colon_byte = cur_base_pos.byte_offset + pos_in_line;
-                        let key_start = key_of_frame.map_or(colon_byte, |key| key.start_byte);
                         if self
                             .input
-                            .get(key_start..colon_byte)
-                            .is_some_and(|key| key.chars().count() > 1024)
+                            .get(key.start.byte_offset..colon_byte)
+                            .is_some_and(|text| text.chars().count() > 1024)
                         {
-                            let colon_pos = abs_pos(cur_base_pos, cur_content, pos_in_line);
                             self.state = IterState::Done;
                             return StepResult::Yield(Err(Error::syntax(
-                                colon_pos,
+                                key.start,
                                 "implicit flow key exceeds 1024 Unicode characters (YAML 1.2 §7.4.3)".into(),
                             )));
                         }
@@ -1933,9 +1933,12 @@ impl<'input> EventIter<'input> {
                             after_bang.get(advance_past_bang..).unwrap_or(""),
                             PropertyContext::Flow,
                         ) {
+                            let content_pos = tag_start
+                                .get(..'!'.len_utf8() + advance_past_bang)
+                                .map_or(bang_pos, |tag| advance_within_line(bang_pos, tag));
                             self.state = IterState::Done;
                             return StepResult::Yield(Err(Error::syntax(
-                                bang_pos,
+                                content_pos,
                                 "tag must be separated from node content by whitespace".into(),
                             )));
                         }
@@ -2007,9 +2010,10 @@ impl<'input> EventIter<'input> {
                             after_amp.get(name.len()..).unwrap_or(""),
                             PropertyContext::Flow,
                         ) {
+                            let content_pos = advance_within_line(amp_pos.advance('&'), name);
                             self.state = IterState::Done;
                             return StepResult::Yield(Err(Error::syntax(
-                                amp_pos,
+                                content_pos,
                                 "anchor must be separated from node content by whitespace".into(),
                             )));
                         }
@@ -2022,8 +2026,7 @@ impl<'input> EventIter<'input> {
                                 "a node may not have more than one anchor".into(),
                             )));
                         }
-                        let anchor_end =
-                            crate::pos::advance_within_line(amp_pos.advance('&'), name);
+                        let anchor_end = advance_within_line(amp_pos.advance('&'), name);
                         pending_flow_anchor_loc = Some(Span::from_pos(amp_pos, anchor_end));
                         pending_flow_anchor = Some(name);
                         pos_in_line += 1 + name.len();
@@ -2087,7 +2090,7 @@ impl<'input> EventIter<'input> {
                         if in_key_position(flow_stack.last())
                             && let Some(key) = key_stack.last_mut()
                         {
-                            key.start_byte = star_pos.byte_offset;
+                            key.start = star_pos;
                         }
                         // Advance mapping phase; mark frame as having a value.
                         if let Some(frame) = flow_stack.last_mut() {
@@ -2175,7 +2178,7 @@ impl<'input> EventIter<'input> {
                         if value.len() + blank_lines.max(1) + scanned.len() > MAX_SCALAR_LEN {
                             self.state = IterState::Done;
                             return StepResult::Yield(Err(Error::syntax(
-                                continuation_pos,
+                                plain_scalar_start.unwrap_or(continuation_pos),
                                 "scalar exceeds maximum allowed length (1 MiB)".into(),
                             )));
                         }
@@ -2306,6 +2309,7 @@ impl<'input> EventIter<'input> {
                         let scalar_end =
                             abs_pos(cur_base_pos, cur_content, pos_in_line + scanned.len());
                         let scalar_span = Span::from_pos(scalar_start, scalar_end);
+                        plain_scalar_start = Some(scalar_start);
 
                         // Record key start for the §7.4.3 1024-char check when this
                         // scalar is in a key position (Mapping Key phase, or the first
@@ -2313,7 +2317,7 @@ impl<'input> EventIter<'input> {
                         if in_key_position(flow_stack.last())
                             && let Some(key) = key_stack.last_mut()
                         {
-                            key.start_byte = scalar_start.byte_offset;
+                            key.start = scalar_start;
                         }
 
                         events.push((

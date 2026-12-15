@@ -7,8 +7,7 @@
 // ends an empty node.  The anchor scanner ends a name at a flow indicator or a
 // character that is no `ns-char`, and the tag scanner at a character that is
 // no `ns-tag-char`, so a glued node is an error at the first character after
-// the property.  In a flow collection it stands at the property: the list of
-// deviating sites in `docs/conformance/prose.md` holds that row.
+// the property.
 
 use rlsp_yaml_parser::{Error, Event, Span, load, parse_events};
 use rstest::rstest;
@@ -45,17 +44,17 @@ fn assert_error(input: &str, message: &str, position: (usize, usize)) {
 #[case::sequence_entry("- &a[x]\n", (1, 4))]
 #[case::explicit_key("? &a[x]\n", (1, 4))]
 #[case::after_a_tag("!t &a[x]\n", (1, 5))]
-#[case::in_a_flow_sequence("[&a[x]]\n", (1, 1))]
-#[case::flow_sequence_key_in_a_flow_mapping("{&a[x]: 1}\n", (1, 1))]
-#[case::flow_mapping_key_in_a_flow_mapping("{&a{b: 1}: 2}\n", (1, 1))]
+#[case::in_a_flow_sequence("[&a[x]]\n", (1, 3))]
+#[case::flow_sequence_key_in_a_flow_mapping("{&a[x]: 1}\n", (1, 3))]
+#[case::flow_mapping_key_in_a_flow_mapping("{&a{b: 1}: 2}\n", (1, 3))]
 #[case::control_character_before_a_key("&a\x01[x]: v\n", (1, 2))]
 #[case::control_character_before_a_space("&a\x01 x\n", (1, 2))]
 #[case::byte_order_mark("- &a\u{feff}x\n", (1, 4))]
 #[case::after_a_multi_byte_key("\u{e9}: &a[x]\n", (1, 5))]
-#[case::after_a_multi_byte_entry("[\u{e9}, &a[x]]\n", (1, 4))]
+#[case::after_a_multi_byte_entry("[\u{e9}, &a[x]]\n", (1, 6))]
 #[case::comma_in_block_context("- &a,\n", (1, 4))]
 #[case::second_anchor_in_block_context("&a &b[x]\n", (1, 5))]
-#[case::second_anchor_in_a_flow_sequence("[&a &b[x]]\n", (1, 4))]
+#[case::second_anchor_in_a_flow_sequence("[&a &b[x]]\n", (1, 6))]
 fn anchor_glued_to_content_is_an_error(#[case] input: &str, #[case] position: (usize, usize)) {
     assert_error(input, ANCHOR_ERROR, position);
 }
@@ -79,11 +78,11 @@ fn anchor_glued_to_content_is_an_error(#[case] input: &str, #[case] position: (u
 #[case::literal_on_the_marker_line("--- !t|\n x\n", (1, 6))]
 #[case::letter_outside_ascii("!t\u{e9}\n", (1, 2))]
 #[case::letter_outside_ascii_after_a_bare_bang("!\u{e9} b\n", (1, 1))]
-#[case::double_quoted_in_a_flow_sequence("[!t\"x\"]\n", (1, 1))]
-#[case::flow_sequence_in_a_flow_sequence("[!t[x]]\n", (1, 1))]
-#[case::flow_mapping_in_a_flow_sequence("[!t{a: 1}]\n", (1, 1))]
+#[case::double_quoted_in_a_flow_sequence("[!t\"x\"]\n", (1, 3))]
+#[case::flow_sequence_in_a_flow_sequence("[!t[x]]\n", (1, 3))]
+#[case::flow_mapping_in_a_flow_sequence("[!t{a: 1}]\n", (1, 3))]
 #[case::second_tag_in_block_context("!a !b\"x\"\n", (1, 5))]
-#[case::second_tag_in_a_flow_sequence("[!a !b\"x\"]\n", (1, 4))]
+#[case::second_tag_in_a_flow_sequence("[!a !b\"x\"]\n", (1, 6))]
 fn tag_glued_to_content_is_an_error(#[case] input: &str, #[case] position: (usize, usize)) {
     assert_error(input, TAG_ERROR, position);
 }
@@ -93,9 +92,9 @@ fn tag_glued_to_content_is_an_error(#[case] input: &str, #[case] position: (usiz
 #[case::tag_before_a_flow_sequence("!t[x]\n", TAG_ERROR, (1, 2))]
 #[case::tag_before_a_flow_mapping("!t{a: 1}\n", TAG_ERROR, (1, 2))]
 #[case::verbatim_tag_before_a_letter("!<x>a\n", TAG_ERROR, (1, 4))]
-#[case::verbatim_tag_before_a_letter_in_a_flow_sequence("[!<x>a]\n", TAG_ERROR, (1, 1))]
+#[case::verbatim_tag_before_a_letter_in_a_flow_sequence("[!<x>a]\n", TAG_ERROR, (1, 5))]
 #[case::verbatim_tag_before_a_colon("!<x>: v\n", TAG_ERROR, (1, 4))]
-#[case::verbatim_tag_before_a_colon_in_a_flow_mapping("{!<x>: v}\n", TAG_ERROR, (1, 1))]
+#[case::verbatim_tag_before_a_colon_in_a_flow_mapping("{!<x>: v}\n", TAG_ERROR, (1, 5))]
 #[case::tag_before_a_comma_in_block_context("- !t,\n", TAG_ERROR, (1, 4))]
 #[case::anchor_on_the_marker_line(
     "--- &a[x]\n",

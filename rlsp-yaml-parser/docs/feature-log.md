@@ -12,6 +12,30 @@ with existing infrastructure.
 
 ---
 
+### The Errors of a Flow Collection Stand at the Wrong Character [completed]
+
+**Description:** Four errors in a flow collection reported the start of a line, the start of
+a property or the `:` of a key. They now report the place the rule on error positions gives.
+- A continuation line with too little indentation is an error at its first character that is
+  not a blank: `k:\n  x: [a,\n  b]\n` reports line 3, column 2. It reported column 0 before.
+- A property glued to its content is an error at the first character after the property, as
+  outside a flow collection: `[!t"x"]` and `[&a[x]]` report column 3. They reported the `!`
+  and the `&` before.
+- The implicit key of a single pair in a flow sequence that is over 1024 characters is an
+  error at the first character of the key. It was an error at the `:` before.
+- A plain scalar that grows over the length limit on a later line is an error at its first
+  character. It was an error at the start of the line that crossed the limit before.
+
+No message, no error kind and no input that loads changes.
+
+**Complexity:** Low
+**Comment:** The rule on error positions is in `docs/conformance/prose.md`. YAML 1.2.2 §7.4
+defines flow collections and §7.4.3 the limit of 1024 characters for the key of a single
+pair; the specification defines no position for an error (§3.3.1).
+**Tier:** 1
+
+---
+
 ### The Errors of Block Structure Stand at the Wrong Character [completed]
 
 **Description:** Several errors in block structure reported the start of their line or the
@@ -27,8 +51,7 @@ start of a node. They now report the character that is wrong.
 - Content after the root node and a closing bracket outside a flow collection are errors at
   their first character: `"a"\n  b\n` reports line 2, column 2.
 - A property glued to its content is an error at the first character after the property:
-  `a: &a[x]` and `a: !t"x"` report column 5, `--- &a[x]: v` column 6. In a flow collection
-  it stays at the property for now.
+  `a: &a[x]` and `a: !t"x"` report column 5, `--- &a[x]: v` column 6.
 - Content after a complete alias or flow collection on the line of a `---` is the error of
   any other line, at that content: `--- *a b` is "unexpected content after alias" at column
   7, `--- [x] [y]` is "unexpected content after flow collection" at column 8. Both were
