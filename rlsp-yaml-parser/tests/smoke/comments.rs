@@ -1212,8 +1212,8 @@ fn content_after_a_multi_line_double_quoted_scalar_is_reported_at_its_offset() {
         .into_iter()
         .find_map(Result::err)
         .map(|e| e.pos.byte_offset);
-    // The offset right after the closing quote.
-    assert_eq!(error, Some(10));
+    // The offset of `junk`, past the blank after the closing quote.
+    assert_eq!(error, Some(11));
 }
 
 // -----------------------------------------------------------------------

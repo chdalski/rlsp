@@ -443,8 +443,11 @@ impl<'input> EventIter<'input> {
             return Ok(());
         }
         if !first_non_ws.starts_with('#') {
+            // The error stands at the first character of the content, past
+            // the white space after the closing quote.
+            let white_space = tail.strip_suffix(first_non_ws).unwrap_or_default();
             return Err(Error::syntax(
-                tail_pos,
+                crate::pos::advance_within_line(tail_pos, white_space),
                 "unexpected content after quoted scalar".into(),
             ));
         }

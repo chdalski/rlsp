@@ -298,8 +298,12 @@ impl<'input> EventIter<'input> {
         // Content between the closing quote and the `:` (`'k' x: v`) is a second
         // node in the key.
         if key_is_quoted && let Some(tail) = self.lexer.pending_multiline_tail.take() {
+            // The error stands at the first character of that content, past
+            // the white space after the closing quote.
+            let content = tail.content.trim_start_matches([' ', '\t']);
+            let white_space = tail.content.strip_suffix(content).unwrap_or_default();
             return ConsumedMapping::QuotedKeyError(
-                tail.pos,
+                crate::pos::advance_within_line(tail.pos, white_space),
                 "unexpected content after quoted scalar".into(),
             );
         }

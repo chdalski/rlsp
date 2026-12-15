@@ -88,7 +88,7 @@ user of the editor reads.
 - [x] Task 2: line and column from the byte offset; the rule in the documents
 - [x] Task 3: diagnostic texts of the server without a position
 - [x] Task 4: errors in quoted scalars
-- [ ] Task 5: errors in block scalars and after a scalar
+- [x] Task 5: errors in block scalars and after a scalar
 - [ ] Task 6: errors in directives
 - [ ] Task 7: errors in tags and anchors
 - [ ] Task 8: errors in block structure
@@ -259,22 +259,22 @@ scalar styles) say which of the inputs below are errors.
 
 Review path: Security-Hybrid
 
-- [ ] Content after a block scalar indicator is an error at
+- [x] Content after a block scalar indicator is an error at
       the first character of the content: `a: | x` 1:5,
       `--- | x` 1:6
-- [ ] Content after a quoted scalar is an error at the first
+- [x] Content after a quoted scalar is an error at the first
       character of the content, as a value and as a key:
       `"a" b` 1:4, `a: "x"  y` 1:8, `'k' x: v` 1:4; `"a"b`
       stays at 1:3
-- [ ] A blank line of a block scalar that is indented more
+- [x] A blank line of a block scalar that is indented more
       than the content is an error at the first blank beyond
       the content's indentation: `- |\n    \n  x\n` 2:2
-- [ ] A comment over the length limit stays an error at its
+- [x] A comment over the length limit stays an error at its
       `#`, and the errors of `src/lexer/plain.rs` and
       `src/lexer/comment.rs` for a character that must not be
       there stay at that character; the tests on them pass
       unchanged
-- [ ] The rows of these sites are gone from the list in
+- [x] The rows of these sites are gone from the list in
       `prose.md`
 
 ### Task 6: Errors in directives follow the rule

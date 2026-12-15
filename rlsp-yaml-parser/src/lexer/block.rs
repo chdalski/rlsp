@@ -231,15 +231,18 @@ impl<'input> Lexer<'input> {
 
     /// The error for a leading empty line of a block scalar with more spaces
     /// than `content_indent`, the indentation of the first non-empty line at
-    /// `first_non_empty_pos`: at the first such line among the leading empty
-    /// lines.
+    /// `first_non_empty_pos`: in the first such line among the leading empty
+    /// lines, at its first space beyond `content_indent`.
     fn leading_empty_line_error(&self, content_indent: usize, first_non_empty_pos: Pos) -> Error {
         let pos = self
             .buf
             .upcoming_lines()
             .take_while(Line::holds_only_spaces)
             .find(|line| line.indent > content_indent)
-            .map_or(first_non_empty_pos, |line| line.pos);
+            .map_or(first_non_empty_pos, |line| {
+                let indentation = line.content.get(..content_indent).unwrap_or_default();
+                crate::pos::advance_within_line(line.pos, indentation)
+            });
         Error::syntax(
             pos,
             "block scalar blank line has more indentation than the content".to_owned(),
@@ -565,12 +568,14 @@ pub(super) fn parse_block_header(
     let remaining = &after_pipe[byte_offset..];
     let after_ws = remaining.trim_start_matches([' ', '\t']);
     if !after_ws.is_empty() && !after_ws.starts_with('#') {
-        // Non-comment, non-whitespace content after indicators.
+        // Non-comment, non-whitespace content after indicators: the error
+        // stands at its first character, past the white space before it.
+        let white_space = remaining.strip_suffix(after_ws).unwrap_or_default();
         return (
             Chomp::Clip,
             None,
             Some(Error::syntax(
-                pos,
+                crate::pos::advance_within_line(pos, white_space),
                 "invalid content after block scalar indicator".to_owned(),
             )),
         );

@@ -462,12 +462,12 @@ fn multiline_quoted_scalar_events_match_one_line_form(
     assert_eq!(event_variants(multiline), event_variants(one_line));
 }
 
-// Trailing content after the closing quote is reported at the tail, which does
-// not move with the scalar's span.
+// Trailing content after the closing quote is reported at its first character,
+// which does not move with the scalar's span.
 #[rstest]
-#[case::root("\"a\n b\" x\n", 6, 2, 3)]
-#[case::root_single_quoted("'a\n b' x\n", 6, 2, 3)]
-#[case::mapping_value("k: \"a\n b\" x\n", 9, 2, 3)]
+#[case::root("\"a\n b\" x\n", 7, 2, 4)]
+#[case::root_single_quoted("'a\n b' x\n", 7, 2, 4)]
+#[case::mapping_value("k: \"a\n b\" x\n", 10, 2, 4)]
 fn multiline_quoted_scalar_tail_error_position(
     #[case] input: &str,
     #[case] byte_offset: usize,

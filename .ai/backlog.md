@@ -219,6 +219,7 @@ share a parent line with one sub-item each.
 
 ## Cleanup
 
+- `assert_error` in `rlsp-yaml-parser/tests/block_scalar_and_tail_error_positions.rs` is a near-copy of the one in `tests/quoted_scalar_error_positions.rs` (message by equality against `contains`); one helper in `tests/error_position_support/mod.rs` could serve both; plan `2026-12-14-parser-error-positions-follow-the-rule` Task 5 review, no defect.
 - `assert_first_error_at` in `rlsp-yaml-parser/tests/error_position_support/mod.rs` has a dead `else { return }` branch after its `assert!`, written to satisfy `unwrap_used` in a test helper; plan `2026-12-14-parser-error-positions-follow-the-rule` Task 4 review, no defect.
 - The message of a parse error is built in two places of `rlsp-yaml/src/parser.rs`: the `Parse` arm of `parse_yaml_with_limit` and the `Parse` arm of `message_without_position`, which no production call reaches; compute the message once before the `match` with `message_without_position(&err)`; review of Task 3 of plan `2026-12-14-parser-error-positions-follow-the-rule`, no defect.
 - In `line_column_at` (`rlsp-yaml-parser/src/pos.rs`) the closure parameter `before` shadows the outer `before`; another name reads more clearly; review of Task 2 of plan `2026-12-14-parser-error-positions-follow-the-rule`, no defect.

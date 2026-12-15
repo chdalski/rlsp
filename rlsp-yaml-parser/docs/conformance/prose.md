@@ -446,15 +446,6 @@ the place.
 Items 9–14 of the table above name six sites as the audit found them. The sites below
 are the ones known today, by area, each with the position the rule gives.
 
-Block scalars and content after a scalar (`src/lexer/block.rs`,
-`src/event_iter/base.rs`, the quoted-key path of `src/event_iter/block/mapping.rs`):
-
-| Error | Position by the rule |
-|-------|----------------------|
-| Content after a block scalar indicator | The first character of the content |
-| Content after the closing quote of a quoted scalar | The first character of the content |
-| Blank line of a block scalar that is indented more than the content | The first blank beyond the content's indentation |
-
 Directives (`src/event_iter/directives.rs`); most of these report the `%` today:
 
 | Error | Position by the rule |

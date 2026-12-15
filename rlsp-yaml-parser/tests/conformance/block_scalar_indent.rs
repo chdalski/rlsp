@@ -151,30 +151,36 @@ fn text_with_fewer_spaces_than_the_first_non_empty_line_is_outside_the_scalar(
     );
 }
 
+// The error is at the first space beyond the content's indentation.
 #[rstest]
-#[case::literal("- |\n     \n  x\n")]
-#[case::folded("- >\n     \n  x\n")]
-#[case::literal_before_a_tab_line("k: |\n    \n  \t\n")]
-#[case::folded_before_a_tab_line("k: >\n    \n  \t\n")]
-#[case::literal_at_the_root("|\n   \n a\n")]
-#[case::folded_at_the_root(">\n   \n a\n")]
+#[case::literal("- |\n     \n  x\n", 2)]
+#[case::folded("- >\n     \n  x\n", 2)]
+#[case::literal_before_a_tab_line("k: |\n    \n  \t\n", 2)]
+#[case::folded_before_a_tab_line("k: >\n    \n  \t\n", 2)]
+#[case::literal_at_the_root("|\n   \n a\n", 1)]
+#[case::folded_at_the_root(">\n   \n a\n", 1)]
 fn a_leading_empty_line_with_more_spaces_than_the_first_non_empty_line_is_an_error(
     #[case] input: &str,
+    #[case] content_indent: usize,
 ) {
     let error = first_error(input);
 
-    assert_eq!((error.pos.line, error.pos.column), (2, 0), "{input:?}");
+    assert_eq!(
+        (error.pos.line, error.pos.column),
+        (2, content_indent),
+        "{input:?}"
+    );
     assert_eq!(
         error.message,
         "block scalar blank line has more indentation than the content"
     );
 }
 
-// The error is at the first leading empty line with too many spaces.
+// The error is in the first leading empty line with too many spaces.
 #[rstest]
-#[case::literal_second_leading_line("- |\n  \n     \n  x\n", (3, 0))]
-#[case::folded_after_a_longer_line("- >\n  \n     \n    \n  x\n", (3, 0))]
-#[case::literal_before_a_longer_line("- |\n   \n     \n  x\n", (2, 0))]
+#[case::literal_second_leading_line("- |\n  \n     \n  x\n", (3, 2))]
+#[case::folded_after_a_longer_line("- >\n  \n     \n    \n  x\n", (3, 2))]
+#[case::literal_before_a_longer_line("- |\n   \n     \n  x\n", (2, 2))]
 fn the_error_is_at_the_first_leading_empty_line_with_too_many_spaces(
     #[case] input: &str,
     #[case] position: (usize, usize),

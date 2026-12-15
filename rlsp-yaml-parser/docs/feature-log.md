@@ -12,6 +12,31 @@ with existing infrastructure.
 
 ---
 
+### Content After a Scalar and a Too Long Empty Line Are Errors at Their First Character [completed]
+
+**Description:** Three errors report the first character that must not be there, where they
+reported the blank before it or the start of the line.
+- Content after a block scalar indicator is an error at the first character of the content:
+  `a: | x` reports line 1, column 5, where it reported the blank at column 4 before.
+- Content after the closing quote of a quoted scalar is an error at the first character of the
+  content, after a value and after a key: `"a" b` and `'k' x: v` report line 1, column 4.
+  `"a"b` has no blank and still reports column 3.
+- A leading empty line of a block scalar with more spaces than the content is an error at its
+  first space beyond the content's indentation, where it reported the start of the line before:
+  `- |\n    \n  x\n` reports line 2, column 2.
+
+A comment over the length limit stays an error at its `#`, and so does a `#` without a blank
+before it. No message, no error kind and no input that loads changes.
+
+**Complexity:** Low
+**Comment:** The rule on error positions is in `docs/conformance/prose.md`. YAML 1.2.2 §8.1.1
+defines the block scalar header and its leading empty lines (§8.1.1.1), §6.6 the comment that
+may follow, and §7.3 the quoted styles; the specification defines no position for an error
+(§3.3.1).
+**Tier:** 1
+
+---
+
 ### The Errors of a Quoted Scalar Stand Where the Rule Puts Them [completed]
 
 **Description:** Three errors of a single- or double-quoted scalar report a new position.
