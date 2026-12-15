@@ -7,9 +7,8 @@
 // indented further).
 //
 // A scalar line and a line that starts with a flow collection, an alias or a
-// property give different results in three places.  Each is pinned here as it
-// is; `.ai/backlog.md` (Open decisions) holds the question whether they should
-// be one behavior.
+// property give the same result but in one place: after a bare `?` a scalar
+// line is an error, and a node line is the key's content.
 
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Error, Span, load, parse_events};
@@ -43,21 +42,20 @@ fn root(input: &str) -> Node<Span> {
     docs.remove(0).root
 }
 
-// Open decision "error position of a scalar line at a collection's column":
-// the scalar line's error sits at the start of the line, the node line's at
-// its first character.
+// The error stands at the line's first character that is not a blank,
+// whatever the line starts with.
 #[rstest]
-#[case::plain_at_sequence_column("- - a\n  b\n", SEQUENCE_COLUMN, 2, 0)]
-#[case::double_quoted_at_sequence_column("- - a\n  \"b\"\n", SEQUENCE_COLUMN, 2, 0)]
-#[case::literal_at_sequence_column("- - a\n  |\n   b\n", SEQUENCE_COLUMN, 2, 0)]
+#[case::plain_at_sequence_column("- - a\n  b\n", SEQUENCE_COLUMN, 2, 2)]
+#[case::double_quoted_at_sequence_column("- - a\n  \"b\"\n", SEQUENCE_COLUMN, 2, 2)]
+#[case::literal_at_sequence_column("- - a\n  |\n   b\n", SEQUENCE_COLUMN, 2, 2)]
 #[case::flow_sequence_at_sequence_column("- - a\n  [b]\n", SEQUENCE_COLUMN, 2, 2)]
 #[case::alias_at_sequence_column("- - a\n  *b\n", SEQUENCE_COLUMN, 2, 2)]
-#[case::plain_at_mapping_column("a:\n  b: 1\n  c\n", MAPPING_COLUMN, 3, 0)]
-#[case::single_quoted_at_mapping_column("a:\n  b: 1\n  'c'\n", MAPPING_COLUMN, 3, 0)]
+#[case::plain_at_mapping_column("a:\n  b: 1\n  c\n", MAPPING_COLUMN, 3, 2)]
+#[case::single_quoted_at_mapping_column("a:\n  b: 1\n  'c'\n", MAPPING_COLUMN, 3, 2)]
 #[case::flow_sequence_at_mapping_column("a:\n  b: 1\n  [c]\n", MAPPING_COLUMN, 3, 2)]
 #[case::anchored_scalar_at_mapping_column("a:\n  b: 1\n  &x c\n", MAPPING_COLUMN, 3, 2)]
-#[case::plain_at_sequence_column_without_final_break("- - a\n  b", SEQUENCE_COLUMN, 2, 0)]
-#[case::plain_at_sequence_column_after_crlf("- - a\r\n  b\r\n", SEQUENCE_COLUMN, 2, 0)]
+#[case::plain_at_sequence_column_without_final_break("- - a\n  b", SEQUENCE_COLUMN, 2, 2)]
+#[case::plain_at_sequence_column_after_crlf("- - a\r\n  b\r\n", SEQUENCE_COLUMN, 2, 2)]
 fn a_line_that_is_no_entry_at_the_collection_column_is_an_error(
     #[case] input: &str,
     #[case] message: &str,
@@ -74,17 +72,19 @@ fn a_line_that_is_no_entry_at_the_collection_column_is_an_error(
     );
 }
 
-// Open decision "message after a complete explicit key": a scalar line names
-// the explicit key, a node line the mapping column.
+// After a complete explicit key the message names the explicit key, whatever
+// the line starts with.
 #[rstest]
 #[case::plain("? a\nb\n", AFTER_EXPLICIT_KEY, 0)]
 #[case::double_quoted("? a\n\"b\"\n", AFTER_EXPLICIT_KEY, 0)]
 #[case::plain_in_a_nested_mapping("a:\n  ? b\n  c\n", AFTER_EXPLICIT_KEY, 2)]
 #[case::plain_without_final_break("? a\nb", AFTER_EXPLICIT_KEY, 0)]
 #[case::plain_after_crlf("? a\r\nb\r\n", AFTER_EXPLICIT_KEY, 0)]
-#[case::flow_sequence("? a\n[b]\n", MAPPING_COLUMN, 0)]
-#[case::flow_sequence_in_a_nested_mapping("a:\n  ? b\n  [c]\n", MAPPING_COLUMN, 2)]
-#[case::alias("? a\n*x\n", MAPPING_COLUMN, 0)]
+#[case::flow_sequence("? a\n[b]\n", AFTER_EXPLICIT_KEY, 0)]
+#[case::flow_sequence_in_a_nested_mapping("a:\n  ? b\n  [c]\n", AFTER_EXPLICIT_KEY, 2)]
+#[case::alias("? a\n*x\n", AFTER_EXPLICIT_KEY, 0)]
+#[case::anchored_scalar("? a\n&x b\n", AFTER_EXPLICIT_KEY, 0)]
+#[case::tagged_scalar("? a\n!t b\n", AFTER_EXPLICIT_KEY, 0)]
 fn a_line_that_is_no_key_after_a_complete_explicit_key_is_an_error(
     #[case] input: &str,
     #[case] message: &str,
@@ -96,21 +96,23 @@ fn a_line_that_is_no_key_after_a_complete_explicit_key_is_an_error(
     assert_eq!(error.pos.column, column, "{input:?}");
 }
 
-// Open decision "a line at the column of an explicit key's `?`" and the
-// plan's kept deviation for it: a scalar line is an error, a node line is the
-// key's content.
+// The one difference between a scalar line and a node line: at the column of
+// a bare `?` a scalar line is an error, a node line is the key's content.
 #[rstest]
-#[case::plain("?\nx\n")]
-#[case::single_quoted("?\n'x'\n")]
-#[case::literal("?\n|\n x\n")]
-#[case::plain_in_a_nested_mapping("a:\n  ?\n  c\n")]
-#[case::plain_without_final_break("?\nx")]
-#[case::plain_after_crlf("?\r\nx\r\n")]
-fn a_scalar_line_at_the_column_of_a_bare_explicit_key_indicator_is_an_error(#[case] input: &str) {
+#[case::plain("?\nx\n", 0)]
+#[case::single_quoted("?\n'x'\n", 0)]
+#[case::literal("?\n|\n x\n", 0)]
+#[case::plain_in_a_nested_mapping("a:\n  ?\n  c\n", 2)]
+#[case::plain_without_final_break("?\nx", 0)]
+#[case::plain_after_crlf("?\r\nx\r\n", 0)]
+fn a_scalar_line_at_the_column_of_a_bare_explicit_key_indicator_is_an_error(
+    #[case] input: &str,
+    #[case] column: usize,
+) {
     let error = only_error(input);
 
     assert_eq!(error.message, MAPPING_COLUMN, "{input:?}");
-    assert_eq!(error.pos.column, 0, "{input:?}");
+    assert_eq!(error.pos.column, column, "{input:?}");
 }
 
 #[rstest]

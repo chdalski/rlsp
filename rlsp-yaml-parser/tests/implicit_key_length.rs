@@ -230,34 +230,21 @@ fn d1_explicit_key_indicator_with_long_key_parses_successfully() {
 // ===========================================================================
 
 #[test]
-fn e1_error_position_points_to_colon_indicator() {
-    // 1025-char key at column 0; `:` is at column 1025, byte offset 1025.
-    let key = "a".repeat(1025);
-    let input = format!("{key}: value\n");
-    let err = parse_events(&input)
-        .find_map(std::result::Result::err)
-        .expect("expected a parse error");
-    assert_eq!(
-        err.pos.byte_offset, 1025,
-        "error byte_offset should point to the ':' at byte 1025"
-    );
-    assert_eq!(
-        err.pos.column, 1025,
-        "error column should point to the ':' at column 1025"
-    );
-}
-
-#[test]
-fn e3_error_position_counts_multi_byte_characters_once() {
-    // 1025 two-byte characters at column 0: the `:` is the character after
-    // them, at column 1025 and byte offset 2050.
+fn e1_error_position_is_the_first_character_of_the_key() {
+    // The key is wrong as a whole: the error stands at its start, also where
+    // the key is indented and holds multi-byte characters.
     let key = "é".repeat(1025);
-    let input = format!("{key}: value\n");
-    let err = parse_events(&input)
-        .find_map(std::result::Result::err)
-        .expect("expected a parse error");
-    assert_eq!(err.pos.column, 1025, "column of the ':' in characters");
-    assert_eq!(err.pos.byte_offset, 2050, "byte offset of the ':'");
+    for (before, position) in [("", (0, 1, 0)), ("x:\n  ", (5, 2, 2))] {
+        let input = format!("{before}{key}: value\n");
+        let err = parse_events(&input)
+            .find_map(std::result::Result::err)
+            .expect("expected a parse error");
+        assert_eq!(
+            (err.pos.byte_offset, err.pos.line, err.pos.column),
+            position,
+            "after {before:?}"
+        );
+    }
 }
 
 #[test]

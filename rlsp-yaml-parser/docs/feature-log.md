@@ -12,6 +12,44 @@ with existing infrastructure.
 
 ---
 
+### The Errors of Block Structure Stand at the Wrong Character [completed]
+
+**Description:** Several errors in block structure reported the start of their line or the
+start of a node. They now report the character that is wrong.
+- A wrong line at the column of an open block sequence or mapping is an error at its first
+  character that is not a blank, whatever it starts with: `- - a\n  b\n` reports line 2,
+  column 2. A scalar line reported column 0 before.
+- After a complete explicit key every wrong line has the message "invalid content after
+  explicit key: expected ':' or a mapping key". `? a\n[b]\n` had the message "invalid content
+  at block mapping indent level: expected mapping key" before.
+- A tab in indentation, after spaces or after a `-`, `?` or `:`, is an error at the tab:
+  `a:\n  \t- b\n` reports line 2, column 2, and `-\t- a` column 1.
+- Content after the root node and a closing bracket outside a flow collection are errors at
+  their first character: `"a"\n  b\n` reports line 2, column 2.
+- A property glued to its content is an error at the first character after the property:
+  `a: &a[x]` and `a: !t"x"` report column 5, `--- &a[x]: v` column 6. In a flow collection
+  it stays at the property for now.
+- Content after a complete alias or flow collection on the line of a `---` is the error of
+  any other line, at that content: `--- *a b` is "unexpected content after alias" at column
+  7, `--- [x] [y]` is "unexpected content after flow collection" at column 8. Both were
+  "invalid content after document-start marker '---'" at column 4 before.
+- An implicit block key over 1024 characters is an error at the first character of the key.
+  It was an error at the `:` before.
+- A key that is complete gets its event before an error in the rest of its line: `a: b: c`
+  and `k: # ` followed by a character a comment must not hold yield the scalar of the key
+  and then the error. Before, the error came first.
+
+No error kind and no input that loads changes.
+
+**Complexity:** Medium
+**Comment:** The rule on error positions and the rule on the events before an error are in
+`docs/conformance/prose.md`. YAML 1.2.2 §6.1 forbids tabs in indentation, §8.2.1 and §8.2.2
+define block sequences and mappings, §9.1.3 and §9.1.4 the documents; the specification
+defines no position for an error (§3.3.1).
+**Tier:** 1
+
+---
+
 ### The Errors of a Tag and an Anchor Stand at the Place of the Mistake [completed]
 
 **Description:** Every error in a tag reported its `!`. A wrong character and a missing part

@@ -158,7 +158,9 @@ impl<'input> EventIter<'input> {
                     && !skip_properties(trimmed).starts_with(['[', '{'])))
             && let Some(line) = self.lexer.peek_next_line()
         {
-            let err_pos = line.pos;
+            // The tab that follows the spaces of the indentation.
+            let spaces = line.content.len() - line.content.trim_start_matches(' ').len();
+            let err_pos = line.pos_at(spaces);
             self.state = IterState::Done;
             self.lexer.consume_line();
             return StepResult::Yield(Err(Error::syntax(
@@ -265,7 +267,7 @@ impl<'input> EventIter<'input> {
             && self.coll_stack.is_empty()
             && let Some(line) = self.lexer.peek_next_line()
         {
-            let err_pos = line.pos;
+            let err_pos = line.first_content_pos();
             self.state = IterState::Done;
             self.lexer.consume_line();
             return StepResult::Yield(Err(Error::syntax(
@@ -348,7 +350,7 @@ impl<'input> EventIter<'input> {
             }
             Some(b']' | b'}') => {
                 if let Some(line) = self.lexer.peek_next_line() {
-                    let err_pos = line.pos;
+                    let err_pos = line.first_content_pos();
                     let ch = trimmed.chars().next().unwrap_or(']');
                     self.state = IterState::Done;
                     self.lexer.consume_line();
@@ -597,9 +599,14 @@ impl<'input> EventIter<'input> {
                                 // [161]); the scanner ends it at the first character
                                 // that cannot be part of it (`!t"x"`, `!foo<bar`).
                                 if !separates_property(after_tag, PropertyContext::Block) {
+                                    // The first character after the tag.
+                                    let glued_pos =
+                                        tag_start.get(..tag_token_bytes).map_or(bang_pos, |tag| {
+                                            crate::pos::advance_within_line(bang_pos, tag)
+                                        });
                                     self.state = IterState::Done;
                                     return StepResult::Yield(Err(Error::syntax(
-                                        bang_pos,
+                                        glued_pos,
                                         "tag must be separated from node content by whitespace"
                                             .into(),
                                     )));
@@ -794,9 +801,15 @@ impl<'input> EventIter<'input> {
                                 // An anchor is separated from the node's content
                                 // ([96], [161]): `&a[x]` and `&a\x01 x` are errors.
                                 if !separates_property(after_name, PropertyContext::Block) {
+                                    // The first character after the anchor.
+                                    let glued_pos = trimmed
+                                        .strip_suffix(after_name)
+                                        .map_or(amp_pos, |anchor| {
+                                            crate::pos::advance_within_line(amp_pos, anchor)
+                                        });
                                     self.state = IterState::Done;
                                     return StepResult::Yield(Err(Error::syntax(
-                                        amp_pos,
+                                        glued_pos,
                                         "anchor must be separated from node content by whitespace"
                                             .into(),
                                     )));
@@ -1122,19 +1135,11 @@ impl<'input> EventIter<'input> {
     }
 
     /// Fail on the next line, which is stray content: report `message` at its
-    /// first content byte and end the stream.
+    /// first character that is no space and no tab, and end the stream.
     fn stray_content_error(&mut self, message: &str) -> StepResult<'input> {
         let err_pos = self.lexer.peek_next_line().map_or_else(
             || self.lexer.current_pos(),
-            |line| {
-                let leading =
-                    line.content.len() - line.content.trim_start_matches([' ', '\t']).len();
-                Pos {
-                    byte_offset: line.pos.byte_offset + leading,
-                    line: line.pos.line,
-                    column: line.pos.column + leading,
-                }
-            },
+            crate::lines::Line::first_content_pos,
         );
         self.state = IterState::Done;
         self.lexer.consume_line();
@@ -1177,8 +1182,8 @@ impl<'input> EventIter<'input> {
     /// The callers have closed the collections the line dedents out of, and
     /// sequence entries and the keys of scalar lines never get here.
     ///
-    /// A scalar line differs from a node line in three places, each kept as
-    /// it was when the two had a copy of the rule each (see `ColumnLine`).
+    /// A scalar line differs from a node line in one place, the line after a
+    /// bare `?` (see `ColumnLine`).
     fn check_collection_column(&mut self, line: ColumnLine) -> Option<StepResult<'input>> {
         let line_indent = self.lexer.peek_next_line()?.indent;
         let message = match self.coll_stack.last() {
@@ -1208,13 +1213,7 @@ impl<'input> EventIter<'input> {
             {
                 match line {
                     ColumnLine::Key => return None,
-                    ColumnLine::Node => MAPPING_COLUMN_ERROR,
-                    // Exception: a scalar line has a message of its own here.
-                    ColumnLine::Scalar => {
-                        return Some(self.stray_content_error(
-                            "invalid content after explicit key: expected ':' or a mapping key",
-                        ));
-                    }
+                    ColumnLine::Node | ColumnLine::Scalar => AFTER_EXPLICIT_KEY_ERROR,
                 }
             }
             Some(&CollectionEntry::Mapping(col, MappingPhase::ExplicitKey, _))
@@ -1244,29 +1243,15 @@ impl<'input> EventIter<'input> {
             }
             _ => return None,
         };
-        Some(match line {
-            ColumnLine::Key | ColumnLine::Node => self.stray_content_error(message),
-            // Exception: the error of a scalar line sits at the start of the
-            // line, not at its first content byte.
-            ColumnLine::Scalar => self.stray_line_error(message),
-        })
-    }
-
-    /// Fail on the next line like [`Self::stray_content_error`], but report
-    /// `message` at the start of the line.
-    fn stray_line_error(&mut self, message: &str) -> StepResult<'input> {
-        let err_pos = self
-            .lexer
-            .peek_next_line()
-            .map_or_else(|| self.lexer.current_pos(), |line| line.pos);
-        self.state = IterState::Done;
-        self.lexer.consume_line();
-        StepResult::Yield(Err(Error::syntax(err_pos, message.into())))
+        Some(self.stray_content_error(message))
     }
 }
 
 const MAPPING_COLUMN_ERROR: &str =
     "invalid content at block mapping indent level: expected mapping key";
+
+const AFTER_EXPLICIT_KEY_ERROR: &str =
+    "invalid content after explicit key: expected ':' or a mapping key";
 
 const VALUE_AT_MAPPING_COLUMN_ERROR: &str =
     "a mapping value on a line of its own must be indented more than its key";
@@ -1282,10 +1267,8 @@ enum ColumnLine {
     /// is no implicit key.
     Node,
     /// A line that starts with anything else and is no key: a plain, quoted
-    /// or block scalar.  Three results differ from those of a `Node` line,
-    /// and `.ai/backlog.md` holds the open decision on each: the error sits
-    /// at the start of the line; after a complete explicit key the message
-    /// names the explicit key; and after a bare `?` the line is an error,
-    /// where a `Node` line is the key's content.
+    /// or block scalar.  One result differs from that of a `Node` line:
+    /// after a bare `?` the line is an error, where a `Node` line is the
+    /// key's content.
     Scalar,
 }

@@ -446,18 +446,6 @@ the place.
 Items 9–14 of the table above name six sites as the audit found them. The sites below
 are the ones known today, by area, each with the position the rule gives.
 
-Block structure (`src/event_iter/step.rs`, `src/event_iter/block/sequence.rs`,
-`src/event_iter/block/mapping.rs`, the marker lines of `src/lexer.rs`):
-
-| Error | Position by the rule |
-|-------|----------------------|
-| Wrong line at the column of an open block sequence or mapping | Its first character that is not a blank |
-| Tab in indentation after spaces or after an indicator | The tab |
-| Content after the root node, closing bracket outside a flow collection | Its first character |
-| Property glued to its content | The first character after the property |
-| Content after a complete node on the line of a `---` | That content |
-| Implicit block key over 1024 characters | The first character of the key |
-
 Flow collections (`src/event_iter/flow.rs`):
 
 | Error | Position by the rule |
@@ -473,6 +461,14 @@ Flow collections (`src/event_iter/flow.rs`):
 |-------|--------------|
 | The two errors on a key over several lines in a flow collection | The check that raises them is to be rewritten for multi-line implicit keys in flow sequences; its positions are decided with that change |
 | Position of an error in a resolved tag | The handling of percent-encoding in tags is to be rewritten; the position is counted in the resolved tag, not in the source, until then |
+
+### The rule on the events before an error
+
+What is complete before an error stands in the events before it. A key whose line holds
+the error after its `:` gets its event first: `k: # ` followed by a character a comment
+must not hold, and `a: b: c`, yield the key's scalar and then the error. A key that is
+not complete yields no event: a quoted key with content after its closing quote, and a
+key over the length limit. The error ends the stream.
 
 ### Open finding: L11 — 1 MiB quoted-scalar cap bypass on no-escape borrow path
 

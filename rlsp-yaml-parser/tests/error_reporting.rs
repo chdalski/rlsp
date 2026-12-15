@@ -3783,7 +3783,7 @@ fn an_inline_block_collection_in_a_value_ends_the_stream_with_one_error(#[case] 
 #[case::glued_colon_after_a_quoted_key("\"q\":2\n", "unexpected content after quoted scalar")]
 #[case::glued_colon_after_a_flow_key_and_the_marker(
     "--- [x]:2\n",
-    "invalid content after document-start marker"
+    "unexpected content after flow collection"
 )]
 #[case::colon_on_the_line_after_a_flow_key(
     "[x]\n:2\n",

@@ -83,6 +83,23 @@ pub struct Line<'input> {
 }
 
 impl<'input> Line<'input> {
+    /// The position `offset` bytes into the line; the start of the line when
+    /// `offset` is no character boundary of it.
+    #[must_use]
+    pub(crate) fn pos_at(&self, offset: usize) -> Pos {
+        self.content.get(..offset).map_or(self.pos, |before| {
+            crate::pos::advance_within_line(self.pos, before)
+        })
+    }
+
+    /// The position of the first character after the spaces and tabs the
+    /// line starts with; the end of the line when it holds nothing else.
+    #[must_use]
+    pub(crate) fn first_content_pos(&self) -> Pos {
+        let content = self.content.trim_start_matches([' ', '\t']);
+        self.pos_at(self.content.len() - content.len())
+    }
+
     /// True for a line that holds spaces alone, or nothing.  Such a line is
     /// an empty line (YAML 1.2.2 [70] `l-empty`) whatever its indentation,
     /// since `s-indent-less-than(n)` takes spaces only.  A white-space line

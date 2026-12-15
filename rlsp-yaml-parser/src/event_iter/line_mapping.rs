@@ -98,20 +98,21 @@ pub(in crate::event_iter) fn skip_properties(inline: &str) -> &str {
     rest
 }
 
-/// True when one of the properties that start `inline` is not separated from
-/// what follows it ([`separates_property`] in block context: `&a[x]`,
-/// `&a !t"x"`).
+/// Where the first property that starts `inline` and is not separated from
+/// what follows it ends ([`separates_property`] in block context: `&a[x]`,
+/// `&a !t"x"`): the byte offset of the first character after it.  `None` when
+/// every property is separated.
 ///
 /// A node needs white space between its properties and its content (YAML
 /// 1.2.2 [161]).  The anchor and tag scanners end a property at the first
 /// character that cannot be part of it, while [`skip_properties`] ends it at
 /// white space only: it takes `&a[x]:` for one property, so that
 /// [`is_implicit_key_line`] misses the key in `&a[x]: v`.  A caller that must
-/// not miss a key rejects a line this function reports.
+/// not miss a key rejects a line this function reports, at that character.
 ///
 /// A property the scanners reject (an anchor without a name, an invalid tag)
 /// is not reported: the scanner gives its own error.
-pub fn property_glued_to_content(inline: &str) -> bool {
+pub fn glued_property_end(inline: &str) -> Option<usize> {
     let mut rest = inline;
     loop {
         let token_len = if let Some(after_amp) = rest.strip_prefix('&') {
@@ -121,24 +122,21 @@ pub fn property_glued_to_content(inline: &str) -> bool {
                 .map(char::len_utf8)
                 .sum();
             if name_len == 0 {
-                return false;
+                return None;
             }
             1 + name_len
-        } else if let Some(after_bang) = rest.strip_prefix('!') {
-            let Ok((_, tag_len)) = scan_tag(after_bang, rest, Pos::ORIGIN) else {
-                return false;
-            };
-            1 + tag_len
         } else {
-            return false;
+            let after_bang = rest.strip_prefix('!')?;
+            let (_, tag_len) = scan_tag(after_bang, rest, Pos::ORIGIN).ok()?;
+            1 + tag_len
         };
         let after_token = rest.get(token_len..).unwrap_or("");
         if !separates_property(after_token, PropertyContext::Block) {
-            return true;
+            return Some(inline.len() - after_token.len());
         }
         let after_separation = after_token.trim_start_matches([' ', '\t']);
         if after_separation.is_empty() {
-            return false;
+            return None;
         }
         rest = after_separation;
     }
@@ -196,6 +194,17 @@ pub fn is_implicit_key_line(trimmed: &str) -> bool {
     // `None` is a flow collection unclosed on this line: a multi-line value (a
     // multi-line key is an error the flow handler reports).
     after_first_node(rest).is_some_and(|after| !(after.is_empty() || after.starts_with('#')))
+}
+
+/// True when `inline` holds a complete alias or flow collection, also after
+/// properties, and more content after it on the line that is no comment and
+/// no value indicator (`*a b`, `[x] [y]`, `&a [x] y`).  The node is complete
+/// there, so the content is an error of its own, which the alias and the flow
+/// handler report at that content.
+pub fn has_content_after_complete_node(inline: &str) -> bool {
+    after_first_node(skip_properties(inline)).is_some_and(|after| {
+        !(after.is_empty() || after.starts_with('#') || starts_with_value_indicator(after))
+    })
 }
 
 /// True when `s` starts with a value indicator: a `:` followed by a space, a
@@ -407,10 +416,11 @@ pub fn find_value_indicator_offset(trimmed: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::{
-        after_first_node, find_value_indicator_offset, inline_contains_mapping_key,
-        is_implicit_key_line, is_implicit_mapping_line, is_tab_indented_block_indicator,
-        skip_properties, starts_block_collection, starts_with_block_sequence_indicator,
-        starts_with_explicit_key_indicator, starts_with_value_indicator,
+        after_first_node, find_value_indicator_offset, has_content_after_complete_node,
+        inline_contains_mapping_key, is_implicit_key_line, is_implicit_mapping_line,
+        is_tab_indented_block_indicator, skip_properties, starts_block_collection,
+        starts_with_block_sequence_indicator, starts_with_explicit_key_indicator,
+        starts_with_value_indicator,
     };
     use rstest::rstest;
 
@@ -720,6 +730,18 @@ mod tests {
     #[case::empty("", None)]
     fn after_first_node_cases(#[case] line: &str, #[case] expected: Option<&str>) {
         assert_eq!(after_first_node(line), expected);
+    }
+
+    #[rstest]
+    #[case::text_after_an_alias("*a b", true)]
+    #[case::flow_sequence_after_a_flow_sequence("[x] [y]", true)]
+    #[case::text_after_an_anchored_flow_sequence("&a [x] y", true)]
+    #[case::value_indicator_after_a_flow_sequence("[x] : v", false)]
+    #[case::comment_after_a_flow_sequence("[x] # c", false)]
+    #[case::alias_alone("*a", false)]
+    #[case::plain_key("a: b", false)]
+    fn has_content_after_complete_node_cases(#[case] line: &str, #[case] expected: bool) {
+        assert_eq!(has_content_after_complete_node(line), expected);
     }
 
     #[rstest]

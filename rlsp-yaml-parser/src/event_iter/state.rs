@@ -183,18 +183,20 @@ pub enum ConsumedMapping<'input> {
         key_style: ScalarStyle,
         /// Span covering the key text (including quotes if quoted).
         key_span: Span,
+        /// The error in the rest of the key's line, which ends the stream
+        /// after the key's event: a block collection as the inline value
+        /// (`a: b: c`, `a: 'b': c`), reported at the start of the value, or a
+        /// comment after the `:` that is too long or holds a non-printable
+        /// character.
+        value_error: Option<Error>,
     },
-    /// The inline value of an implicit key itself contained a value indicator,
-    /// making it an illegal inline block mapping (e.g. `a: b: c` or `a: 'b': c`).
-    /// The error position points to the start of the inline value content.
-    InlineImplicitMappingError { pos: Pos },
-    /// The comment after the indicator (`k: # c`, `? # c`) is too long or
-    /// holds a non-printable character.
+    /// The comment after a bare `?` (`? # c`) is too long or holds a
+    /// non-printable character.
     CommentError(Error),
     /// A quoted implicit key could not be decoded (e.g. bad escape sequence).
     QuotedKeyError(Pos, String),
     /// An implicit key exceeds the 1024-Unicode-character limit (YAML 1.2 §8.2.2).
-    /// The error position points to the `:` indicator.
+    /// The error position points to the first character of the key.
     ImplicitKeyTooLongError { pos: Pos },
 }
 

@@ -6,7 +6,9 @@
 // tab follows; in a flow collection a `,`, `]` or `}` may follow too, which
 // ends an empty node.  The anchor scanner ends a name at a flow indicator or a
 // character that is no `ns-char`, and the tag scanner at a character that is
-// no `ns-tag-char`, so a glued node is an error at the property.
+// no `ns-tag-char`, so a glued node is an error at the first character after
+// the property.  In a flow collection it stands at the property: the list of
+// deviating sites in `docs/conformance/prose.md` holds that row.
 
 use rlsp_yaml_parser::{Error, Event, Span, load, parse_events};
 use rstest::rstest;
@@ -37,75 +39,68 @@ fn assert_error(input: &str, message: &str, position: (usize, usize)) {
 // "[96], [161] — an anchor glued to a flow collection" under "Deviations from
 // libfyaml" in `docs/conformance/design-decisions.md`.
 #[rstest]
-#[case::flow_sequence_at_the_root("&a[x]\n", (1, 0))]
-#[case::flow_mapping_at_the_root("&a{a: 1}\n", (1, 0))]
-#[case::mapping_value("k: &a[x]\n", (1, 3))]
-#[case::sequence_entry("- &a[x]\n", (1, 2))]
-#[case::explicit_key("? &a[x]\n", (1, 2))]
-#[case::after_a_tag("!t &a[x]\n", (1, 3))]
+#[case::flow_sequence_at_the_root("&a[x]\n", (1, 2))]
+#[case::flow_mapping_at_the_root("&a{a: 1}\n", (1, 2))]
+#[case::mapping_value("k: &a[x]\n", (1, 5))]
+#[case::sequence_entry("- &a[x]\n", (1, 4))]
+#[case::explicit_key("? &a[x]\n", (1, 4))]
+#[case::after_a_tag("!t &a[x]\n", (1, 5))]
 #[case::in_a_flow_sequence("[&a[x]]\n", (1, 1))]
 #[case::flow_sequence_key_in_a_flow_mapping("{&a[x]: 1}\n", (1, 1))]
 #[case::flow_mapping_key_in_a_flow_mapping("{&a{b: 1}: 2}\n", (1, 1))]
-#[case::control_character_before_a_key("&a\x01[x]: v\n", (1, 0))]
-#[case::control_character_before_a_space("&a\x01 x\n", (1, 0))]
-#[case::byte_order_mark("- &a\u{feff}x\n", (1, 2))]
-#[case::after_a_multi_byte_key("\u{e9}: &a[x]\n", (1, 3))]
+#[case::control_character_before_a_key("&a\x01[x]: v\n", (1, 2))]
+#[case::control_character_before_a_space("&a\x01 x\n", (1, 2))]
+#[case::byte_order_mark("- &a\u{feff}x\n", (1, 4))]
+#[case::after_a_multi_byte_key("\u{e9}: &a[x]\n", (1, 5))]
 #[case::after_a_multi_byte_entry("[\u{e9}, &a[x]]\n", (1, 4))]
-#[case::comma_in_block_context("- &a,\n", (1, 2))]
-#[case::second_anchor_in_block_context("&a &b[x]\n", (1, 3))]
+#[case::comma_in_block_context("- &a,\n", (1, 4))]
+#[case::second_anchor_in_block_context("&a &b[x]\n", (1, 5))]
 #[case::second_anchor_in_a_flow_sequence("[&a &b[x]]\n", (1, 4))]
-fn anchor_glued_to_content_is_an_error_at_the_anchor(
-    #[case] input: &str,
-    #[case] position: (usize, usize),
-) {
+fn anchor_glued_to_content_is_an_error(#[case] input: &str, #[case] position: (usize, usize)) {
     assert_error(input, ANCHOR_ERROR, position);
 }
 
 #[rstest]
-#[case::double_quoted_at_the_root("!t\"x\"\n", (1, 0))]
-#[case::double_quoted_mapping_value("k: !t\"x\"\n", (1, 3))]
-#[case::double_quoted_sequence_entry("- !t\"x\"\n", (1, 2))]
-#[case::double_quoted_key_after_an_anchor("&a !t\"x\": v\n", (1, 3))]
-#[case::double_quoted_key_on_the_marker_line("--- !t\"x\": v\n", (1, 4))]
-#[case::double_quoted_after_a_secondary_tag("!!str\"x\"\n", (1, 0))]
+#[case::double_quoted_at_the_root("!t\"x\"\n", (1, 2))]
+#[case::double_quoted_mapping_value("k: !t\"x\"\n", (1, 5))]
+#[case::double_quoted_sequence_entry("- !t\"x\"\n", (1, 4))]
+#[case::double_quoted_key_after_an_anchor("&a !t\"x\": v\n", (1, 5))]
+#[case::double_quoted_key_on_the_marker_line("--- !t\"x\": v\n", (1, 6))]
+#[case::double_quoted_after_a_secondary_tag("!!str\"x\"\n", (1, 5))]
 #[case::double_quoted_after_a_named_handle(
     "%TAG !e! tag:e,2000:\n---\n!e!a\"x\"\n",
-    (3, 0)
+    (3, 4)
 )]
-#[case::double_quoted_before_a_comment("- !t\"x\" # c\n", (1, 2))]
-#[case::less_than_sign("!foo<bar val\n", (1, 0))]
-#[case::literal_at_the_root("!t|\n x\n", (1, 0))]
-#[case::literal_mapping_value("k: !t|\n x\n", (1, 3))]
-#[case::folded_mapping_value("k: !t>\n x\n", (1, 3))]
-#[case::literal_on_the_marker_line("--- !t|\n x\n", (1, 4))]
-#[case::letter_outside_ascii("!t\u{e9}\n", (1, 0))]
-#[case::letter_outside_ascii_after_a_bare_bang("!\u{e9} b\n", (1, 0))]
+#[case::double_quoted_before_a_comment("- !t\"x\" # c\n", (1, 4))]
+#[case::less_than_sign("!foo<bar val\n", (1, 4))]
+#[case::literal_at_the_root("!t|\n x\n", (1, 2))]
+#[case::literal_mapping_value("k: !t|\n x\n", (1, 5))]
+#[case::folded_mapping_value("k: !t>\n x\n", (1, 5))]
+#[case::literal_on_the_marker_line("--- !t|\n x\n", (1, 6))]
+#[case::letter_outside_ascii("!t\u{e9}\n", (1, 2))]
+#[case::letter_outside_ascii_after_a_bare_bang("!\u{e9} b\n", (1, 1))]
 #[case::double_quoted_in_a_flow_sequence("[!t\"x\"]\n", (1, 1))]
 #[case::flow_sequence_in_a_flow_sequence("[!t[x]]\n", (1, 1))]
 #[case::flow_mapping_in_a_flow_sequence("[!t{a: 1}]\n", (1, 1))]
-#[case::second_tag_in_block_context("!a !b\"x\"\n", (1, 3))]
+#[case::second_tag_in_block_context("!a !b\"x\"\n", (1, 5))]
 #[case::second_tag_in_a_flow_sequence("[!a !b\"x\"]\n", (1, 4))]
-fn tag_glued_to_content_is_an_error_at_the_tag(
-    #[case] input: &str,
-    #[case] position: (usize, usize),
-) {
+fn tag_glued_to_content_is_an_error(#[case] input: &str, #[case] position: (usize, usize)) {
     assert_error(input, TAG_ERROR, position);
 }
 
-// These are errors before the shared predicate too, with the same message and
-// position.
+// These are errors before the shared predicate too, with the same message.
 #[rstest]
-#[case::tag_before_a_flow_sequence("!t[x]\n", TAG_ERROR, (1, 0))]
-#[case::tag_before_a_flow_mapping("!t{a: 1}\n", TAG_ERROR, (1, 0))]
-#[case::verbatim_tag_before_a_letter("!<x>a\n", TAG_ERROR, (1, 0))]
+#[case::tag_before_a_flow_sequence("!t[x]\n", TAG_ERROR, (1, 2))]
+#[case::tag_before_a_flow_mapping("!t{a: 1}\n", TAG_ERROR, (1, 2))]
+#[case::verbatim_tag_before_a_letter("!<x>a\n", TAG_ERROR, (1, 4))]
 #[case::verbatim_tag_before_a_letter_in_a_flow_sequence("[!<x>a]\n", TAG_ERROR, (1, 1))]
-#[case::verbatim_tag_before_a_colon("!<x>: v\n", TAG_ERROR, (1, 0))]
+#[case::verbatim_tag_before_a_colon("!<x>: v\n", TAG_ERROR, (1, 4))]
 #[case::verbatim_tag_before_a_colon_in_a_flow_mapping("{!<x>: v}\n", TAG_ERROR, (1, 1))]
-#[case::tag_before_a_comma_in_block_context("- !t,\n", TAG_ERROR, (1, 2))]
+#[case::tag_before_a_comma_in_block_context("- !t,\n", TAG_ERROR, (1, 4))]
 #[case::anchor_on_the_marker_line(
     "--- &a[x]\n",
     "invalid content after document-start marker '---'",
-    (1, 4)
+    (1, 6)
 )]
 #[case::second_tag_before_a_separation("[!a !b]\n", "a node may not have more than one tag", (1, 4))]
 fn property_errors_that_stay(

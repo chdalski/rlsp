@@ -117,7 +117,9 @@ impl<'input> EventIter<'input> {
     /// read with `Lexer::comment_in_suffix()` (YAML 1.2.2 [77] `s-b-comment`)
     /// and left in `trailing_comment` for the caller to drain after the key's
     /// event; one that is too long or non-printable is
-    /// `ConsumedMapping::CommentError`.
+    /// `ConsumedMapping::CommentError` after a bare `?`, and the `value_error`
+    /// of `ConsumedMapping::ImplicitKey` after `key:`, so the key's event
+    /// comes first.
     ///
     /// Returns a `ConsumedMapping` describing what was found.
     #[expect(
@@ -194,30 +196,27 @@ impl<'input> EventIter<'input> {
             unreachable!("consume_mapping_entry: implicit key line has no value indicator")
         };
 
-        // YAML 1.2 §8.2.2: implicit block keys are limited to 1024 Unicode
-        // characters. Count chars in trimmed[..colon_offset] (includes quotes
-        // for quoted keys). Error position is the `:` indicator.
-        let key_chars = trimmed[..colon_offset].chars().count();
-        if key_chars > 1024 {
-            let colon_pos = Pos {
-                byte_offset: line_pos.byte_offset + leading_spaces + colon_offset,
-                line: line_pos.line,
-                column: line_pos.column + leading_spaces + key_chars,
-            };
-            self.lexer.consume_line();
-            return ConsumedMapping::ImplicitKeyTooLongError { pos: colon_pos };
-        }
-
-        let key_content = trimmed[..colon_offset].trim_end_matches([' ', '\t']);
-        let after_colon = &trimmed[colon_offset + 1..]; // skip ':'
-        let value_content = after_colon.trim_start_matches([' ', '\t']);
-
         // Key span: starts at the first non-space character.
         let key_start_pos = Pos {
             byte_offset: line_pos.byte_offset + leading_spaces,
             line: line_pos.line,
             column: line_pos.column + leading_spaces,
         };
+
+        // YAML 1.2 §8.2.2: implicit block keys are limited to 1024 Unicode
+        // characters. Count chars in trimmed[..colon_offset] (includes quotes
+        // for quoted keys). The key is wrong as a whole: the error stands at
+        // its first character.
+        let key_chars = trimmed[..colon_offset].chars().count();
+        if key_chars > 1024 {
+            self.lexer.consume_line();
+            return ConsumedMapping::ImplicitKeyTooLongError { pos: key_start_pos };
+        }
+
+        let key_content = trimmed[..colon_offset].trim_end_matches([' ', '\t']);
+        let after_colon = &trimmed[colon_offset + 1..]; // skip ':'
+        let value_content = after_colon.trim_start_matches([' ', '\t']);
+
         let key_end_pos = crate::pos::advance_within_line(key_start_pos, key_content);
         let key_span = Span::from_pos(key_start_pos, key_end_pos);
 
@@ -317,7 +316,12 @@ impl<'input> EventIter<'input> {
             // these, and the lexer remembers its length for the next steps.
             if !self.lexer.scan_plain_line(value_content) && starts_block_collection(value_content)
             {
-                return ConsumedMapping::InlineImplicitMappingError { pos: value_pos };
+                return ConsumedMapping::ImplicitKey {
+                    key_value: decoded_key,
+                    key_style,
+                    key_span,
+                    value_error: Some(inline_block_collection_error(value_pos)),
+                };
             }
 
             self.lexer.prepend_inline_line(Line::rest_of_line(
@@ -329,7 +333,14 @@ impl<'input> EventIter<'input> {
         } else {
             match self.lexer.comment_in_suffix(value_content, value_pos) {
                 Ok(comment) => self.lexer.trailing_comment = comment,
-                Err(e) => return ConsumedMapping::CommentError(e),
+                Err(e) => {
+                    return ConsumedMapping::ImplicitKey {
+                        key_value: decoded_key,
+                        key_style,
+                        key_span,
+                        value_error: Some(e),
+                    };
+                }
             }
         }
 
@@ -337,6 +348,7 @@ impl<'input> EventIter<'input> {
             key_value: decoded_key,
             key_style,
             key_span,
+            value_error: None,
         }
     }
 
@@ -682,8 +694,11 @@ impl<'input> EventIter<'input> {
                 {
                     let value = after_colon.trim_start_matches([' ', '\t']);
                     let separator = &after_colon[..after_colon.len() - value.len()];
-                    if separator.contains('\t') && is_tab_indented_block_indicator(value) {
-                        let err_pos = line.pos;
+                    if let Some(tab) = separator.find('\t')
+                        && is_tab_indented_block_indicator(value)
+                    {
+                        // The first tab between the `:` and the value.
+                        let err_pos = line.pos_at(line.content.len() - after_colon.len() + tab);
                         self.state = IterState::Done;
                         self.lexer.consume_line();
                         return StepResult::Yield(Err(Error::syntax(
@@ -728,8 +743,11 @@ impl<'input> EventIter<'input> {
             {
                 let inline = after_q.trim_start_matches([' ', '\t']);
                 let separator = &after_q[..after_q.len() - inline.len()];
-                if separator.contains('\t') && is_tab_indented_block_indicator(inline) {
-                    let err_pos = line.pos;
+                if let Some(tab) = separator.find('\t')
+                    && is_tab_indented_block_indicator(inline)
+                {
+                    // The first tab between the `?` and the key.
+                    let err_pos = line.pos_at(line.content.len() - after_q.len() + tab);
                     self.state = IterState::Done;
                     self.lexer.consume_line();
                     return StepResult::Yield(Err(Error::syntax(
@@ -762,6 +780,7 @@ impl<'input> EventIter<'input> {
                 key_value,
                 key_style,
                 key_span,
+                value_error,
             } => {
                 let meta = self.take_node_meta(InlineProperties::Taken);
                 self.queue.push_back((
@@ -773,6 +792,12 @@ impl<'input> EventIter<'input> {
                     key_span,
                 ));
                 self.advance_mapping_to_value();
+                // The key is complete: its event stands before an error in
+                // the rest of its line.
+                if let Some(error) = value_error {
+                    self.state = IterState::Done;
+                    return StepResult::Yield(Err(error));
+                }
                 // A comment after a key without a value on its line (`k: # c`).
                 self.drain_trailing_comment();
             }
@@ -783,13 +808,6 @@ impl<'input> EventIter<'input> {
             ConsumedMapping::QuotedKeyError(pos, message) => {
                 self.state = IterState::Done;
                 return StepResult::Yield(Err(Error::syntax(pos, message)));
-            }
-            ConsumedMapping::InlineImplicitMappingError { pos } => {
-                // The inline value is a block node (mapping or sequence indicator)
-                // which cannot appear inline as a mapping value — block nodes must
-                // start on a new line.
-                self.state = IterState::Done;
-                return StepResult::Yield(Err(inline_block_collection_error(pos)));
             }
             ConsumedMapping::ImplicitKeyTooLongError { pos } => {
                 self.state = IterState::Done;

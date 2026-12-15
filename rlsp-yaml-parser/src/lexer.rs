@@ -8,7 +8,9 @@
 
 use crate::chars::{find_non_c_printable, is_c_indicator};
 use crate::error::Error;
-use crate::event_iter::line_mapping::{is_implicit_key_line, property_glued_to_content};
+use crate::event_iter::line_mapping::{
+    glued_property_end, has_content_after_complete_node, is_implicit_key_line,
+};
 use crate::lines::{BreakType, Line, LineBuffer, pos_after_line};
 use crate::pos::{Pos, Span};
 
@@ -399,12 +401,16 @@ impl<'input> Lexer<'input> {
     ///   (`--- - a`, `--- ?`): the indicator of a block collection, which
     ///   cannot start on the marker line ([126] `ns-plain-first`);
     /// - a plain scalar, flow collection or alias, also after an anchor, followed
-    ///   by more content that makes the line an implicit mapping key
-    ///   (`--- x: 1`, `--- [x]: v`, `--- *a b`, `--- &a x: 1`): a block mapping
-    ///   cannot start on the marker line and a document holds one node;
+    ///   by a value indicator that makes the line an implicit mapping key
+    ///   (`--- x: 1`, `--- [x]: v`, `--- *a : b`, `--- &a x: 1`): a block
+    ///   mapping cannot start on the marker line;
     /// - after an anchor, a property glued to what follows it (`--- &a[x]`,
     ///   `--- &a !t"x"`): a node's content is separated from its properties
-    ///   ([161]).
+    ///   ([161]); the error stands at the first character after the property.
+    ///
+    /// Content after a complete alias or flow collection that is no value
+    /// indicator (`--- *a b`, `--- [x] [y]`) is prepended too: the dispatch
+    /// reports it at that content, as on any other line.
     ///
     /// Errors are stored in [`Self::marker_inline_error`]; the content of an
     /// invalid block-scalar header, an anchor before a block mapping entry and
@@ -425,20 +431,28 @@ impl<'input> Lexer<'input> {
             }
             valid
         } else if first_byte == Some(b'&') {
-            // Anchor — reject if the line is an implicit key (CXX2): a block
-            // mapping cannot start on the marker line.
-            let valid = !property_glued_to_content(inline) && !is_implicit_key_line(inline);
-            if !valid {
+            // Anchor — reject a property glued to its content at the first
+            // character after the property, and a line that is an implicit
+            // key (CXX2) at its start: a block mapping cannot start on the
+            // marker line.
+            let error_pos = glued_property_end(inline).map_or_else(
+                || opens_block_mapping(inline).then_some(inline_start),
+                |end| {
+                    Some(inline.get(..end).map_or(inline_start, |property| {
+                        crate::pos::advance_within_line(inline_start, property)
+                    }))
+                },
+            );
+            if let Some(pos) = error_pos {
                 self.marker_inline_error = Some(Error::syntax(
-                    inline_start,
+                    pos,
                     "invalid content after document-start marker '---'".into(),
                 ));
             }
-            valid
-        } else if matches!(first_byte, Some(b'[' | b'{' | b'*')) && is_implicit_key_line(inline) {
-            // A flow collection or alias followed by more content on the line
-            // (`--- [x] [y]`, `--- [x]: v`, `--- *a b`): a block mapping cannot
-            // start on the `---` line and a document holds one node.
+            error_pos.is_none()
+        } else if matches!(first_byte, Some(b'[' | b'{' | b'*')) && opens_block_mapping(inline) {
+            // A flow collection or alias that is an implicit key (`--- [x]: v`,
+            // `--- *a : b`): a block mapping cannot start on the `---` line.
             self.marker_inline_error = Some(Error::syntax(
                 inline_start,
                 "invalid content after document-start marker '---'".into(),
@@ -656,6 +670,14 @@ impl<'input> Lexer<'input> {
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
+
+/// True when `inline`, the content on the line of a `---`, is the implicit
+/// key of a block mapping (`x: 1`, `[x]: v`, `&a x: 1`).  An alias or a flow
+/// collection followed by content that is no value indicator (`*a b`,
+/// `[x] [y]`) is no key: it is a complete node with content after it.
+fn opens_block_mapping(inline: &str) -> bool {
+    is_implicit_key_line(inline) && !has_content_after_complete_node(inline)
+}
 
 /// True when `line` is blank (empty or whitespace-only) but NOT a comment.
 ///

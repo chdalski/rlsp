@@ -468,7 +468,7 @@ Alpine Linux.
 here by [194] and [200] (a `:` after a `:` starts a mapping entry of its own, which needs
 a line of its own), as `a: : b` is, although libfyaml 1.0.0-rc2 loads them.
 
-**Enforcement site:** `ConsumedMapping::InlineImplicitMappingError` in
+**Enforcement site:** the `value_error` of `ConsumedMapping::ImplicitKey` in
 `consume_mapping_entry()` in `src/event_iter/block/mapping.rs` (block collection after
 the `:`, decided by `starts_block_collection()`); `consume_own_key_indicator()` and
 `handle_mapping_entry()` in the same file (the `:` line of an empty key is an entry of
@@ -714,7 +714,7 @@ load. It rejects a tag glued to its content (`!t[x]`, `!t"x"`: "invalid tag term
 an anchor glued to a control character (`&a\x01 x`).
 
 **Parser behavior:** rejects them with "anchor must be separated from node content by
-whitespace" at the `&`. [161] puts `s-separate` between the properties and the content, so a
+whitespace" at the first character after the anchor (in a flow collection at the `&`). [161] puts `s-separate` between the properties and the content, so a
 node whose content starts right after its anchor has no production; anchor and tag follow one
 rule, as libfyaml already applies it to the tag.
 

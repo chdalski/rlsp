@@ -91,7 +91,7 @@ user of the editor reads.
 - [x] Task 5: errors in block scalars and after a scalar
 - [x] Task 6: errors in directives
 - [x] Task 7: errors in tags and anchors
-- [ ] Task 8: errors in block structure
+- [x] Task 8: errors in block structure
 - [ ] Task 9: errors in flow collections
 - [ ] Task 10: close the list of deviating sites
 
@@ -367,48 +367,48 @@ errors.
 
 Review path: Security-Hybrid
 
-- [ ] A wrong line at the column of an open block sequence or
+- [x] A wrong line at the column of an open block sequence or
       mapping is an error at its first character that is not a
       blank, whatever it starts with: `- - a\n  b\n` 2:2,
       `x:\n  - a\n  b\n` 3:2, `x:\n  a: 1\n  b\n` 3:2,
       `x:\n  ?\n  b\n` 3:2
-- [ ] After a complete explicit key, a wrong line at the
+- [x] After a complete explicit key, a wrong line at the
       mapping's column has the message "invalid content after
       explicit key: expected ':' or a mapping key", whatever it
       starts with: `? a\nb\n`, `? a\n[b]\n`, `? a\n*b\n`
-- [ ] A tab in indentation after spaces or after an indicator
+- [x] A tab in indentation after spaces or after an indicator
       is an error at the tab: `a:\n  \t- b\n` 2:2, `-\t- a` 1:1,
       `- a\n-  \t- b` 2:3, `? a\n:\t- b\n` 2:1, `?\t- a` 1:1,
       `a:\n  ?  \tb: c` 2:5
-- [ ] Content after the root node and a closing bracket outside
+- [x] Content after the root node and a closing bracket outside
       a flow collection are errors at their first character:
       `"a"\n  b\n` 2:2, `a:\n  ]\n` 2:2
-- [ ] A property glued to its content is an error at the first
+- [x] A property glued to its content is an error at the first
       character after the property: `a: !t"x"` 1:5,
       `a: &a[x]` 1:5, `- &a\u{FEFF}x` 1:4, `--- &a[x]: v` 1:6
-- [ ] Content after a complete node on the line of a `---` is
+- [x] Content after a complete node on the line of a `---` is
       an error at that content, as on any other line:
       `--- *a b` 1:7, `--- [x] [y]` 1:8
-- [ ] An implicit block key over 1024 characters is an error at
+- [x] An implicit block key over 1024 characters is an error at
       the first character of the key
-- [ ] The key's event stands before the error for
+- [x] The key's event stands before the error for
       `k : # \x07`, `k: # \x07`, `"q" : # \x07` and `a: b: c`;
       `rlsp-yaml-parser/docs/conformance/prose.md` states the
       rule that what is complete before an error stands in the
       events before it
-- [ ] Every comment in `src/event_iter/step.rs` and in
+- [x] Every comment in `src/event_iter/step.rs` and in
       `tests/conformance/collection_column.rs` that compares a
       scalar line with another line at a collection's column
       describes only the one difference that remains, the line
       after a bare `?`, and names no open decision on position
       or message
-- [ ] The errors of these files the rule already fits keep
+- [x] The errors of these files the rule already fits keep
       their positions, among them the alias with a property at
       its `*`, the second tag or anchor at the second, the
       block collection on the line of a `:` at the start of
       the value, and the nesting depth at the entry over the
       limit; the tests on them pass unchanged
-- [ ] The rows of these sites are gone from the list in
+- [x] The rows of these sites are gone from the list in
       `prose.md`
 
 ### Task 9: Errors in flow collections follow the rule

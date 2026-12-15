@@ -267,8 +267,11 @@ impl<'input> EventIter<'input> {
             if let Some(rest) = after_spaces.strip_prefix('-') {
                 let inline = rest.trim_start_matches([' ', '\t']);
                 let separator = &rest[..rest.len() - inline.len()];
-                if separator.contains('\t') && is_tab_indented_block_indicator(inline) {
-                    let err_pos = line.pos;
+                if let Some(tab) = separator.find('\t')
+                    && is_tab_indented_block_indicator(inline)
+                {
+                    // The first tab between the `-` and the entry.
+                    let err_pos = line.pos_at(line.content.len() - rest.len() + tab);
                     self.state = IterState::Done;
                     self.lexer.consume_line();
                     return StepResult::Yield(Err(Error::syntax(

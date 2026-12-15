@@ -131,30 +131,49 @@ fn an_anchored_scalar_with_a_colon_in_it_or_after_it_loads_on_the_marker_line(
 #[case::alias_key("--- &a *b : v\n")]
 #[case::tagged_key("--- &a !t a: b\n")]
 #[case::key_with_empty_value("--- &a a:\n")]
-#[case::glued_flow_sequence_key("--- &a[x]: v\n")]
-#[case::glued_flow_mapping_key("--- &a{a: 1}: v\n")]
-#[case::glued_flow_mapping("--- &a{a: 1}\n")]
-#[case::glued_flow_sequence("--- &a[a: 1]\n")]
-#[case::glued_flow_sequence_without_colon("--- &a[x]\n")]
-#[case::control_character_after_the_name("--- &a\u{1}[x]: v\n")]
-#[case::non_character_after_the_name("--- &a\u{FFFE}[x]: v\n")]
-#[case::delete_character_after_the_name("--- &a\u{7F}[x]: v\n")]
-#[case::control_character_before_a_flow_mapping("--- &a\u{1}{a: 1}\n")]
-#[case::comma_after_the_name("--- &a,b\n")]
-#[case::tag_glued_to_a_double_quoted_key("--- &a !t\"x\": v\n")]
-#[case::secondary_tag_glued_to_a_double_quoted_key("--- &a !!str\"x\": v\n")]
-#[case::non_specific_tag_glued_to_a_double_quoted_key("--- &a !\"x\": v\n")]
-#[case::tag_glued_to_a_double_quoted_scalar("--- &a !t\"x\"\n")]
-#[case::non_specific_tag_glued_to_multi_byte_text("--- &a !é x\n")]
-#[case::second_anchor_glued_to_a_flow_sequence_key("--- &a !t &b[x]: v\n")]
-#[case::closing_bracket_after_the_name("--- &a]\n")]
-fn an_anchored_key_or_content_glued_to_a_property_is_an_error_at_the_anchor(#[case] input: &str) {
+fn an_anchored_key_is_an_error_at_the_start_of_the_content(#[case] input: &str) {
     let error = first_error(input);
 
     assert_eq!(error.message, MARKER_LINE_ERROR, "{input:?}");
     assert_eq!(
         (error.pos.byte_offset, error.pos.line, error.pos.column),
         (4, 1, 4),
+        "{input:?}"
+    );
+}
+
+// The error stands at the first character after the property that is glued
+// to what follows it.
+#[rstest]
+#[case::glued_flow_sequence_key("--- &a", "[x]: v\n")]
+#[case::glued_flow_mapping_key("--- &a", "{a: 1}: v\n")]
+#[case::glued_flow_mapping("--- &a", "{a: 1}\n")]
+#[case::glued_flow_sequence("--- &a", "[a: 1]\n")]
+#[case::glued_flow_sequence_without_colon("--- &a", "[x]\n")]
+#[case::control_character_after_the_name("--- &a", "\u{1}[x]: v\n")]
+#[case::non_character_after_the_name("--- &a", "\u{FFFE}[x]: v\n")]
+#[case::delete_character_after_the_name("--- &a", "\u{7F}[x]: v\n")]
+#[case::control_character_before_a_flow_mapping("--- &a", "\u{1}{a: 1}\n")]
+#[case::comma_after_the_name("--- &a", ",b\n")]
+#[case::tag_glued_to_a_double_quoted_key("--- &a !t", "\"x\": v\n")]
+#[case::secondary_tag_glued_to_a_double_quoted_key("--- &a !!str", "\"x\": v\n")]
+#[case::non_specific_tag_glued_to_a_double_quoted_key("--- &a !", "\"x\": v\n")]
+#[case::tag_glued_to_a_double_quoted_scalar("--- &a !t", "\"x\"\n")]
+#[case::non_specific_tag_glued_to_multi_byte_text("--- &a !", "é x\n")]
+#[case::second_anchor_glued_to_a_flow_sequence_key("--- &a !t &b", "[x]: v\n")]
+#[case::closing_bracket_after_the_name("--- &a", "]\n")]
+#[case::multi_byte_anchor_name("--- &é", "[x]\n")]
+fn content_glued_to_a_property_is_an_error_at_its_first_character(
+    #[case] before: &str,
+    #[case] from_the_error: &str,
+) {
+    let input = format!("{before}{from_the_error}");
+    let error = first_error(&input);
+
+    assert_eq!(error.message, MARKER_LINE_ERROR, "{input:?}");
+    assert_eq!(
+        (error.pos.byte_offset, error.pos.line, error.pos.column),
+        (before.len(), 1, before.chars().count()),
         "{input:?}"
     );
 }
