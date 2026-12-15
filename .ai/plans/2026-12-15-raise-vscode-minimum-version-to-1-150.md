@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-15
 
 # Raise the VS Code Minimum Version to 1.150
@@ -29,8 +29,8 @@ and Dependabot opens no further one for the releases published so far.
 ## Steps
 
 - [x] Decide the target version with the user
-- [ ] Raise `engines.vscode` and `@types/vscode` to 1.150.0 together
-- [ ] File the proposal to run the integration tests on the minimum
+- [x] Raise `engines.vscode` and `@types/vscode` to 1.150.0 together
+- [x] File the proposal to run the integration tests on the minimum
       VS Code version in `.ai/backlog.md`
 
 ## Tasks
@@ -43,15 +43,15 @@ extension compiles against the API of its minimum version.
 
 Review path: Reviewer-only
 
-- [ ] `engines.vscode` is `^1.150.0`, and
+- [x] `engines.vscode` is `^1.150.0`, and
       `devDependencies["@types/vscode"]` is the exact pin `1.150.0`
-- [ ] Compared with the lockfile before the task, the only change in
+- [x] Compared with the lockfile before the task, the only change in
       resolved package versions is `@types/vscode` 1.140.0 → 1.150.0
-- [ ] `src/engine-compat.test.ts` is unchanged
-- [ ] `pnpm run build`, `pnpm run test`, `pnpm run typecheck`,
+- [x] `src/engine-compat.test.ts` is unchanged
+- [x] `pnpm run build`, `pnpm run test`, `pnpm run typecheck`,
       `pnpm run lint`, `pnpm run format`, and `pnpm run audit` pass
-- [ ] `xvfb-run -a pnpm run test:integration` passes
-- [ ] `pnpm run package` produces a `.vsix` without a `@types/vscode`
+- [x] `xvfb-run -a pnpm run test:integration` passes
+- [x] `pnpm run package` produces a `.vsix` without a `@types/vscode`
       compatibility error from vsce
 
 ## Decisions
