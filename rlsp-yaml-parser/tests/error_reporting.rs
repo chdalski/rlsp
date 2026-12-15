@@ -391,7 +391,7 @@ fn error_is_the_last_item_and_the_stream_stays_ended(#[case] input: &str) {
 )]
 #[case::comment_before_bad_directive(
     "# one\n%FOO a\x01\n---\n",
-    &["StreamStart 0..0", "Comment  one 0..5", "Err InvalidCharacter 2:0"],
+    &["StreamStart 0..0", "Comment  one 0..5", "Err InvalidCharacter 2:6"],
 )]
 #[case::bad_trailing_comment_keeps_its_scalar_and_drops_the_next_item(
     "- a # \x01\n- b # ok\n",

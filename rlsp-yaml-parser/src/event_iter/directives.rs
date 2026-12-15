@@ -99,43 +99,33 @@ impl<'input> EventIter<'input> {
             .unwrap_or(after_percent.len());
         let name = &after_percent[..name_end];
         let rest = after_percent[name_end..].trim_start_matches([' ', '\t']);
+        // `rest` is the end of `content`, so the parameters start here.
+        let line = DirectiveLine {
+            content,
+            percent_pos: dir_pos,
+            params_offset: content.len() - rest.len(),
+        };
 
         // Validate directive name: every character must be ns-char ([84]).
-        for ch in name.chars() {
-            if !is_ns_char(ch) {
-                return Err(Error::invalid_character(
-                    dir_pos,
-                    format!(
-                        "directive name contains non-printable character U+{:04X}",
-                        ch as u32
-                    ),
-                ));
-            }
+        if let Some((index, ch)) = name.char_indices().find(|&(_, ch)| !is_ns_char(ch)) {
+            return Err(Error::invalid_character(
+                line.pos_at('%'.len_utf8() + index),
+                format!(
+                    "directive name contains non-printable character U+{:04X}",
+                    ch as u32
+                ),
+            ));
         }
 
-        // Compute the byte offset of `rest` (params) from the start of `content`
-        // (`%`), so that parse_yaml_directive can compute precise digit positions.
-        // SAFETY: both `content` and `rest` are slices of the same input string;
-        // `rest` is a trimmed sub-slice of `after_percent[name_end..]`.
-        // The subtraction gives the number of bytes from `%` to the start of params.
-        let params_offset = rest.as_ptr() as usize - content.as_ptr() as usize;
         match name {
-            "YAML" => self.parse_yaml_directive(rest, dir_pos, params_offset),
-            "TAG" => self.parse_tag_directive(rest, dir_pos),
+            "YAML" => self.parse_yaml_directive(line),
+            "TAG" => self.parse_tag_directive(line),
             _ => {
                 // Reserved directive — validate parameters then silently ignore per YAML 1.2 spec.
-                for token in rest.split_ascii_whitespace() {
-                    for ch in token.chars() {
-                        if !is_ns_char(ch) {
-                            return Err(Error::invalid_character(
-                                dir_pos,
-                                format!(
-                                    "directive parameter contains non-printable character U+{:04X}",
-                                    ch as u32
-                                ),
-                            ));
-                        }
-                    }
+                if let Some(error) =
+                    non_printable_parameter_error(line, rest, char::is_ascii_whitespace)
+                {
+                    return Err(error);
                 }
                 self.directive_scope.directive_count += 1;
                 Ok(())
@@ -144,20 +134,11 @@ impl<'input> EventIter<'input> {
     }
 
     /// Parse `%YAML major.minor` and store in directive scope.
-    ///
-    /// `params_offset` is the byte distance from the `%` character (`dir_pos`)
-    /// to the start of `params` within the directive line.  It is used to
-    /// compute precise error positions pointing at individual version digits
-    /// instead of the `%` sign.
-    pub(crate) fn parse_yaml_directive(
-        &mut self,
-        params: &str,
-        dir_pos: Pos,
-        params_offset: usize,
-    ) -> Result<(), Error> {
+    fn parse_yaml_directive(&mut self, line: DirectiveLine<'_>) -> Result<(), Error> {
+        let params = line.params();
         if self.directive_scope.version.is_some() {
             return Err(Error::syntax(
-                dir_pos,
+                line.percent_pos,
                 "duplicate %YAML directive in the same document".into(),
             ));
         }
@@ -167,29 +148,23 @@ impl<'input> EventIter<'input> {
         // The blanks and tabs between and after the parameters are no part of
         // them: [82] `l-directive` ends in `s-l-comments`, which takes white
         // space ([66]: space and tab, nothing else) before the line break.
-        let param_body = params.trim_start_matches([' ', '\t']);
-        let param_body = param_body.find('#').map_or(param_body, |pos| {
-            param_body[..pos].trim_end_matches([' ', '\t'])
-        });
-        for ch in param_body.split([' ', '\t']).flat_map(str::chars) {
-            if !is_ns_char(ch) {
-                return Err(Error::invalid_character(
-                    dir_pos,
-                    format!(
-                        "directive parameter contains non-printable character U+{:04X}",
-                        ch as u32
-                    ),
-                ));
-            }
+        let before_comment = params.find('#').map_or(params, |hash| &params[..hash]);
+        if let Some(error) =
+            non_printable_parameter_error(line, before_comment, |ch| matches!(*ch, ' ' | '\t'))
+        {
+            return Err(error);
         }
 
         // Parse `major.minor`.
-        let dot = params.find('.').ok_or_else(|| {
-            Error::syntax(
-                dir_pos,
+        let Some(dot) = params.find('.') else {
+            // The `.` is missing at the end of the version, which ends at a
+            // blank or at the `#` of a comment.
+            let version_end = params.find([' ', '\t', '#']).unwrap_or(params.len());
+            return Err(Error::syntax(
+                line.pos_in_params(version_end),
                 format!("malformed %YAML directive: expected 'major.minor', got {params:?}"),
-            )
-        })?;
+            ));
+        };
         let major_str = &params[..dot];
         let after_dot = &params[dot + 1..];
         // Minor version ends at first whitespace or end of string.
@@ -199,35 +174,24 @@ impl<'input> EventIter<'input> {
         let trailing = after_dot[minor_end..].trim_start_matches([' ', '\t']);
         if !trailing.is_empty() && !trailing.starts_with('#') {
             return Err(Error::syntax(
-                dir_pos,
+                line.pos_in_params(params.len() - trailing.len()),
                 format!("malformed %YAML directive: unexpected trailing content {trailing:?}"),
             ));
         }
 
-        // Compute positions of the major and minor digit strings within the line.
-        // `params_offset` bytes from `%` to the start of params; major_str starts
-        // at params[0], so major is at dir_pos + params_offset bytes.
-        // `minor_str` follows the dot: dir_pos + params_offset + dot + 1 bytes.
-        let major_pos = Pos {
-            byte_offset: dir_pos.byte_offset + params_offset,
-            line: dir_pos.line,
-            column: dir_pos.column + params_offset,
-        };
-        let minor_pos = Pos {
-            byte_offset: dir_pos.byte_offset + params_offset + dot + 1,
-            line: dir_pos.line,
-            column: dir_pos.column + params_offset + dot + 1,
-        };
-
+        // A number that is no `u8` is an error at its first character that is
+        // no digit; a number of digits alone is too large, and the error
+        // stands at its first digit.
+        let minor_offset = dot + '.'.len_utf8();
         let major = major_str.parse::<u8>().map_err(|_| {
             Error::syntax(
-                major_pos,
+                line.pos_in_params(first_non_digit(major_str)),
                 format!("malformed %YAML major version: {major_str:?}"),
             )
         })?;
         let minor = minor_str.parse::<u8>().map_err(|_| {
             Error::syntax(
-                minor_pos,
+                line.pos_in_params(minor_offset + first_non_digit(minor_str)),
                 format!("malformed %YAML minor version: {minor_str:?}"),
             )
         })?;
@@ -235,7 +199,7 @@ impl<'input> EventIter<'input> {
         // Only major version 1 is accepted; 2+ is a hard error.
         if major != 1 {
             return Err(Error::syntax(
-                major_pos,
+                line.pos_in_params(0),
                 format!("unsupported YAML version {major}.{minor}: only 1.x is supported"),
             ));
         }
@@ -246,39 +210,36 @@ impl<'input> EventIter<'input> {
     }
 
     /// Parse `%TAG !handle! prefix` and store in directive scope.
-    pub(crate) fn parse_tag_directive(
-        &mut self,
-        params: &'input str,
-        dir_pos: Pos,
-    ) -> Result<(), Error> {
+    fn parse_tag_directive(&mut self, line: DirectiveLine<'_>) -> Result<(), Error> {
+        let params = line.params();
         // Pre-validate: every non-whitespace character in the parameters must be ns-char ([85]).
-        for token in params.split_ascii_whitespace() {
-            for ch in token.chars() {
-                if !is_ns_char(ch) {
-                    return Err(Error::invalid_character(
-                        dir_pos,
-                        format!(
-                            "directive parameter contains non-printable character U+{:04X}",
-                            ch as u32
-                        ),
-                    ));
-                }
-            }
+        if let Some(error) = non_printable_parameter_error(line, params, char::is_ascii_whitespace)
+        {
+            return Err(error);
         }
 
-        // Split on whitespace to get handle and prefix.
-        let handle_end = params.find([' ', '\t']).ok_or_else(|| {
-            Error::syntax(
-                dir_pos,
+        // Split on whitespace to get handle and prefix.  A missing prefix is
+        // an error at the end of the parameters, where the prefix belongs.
+        // Without a blank in them, a comment can only stand at their start,
+        // and the parameters end at its `#`.
+        let Some(handle_end) = params.find([' ', '\t']) else {
+            let params_end = if params.starts_with('#') {
+                0
+            } else {
+                params.len()
+            };
+            return Err(Error::syntax(
+                line.pos_in_params(params_end),
                 format!("malformed %TAG directive: expected 'handle prefix', got {params:?}"),
-            )
-        })?;
+            ));
+        };
         let handle = &params[..handle_end];
         let raw_prefix = params[handle_end..].trim_start_matches([' ', '\t']);
+        let prefix_offset = params.len() - raw_prefix.len();
 
         if raw_prefix.is_empty() {
             return Err(Error::syntax(
-                dir_pos,
+                line.pos_in_params(prefix_offset),
                 "malformed %TAG directive: missing prefix".into(),
             ));
         }
@@ -295,7 +256,7 @@ impl<'input> EventIter<'input> {
         let trailing_after_prefix = raw_prefix[prefix_body.len()..].trim_start_matches([' ', '\t']);
         if !trailing_after_prefix.is_empty() && !trailing_after_prefix.starts_with('#') {
             return Err(Error::syntax(
-                dir_pos,
+                line.pos_in_params(params.len() - trailing_after_prefix.len()),
                 "malformed %TAG directive: unexpected trailing content after prefix".into(),
             ));
         }
@@ -305,7 +266,7 @@ impl<'input> EventIter<'input> {
         // (YAML 1.2 §6.8.1 productions [89]–[92]).
         if !is_valid_tag_handle(handle) {
             return Err(Error::syntax(
-                dir_pos,
+                line.pos_in_params(0),
                 format!("malformed %TAG handle: {handle:?} is not a valid tag handle"),
             ));
         }
@@ -313,7 +274,7 @@ impl<'input> EventIter<'input> {
         // Validate handle length.
         if handle.len() > MAX_TAG_HANDLE_BYTES {
             return Err(Error::syntax(
-                dir_pos,
+                line.pos_in_params(0),
                 format!("tag handle exceeds maximum length of {MAX_TAG_HANDLE_BYTES} bytes"),
             ));
         }
@@ -321,7 +282,7 @@ impl<'input> EventIter<'input> {
         // Validate prefix length.
         if prefix_body.len() > MAX_TAG_LEN {
             return Err(Error::syntax(
-                dir_pos,
+                line.pos_in_params(prefix_offset),
                 format!("tag prefix exceeds maximum length of {MAX_TAG_LEN} bytes"),
             ));
         }
@@ -329,15 +290,15 @@ impl<'input> EventIter<'input> {
         // Validate prefix against ns-uri-char ([93]/[94]/[95]).
         validate_tag_prefix(prefix_body).map_err(|offset| {
             Error::syntax(
-                dir_pos,
-                format!("tag prefix contains character not allowed in URI at byte offset {offset}"),
+                line.pos_in_params(prefix_offset + offset),
+                "tag prefix contains character not allowed in URI".into(),
             )
         })?;
 
         // Duplicate handle check.
         if self.directive_scope.tag_handles.contains_key(handle) {
             return Err(Error::syntax(
-                dir_pos,
+                line.percent_pos,
                 format!("duplicate %TAG directive for handle {handle:?}"),
             ));
         }
@@ -476,6 +437,68 @@ impl<'input> EventIter<'input> {
             zero_span(content_pos),
         )))
     }
+}
+
+/// A directive line: its text from the `%`, where the `%` stands, and where
+/// its parameters start.
+#[derive(Clone, Copy)]
+struct DirectiveLine<'line> {
+    /// The line from its `%`, without the line break.
+    content: &'line str,
+    percent_pos: Pos,
+    /// The byte distance from the `%` to the first parameter.
+    params_offset: usize,
+}
+
+impl<'line> DirectiveLine<'line> {
+    /// The line from its first parameter.
+    fn params(self) -> &'line str {
+        self.content.get(self.params_offset..).unwrap_or_default()
+    }
+
+    /// The position `offset` bytes after the `%`.  Call it where an error is
+    /// built: it reads the line up to `offset`.
+    fn pos_at(self, offset: usize) -> Pos {
+        crate::pos::advance_within_line(
+            self.percent_pos,
+            self.content.get(..offset).unwrap_or_default(),
+        )
+    }
+
+    /// The position `offset` bytes after the start of the parameters.
+    fn pos_in_params(self, offset: usize) -> Pos {
+        self.pos_at(self.params_offset + offset)
+    }
+}
+
+/// The error for the first character of `params` that is no `ns-char` ([85])
+/// and that `separates` does not take as white space between parameters, at
+/// that character.  `params` starts where the parameters of `line` start.
+fn non_printable_parameter_error(
+    line: DirectiveLine<'_>,
+    params: &str,
+    separates: impl Fn(&char) -> bool,
+) -> Option<Error> {
+    params
+        .char_indices()
+        .find(|(_, ch)| !separates(ch) && !is_ns_char(*ch))
+        .map(|(index, ch)| {
+            Error::invalid_character(
+                line.pos_in_params(index),
+                format!(
+                    "directive parameter contains non-printable character U+{:04X}",
+                    ch as u32
+                ),
+            )
+        })
+}
+
+/// The byte offset of the first character of `number` that is no ASCII digit,
+/// or 0 when it holds digits alone.
+fn first_non_digit(number: &str) -> usize {
+    number
+        .find(|ch: char| !ch.is_ascii_digit())
+        .unwrap_or_default()
 }
 
 /// Validate a `%TAG` prefix string against the `ns-uri-char` alphabet.

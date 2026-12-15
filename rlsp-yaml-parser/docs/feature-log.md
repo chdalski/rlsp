@@ -12,6 +12,35 @@ with existing infrastructure.
 
 ---
 
+### The Errors of a Directive Stand at the Wrong Character [completed]
+
+**Description:** Most errors of a `%YAML`, `%TAG` or reserved directive line reported its `%`.
+They now report the place of the mistake.
+- A character that is not printable, in the name or in a parameter, is an error at that
+  character: `%FOO b\x01r` reports line 1, column 6.
+- Content after the last parameter is an error at its first character: `%YAML 1.2 foo` reports
+  column 10.
+- A malformed `%TAG` handle is an error at its first character, and a character a prefix must
+  not hold at that character: `%TAG !e! tag:x{y` reports column 14. Its message is now "tag
+  prefix contains character not allowed in URI" and names no byte offset.
+- A missing part is an error where it belongs: `%YAML 12` at the end of the version, where the
+  `.` is missing, and `%TAG !e!` at the end of the line, where the prefix belongs.
+- A `%TAG` handle or prefix over its length limit is an error at its first character.
+- A wrong character in a `%YAML` version number is an error at that character: `%YAML 1.2x`
+  reports column 9. A number too large stays an error at its first digit.
+
+A duplicate directive and a directive over the count limit stay errors at the `%`, an
+unsupported version at its major number, and directives without `---` where the `---` is
+missing. No other message, no error kind and no input that loads changes.
+
+**Complexity:** Low
+**Comment:** The rule on error positions is in `docs/conformance/prose.md`. YAML 1.2.2 §6.8.1
+defines `%YAML`, §6.8.2 `%TAG` and §9.1.5 the directives of a document; the specification
+defines no position for an error (§3.3.1).
+**Tier:** 1
+
+---
+
 ### Content After a Scalar and a Too Long Empty Line Are Errors at Their First Character [completed]
 
 **Description:** Three errors report the first character that must not be there, where they

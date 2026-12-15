@@ -89,7 +89,7 @@ user of the editor reads.
 - [x] Task 3: diagnostic texts of the server without a position
 - [x] Task 4: errors in quoted scalars
 - [x] Task 5: errors in block scalars and after a scalar
-- [ ] Task 6: errors in directives
+- [x] Task 6: errors in directives
 - [ ] Task 7: errors in tags and anchors
 - [ ] Task 8: errors in block structure
 - [ ] Task 9: errors in flow collections
@@ -288,37 +288,37 @@ are errors.
 
 Review path: Security-Hybrid
 
-- [ ] A non-printable character in a directive's name or
+- [x] A non-printable character in a directive's name or
       parameter is an error at that character:
       `%YA\x01ML 1.2` 1:3, `%FOO b\x01r` 1:6,
       `%YAML 1.\x012` 1:8, `%TAG !e! tag:x\x01y` 1:14
-- [ ] Content after the last parameter is an error at its
+- [x] Content after the last parameter is an error at its
       first character: `%YAML 1.2 foo` 1:10,
       `%TAG !e! tag:x foo` 1:15
-- [ ] A malformed handle is an error at the handle's first
+- [x] A malformed handle is an error at the handle's first
       character, and a character a prefix must not hold at
       that character: `%TAG e! tag:x` 1:5,
       `%TAG !e! tag:x{y` 1:14; the message of the second names
       no byte offset
-- [ ] A missing part is an error where it belongs: `%YAML 12`
+- [x] A missing part is an error where it belongs: `%YAML 12`
       at 1:8 (the end of the version, where the `.` is
       missing), `%TAG !e!` at 1:8 and `%TAG !e! ` at 1:9 (where
       the prefix belongs)
-- [ ] A handle or a prefix over its length limit is an error
+- [x] A handle or a prefix over its length limit is an error
       at the first character of that handle or prefix
-- [ ] A wrong character in or after the version of `%YAML` is
+- [x] A wrong character in or after the version of `%YAML` is
       an error at that character: `%YAML 1.2x` 1:9,
       `%YAML 1x.2` 1:7, `%YAML 1.2.3` 1:9, `%YAML 1.2#c` 1:9,
       `%YAML 1.x` 1:8, `%YAML x.2` 1:6; a version number too
       large for its type stays an error at its first digit
-- [ ] The error for directives without `---` keeps its
+- [x] The error for directives without `---` keeps its
       positions: the start of the line where the `---` is
       missing (`%YAML 1.2\n\n  a: b\n` 3:0), the `...` line,
       and the end of the input
-- [ ] The errors for a duplicate directive, for the count of
+- [x] The errors for a duplicate directive, for the count of
       directives and for an unsupported version keep their
       positions; the tests on them pass unchanged
-- [ ] The rows of these sites are gone from the list in
+- [x] The rows of these sites are gone from the list in
       `prose.md`
 
 ### Task 7: Errors in tags and anchors follow the rule

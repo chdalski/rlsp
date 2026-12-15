@@ -88,27 +88,28 @@ fn content_after_the_version_is_reported_as_trailing_content(
         first_error(input),
         (
             format!("malformed %YAML directive: unexpected trailing content {content:?}"),
-            0
+            input.find(content).unwrap()
         )
     );
 }
 
 #[rstest]
-#[case::control_character("%YAML 1.2 \x01\n---\nk\n", "U+0001")]
-#[case::control_character_before_white_space("%YAML 1.2 \x01 \n---\nk\n", "U+0001")]
-#[case::form_feed_after_white_space("%YAML 1.2 \x0C\n---\nk\n", "U+000C")]
-#[case::form_feed_after_the_version("%YAML 1.2\x0C\n---\nk\n", "U+000C")]
-#[case::byte_order_mark("%YAML 1.2 \u{FEFF}\n---\nk\n", "U+FEFF")]
-#[case::control_character_before_the_version("%YAML \x01 1.2\n---\nk\n", "U+0001")]
+#[case::control_character("%YAML 1.2 \x01\n---\nk\n", "U+0001", 10)]
+#[case::control_character_before_white_space("%YAML 1.2 \x01 \n---\nk\n", "U+0001", 10)]
+#[case::form_feed_after_white_space("%YAML 1.2 \x0C\n---\nk\n", "U+000C", 10)]
+#[case::form_feed_after_the_version("%YAML 1.2\x0C\n---\nk\n", "U+000C", 9)]
+#[case::byte_order_mark("%YAML 1.2 \u{FEFF}\n---\nk\n", "U+FEFF", 10)]
+#[case::control_character_before_the_version("%YAML \x01 1.2\n---\nk\n", "U+0001", 6)]
 fn character_that_is_no_parameter_character_is_reported_with_its_code_point(
     #[case] input: &str,
     #[case] code_point: &str,
+    #[case] byte_offset: usize,
 ) {
     assert_eq!(
         first_error(input),
         (
             format!("directive parameter contains non-printable character {code_point}"),
-            0
+            byte_offset
         )
     );
 }
@@ -117,7 +118,7 @@ fn character_that_is_no_parameter_character_is_reported_with_its_code_point(
 #[case::comment_without_white_space_before_it(
     "%YAML 1.2#c\n---\nk\n",
     "malformed %YAML minor version: \"2#c\"",
-    8
+    9
 )]
 #[case::no_marker_after_the_directive(
     "%YAML 1.2 \n",

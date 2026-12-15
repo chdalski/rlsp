@@ -446,18 +446,6 @@ the place.
 Items 9–14 of the table above name six sites as the audit found them. The sites below
 are the ones known today, by area, each with the position the rule gives.
 
-Directives (`src/event_iter/directives.rs`); most of these report the `%` today:
-
-| Error | Position by the rule |
-|-------|----------------------|
-| Non-printable character in a directive's name or parameter | That character |
-| Content after the last parameter | Its first character |
-| Malformed `%TAG` handle | The handle's first character |
-| Character a `%TAG` prefix must not hold | That character; the message names a byte offset today |
-| Missing `.` of a `%YAML` version, missing `%TAG` prefix | The place where the part belongs |
-| `%TAG` handle or prefix over its length limit | The first character of that handle or prefix |
-| Wrong character in or after a `%YAML` version | That character |
-
 Tags and anchors (`src/event_iter/properties.rs`, the messages of
 `src/event_iter/directive_scope.rs`); errors in a tag report its `!` today:
 
