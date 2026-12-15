@@ -1,6 +1,12 @@
 # Changelog
 
 
+## [0.15.2] - 2026-12-15
+
+### Bug Fixes
+
+- Offer document keys in order of first occurrence (df4d846)
+
 ## [0.15.1] - 2026-12-15
 
 ### Bug Fixes
