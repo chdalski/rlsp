@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-15
 
 # Guard Against Performance Regressions
@@ -50,7 +50,7 @@ the user before anything is pushed.
 ## Steps
 
 - [x] Settle the design and the open questions with the user
-- [ ] Add a realistic input to the parser's benchmarks
+- [x] Add a realistic input to the parser's benchmarks
 - [ ] Add the guard script, its allowance file and the tests of its comparison
 - [ ] Wire the guard into the project's conventions and the Completion procedure
 
@@ -69,19 +69,19 @@ fixtures: the two crates package their bench fixtures separately.
 
 Review path: Reviewer-only
 
-- [ ] The groups `throughput/rlsp` and `throughput/rlsp_events` each have a
+- [x] The groups `throughput/rlsp` and `throughput/rlsp_events` each have a
       case on an input that holds comments, blank lines, block scalars,
       non-ASCII text, nesting, and one line longer than 1024 bytes
-- [ ] Both new cases measure through `Bencher::iter`, and the bench fails at
+- [x] Both new cases measure through `Bencher::iter`, and the bench fails at
       setup when the input does not load without error
-- [ ] Every existing case of `rlsp-yaml-parser/benches` keeps its name and its
+- [x] Every existing case of `rlsp-yaml-parser/benches` keeps its name and its
       input
-- [ ] A reader of `rlsp-yaml-parser/docs/benchmarks.md` finds what the new
+- [x] A reader of `rlsp-yaml-parser/docs/benchmarks.md` finds what the new
       input contains and which groups measure it; the page gets no result
       numbers for it
-- [ ] The module documentation of the `throughput` bench says correctly which
+- [x] The module documentation of the `throughput` bench says correctly which
       groups have a libfyaml counterpart
-- [ ] `cargo bench -p rlsp-yaml-parser --bench throughput -- --test` passes,
+- [x] `cargo bench -p rlsp-yaml-parser --bench throughput -- --test` passes,
       and so do `cargo fmt --check` and `cargo clippy --all-targets`
 
 ### Task 2: The guard script compares instruction counts with the last release
@@ -248,3 +248,10 @@ Review path: Reviewer-only
   Dependabot pull requests (see the Decisions entry on the trigger)
 - Recovering the loading time that is still above release 0.14.0
   (`.ai/backlog.md`)
+
+## Task Notes
+
+- **Task 2:** In the agents' container libfyaml lies in `/usr/local/lib`,
+  which the linker does not search: the parser's bench binary links only with
+  `LIBRARY_PATH=/usr/local/lib` in the environment. The script does not set
+  the variable; it leaves the environment of the build as it finds it.

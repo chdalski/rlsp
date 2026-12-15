@@ -93,11 +93,18 @@ unsafe fn libfyaml_parse_all(yaml: &str) -> usize {
 // ---------------------------------------------------------------------------
 
 fn bench_throughput_by_size(c: &mut Criterion) {
+    let realistic = fixtures::realistic();
+    // A parse error would end the measured work early and count as a fast run.
+    assert!(
+        rlsp_yaml_parser::load(&realistic).is_ok(),
+        "the realistic fixture must load without error"
+    );
     let cases: &[(&str, String)] = &[
         ("tiny_100B", fixtures::tiny()),
         ("medium_10KB", fixtures::medium()),
         ("large_100KB", fixtures::large()),
         ("huge_1MB", fixtures::huge()),
+        ("realistic", realistic),
     ];
 
     let mut group = c.benchmark_group("throughput/rlsp");

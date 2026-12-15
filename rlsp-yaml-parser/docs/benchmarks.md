@@ -43,6 +43,8 @@ The **fair comparison** for throughput is `rlsp::parse_events` vs `libfyaml::par
 
 **Real-world fixture:** A Kubernetes `Deployment` manifest (~3 KB), representative of typical LSP input.
 
+**Realistic fixture:** A generated deployment-like document of the order of `medium_10KB`. It holds what users' files hold and the fixtures above lack: comments on their own line and after a value, blank lines, folded block scalars, non-ASCII text, an anchor with aliases, and one line longer than 1024 bytes. It also has literal block scalars, quoted scalars, flow collections, and mappings nested four deep. It is the case `realistic` of the groups `throughput/rlsp`, `throughput/rlsp_events`, and `throughput/libfyaml`. The Results below hold no numbers for it.
+
 ### Memory measurement
 
 Allocation bytes and count are measured using a `CountingAllocator` that wraps the Rust system allocator. This intercepts all Rust heap allocations during `load()` and `parse_events()`. It does **not** intercept `malloc` calls from libfyaml's C code.

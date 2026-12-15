@@ -166,6 +166,81 @@ pub fn huge() -> String {
 }
 
 // ---------------------------------------------------------------------------
+// Realistic: what users' files hold
+// ---------------------------------------------------------------------------
+
+/// The number of services in [`realistic`]; sized to the order of [`medium`].
+const REALISTIC_SERVICES: usize = 24;
+
+/// A deployment-like document that holds what users' files hold.
+///
+/// It has what the generated styles and the Kubernetes manifest lack: comments
+/// on their own line and after a value, blank lines, folded block scalars,
+/// non-ASCII text, an anchor with aliases, and one flow sequence on a line
+/// longer than 1024 bytes. It also has literal block scalars, quoted scalars,
+/// flow collections, and mappings nested four deep. It is a copy of the
+/// realistic input of the `rlsp-yaml` benches: the two crates package their
+/// bench fixtures separately.
+#[must_use]
+pub fn realistic() -> String {
+    let mut out = String::from(
+        "# Betriebskonfiguration für die Dienste — generated, do not edit.\n\
+         defaults: &defaults\n  restart: always\n  retries: 3\n\n\
+         services:\n",
+    );
+    for i in 0..REALISTIC_SERVICES {
+        write_realistic_service(&mut out, i);
+        if i == REALISTIC_SERVICES / 2 {
+            write_long_line(&mut out);
+        }
+    }
+    out
+}
+
+fn write_realistic_service(out: &mut String, i: usize) {
+    let _ = write!(
+        out,
+        "  # Dienst {i}: überwacht die Größe der Warteschlange\n\
+         \x20 service{i}:\n\
+         \x20   image: \"registry.example/app{i}:1.{i}\"  # pinned\n\
+         \x20   description: Größe und Änderung – Dienst {i}\n\
+         \x20   policy: *defaults\n\
+         \x20   env:\n\
+         \x20     - name: MODE\n\
+         \x20       value: production\n\
+         \n\
+         \x20     - name: GRUSS\n\
+         \x20       value: 'schöne Grüße'\n\
+         \x20   script: |\n\
+         \x20     set -e\n\
+         \x20     echo \"début {i}\"\n\
+         \n\
+         \x20     exit 0\n\
+         \x20   notes: >-\n\
+         \x20     folded text on the first line\n\
+         \x20     and a second line with ümlaut\n\
+         \x20   ports: [80, 443, {port}]\n\
+         \x20   labels: {{tier: backend, team: \"kärnten\"}}\n\
+         \x20   resources:\n\
+         \x20     limits:\n\
+         \x20       cpu: 500m\n\
+         \x20       memory: 256Mi\n\
+         \n",
+        port = 8000 + i,
+    );
+}
+
+/// One flow sequence on a single line of more than 1024 bytes, some of its
+/// items non-ASCII.
+fn write_long_line(out: &mut String) {
+    out.push_str("  matrix: [");
+    for j in 0..120 {
+        let _ = write!(out, "größe{j}, item{j}, ");
+    }
+    out.push_str("ende]\n\n");
+}
+
+// ---------------------------------------------------------------------------
 // Real-world: Kubernetes Deployment manifest (~3 KB)
 // ---------------------------------------------------------------------------
 
