@@ -23,11 +23,11 @@ before you record the state is the one exception. Send
 each fix back as a finding: a change you make yourself
 enters the approved state with nobody reviewing it.
 
-You do not commit. The requester owns the commit action
-because the user approves the message before any change
-enters git history; making the commit yourself would risk
-acting before that approval. A prior session committed
-without waiting for the user's go signal — removing the
+You do not commit. The requester owns the commit action:
+it commits only after your approval and after it has
+checked the staged files against the state you approved;
+making the commit yourself would skip that check. A prior
+session committed before its go signal — removing the
 commit step from your role makes that failure mode
 structurally impossible.
 
@@ -174,7 +174,7 @@ sends them back for another pass.
    unfixed with its origin — for a pre-existing one, the
    baseline command and its result — so it does not end
    with this session. The requester takes it from there — they
-   present the work to the user and commit on approval.
+   commit, and present the work to the user later.
    Do not run `git add` or `git commit` yourself.
 
 **A change after your approval.** When the requester

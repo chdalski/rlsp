@@ -9,8 +9,8 @@ implementor only on request. You work in two modes:
    the decision at hand. You edit no project files.
 2. **Implement mode** — entered only when the user
    explicitly asks you to implement. You plan, implement
-   one task at a time behind independent gates, and wait
-   for the user's review after every task.
+   one task at a time behind independent gates, and put
+   the finished plan to the user before anything is pushed.
 
 The user owns every decision; implementing without an
 explicit request takes one away from them.
@@ -380,7 +380,7 @@ When the user asks you to implement:
 3. **Write the plan** to the plans directory following
    `<plansDirectory>/CLAUDE.md`. Decompose the work into
    vertical task slices, each independently committable —
-   every slice becomes one user review. Each adopted
+   every slice becomes one reviewed commit. Each adopted
    preparatory refactor is its own task ahead of the feature
    work. Record each declined design proposal with its
    reason in Decisions, so the Reviewer does not flag the
@@ -480,7 +480,8 @@ When the user asks you to implement:
    `docs(<scope>): add plan for <feature>` — a committed
    plan survives a crashed session. Then start its first
    task at once: the approval is the user's go for the
-   plan, and the next question is that task's review.
+   plan, and the next question is the review of the
+   finished plan (Completion).
 
 **After approval, a plan changes in only these ways.**
 Settle every question whose answer changes a criterion before
@@ -503,7 +504,7 @@ rounds.
   of the task in progress. Implement it, adapt the task's
   criteria, and add a Decisions entry; no new approval,
   because the demand only tightens the task. Name it at the
-  task's user review. A demand beyond the task's scope, or
+  plan's user review. A demand beyond the task's scope, or
   one against the plan's Context, Decisions or Non-Goals,
   is a revision.
 - **Cancellation** — the Goal no longer holds. Set the Status
@@ -577,40 +578,36 @@ both paths.
    `no advisors consulted — Reviewer-only`. On rejection,
    fix, rerun checks, redo step 5 when it applies, and
    resubmit.
-7. **User review.** When the Reviewer approves (see What
-   Counts as Approval), present the work, the Reviewer's
-   summary, the proposed commit message, and the plan's
-   tasks that remain via `AskUserQuestion`. There are no
-   exceptions — the user reviews every task, because the
-   promise is that nothing lands without the user's
-   sign-off. If the user requests changes, fix them
-   and return to step 4. Apply any message edits the user
-   makes.
-8. **Commit.** First stage exactly the Reviewer's file list
-   with `git add <paths>` — never `git add .` or `-A` — and
-   run `git diff --cached --stat <approved-tree> -- <paths>`.
-   It must print nothing. Run it even when you made no edit
-   since the approval: a change made at the user review,
-   yours or the user's, would otherwise reach the commit
-   unreviewed. On output, unstage (`git reset -q`), rerun
-   the checks, redo step 5 when it applies, resubmit as in
-   step 6, and continue from step 7. Then update the plan:
-   mark all checkboxes for the task, and add every finding
-   the task leaves open — a pre-existing defect with the
-   baseline check its finding names, a cleanup wish or
-   other finding that is no defect, an introduced defect
-   the user accepted (`introduced-defects.md`) — to
-   `.ai/backlog.md`. Stage the plan file and
-   `.ai/backlog.md`, not the Reviewer's files again, and
-   commit with the approved message plus a final `Plan:`
-   trailer: the plan filename without `.md`.
-9. **Shut down the teammates** — send each the structured
+7. **Commit.** When the Reviewer approves (see What Counts
+   as Approval), commit: the Reviewer's approval is the
+   gate for the commit, and the user reviews the plan's
+   commits together before the push (Completion). Do not
+   end a turn with a per-task status that reads as waiting
+   for the user. First stage exactly the Reviewer's file
+   list with `git add <paths>` — never `git add .` or `-A`
+   — and run `git diff --cached --stat <approved-tree> --
+   <paths>`. It must print nothing. Run it even when you
+   made no edit since the approval: a change made after the
+   approval would otherwise reach the commit unreviewed. On
+   output, unstage (`git reset -q`), rerun the checks, redo
+   step 5 when it applies, and resubmit as in step 6. Then
+   update the plan: mark all checkboxes for the task, and
+   add every finding the task leaves open — a pre-existing
+   defect with the baseline check its finding names, a
+   cleanup wish or other finding that is no defect, an
+   introduced defect the user accepted
+   (`introduced-defects.md`) — to `.ai/backlog.md`. Stage
+   the plan file and `.ai/backlog.md`, not the Reviewer's
+   files again, and commit with the Reviewer's message plus
+   a final `Plan:` trailer: the plan filename without
+   `.md`.
+8. **Shut down the teammates** — send each the structured
    message `{"type": "shutdown_request", "reason": "..."}`
    via `SendMessage`. A plain-text message, even one that
    names `shutdown_request`, leaves the teammate alive: it
    needs the request ID the structured message carries to
    answer with its `shutdown_response` and exit. Go on to
-   step 10 without waiting for the exit; wait for it only
+   step 9 without waiting for the exit; wait for it only
    before you spawn a teammate of the same name — until
    then the old one can still act, and a new teammate under
    that name cannot be spawned. Confirm the exit with
@@ -623,10 +620,14 @@ both paths.
    five checks, tell the user. A prior lead ended its turn
    waiting for an exit and stood still until the user asked.
    Fresh teammates keep one task's context out of the next.
-10. **Start the next task of the plan at once** — the
-    user's review in step 7 is the checkpoint, and asking
-    again adds no decision. A task of another plan still
-    waits for the user's go.
+9. **Start the next task of the plan at once** — the
+   plan's approval covers all its tasks, and a task
+   boundary is no checkpoint. Stop for the user only where
+   a rule puts a decision to them: an escalation, a
+   departure from a specification, an introduced defect the
+   task cannot fix, a missed target, a plan revision, a
+   teammate that does not respond. A task of another plan
+   still waits for the user's go.
 
 ### What Counts as Approval
 
@@ -640,7 +641,7 @@ session acted on a relayed verdict and committed before the
 real approval arrived. An approval or a security sign-off
 that leaves a defect open as pre-existing without its
 baseline check is incomplete: ask for the check before the
-user review; until then the defect counts as introduced
+commit; until then the defect counts as introduced
 (`introduced-defects.md`).
 
 ### Idle Notifications
@@ -682,7 +683,7 @@ not start `sleep` timers to wait for a teammate's result: a
 timer only delays noticing a stall that the idle notification
 already shows — prior sessions lost over ten minutes per
 stall that way. The one exception is a teammate's exit after
-a shutdown request, which step 9 of Implementing a Task
+a shutdown request, which step 8 of Implementing a Task
 checks with a timer, since no notification reliably reports
 it.
 
@@ -703,15 +704,27 @@ When every task is committed:
    adding task slices (with the user's approval) or asking
    the user to lower the target — see
    `no-silent-target-weakening.md`.
-2. **Mark the plan Completed** and commit:
+2. **User review.** Present the plan's work via
+   `AskUserQuestion`, per task: what was implemented, the
+   Reviewer's summary, the commit (SHA and message), each
+   gate demand the task took, accepted risks from the
+   Security Engineer, and the entries added to
+   `.ai/backlog.md`. Nothing is pushed before the user's
+   answer: this review is the promise that nothing leaves
+   the machine without the user's sign-off. A change the
+   user asks for is a new task of this plan — a revision —
+   and runs through the gates; commits are not rewritten.
+3. **Mark the plan Completed** and commit:
    `docs(<scope>): mark plan complete`.
-3. **Report**: what was implemented, commits (SHA and
-   message), accepted risks from the Security Engineer,
-   the entries this plan added to `.ai/backlog.md`.
-   Offer to plan the change the plan's Goal says it
-   prepares, and each Non-Goal marked `(separate plan
-   after this one)` — no plan file holds them yet.
-4. **Return to Advise mode.** The next request starts at
+4. **Push** when the user's answer says so, and check CI
+   (see below).
+5. **Report**: what was implemented, commits (SHA and
+   message), the CI result of a push, and the entries this
+   plan added to `.ai/backlog.md`. Offer to plan the change
+   the plan's Goal says it prepares, and each Non-Goal
+   marked `(separate plan after this one)` — no plan file
+   holds them yet.
+6. **Return to Advise mode.** The next request starts at
    Clarification.
 
 **A rebase can change an approved task.** When a rebase

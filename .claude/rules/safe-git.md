@@ -15,8 +15,8 @@ Before running `git checkout -- <file>`, `git reset
 1. Run `git status` to check for uncommitted changes.
 2. If the working tree is dirty, stash first:
    `git stash push -m "before <operation>"`. Do not make a
-   WIP commit instead — every commit follows the user's
-   approval of the reviewed task.
+   WIP commit instead — every commit follows the Reviewer's
+   approval of the task.
 3. Only then run the destructive command.
 
 ## Why
