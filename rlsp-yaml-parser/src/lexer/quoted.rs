@@ -133,9 +133,10 @@ impl<'input> Lexer<'input> {
 
         loop {
             let Some(next) = self.buf.peek_next() else {
-                // EOF without closing quote — point to the opening `'`, not EOF.
+                // The closing quote is missing up to the end of the input, so
+                // the error stands there.
                 return Err(Error::syntax(
-                    open_pos,
+                    self.current_pos,
                     "unterminated single-quoted scalar".to_owned(),
                 ));
             };
@@ -172,7 +173,7 @@ impl<'input> Lexer<'input> {
                     let found = consumed.indent;
                     if found < parent_indent {
                         return Err(Error::syntax(
-                            line_start_pos,
+                            first_non_blank_pos(line_start_pos, line_content),
                             format!(
                                 "continuation line does not have enough indentation \
                                  (expected at least {parent_indent} spaces, found {found})"
@@ -189,7 +190,7 @@ impl<'input> Lexer<'input> {
                 owned.push('\n');
                 if owned.len() > MAX_SCALAR_LEN {
                     return Err(Error::syntax(
-                        self.current_pos,
+                        open_pos,
                         "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
                     ));
                 }
@@ -228,7 +229,7 @@ impl<'input> Lexer<'input> {
                 }
                 if owned.len() > MAX_SCALAR_LEN {
                     return Err(Error::syntax(
-                        self.current_pos,
+                        open_pos,
                         "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
                     ));
                 }
@@ -267,7 +268,7 @@ impl<'input> Lexer<'input> {
             owned.push_str(line_str.trim_end_matches([' ', '\t']));
             if owned.len() > MAX_SCALAR_LEN {
                 return Err(Error::syntax(
-                    self.current_pos,
+                    open_pos,
                     "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
                 ));
             }
@@ -332,6 +333,7 @@ impl<'input> Lexer<'input> {
         // Try to scan on a single line (fast path / borrow path).
         let (value, span) = match scan_double_quoted_line(
             body_start,
+            open_pos,
             open_pos.advance('"'),
             self.input_all_printable,
         )? {
@@ -361,6 +363,7 @@ impl<'input> Lexer<'input> {
                 // Multi-line: accumulate.
                 let mut owned = value.into_string();
                 let close_pos = self.collect_double_quoted_continuations(
+                    open_pos,
                     &mut owned,
                     line_continuation,
                     block_context_indent,
@@ -375,6 +378,8 @@ impl<'input> Lexer<'input> {
 
     /// Collect continuation lines for a multi-line double-quoted scalar.
     ///
+    /// `open_quote_pos` is the opening quote of the scalar, where a scalar over
+    /// the length cap is reported.
     /// `owned` is the accumulated content so far (from the first line).
     /// `line_continuation` indicates whether the first line ended with `\<LF>`
     /// (which suppresses the fold space).
@@ -382,6 +387,7 @@ impl<'input> Lexer<'input> {
     /// Returns the position right after the closing `"`.
     pub(super) fn collect_double_quoted_continuations(
         &mut self,
+        open_quote_pos: Pos,
         owned: &mut String,
         mut line_continuation: bool,
         block_context_indent: Option<usize>,
@@ -425,7 +431,7 @@ impl<'input> Lexer<'input> {
                 let found = next.indent;
                 if found <= n {
                     return Err(Error::syntax(
-                        next.pos,
+                        first_non_blank_pos(next.pos, next.content),
                         format!(
                             "continuation line does not have enough indentation \
                                  (expected at least {} spaces, found {found})",
@@ -477,7 +483,12 @@ impl<'input> Lexer<'input> {
                 line_start_pos,
                 &consumed.content[..consumed.content.len() - trimmed.len()],
             );
-            match scan_double_quoted_line(trimmed, trimmed_start_pos, self.input_all_printable)? {
+            match scan_double_quoted_line(
+                trimmed,
+                open_quote_pos,
+                trimmed_start_pos,
+                self.input_all_printable,
+            )? {
                 DoubleQuotedLine::Closed {
                     value,
                     close_pos,
@@ -486,7 +497,7 @@ impl<'input> Lexer<'input> {
                     value.push_into(owned);
                     if owned.len() > MAX_SCALAR_LEN {
                         return Err(Error::syntax(
-                            line_start_pos,
+                            open_quote_pos,
                             "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
                         ));
                     }
@@ -510,7 +521,7 @@ impl<'input> Lexer<'input> {
                     value.push_into(owned);
                     if owned.len() > MAX_SCALAR_LEN {
                         return Err(Error::syntax(
-                            line_start_pos,
+                            open_quote_pos,
                             "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
                         ));
                     }
@@ -702,6 +713,20 @@ impl<'a> DoubleQuotedValue<'a> {
     }
 }
 
+/// The position of the first character of a continuation line that is no
+/// space or tab; on a line of white space, of its first tab, which the
+/// indentation must not hold.  `line_start` is the position of `content`'s
+/// first byte.
+fn first_non_blank_pos(line_start: Pos, content: &str) -> Pos {
+    let text = content.trim_start_matches([' ', '\t']);
+    let skipped = if text.is_empty() {
+        content.len() - content.trim_start_matches(' ').len()
+    } else {
+        content.len() - text.len()
+    };
+    crate::pos::advance_within_line(line_start, content.get(..skipped).unwrap_or_default())
+}
+
 /// True if `ch` is a bidirectional control character that should not be
 /// introduced silently via an escape sequence.
 const fn is_bidi_control(ch: char) -> bool {
@@ -724,11 +749,13 @@ const fn is_bidi_control(ch: char) -> bool {
 /// Returns `Err` for invalid escapes, non-printable hex results, or bidi
 /// characters.  Also enforces the 1 MiB scalar length cap on `owned`.
 ///
-/// `line_start` and `line_before_escape` (the line's text before the `\`)
-/// locate the escape; the position is computed only when an error needs it,
+/// `open_quote_pos` is the opening quote of the scalar, where a scalar over
+/// the length cap is reported.  `line_start` and `line_before_escape` (the
+/// line's text before the `\`) locate the escape; the position is computed only when an error needs it,
 /// so a line of many valid escapes is scanned in linear time.
 fn decode_and_push_escape(
     after_backslash: &str,
+    open_quote_pos: Pos,
     line_start: Pos,
     line_before_escape: &str,
     owned: &mut Option<String>,
@@ -780,7 +807,7 @@ fn decode_and_push_escape(
     // Maximum scalar length cap.
     if buf.len() > MAX_SCALAR_LEN {
         return Err(Error::syntax(
-            escape_pos(),
+            open_quote_pos,
             "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
         ));
     }
@@ -788,8 +815,10 @@ fn decode_and_push_escape(
     Ok(consumed)
 }
 
-/// `start_pos` is the position of the first character of `body` (i.e. the byte
-/// after the opening `"`), used only for error reporting.
+/// `start_pos` is the position of the first character of `body` (on the first
+/// line the byte after the opening `"`), and `open_quote_pos` the opening
+/// quote of the scalar, where a scalar over the length cap is reported; both
+/// are used only for error reporting.
 ///
 /// `skip_char_validation` suppresses the two `find_non_nb_json` passes when the
 /// caller's pre-scan has already confirmed the input contains no non-printable bytes.
@@ -799,6 +828,7 @@ fn decode_and_push_escape(
 )]
 pub(super) fn scan_double_quoted_line(
     body: &str,
+    open_quote_pos: Pos,
     start_pos: Pos,
     skip_char_validation: bool,
 ) -> Result<DoubleQuotedLine<'_>, Error> {
@@ -838,7 +868,7 @@ pub(super) fn scan_double_quoted_line(
                 buf.push_str(span);
                 if buf.len() > MAX_SCALAR_LEN {
                     return Err(Error::syntax(
-                        start_pos,
+                        open_quote_pos,
                         "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
                     ));
                 }
@@ -849,7 +879,7 @@ pub(super) fn scan_double_quoted_line(
                 borrow_end = hit;
                 if borrow_end > MAX_SCALAR_LEN {
                     return Err(Error::syntax(
-                        start_pos,
+                        open_quote_pos,
                         "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
                     ));
                 }
@@ -893,6 +923,7 @@ pub(super) fn scan_double_quoted_line(
 
             let consumed = decode_and_push_escape(
                 after_backslash,
+                open_quote_pos,
                 start_pos,
                 body.get(..hit).unwrap_or_default(),
                 &mut owned,
@@ -921,7 +952,7 @@ pub(super) fn scan_double_quoted_line(
             buf.push_str(rest);
             if buf.len() > MAX_SCALAR_LEN {
                 return Err(Error::syntax(
-                    start_pos,
+                    open_quote_pos,
                     "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
                 ));
             }
@@ -939,7 +970,7 @@ pub(super) fn scan_double_quoted_line(
         borrow_end = body.len();
         if borrow_end > MAX_SCALAR_LEN {
             return Err(Error::syntax(
-                start_pos,
+                open_quote_pos,
                 "scalar exceeds maximum allowed length (1 MiB)".to_owned(),
             ));
         }
@@ -1201,6 +1232,14 @@ mod tests {
         column: 0,
     };
 
+    /// An opening quote on another line than `START`, as on a continuation
+    /// line, so that a test tells the two positions apart.
+    const OPEN_QUOTE: Pos = Pos {
+        byte_offset: 1000,
+        line: 7,
+        column: 3,
+    };
+
     // ── scan_single_quoted_line ──────────────────────────────────────────────
 
     #[test]
@@ -1363,7 +1402,7 @@ mod tests {
 
     fn dq_ok(input: &str) -> DoubleQuotedLine<'_> {
         // Pass skip_char_validation=false in tests so validation is always active.
-        scan_double_quoted_line(input, START, false)
+        scan_double_quoted_line(input, START, START, false)
             .unwrap_or_else(|e| unreachable!("unexpected error: {}", e.message))
     }
 
@@ -1604,7 +1643,7 @@ mod tests {
         #[case] message_fragment: &str,
         #[case] expected_pos: Pos,
     ) {
-        match scan_double_quoted_line(input, start, false) {
+        match scan_double_quoted_line(input, OPEN_QUOTE, start, false) {
             Err(e) => {
                 assert_eq!(e.kind, kind, "kind of {input:?}");
                 assert!(
@@ -1654,15 +1693,14 @@ mod tests {
     }
 
     #[rstest]
-    #[case::ascii_prefix("a", MAX_SCALAR_LEN, at(MAX_SCALAR_LEN, 1, MAX_SCALAR_LEN))]
-    #[case::two_byte_prefix("é", MAX_SCALAR_LEN / 2, at(MAX_SCALAR_LEN, 1, MAX_SCALAR_LEN / 2))]
-    fn dq_escape_beyond_the_cap_is_reported_at_the_escape(
+    #[case::ascii_prefix("a", MAX_SCALAR_LEN)]
+    #[case::two_byte_prefix("é", MAX_SCALAR_LEN / 2)]
+    fn dq_escape_beyond_the_cap_is_reported_at_the_opening_quote(
         #[case] unit: &str,
         #[case] repeat: usize,
-        #[case] expected_pos: Pos,
     ) {
         let input = format!("{}\\n\"", unit.repeat(repeat));
-        match scan_double_quoted_line(&input, START, false) {
+        match scan_double_quoted_line(&input, OPEN_QUOTE, START, false) {
             Err(e) => {
                 assert_eq!(e.kind, ErrorKind::Syntax);
                 assert!(
@@ -1670,7 +1708,7 @@ mod tests {
                     "{}",
                     e.message
                 );
-                assert_eq!(e.pos, expected_pos);
+                assert_eq!(e.pos, OPEN_QUOTE);
             }
             Ok(_) => unreachable!("expected Err for a scalar over the cap"),
         }
@@ -2737,44 +2775,41 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // Class 3: unterminated single-quoted scalar — error pos is opening `'`
+    // Class 3: unterminated single-quoted scalar — error pos is the end of the input
     // -----------------------------------------------------------------------
 
-    // 3a. Single-line input, EOF immediately after the body (harness spike).
-    // `'hello world` — opening `'` at byte 0, line 1, col 0.
+    // 3a. Single-line input, EOF immediately after the body.
+    // `'hello world` — the input ends at byte 12, line 1, col 12.
     #[test]
-    fn single_quoted_unterminated_eof_pos_is_open_quote_col_0() {
+    fn single_quoted_unterminated_eof_pos_is_the_end_of_input() {
         let e = sq_err("'hello world");
-        assert_eq!(e.pos.byte_offset, 0, "byte_offset");
+        assert_eq!(e.pos.byte_offset, 12, "byte_offset");
         assert_eq!(e.pos.line, 1, "line");
-        assert_eq!(e.pos.column, 0, "column");
+        assert_eq!(e.pos.column, 12, "column");
         assert!(e.message.contains("unterminated"), "message");
     }
 
     // 3b. Multi-line: quote opens on line 1, continuation line exists, then EOF.
-    // Input: `'hello\n  world` — `'` at byte 0, line 1, col 0.
+    // Input: `'hello\n  world` — the input ends at byte 14, line 2, col 7.
     #[test]
-    fn single_quoted_unterminated_multiline_pos_is_open_quote() {
+    fn single_quoted_unterminated_multiline_pos_is_the_end_of_input() {
         let e = sq_err("'hello\n  world");
-        assert_eq!(e.pos.byte_offset, 0, "byte_offset");
-        assert_eq!(e.pos.line, 1, "line");
-        assert_eq!(e.pos.column, 0, "column");
+        assert_eq!(e.pos.byte_offset, 14, "byte_offset");
+        assert_eq!(e.pos.line, 2, "line");
+        assert_eq!(e.pos.column, 7, "column");
         assert!(e.message.contains("unterminated"), "message");
     }
 
-    // 3c. Opening quote not at column 0 — verify open_pos tracks leading content.
-    // `key: 'value\n  continuation` — `'` is at byte 5, line 1, col 5.
-    // Drive through parse_events since the lexer is called by the event iterator
-    // with context that establishes leading bytes.
+    // 3c. Opening quote not at column 0, through `parse_events`.
+    // `key: 'value\n  continuation` — the input ends at byte 26, line 2, col 14.
     #[test]
-    fn single_quoted_unterminated_non_zero_col_pos_is_open_quote() {
-        // Use parse_events to get the full context where `'` is past leading content.
+    fn single_quoted_unterminated_non_zero_col_pos_is_the_end_of_input() {
         let e = crate::parse_events("key: 'value\n  continuation")
             .find_map(Result::err)
             .expect("expected an error");
-        assert_eq!(e.pos.byte_offset, 5, "byte_offset");
-        assert_eq!(e.pos.line, 1, "line");
-        assert_eq!(e.pos.column, 5, "column");
+        assert_eq!(e.pos.byte_offset, 26, "byte_offset");
+        assert_eq!(e.pos.line, 2, "line");
+        assert_eq!(e.pos.column, 14, "column");
         assert!(e.message.contains("unterminated"), "message");
     }
 }

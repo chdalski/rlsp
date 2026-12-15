@@ -14,7 +14,7 @@ use crate::position_support::position_at;
 pub fn assert_first_error_at(input: &str, at: usize) {
     let error = parse_events(input).find_map(Result::err);
     assert!(error.is_some(), "no error in {input:?}");
-    let error = error.unwrap();
+    let Some(error) = error else { return };
     assert_eq!(
         (error.pos.byte_offset, error.pos.line, error.pos.column),
         position_at(input, at),

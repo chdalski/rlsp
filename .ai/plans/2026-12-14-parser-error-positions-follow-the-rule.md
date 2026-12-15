@@ -87,7 +87,7 @@ user of the editor reads.
 - [x] Task 1: one shared check for the position of an error
 - [x] Task 2: line and column from the byte offset; the rule in the documents
 - [x] Task 3: diagnostic texts of the server without a position
-- [ ] Task 4: errors in quoted scalars
+- [x] Task 4: errors in quoted scalars
 - [ ] Task 5: errors in block scalars and after a scalar
 - [ ] Task 6: errors in directives
 - [ ] Task 7: errors in tags and anchors
@@ -224,25 +224,25 @@ single-quoted style) say which of the inputs below are errors.
 
 Review path: Security-Hybrid
 
-- [ ] An unterminated single-quoted scalar is an error at the
+- [x] An unterminated single-quoted scalar is an error at the
       end of the input, like a double-quoted one: `a: 'x\n`
       2:0, `a: 'x` 1:5
-- [ ] A continuation line with too little indentation is an
+- [x] A continuation line with too little indentation is an
       error at its first character that is not a blank, for
       both quote styles: `k:\n  a: 'x\n y'\n` 3:1,
       `k:\n  a: "x\n  y"\n` 3:2
-- [ ] A quoted scalar over the length limit is an error at its
+- [x] A quoted scalar over the length limit is an error at its
       opening quote, for both quote styles, on one line and
       over several lines, and where an escape crosses the
       limit
-- [ ] An invalid escape, an escape that gives a non-printable
+- [x] An invalid escape, an escape that gives a non-printable
       character and an escape that gives a bidirectional
       control character stay errors at the backslash; a test
       pins each and names the Decisions entry
-- [ ] The errors of this file the rule already fits keep their
+- [x] The errors of this file the rule already fits keep their
       positions: the tests on them pass with their assertions
       unchanged
-- [ ] The rows of these sites are gone from the list in
+- [x] The rows of these sites are gone from the list in
       `prose.md`
 
 ### Task 5: Errors in block scalars and after a scalar follow the rule

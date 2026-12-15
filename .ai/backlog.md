@@ -119,6 +119,7 @@ share a parent line with one sub-item each.
   - `k:\n  \t[a]: 1` loads a block mapping after a tab, and a test pins it.
   - A line that holds only a tab after a block scalar at the end of a document (`|\n a\n\t\n`) is an error, though the specification allows it there as a comment line; a test pins the error.
 - A quoted key with a character that must not be there reports the error kind `Syntax`, the same character in a quoted value `InvalidCharacter`: `"k\x01": v` against `- "k\x01"`; `ConsumedMapping::QuotedKeyError(e.pos, e.message)` drops the kind (`rlsp-yaml-parser/src/event_iter/block/mapping.rs`), so the server gives the code `yamlSyntax` where it gives `invalidCharacter` for the value; the position is right; not checked at an earlier commit; inventory of error sites for plan `2026-12-14-parser-error-positions-follow-the-rule`.
+- A single-quoted scalar whose first line is over `MAX_SCALAR_LEN` and that never closes reports "unterminated single-quoted scalar" at the end of the input, where a double-quoted one reports the length limit: `try_consume_single_quoted` (`rlsp-yaml-parser/src/lexer/quoted.rs`) has no length check between `as_owned_string` and the return at the end of the input; pre-existing (`git show b86ef109:rlsp-yaml-parser/src/lexer/quoted.rs`, lines 131–141); plan `2026-12-14-parser-error-positions-follow-the-rule` Task 4, Security Engineer and review.
 
 ## Tests
 
@@ -218,6 +219,7 @@ share a parent line with one sub-item each.
 
 ## Cleanup
 
+- `assert_first_error_at` in `rlsp-yaml-parser/tests/error_position_support/mod.rs` has a dead `else { return }` branch after its `assert!`, written to satisfy `unwrap_used` in a test helper; plan `2026-12-14-parser-error-positions-follow-the-rule` Task 4 review, no defect.
 - The message of a parse error is built in two places of `rlsp-yaml/src/parser.rs`: the `Parse` arm of `parse_yaml_with_limit` and the `Parse` arm of `message_without_position`, which no production call reaches; compute the message once before the `match` with `message_without_position(&err)`; review of Task 3 of plan `2026-12-14-parser-error-positions-follow-the-rule`, no defect.
 - In `line_column_at` (`rlsp-yaml-parser/src/pos.rs`) the closure parameter `before` shadows the outer `before`; another name reads more clearly; review of Task 2 of plan `2026-12-14-parser-error-positions-follow-the-rule`, no defect.
 - The test name `a_second_root_node_is_a_syntax_error` (`rlsp-yaml-parser/tests/loader.rs`) no longer fits its inputs: they fail as an anchor before an alias or as an indentation error, not as a second root node; decided-backlog plan Task 2 review.

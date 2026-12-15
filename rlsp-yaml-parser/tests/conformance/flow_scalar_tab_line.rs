@@ -33,14 +33,15 @@ fn loaded_shape(input: &str) -> String {
 }
 
 // A quoted scalar: the tab line gets the indentation check of a text line.
+// The error stands at its first tab, after any spaces before it.
 #[rstest]
 #[case::double_quoted("k: \"a\n\t\n  b\"\n", (2, 0), 1, 0)]
 #[case::double_quoted_after_an_escaped_line_break("k: \"a\\\n\t\n  b\"\n", (2, 0), 1, 0)]
-#[case::double_quoted_in_a_nested_mapping("k:\n  j: \"a\n \t\n    b\"\n", (3, 0), 3, 1)]
+#[case::double_quoted_in_a_nested_mapping("k:\n  j: \"a\n \t\n    b\"\n", (3, 1), 3, 1)]
 #[case::double_quoted_with_crlf_line_breaks("k: \"a\r\n\t\r\n  b\"\r\n", (2, 0), 1, 0)]
 #[case::double_quoted_with_cr_line_breaks("k: \"a\r\t\r  b\"\r", (2, 0), 1, 0)]
 #[case::double_quoted_at_the_end_of_the_input("k:\n  j: \"a\n\t", (3, 0), 3, 0)]
-#[case::single_quoted_in_a_nested_mapping_after_a_space("k:\n  j: 'a\n \t\n    b'\n", (3, 0), 2, 1)]
+#[case::single_quoted_in_a_nested_mapping_after_a_space("k:\n  j: 'a\n \t\n    b'\n", (3, 1), 2, 1)]
 #[case::single_quoted_in_a_nested_mapping("k:\n  j: 'a\n\t\n    b'\n", (3, 0), 2, 0)]
 #[case::single_quoted_with_crlf_line_breaks("k:\r\n  j: 'a\r\n\t\r\n    b'\r\n", (3, 0), 2, 0)]
 #[case::single_quoted_with_cr_line_breaks("k:\r  j: 'a\r\t\r    b'\r", (3, 0), 2, 0)]

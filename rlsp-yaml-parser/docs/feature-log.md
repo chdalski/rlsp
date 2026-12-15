@@ -12,6 +12,33 @@ with existing infrastructure.
 
 ---
 
+### The Errors of a Quoted Scalar Stand Where the Rule Puts Them [completed]
+
+**Description:** Three errors of a single- or double-quoted scalar report a new position.
+- A single-quoted scalar without its closing quote is an error at the end of the input, where
+  the quote is missing, as for a double-quoted scalar: `a: 'x` reports line 1, column 5, where
+  it reported the opening quote at column 3 before.
+- A continuation line with too little indentation is an error at its first character that is
+  no space or tab, where it reported the start of the line before: `k:\n  a: 'x\n y'\n`
+  reports line 3, column 1. A line of white space with a tab holds no such character and is an
+  error at its first tab.
+- A quoted scalar over the length limit is an error at its opening quote, on one line and
+  over several lines. It reported the first character after the quote, the start of a
+  continuation line, the start of the line after the scalar or the backslash of an escape
+  before, by the place the limit was crossed.
+
+An escape that is an error stays at its backslash, a character that must not be there at that
+character, and a document marker inside a quoted scalar at the marker. No message, no error
+kind and no input that loads changes.
+
+**Complexity:** Low
+**Comment:** The rule on error positions is in `docs/conformance/prose.md`. YAML 1.2.2 §7.3.1
+and §7.3.2 define the two quoted styles and §5.7 the escapes; the specification defines no
+position for an error (§3.3.1).
+**Tier:** 1
+
+---
+
 ### The Column of an Error Counts a Byte Order Mark; One Rule on Error Positions [completed]
 
 **Description:** The line and the column of every error of `parse_events` and `load` are the

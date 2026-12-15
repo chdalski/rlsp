@@ -2204,12 +2204,12 @@ fn an_unterminated_double_quoted_scalar_is_reported_at_the_end_of_the_input(
     );
 }
 
-/// A single-quoted scalar that the input ends inside is reported at its
-/// opening quote, which the positions after a flow line do not move.
+/// A single-quoted scalar that the input ends inside is reported at the end
+/// of the input, where its closing quote is missing.
 #[rstest]
-#[case::root("'a\n", (0, 1, 0))]
-#[case::in_sequence("['a\n", (1, 1, 1))]
-fn an_unterminated_single_quoted_scalar_is_reported_at_its_opening_quote(
+#[case::root("'a\n", (3, 2, 0))]
+#[case::in_sequence("['a\n", (4, 2, 0))]
+fn an_unterminated_single_quoted_scalar_is_reported_at_the_end_of_the_input(
     #[case] input: &str,
     #[case] at: (usize, usize, usize),
 ) {

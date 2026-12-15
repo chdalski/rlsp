@@ -446,14 +446,6 @@ the place.
 Items 9–14 of the table above name six sites as the audit found them. The sites below
 are the ones known today, by area, each with the position the rule gives.
 
-Quoted scalars (`src/lexer/quoted.rs`):
-
-| Error | Position by the rule |
-|-------|----------------------|
-| Unterminated single-quoted scalar | The end of the input, as for a double-quoted scalar |
-| Continuation line with too little indentation | Its first character that is not a blank |
-| Quoted scalar over the length limit | Its opening quote |
-
 Block scalars and content after a scalar (`src/lexer/block.rs`,
 `src/event_iter/base.rs`, the quoted-key path of `src/event_iter/block/mapping.rs`):
 
