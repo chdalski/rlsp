@@ -51,6 +51,7 @@ the user before anything is pushed.
 
 - [x] Settle the design and the open questions with the user
 - [x] Add a realistic input to the parser's benchmarks
+- [ ] Make completion yield the keys of the document in document order
 - [ ] Add the guard script, its allowance file and the tests of its comparison
 - [ ] Wire the guard into the project's conventions and the Completion procedure
 
@@ -84,7 +85,41 @@ Review path: Reviewer-only
 - [x] `cargo bench -p rlsp-yaml-parser --bench throughput -- --test` passes,
       and so do `cargo fmt --check` and `cargo clippy --all-targets`
 
-### Task 2: The guard script compares instruction counts with the last release
+### Task 2: Completion yields the keys of the document in document order
+
+Key completion without a schema match offers the keys of the sibling entries.
+On a key and in an item of a sequence it collects them in a hash set and
+iterates it, so the order of the answer, and which keys survive the cap on the
+number of items, follow the random hash seed of the server process. The guard's
+completion case counts differently from run to run for that reason. The keys
+now come in the order of their first occurrence in the document, each once.
+`complete_on_key` in `rlsp-yaml/src/completion/completion_drivers.rs` also
+builds its set of present keys only where a schema uses it. Keys that a schema
+contributes keep their order.
+
+Review path: Security-Hybrid
+
+- [ ] On a key of a mapping, in an item of a sequence, and on a blank line of
+      a sequence, completion without a schema returns the sibling keys in the
+      order of their first occurrence in the document, each once, without the
+      key under the cursor where it left that key out before
+- [ ] With more distinct sibling keys than the cap allows, completion returns
+      the first ones in document order
+- [ ] Tests through `complete_at` assert both, with the order of the returned
+      items compared as returned, not sorted first
+- [ ] On a key, completion builds no set of present keys when no schema
+      applies there
+- [ ] Every existing completion test passes; the comment of the test helper
+      that sorts labels says correctly why it sorts
+- [ ] `rlsp-yaml/docs/feature-log.md` tells a user the order of key
+      suggestions from the document and which ones a long list keeps
+- [ ] Ten runs of the guard case `completion/realistic` under the guard's
+      valgrind call give counts within 0.2 % of each other, and the review
+      request reports them and the count before the task
+- [ ] `cargo test -p rlsp-yaml`, `cargo fmt --check` and
+      `cargo clippy --all-targets` pass
+
+### Task 3: The guard script compares instruction counts with the last release
 
 Add the guard: the shell script that measures the guard cases at the reference
 and at the current state and fails on a case above its limit, the allowance
@@ -137,7 +172,7 @@ Review path: Security-Hybrid
 - [ ] The review request reports the duration of a run with a reference that
       was not built before and of a run with one that was
 
-### Task 3: The guard is part of the conventions and of Completion
+### Task 4: The guard is part of the conventions and of Completion
 
 The guard runs only if the procedure the lead follows at the end of a plan
 names it. The root `CLAUDE.md` holds the project's commands and conventions:
@@ -237,6 +272,49 @@ Review path: Reviewer-only
   generic;** the project's facts stand in the root `CLAUDE.md` — a step that
   the Completion procedure does not name is one the lead can miss, and the
   files under `.claude/` serve more than this project.
+- **The measured process runs without the C library's per-thread allocator
+  cache** (`GLIBC_TUNABLES=glibc.malloc.tcache_count=0`; gate demand taken in
+  Task 3): with the cache the allocator took a different number of
+  instructions from run to run for the same calls, up to 8 % on a small case,
+  so two measurements of one commit left the band Task 3 requires. Without it
+  ten runs of each guard case stay within 0.12 %, except the completion case
+  (see the next entry). Allocations therefore weigh more in the guard than in
+  production; both sides are measured alike.
+- **Completion yields the keys of the document in document order:** the
+  completion case counted up to 0.67 % differently from run to run, because
+  completion iterated a hash set of keys, whose order follows the random hash
+  seed of the process, and the order of allocations followed it. Declined:
+  dropping the case, which leaves completion, a path the Goal names,
+  unguarded; and measuring every case several times, which multiplies the
+  guard's duration and still leaves a chance of a deviating count.
+- **Until a release contains Task 2, the reference count of the completion
+  case keeps that spread:** the guard measures the reference from the
+  release's code, which still iterates the hash set. Until then the ratio of
+  that case can read up to 0.67 % too high or too low, so a loss on it
+  between about 0.3 % and 1.7 % may or may not exceed the limit. A run that
+  fails on this case alone in that time goes to the user like any case above
+  its limit. The next release ends the window.
+- **The order is that of first occurrence in the document** (follows the
+  pattern at `rlsp-yaml/src/completion/navigation.rs`, where
+  `collect_sibling_keys_ast` already returns declaration order), **built from
+  a list and a set of seen keys** (follows the pattern in `merge_completions`
+  in `rlsp-yaml/src/completion/completion_items.rs`); no new dependency.
+- **Keys that come from a schema keep their unspecified order** (the user
+  declined the design-advisor's proposal to sort them): it costs a sort on
+  every schema completion, and no guard case needs it. It goes to
+  `.ai/backlog.md`.
+- **The set of present keys is built only where a schema uses it:**
+  `complete_on_key` built it on every call.
+- **The completion task runs as Security-Hybrid with tests of the order** —
+  the user's choice at the escalation for a behavior change that no existing
+  test covers (`risk-assessment.md`).
+- **A guard bench that the reference does not have is no failure** (follows
+  from Task 3's criterion on cases without a reference): its cases are
+  reported as cases without a reference, like a case that an existing bench
+  does not have yet.
+- **The builds of other references are removed before a new reference is
+  built:** each takes several hundred
+  megabytes.
 
 ## Non-Goals
 
@@ -251,7 +329,15 @@ Review path: Reviewer-only
 
 ## Task Notes
 
-- **Task 2:** In the agents' container libfyaml lies in `/usr/local/lib`,
+- **Task 2:** The files of Task 3 lie uncommitted in the working tree while
+  this task runs (`scripts/`, `.github/workflows/ci.yml`). The valgrind call
+  of the criterion is the one in `scripts/perf-guard.sh` there. The commit of
+  this task leaves those files out.
+- **Task 3:** In the agents' container libfyaml lies in `/usr/local/lib`,
   which the linker does not search: the parser's bench binary links only with
   `LIBRARY_PATH=/usr/local/lib` in the environment. The script does not set
   the variable; it leaves the environment of the build as it finds it.
+- **Task 4:** CI runs the guard's tests with `bash scripts/perf-guard-test.sh`,
+  and `cargo test` does not run them. Name that command under Build and Test
+  next to the guard's own command, so that an agent who changes the script
+  finds its tests.
