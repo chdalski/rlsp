@@ -31,6 +31,20 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The Message of a Load Error Names No Position [completed]
+
+**Date:** 2026-12-15
+**Description:** A document that goes over a limit of the loader, such as the nesting depth of `maxNestingDepth`, gets one diagnostic. Its message held the position as a dump of the parser's internal fields: `nesting depth limit exceeded at Pos { byte_offset: 2, line: 1, column: 2 } (max: 2)`. The message now says what is wrong and names the limit: `nesting depth limit exceeded (max: 2)`.
+
+- The editor shows the place: the range and the code of the diagnostic are unchanged.
+- The dump counted columns from 0 and in code points, not as the editor shows them, and it repeated the place the range shows.
+- The messages of syntax errors held no position before and are unchanged.
+
+**Complexity:** Low
+**Tier:** 2
+
+---
+
 ### No Link for a URL Written with Escapes That Hide It [completed]
 
 **Date:** 2026-12-13

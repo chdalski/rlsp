@@ -4,7 +4,7 @@ use rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH;
 use rlsp_yaml_parser::ErrorKind;
 use rlsp_yaml_parser::Pos;
 use rlsp_yaml_parser::Span;
-use rlsp_yaml_parser::loader::LoaderBuilder;
+use rlsp_yaml_parser::loader::{LoadError, LoaderBuilder};
 use rlsp_yaml_parser::node::Document;
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
 
@@ -48,7 +48,7 @@ pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResul
         },
         Err(err) => {
             let (pos, message, code) = match &err {
-                rlsp_yaml_parser::loader::LoadError::Parse {
+                LoadError::Parse {
                     pos, message, kind, ..
                 } => {
                     let code = if *kind == ErrorKind::InvalidCharacter {
@@ -58,20 +58,17 @@ pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResul
                     };
                     (*pos, message.clone(), code)
                 }
-                rlsp_yaml_parser::loader::LoadError::UnresolvedScalar { pos, .. }
-                | rlsp_yaml_parser::loader::LoadError::NestingDepthLimitExceeded { pos, .. }
-                | rlsp_yaml_parser::loader::LoadError::AnchorCountLimitExceeded { pos, .. }
-                | rlsp_yaml_parser::loader::LoadError::AliasExpansionLimitExceeded {
-                    pos, ..
+                LoadError::UnresolvedScalar { pos, .. }
+                | LoadError::NestingDepthLimitExceeded { pos, .. }
+                | LoadError::AnchorCountLimitExceeded { pos, .. }
+                | LoadError::AliasExpansionLimitExceeded { pos, .. }
+                | LoadError::CircularAlias { pos, .. }
+                | LoadError::UndefinedAlias { pos, .. } => {
+                    (*pos, message_without_position(&err), "yamlSyntax")
                 }
-                | rlsp_yaml_parser::loader::LoadError::CircularAlias { pos, .. }
-                | rlsp_yaml_parser::loader::LoadError::UndefinedAlias { pos, .. } => {
-                    (*pos, err.to_string(), "yamlSyntax")
-                }
-                rlsp_yaml_parser::loader::LoadError::UnexpectedEndOfStream => {
+                LoadError::UnexpectedEndOfStream | _ => {
                     (Pos::ORIGIN, err.to_string(), "yamlSyntax")
                 }
-                _ => (Pos::ORIGIN, err.to_string(), "yamlSyntax"),
             };
             let diagnostic = Diagnostic {
                 range: error_range(pos, text),
@@ -85,6 +82,34 @@ pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResul
                 documents: Vec::new(),
                 diagnostics: vec![diagnostic],
             }
+        }
+    }
+}
+
+/// The diagnostic message of a load error: what is wrong and the limit or
+/// name the error carries, without its position.
+///
+/// The library's `Display` text prints the position, for a reader who has no
+/// editor. The editor shows the place through the diagnostic's range, in its
+/// own counting, so the message leaves it out. An error whose `Display` text
+/// holds no position keeps that text.
+fn message_without_position(err: &LoadError) -> String {
+    match err {
+        LoadError::NestingDepthLimitExceeded { limit, .. } => {
+            format!("nesting depth limit exceeded (max: {limit})")
+        }
+        LoadError::AnchorCountLimitExceeded { limit, .. } => {
+            format!("anchor count limit exceeded (max: {limit})")
+        }
+        LoadError::AliasExpansionLimitExceeded { limit, .. } => {
+            format!("alias expansion node limit exceeded (max: {limit})")
+        }
+        LoadError::CircularAlias { name, .. } => format!("circular alias reference: '{name}'"),
+        LoadError::UndefinedAlias { name, .. } => format!("undefined alias: '{name}'"),
+        LoadError::Parse { message, .. } => message.clone(),
+        // The `Display` texts of these hold no position.
+        LoadError::UnexpectedEndOfStream | LoadError::UnresolvedScalar { .. } | _ => {
+            err.to_string()
         }
     }
 }
@@ -115,11 +140,19 @@ mod tests {
     use std::fmt::Write as _;
 
     use rlsp_yaml_parser::LineIndex;
+    use rlsp_yaml_parser::loader::LoaderOptions;
     use rlsp_yaml_parser::node::Node;
     use rstest::rstest;
 
     use super::*;
     use crate::lsp_util::{source_lines, span_to_lsp};
+
+    /// A position that the messages must not show.
+    const POS: Pos = Pos {
+        byte_offset: 7,
+        line: 3,
+        column: 4,
+    };
 
     // Group: parse_yaml_no_diagnostics — assert diagnostics.is_empty() + document count
     #[rstest]
@@ -530,6 +563,114 @@ mod tests {
             (start.line as usize, start.character as usize),
             (limit, 2 * limit)
         );
+    }
+
+    // The message of a load error names no position: the editor shows the
+    // place through the range.
+    #[test]
+    fn the_message_of_a_document_over_the_nesting_limit_names_the_limit_and_no_position() {
+        let result = parse_nested_mappings_with_limit(3, 2);
+
+        let diagnostic = &result.diagnostics[0];
+        assert_eq!(diagnostic.message, "nesting depth limit exceeded (max: 2)");
+        assert_eq!(
+            diagnostic.code,
+            Some(NumberOrString::String("yamlSyntax".to_string()))
+        );
+        assert_eq!(diagnostic.range.start, Position::new(2, 4));
+    }
+
+    #[test]
+    fn the_message_of_a_document_over_the_anchor_limit_names_the_limit_and_no_position() {
+        let limit = LoaderOptions::default().max_anchors;
+        let mut text = String::new();
+        for n in 0..=limit {
+            writeln!(text, "- &a{n} v").unwrap();
+        }
+
+        let result = parse_yaml(&text);
+
+        let diagnostic = &result.diagnostics[0];
+        assert_eq!(
+            diagnostic.message,
+            format!("anchor count limit exceeded (max: {limit})")
+        );
+        assert_eq!(
+            diagnostic.code,
+            Some(NumberOrString::String("yamlSyntax".to_string()))
+        );
+        assert_eq!(
+            diagnostic.range.start,
+            Position::new(u32::try_from(limit).unwrap(), 2)
+        );
+    }
+
+    // The server loads without alias expansion and without the JSON schema, so
+    // these errors do not reach it through a document; their messages are
+    // checked on the errors themselves.
+    #[rstest]
+    #[case::nesting_depth(
+        LoadError::NestingDepthLimitExceeded { limit: 2, pos: POS },
+        "nesting depth limit exceeded (max: 2)"
+    )]
+    #[case::anchor_count(
+        LoadError::AnchorCountLimitExceeded { limit: 7, pos: POS },
+        "anchor count limit exceeded (max: 7)"
+    )]
+    #[case::alias_expansion(
+        LoadError::AliasExpansionLimitExceeded { limit: 9, pos: POS },
+        "alias expansion node limit exceeded (max: 9)"
+    )]
+    #[case::circular_alias(
+        LoadError::CircularAlias { name: "a".to_string(), pos: POS },
+        "circular alias reference: 'a'"
+    )]
+    #[case::undefined_alias(
+        LoadError::UndefinedAlias { name: "a".to_string(), pos: POS },
+        "undefined alias: 'a'"
+    )]
+    #[case::undefined_alias_with_characters_outside_ascii(
+        LoadError::UndefinedAlias { name: "\u{e4}\u{1F600}".to_string(), pos: POS },
+        "undefined alias: '\u{e4}\u{1F600}'"
+    )]
+    #[case::undefined_alias_with_a_quote(
+        LoadError::UndefinedAlias { name: "a'b".to_string(), pos: POS },
+        "undefined alias: 'a'b'"
+    )]
+    #[case::undefined_alias_with_a_bidirectional_control(
+        LoadError::UndefinedAlias { name: "a\u{202E}b".to_string(), pos: POS },
+        "undefined alias: 'a\u{202E}b'"
+    )]
+    #[case::unresolved_scalar_without_its_value(
+        LoadError::UnresolvedScalar { value: "secret\u{1b}[31m".to_string(), pos: POS },
+        "JSON schema: plain scalar does not match any type pattern"
+    )]
+    #[case::unexpected_end_of_stream(
+        LoadError::UnexpectedEndOfStream,
+        "unexpected end of event stream"
+    )]
+    fn the_message_of_a_load_error_names_no_position(
+        #[case] error: LoadError,
+        #[case] expected: &str,
+    ) {
+        let message = message_without_position(&error);
+
+        assert_eq!(message, expected);
+        for part in ["Pos", "byte_offset", "line", "column"] {
+            assert!(!message.contains(part), "{message}");
+        }
+    }
+
+    #[test]
+    fn the_message_of_a_parse_error_is_its_own_message_without_the_position() {
+        let error = rlsp_yaml_parser::load("k: [a").unwrap_err();
+        let LoadError::Parse { message, .. } = &error else {
+            panic!("expected a parse error, got {error:?}");
+        };
+
+        assert_eq!(&message_without_position(&error), message);
+        assert!(error.to_string().contains("Pos"), "{error}");
+        assert!(!message.contains("Pos"), "{message}");
     }
 
     #[test]

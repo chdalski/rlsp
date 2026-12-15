@@ -218,6 +218,7 @@ share a parent line with one sub-item each.
 
 ## Cleanup
 
+- The message of a parse error is built in two places of `rlsp-yaml/src/parser.rs`: the `Parse` arm of `parse_yaml_with_limit` and the `Parse` arm of `message_without_position`, which no production call reaches; compute the message once before the `match` with `message_without_position(&err)`; review of Task 3 of plan `2026-12-14-parser-error-positions-follow-the-rule`, no defect.
 - In `line_column_at` (`rlsp-yaml-parser/src/pos.rs`) the closure parameter `before` shadows the outer `before`; another name reads more clearly; review of Task 2 of plan `2026-12-14-parser-error-positions-follow-the-rule`, no defect.
 - The test name `a_second_root_node_is_a_syntax_error` (`rlsp-yaml-parser/tests/loader.rs`) no longer fits its inputs: they fail as an anchor before an alias or as an indentation error, not as a second root node; decided-backlog plan Task 2 review.
 - "Convert flow … to block style" on a root collection indented on the line below a `---` marker (`---\n  [a, b]`) leaves a line of spaces above the block entries (`block_start_of_root` in `rlsp-yaml/src/editing/code_actions/flow_to_block.rs`); the AST has no span for the marker; no defect, Low, introduced with the fix for `--- [a, b]` and recorded in the plan's Decisions; plan `2026-12-13-flow-collections-keep-comments` Task 6 review.

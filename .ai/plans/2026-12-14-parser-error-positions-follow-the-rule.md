@@ -86,7 +86,7 @@ user of the editor reads.
 - [x] Put the open cases to the user
 - [x] Task 1: one shared check for the position of an error
 - [x] Task 2: line and column from the byte offset; the rule in the documents
-- [ ] Task 3: diagnostic texts of the server without a position
+- [x] Task 3: diagnostic texts of the server without a position
 - [ ] Task 4: errors in quoted scalars
 - [ ] Task 5: errors in block scalars and after a scalar
 - [ ] Task 6: errors in directives
@@ -197,16 +197,16 @@ counts differently than the editor and repeats it.
 
 Review path: Security-Hybrid
 
-- [ ] The diagnostic message of each of these six errors says
+- [x] The diagnostic message of each of these six errors says
       what is wrong and the limit or name the library's text
       gives, and holds no position: for nesting depth
       `nesting depth limit exceeded (max: 2)`
-- [ ] The range and the code of these diagnostics are
+- [x] The range and the code of these diagnostics are
       unchanged; the tests on them pass with those assertions
       unchanged
-- [ ] No file of `rlsp-yaml-parser` changes; the library's
+- [x] No file of `rlsp-yaml-parser` changes; the library's
       `Display` texts stay as they are
-- [ ] A reader of `rlsp-yaml/docs/feature-log.md` learns that
+- [x] A reader of `rlsp-yaml/docs/feature-log.md` learns that
       the diagnostic text of a load error names no position
       and that the editor shows the place
 
