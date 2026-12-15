@@ -438,42 +438,133 @@ fn full_size_documents_of_each_shape_are_rejected_within_the_memory_target() {
 }
 
 /// The largest document length, in bytes, for which the 20 documents of `shape`
-/// are accepted, with the highest peak among the accepted probes.
-fn largest_accepted(shape: &Shape) -> (usize, usize) {
+/// are accepted, and the smallest for which the search saw them rejected.
+fn boundary_of(shape: &Shape) -> (usize, usize) {
     let (mut accepted, mut rejected) = (0, MAX_DOCUMENT_BYTES);
-    let mut highest_peak = 0;
     while rejected - accepted > (accepted / 40).max(256) {
         let middle = accepted + (rejected - accepted) / 2;
-        let probe = probe(shape, middle);
-        if probe.exceeded.is_none() {
+        if probe(shape, middle).exceeded.is_none() {
             accepted = middle;
-            highest_peak = highest_peak.max(probe.peak);
         } else {
             rejected = middle;
         }
     }
-    (accepted, highest_peak)
+    (accepted, rejected)
 }
+
+/// For each shape of `shapes()`: its name, the largest document length for
+/// which its 20 documents are accepted, and the smallest for which they are
+/// rejected, as `print_the_boundaries` finds them. The test below probes both
+/// lengths of every row, so a row that no longer holds fails it. A boundary
+/// moves with the budgets, with the estimator, with the sizes of the types that
+/// the estimator charges, and with the documents that a shape builds.
+const BOUNDARIES: &[(&str, usize, usize)] = &[
+    ("empty objects", 19_840, 20_160),
+    ("distinct targets", 89_600, 90_880),
+    ("deep anchors", 75_520, 76_800),
+    ("required strings", 204_800, 209_920),
+    ("enum of small values", 138_240, 140_800),
+    ("enum of one-entry objects", 55_040, 56_320),
+    ("named properties", 778_240, 788_480),
+    ("unread one-entry objects", 55_040, 56_320),
+];
+
+/// What to do about a row of `BOUNDARIES` that no longer holds.
+const UPDATE_THE_ROWS: &str = "run print_the_boundaries and update BOUNDARIES";
 
 #[test]
 fn largest_accepted_documents_of_each_shape_stay_within_the_memory_target() {
     let _guard = one_at_a_time();
+    let shapes = shapes();
     let mut failures = Vec::new();
 
-    for shape in &shapes() {
-        let (length, peak) = largest_accepted(shape);
+    for (index, (name, _, _)) in BOUNDARIES.iter().enumerate() {
+        if !shapes.iter().any(|shape| shape.name == *name) {
+            failures.push(format!("{name}: a row for no shape; {UPDATE_THE_ROWS}"));
+        }
+        if BOUNDARIES
+            .iter()
+            .take(index)
+            .any(|(earlier, _, _)| earlier == name)
+        {
+            failures.push(format!("{name}: a second row; {UPDATE_THE_ROWS}"));
+        }
+    }
+
+    for shape in &shapes {
+        let Some(&(_, accepted, rejected)) =
+            BOUNDARIES.iter().find(|(name, _, _)| *name == shape.name)
+        else {
+            failures.push(format!("{}: no row; {UPDATE_THE_ROWS}", shape.name));
+            continue;
+        };
+        let at = probe(shape, accepted);
+        let above = probe(shape, rejected);
         eprintln!(
-            "{:<28} accepted up to {} KiB per document, peak {} MiB",
+            "{:<28} accepted at {} KiB per document, peak {} MiB; rejected above, peak {} MiB",
             shape.name,
-            length / 1024,
-            mib(peak)
+            accepted / 1024,
+            mib(at.peak),
+            mib(above.peak)
         );
-        if peak > PEAK_TARGET {
-            failures.push(format!("{}: peak {} MiB", shape.name, mib(peak)));
+        if at.exceeded.is_some() {
+            failures.push(format!(
+                "{}: rejected at {accepted} bytes, the boundary moved; {UPDATE_THE_ROWS}",
+                shape.name
+            ));
+        } else if at.peak > PEAK_TARGET {
+            failures.push(format!(
+                "{}: peak {} MiB at the largest accepted length",
+                shape.name,
+                mib(at.peak)
+            ));
+        }
+        if above.exceeded.is_none() {
+            failures.push(format!(
+                "{}: accepted at {rejected} bytes, the boundary moved; {UPDATE_THE_ROWS}",
+                shape.name
+            ));
+        }
+        if above.peak > PEAK_TARGET {
+            failures.push(format!(
+                "{}: peak {} MiB at the smallest rejected length",
+                shape.name,
+                mib(above.peak)
+            ));
         }
     }
 
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// `number` with its digits in groups of three, as a literal is written.
+fn grouped(number: usize) -> String {
+    let digits = number.to_string();
+    let mut literal = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            literal.push('_');
+        }
+        literal.push(digit);
+    }
+    literal
+}
+
+#[test]
+#[ignore = "searches the boundary of every shape and prints the rows of BOUNDARIES: \
+            cargo test -p rlsp-yaml --test schema_memory -- --ignored --exact --nocapture \
+            print_the_boundaries"]
+fn print_the_boundaries() {
+    let _guard = one_at_a_time();
+    for shape in &shapes() {
+        let (accepted, rejected) = boundary_of(shape);
+        eprintln!(
+            "    ({:?}, {}, {}),",
+            shape.name,
+            grouped(accepted),
+            grouped(rejected)
+        );
+    }
 }
 
 #[test]

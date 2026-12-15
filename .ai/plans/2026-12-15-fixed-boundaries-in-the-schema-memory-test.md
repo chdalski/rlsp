@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-15
 
 ## Goal
@@ -43,8 +43,8 @@ target while it probes each shape only twice.
 
 ## Steps
 
-- [ ] Replace the search in the test with the table
-- [ ] Keep the search as an ignored helper
+- [x] Replace the search in the test with the table
+- [x] Keep the search as an ignored helper
 
 ## Tasks
 
@@ -59,38 +59,38 @@ put it to the user before changing the check.
 
 Review path: Reviewer-only
 
-- [ ] The test probes every shape of `shapes()` at exactly
+- [x] The test probes every shape of `shapes()` at exactly
       two lengths, the two of its boundary, and runs no
       search
-- [ ] The table holds, for every shape of `shapes()`, the
+- [x] The table holds, for every shape of `shapes()`, the
       boundary that the search finds at the task's baseline
       commit, and names the shape in each row
-- [ ] The test fails when the probe at the accepted length
+- [x] The test fails when the probe at the accepted length
       is rejected, when the probe at the rejected length is
       accepted, when a shape of `shapes()` has no row, when
       a row names no shape of `shapes()`, and when two rows
       name the same shape; each of these messages names the
       shape or the row and the ignored test that prints the
       rows
-- [ ] The test fails when the peak of the accepted probe
+- [x] The test fails when the peak of the accepted probe
       or of the rejected probe is above `PEAK_TARGET`; this
       message names the shape and the peak and does not
       point to the ignored test
-- [ ] The peak of the probe at the accepted length is
+- [x] The peak of the probe at the accepted length is
       checked only when that probe was accepted
-- [ ] An ignored test runs the search for every shape and
+- [x] An ignored test runs the search for every shape and
       prints one line per shape that can replace the
       shape's row in the table as it is, and its `#[ignore]`
       reason gives the full command that runs it and shows
       its output
-- [ ] Pasting the printed lines over the table's rows
+- [x] Pasting the printed lines over the table's rows
       leaves `cargo fmt --check` and
       `cargo clippy --all-targets` clean
-- [ ] A reader of the table can tell from its comment what
+- [x] A reader of the table can tell from its comment what
       a row holds and what change makes the rows stale
-- [ ] No doc comment in the file describes a return value
+- [x] No doc comment in the file describes a return value
       or behavior the code no longer has
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets`,
+- [x] `cargo fmt --check`, `cargo clippy --all-targets`,
       `cargo build` and `cargo test` pass
 
 ## Decisions
