@@ -1,0 +1,250 @@
+**Repository:** root
+**Status:** NotStarted
+**Created:** 2026-12-15
+
+# Guard Against Performance Regressions
+
+## Goal
+
+A series of small fixes made loading a document about 60 % slower and
+completion about four times slower before anyone measured it. Speed may get
+worse only by a decision of the user: after every plan that changes source code
+of the crates, a loss above the agreed limit against the last release reaches
+the user before anything is pushed.
+
+## Context
+
+- **The guard** is the measurement this plan adds: a shell script in the
+  repository that prints, per guard case, the instruction count at the
+  reference, the count of the current state, their ratio and the case's limit,
+  and fails when a ratio is above its limit.
+- **Guard case:** an existing Criterion case, named by its package, its bench
+  target and its Criterion name. The guard runs the bench binary in Criterion's
+  test mode, in which a case runs its routine once, with that one case
+  selected, under valgrind's callgrind tool, and counts only the instructions
+  inside Criterion's `Bencher::iter`. A guard case therefore measures through
+  `Bencher::iter`; a case that measures through another method of `Bencher`
+  counts its setup too or counts nothing.
+- **Reference:** the newest commit reachable from `HEAD` that carries a
+  release tag `rlsp-yaml-v<version>` or `rlsp-yaml-parser-v<version>`. One
+  release commit can carry a tag of each crate. Both sides are built and run
+  in the same session: the reference from an export of that commit with its
+  own toolchain and lockfile, the current state from the working tree.
+- **Limit and allowance:** a case's limit is the highest ratio of its current
+  count to its count at the reference that passes: 1.01. An allowance is a
+  line in a file next to the script that names a release tag, a guard case,
+  the ratio the user accepted for it, and the plan that recorded it. It
+  applies when its tag points at the reference commit; the case's limit is
+  then the accepted ratio times 1.01. An allowance whose tag points elsewhere
+  is stale. At most one allowance applies to a case: a new one replaces it.
+- **Environment:** the guard needs `valgrind` and, to link the parser's bench
+  binary, libfyaml. The dev container installs `libfyaml-dev`
+  (`.devcontainer/Dockerfile`); the user adds valgrind to it outside this
+  plan. Until then valgrind runs from an unpacked copy that the environment
+  variables `PATH`, `VALGRIND_LIB` and `VALGRIND_OPTS` point to. CI has no
+  valgrind.
+- **Risk categories:** the script exports a commit of this repository, builds
+  it and runs its bench binaries; it reads the allowance file and the output
+  of valgrind. It takes no input from outside the repository.
+
+## Steps
+
+- [x] Settle the design and the open questions with the user
+- [ ] Add a realistic input to the parser's benchmarks
+- [ ] Add the guard script, its allowance file and the tests of its comparison
+- [ ] Wire the guard into the project's conventions and the Completion procedure
+
+## Tasks
+
+### Task 1: The parser's benchmarks get a realistic input
+
+The parser's `throughput` bench gets one case for `load` and one for
+`parse_events` on a document like the server's realistic input, so that the
+guard measures the parser's comment and position paths directly.
+`generate_realistic_yaml` in `rlsp-yaml/benches/fixtures/mod.rs` builds the
+server's input; the parser's inputs (`rlsp-yaml-parser/benches/fixtures.rs`)
+are generated documents and a Kubernetes manifest, which holds no comment, no
+non-ASCII text and no long line. The new input is a copy in the parser's own
+fixtures: the two crates package their bench fixtures separately.
+
+Review path: Reviewer-only
+
+- [ ] The groups `throughput/rlsp` and `throughput/rlsp_events` each have a
+      case on an input that holds comments, blank lines, block scalars,
+      non-ASCII text, nesting, and one line longer than 1024 bytes
+- [ ] Both new cases measure through `Bencher::iter`, and the bench fails at
+      setup when the input does not load without error
+- [ ] Every existing case of `rlsp-yaml-parser/benches` keeps its name and its
+      input
+- [ ] A reader of `rlsp-yaml-parser/docs/benchmarks.md` finds what the new
+      input contains and which groups measure it; the page gets no result
+      numbers for it
+- [ ] The module documentation of the `throughput` bench says correctly which
+      groups have a libfyaml counterpart
+- [ ] `cargo bench -p rlsp-yaml-parser --bench throughput -- --test` passes,
+      and so do `cargo fmt --check` and `cargo clippy --all-targets`
+
+### Task 2: The guard script compares instruction counts with the last release
+
+Add the guard: the shell script that measures the guard cases at the reference
+and at the current state and fails on a case above its limit, the allowance
+file it reads, and tests of its comparison that run without valgrind as a step
+of the `Test` job in `.github/workflows/ci.yml`. The comparison is the part a
+silent error would hide in: a guard that prints 1.00 for a case that lost 3 %
+reports nothing.
+
+The guard cases are:
+
+- from `rlsp-yaml/benches`, the cases on the realistic input of the groups
+  `parse_and_validate`, `document_store_change`, `schema_validation`,
+  `semantic_tokens`, `completion`, `hover_and_references`, `selection_ranges`,
+  `validators_individual` and `formatter`, and the `medium` case of
+  `parse_and_validate` and of `document_store_change`;
+- from `rlsp-yaml-parser/benches/throughput.rs`, the `load` and the
+  `parse_events` case of the Kubernetes manifest, of `medium_10KB`, and of the
+  realistic input.
+
+Review path: Security-Hybrid
+
+- [ ] Run without arguments, the script measures every guard case at the
+      reference and at the current state and prints the reference it used,
+      as commit and tags, and one row per case: name, count at the reference,
+      current count, ratio, limit
+- [ ] The script exits non-zero and names the cases when a ratio is above its
+      limit; it exits zero when none is
+- [ ] An allowance that applies sets the limit of its case to its accepted
+      ratio times 1.01; a stale allowance changes no limit and is reported as
+      stale; two allowances that apply to one case fail the run
+- [ ] A guard case that the reference lacks is reported as without reference
+      and does not fail the run; a guard case that the current state lacks
+      fails it
+- [ ] The script fails, with a message that names the cause, when valgrind is
+      not found, when a build fails, when a bench binary reports an error, and
+      when a case counts zero instructions; it never skips a case silently
+- [ ] Given a commit as argument, the script uses that commit as the reference
+- [ ] The build of a reference is reused by a later run against the same
+      reference; nothing the script writes appears in `git status`
+- [ ] Tests feed the comparison with fixed counts, without valgrind, and
+      cover: a ratio above the limit, a ratio at the limit, an allowance that
+      applies, an allowance that names the other of two tags on the reference
+      commit, a stale allowance, two allowances that apply to one case, a case
+      without reference, a case missing in the current state, and a zero count
+- [ ] CI runs these tests
+- [ ] The review request reports a run with `HEAD` as the reference, in which
+      every ratio is between 0.995 and 1.005, and a run against a copy of the
+      repository with a deliberately added cost in the parser, which exits
+      non-zero and names a parser case and a server case
+- [ ] The review request reports the duration of a run with a reference that
+      was not built before and of a run with one that was
+
+### Task 3: The guard is part of the conventions and of Completion
+
+The guard runs only if the procedure the lead follows at the end of a plan
+names it. The root `CLAUDE.md` holds the project's commands and conventions:
+it says what the guard is and when it applies. `.claude/CLAUDE.md` holds the
+lead's Completion procedure: it says when to run what the project names and
+what follows from the result. `.claude/rules/introduced-defects.md` already
+counts a measured runtime cost that the plan does not accept as a defect that
+goes to the user, and stays as it is.
+
+Review path: Reviewer-only
+
+- [ ] The root `CLAUDE.md` gives the guard's command under Build and Test and
+      in its Conventions
+- [ ] From the Conventions an agent can tell: whether its plan triggers the
+      guard — its commits change a file under the `src/` directory of
+      `rlsp-yaml-parser`, `rlsp-yaml` or `rlsp-fmt`; what to install before
+      running it; which changes to a benchmark case break the guard; and how
+      a loss is recorded — only after the user accepted it, as an allowance
+      that names the plan and replaces an allowance that applies to the same
+      case, added by a task that also removes the stale allowances
+- [ ] The Conventions give no value of the limit
+- [ ] The Completion procedure in `.claude/CLAUDE.md` tells the lead to run
+      the performance measurement that the project's `CLAUDE.md` names, with
+      its default reference, when the plan meets the trigger named there,
+      before the user review, and to show its result in the user review
+- [ ] It tells the lead that a case above its limit goes to the user with two
+      answers: optimize, as new tasks of the plan, or accept, as a new task
+      of the plan that adds the allowance and passes the Reviewer; a case
+      within its limit needs no decision
+- [ ] It tells the lead that a measurement that fails for another reason goes
+      to the user with its cause, and that nothing is pushed on a missing
+      measurement without the user's answer
+- [ ] The procedure names no script, path, tag pattern or number of this
+      project
+- [ ] Every other step of `.claude/CLAUDE.md` that describes what happens
+      between the last task and the push agrees with the new text
+
+## Decisions
+
+- **What is measured:** instructions counted by valgrind's callgrind tool, not
+  time — time varies by about 10 % between runs in the agents' container.
+- **When:** at the end of a plan, before the user's review — the machine is
+  quiet then, the user decides on the push in that review, and the plan can
+  still take tasks that optimize. Declined: inside `cargo test`, which runs in
+  parallel and often and would need two builds; a push hook, which holds up
+  every push by minutes and can be bypassed; CI only, which reports after the
+  push.
+- **Trigger:** mechanical — every plan whose commits change source code of the
+  crates. A plan does not declare itself relevant: each of the fixes that
+  caused the loss looked harmless alone. A plan that changes only
+  dependencies, the Rust toolchain or a build profile does not trigger the
+  guard, because the trigger covers the crates' own source code only. A loss
+  such a plan causes shows at the next plan that triggers the guard — unless a
+  release is merged first: then the loss is part of the new reference and is
+  never measured.
+- **Reference:** the last release — merging a release is the user's own act.
+  Declined: a fixed commit written in the script, which moves only by a
+  commit of its own. The newest release commit of either crate counts,
+  because the two crates can be released separately (follows from this
+  decision).
+- **Limit:** 1 % per case. Between two releases at most that much stays
+  unseen per case; three runs of the formatter's realistic case differed by
+  0.16 %, which leaves no room for a lower limit.
+- **How it is built:** the existing Criterion cases run under callgrind,
+  counted inside `Bencher::iter`; no new dependency and no second set of
+  benchmark cases. Declined: gungraun — its runner must match the library's
+  version exactly, so the reference and the current state would often need
+  two installs, and it needs bench files of its own.
+- **The parser is measured directly:** it is a published library of its own,
+  and a loss in it is diluted below the limit when measured through the
+  server. Its cases come from the `throughput` bench, which links libfyaml;
+  the guard therefore needs libfyaml. Declined: a bench binary without the
+  FFI — it would duplicate the cases.
+- **Counts are not committed:** they depend on valgrind, the C library and
+  the toolchain; both sides are measured in the same session.
+- **An accepted loss is an allowance line, added by a reviewed task of the
+  plan that caused it.** Without it, every later plan before the next release
+  would fire on the same loss. A release ends an allowance, because the
+  allowance names its tag.
+- **An allowance holds the accepted ratio, and its case's limit is that ratio
+  times 1.01** — a later plan may add up to the limit on top, as for every
+  other case (follows from the decision on the limit).
+- **One allowance per case:** a further accepted loss on the same case
+  replaces the line, and the script rejects two that apply — which of two
+  ratios counts is then never a question.
+- **An allowance applies by the commit its tag points at,** so that either tag
+  of a joint release works (follows from the decision on the reference).
+- **A missing valgrind fails the guard** (follows from the mechanical
+  trigger: a skipped measurement is an unnoticed one).
+- **The script task runs as Security-Hybrid with tests of its comparison** —
+  the script is new behavior that no existing test covers
+  (`risk-assessment.md`, escalation trigger 2).
+- **The realistic parser cases are added although they have no reference
+  until the next release** — the release that is the first reference was cut
+  before this plan; the guard reports the cases until then.
+- **The Completion procedure changes in `.claude/CLAUDE.md` and stays
+  generic;** the project's facts stand in the root `CLAUDE.md` — a step that
+  the Completion procedure does not name is one the lead can miss, and the
+  files under `.claude/` serve more than this project.
+
+## Non-Goals
+
+- Installing valgrind in the dev container — the user does this
+- Guarding memory use: the guard counts instructions only; the memory tests
+  and the parser's `memory` bench stay as they are
+- A benchmark run in CI, and a timed run before a release
+- Guarding the commits that reach `main` without a plan, such as merged
+  Dependabot pull requests (see the Decisions entry on the trigger)
+- Recovering the loading time that is still above release 0.14.0
+  (`.ai/backlog.md`)
