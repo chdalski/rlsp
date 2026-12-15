@@ -554,7 +554,11 @@ both paths.
    format, lint, and test commands that apply to each
    changed component (nearest `CLAUDE.md` and package or Cargo
    scripts). Record every command run with its result and
-   a reason for any command that does not apply.
+   a reason for any command that does not apply. Finish
+   these runs before the handoff. From the handoff until
+   the Reviewer's verdict, start no build or test run: two
+   runs at once share the cores and the build directory,
+   and each takes a multiple of its time.
 5. **Security post-gate.** Send the Security Engineer the
    final diff and the quality results; wait for its
    explicit post-implementation sign-off. Fix any findings,

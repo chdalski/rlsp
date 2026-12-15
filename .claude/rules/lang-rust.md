@@ -156,8 +156,11 @@ fn find_and_validate(
   `#[expect]` that stops firing warns, so stale
   suppressions surface, and the lints `/project-init` sets
   reject `#[allow]` and suppressions without a reason
-- `cargo clean` before quality checks if stale incremental
-  state is suspected — stale artifacts can hide errors
+- `cargo clean` after a toolchain change, or when a result
+  cannot be explained otherwise — stale artifacts can hide
+  errors; it is not a routine step before quality checks,
+  since a full rebuild only repeats work the incremental
+  build already did
 
 ### Style Guidelines
 

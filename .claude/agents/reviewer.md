@@ -69,10 +69,16 @@ sends them back for another pass.
    project root `CLAUDE.md` for build and test commands.
    When the changes touch code, tests, build or dependency
    configuration, or a file the build or tests read — an
-   embedded file, a doc test — run the clean command, then
-   all tests; the clean run avoids reacting to stale cached
-   state. When they touch only prose, such as Markdown, skip
-   build and tests and run only the project's checks for
+   embedded file, a doc test — build and run all tests on
+   the requester's build directory, without the clean
+   command: a full rebuild repeats the requester's build and
+   proves nothing about the change. Run the clean command
+   first only when the changes touch the toolchain pin, or
+   when a result cannot be explained otherwise. Start your
+   run when the handoff has reached you: the requester runs
+   no build or test while you review. When they touch only
+   prose, such as Markdown, skip build and tests and run
+   only the project's checks for
    that file type, if it has any — a linter, a spell
    checker. A build proves nothing about a sentence: a prior
    reviewer ran a clean build and the full test suite again
