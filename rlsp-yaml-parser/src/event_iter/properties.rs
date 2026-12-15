@@ -29,6 +29,17 @@ pub(in crate::event_iter) fn separates_property(
     }
 }
 
+/// The opening `!<` of a verbatim tag.
+const VERBATIM_OPEN: &str = "!<";
+
+/// The position `offset` bytes into `property`, which starts at the indicator
+/// at `indicator_pos` and holds no line break up to `offset`.
+fn pos_in_property(indicator_pos: Pos, property: &str, offset: usize) -> Pos {
+    property.get(..offset).map_or(indicator_pos, |before| {
+        crate::pos::advance_within_line(indicator_pos, before)
+    })
+}
+
 /// Scan an anchor name from `content`, returning the name slice.
 ///
 /// `content` must begin immediately after the `&` or `*` indicator — the first
@@ -42,8 +53,8 @@ pub(in crate::event_iter) fn separates_property(
 /// - The name would be empty (first character is not `ns-anchor-char`).
 /// - The name exceeds [`MAX_ANCHOR_NAME_BYTES`] bytes.
 ///
-/// The caller is responsible for providing the correct [`Pos`] for error
-/// reporting.
+/// `indicator_pos` is the [`Pos`] of the `&` or `*`; the errors are built
+/// from it.
 pub(in crate::event_iter) fn scan_anchor_name(
     content: &str,
     indicator_pos: Pos,
@@ -54,29 +65,18 @@ pub(in crate::event_iter) fn scan_anchor_name(
         .last()
         .map_or(0, |(i, ch)| i + ch.len_utf8());
     if end == 0 {
+        // The name belongs right after the indicator; `&` and `*` are one
+        // byte and one column alike.
         return Err(Error::syntax(
-            indicator_pos,
+            indicator_pos.advance('&'),
             "anchor name must not be empty".into(),
         ));
     }
     if end > MAX_ANCHOR_NAME_BYTES {
-        // Point to the first byte beyond the limit, not the `&`/`*` indicator.
-        // Count codepoints up to the byte limit to compute the column correctly
-        // even when multi-byte characters are present.
-        let codepoints = content
-            .char_indices()
-            .take_while(|&(i, _)| i < MAX_ANCHOR_NAME_BYTES)
-            .count();
-        // `indicator_pos` is the `&`/`*` indicator (1 byte); `content` starts
-        // one byte after it.  The first overflow byte in the name is therefore
-        // at absolute offset indicator_pos + 1 (indicator) + MAX_ANCHOR_NAME_BYTES.
-        let overflow_pos = Pos {
-            byte_offset: indicator_pos.byte_offset + 1 + MAX_ANCHOR_NAME_BYTES,
-            line: indicator_pos.line,
-            column: indicator_pos.column + 1 + codepoints,
-        };
+        // A name over its length limit is wrong as a whole: the error stands
+        // at its `&` or `*`.
         return Err(Error::syntax(
-            overflow_pos,
+            indicator_pos,
             format!("anchor name exceeds maximum length of {MAX_ANCHOR_NAME_BYTES} bytes"),
         ));
     }
@@ -141,8 +141,9 @@ pub(in crate::event_iter) fn scan_tag<'i>(
         let mut byte_offset = 0usize;
         loop {
             let Some(&b) = bytes.get(byte_offset) else {
+                // The `>` belongs at the end of the line.
                 return Err(Error::syntax(
-                    indicator_pos,
+                    pos_in_property(indicator_pos, tag_start, tag_start.len()),
                     "verbatim tag missing closing '>'".into(),
                 ));
             };
@@ -165,10 +166,8 @@ pub(in crate::event_iter) fn scan_tag<'i>(
                     continue;
                 }
                 return Err(Error::syntax(
-                    indicator_pos,
-                    format!(
-                        "verbatim tag URI contains invalid percent-encoding at byte offset {byte_offset}"
-                    ),
+                    pos_in_property(indicator_pos, tag_start, VERBATIM_OPEN.len() + byte_offset),
+                    "verbatim tag URI contains invalid percent-encoding".into(),
                 ));
             }
             // Decode the next char; all valid ns-uri-char singles are ASCII,
@@ -176,18 +175,17 @@ pub(in crate::event_iter) fn scan_tag<'i>(
             let ch = after_open[byte_offset..].chars().next().unwrap_or('\0');
             if !is_ns_uri_char_single(ch) {
                 return Err(Error::syntax(
-                    indicator_pos,
-                    format!(
-                        "verbatim tag URI contains character not allowed by YAML 1.2 §6.8.1 at byte offset {byte_offset}"
-                    ),
+                    pos_in_property(indicator_pos, tag_start, VERBATIM_OPEN.len() + byte_offset),
+                    "verbatim tag URI contains character not allowed by YAML 1.2 §6.8.1".into(),
                 ));
             }
             byte_offset += ch.len_utf8();
         }
         let uri = &after_open[..byte_offset];
         if uri.is_empty() {
+            // The URI belongs where the `>` stands.
             return Err(Error::syntax(
-                indicator_pos,
+                pos_in_property(indicator_pos, tag_start, VERBATIM_OPEN.len()),
                 "verbatim tag URI must not be empty".into(),
             ));
         }
@@ -210,8 +208,15 @@ pub(in crate::event_iter) fn scan_tag<'i>(
             None => false, // unreachable: uri is non-empty
         };
         if !admissible {
+            // A first character that starts neither form is wrong itself; a
+            // `!` alone lacks its suffix, which belongs where the `>` stands.
+            let offset_in_uri = if uri == "!" { uri.len() } else { 0 };
             return Err(Error::syntax(
-                indicator_pos,
+                pos_in_property(
+                    indicator_pos,
+                    tag_start,
+                    VERBATIM_OPEN.len() + offset_in_uri,
+                ),
                 "verbatim tag must begin with '!' (local tag) or be a valid URI (global tag)"
                     .into(),
             ));
@@ -229,8 +234,9 @@ pub(in crate::event_iter) fn scan_tag<'i>(
         // suffix character after the handle).  An empty suffix like `!!` is not a valid
         // shorthand tag — it would be indistinguishable from the secondary handle alone.
         if suffix_bytes == 0 {
+            // The suffix belongs right after the handle.
             return Err(Error::syntax(
-                indicator_pos,
+                pos_in_property(indicator_pos, tag_start, "!!".len()),
                 "shorthand tag requires a non-empty suffix".into(),
             ));
         }
@@ -291,8 +297,9 @@ pub(in crate::event_iter) fn scan_tag<'i>(
     // ns-tag-char+ (one or more suffix characters). Reject empty suffix on
     // named handles (e.g., `!handle!` with nothing after the closing `!`).
     if found_inner_bang && named_handle_suffix_bytes == 0 {
+        // The suffix belongs right after the handle, which ends at `end`.
         return Err(Error::syntax(
-            indicator_pos,
+            pos_in_property(indicator_pos, tag_start, "!".len() + end),
             "shorthand tag requires a non-empty suffix".into(),
         ));
     }
@@ -475,59 +482,21 @@ mod tests {
         assert_eq!(result.len(), MAX_ANCHOR_NAME_BYTES);
     }
 
-    // 5b. Name one byte over limit — error pos is first overflow byte.
-    // indicator_pos = ORIGIN (byte 0, the `&`); name starts at byte 1;
-    // overflow byte is at byte 1 + MAX_ANCHOR_NAME_BYTES = 1025.
+    // 5b. A name over the limit is an error at its indicator, wherever the
+    // indicator stands and whatever characters the name holds.
     #[test]
-    fn scan_anchor_name_overflow_pos_is_first_overflow_byte() {
-        let long = "a".repeat(MAX_ANCHOR_NAME_BYTES + 1);
-        let err = scan_anchor_name(&long, POS).unwrap_err();
-        assert_eq!(
-            err.pos.byte_offset,
-            1 + MAX_ANCHOR_NAME_BYTES,
-            "byte_offset"
-        );
-        assert_eq!(err.pos.line, 1, "line");
-        assert_eq!(err.pos.column, 1 + MAX_ANCHOR_NAME_BYTES, "column");
-    }
-
-    // 5c. Non-zero indicator_pos — overflow pos is indicator + 1 + limit.
-    // `&` at byte 10; name starts at byte 11; overflow at byte 11 + 1024 = 1035.
-    #[test]
-    fn scan_anchor_name_overflow_pos_with_nonzero_indicator() {
-        let long = "a".repeat(MAX_ANCHOR_NAME_BYTES + 1);
+    fn scan_anchor_name_over_the_limit_is_an_error_at_the_indicator() {
         let indicator = Pos {
             byte_offset: 10,
             line: 1,
             column: 10,
         };
-        let err = scan_anchor_name(&long, indicator).unwrap_err();
-        assert_eq!(
-            err.pos.byte_offset,
-            11 + MAX_ANCHOR_NAME_BYTES,
-            "byte_offset"
-        );
-        assert_eq!(err.pos.column, 11 + MAX_ANCHOR_NAME_BYTES, "column");
-        assert_eq!(err.pos.line, 1, "line");
-    }
-
-    // 5d. Multi-byte Unicode name exceeds limit — overflow at byte boundary.
-    // `锚` is 3 UTF-8 bytes. Repeat enough to exceed MAX_ANCHOR_NAME_BYTES (1024).
-    // 342 * 3 = 1026 bytes, overflow detected at end of scan (1026 > 1024).
-    // `&` at byte 0; name starts at byte 1; overflow at byte 1 + 1024 = 1025.
-    // column = 1 (indicator) + 342 (codepoints at byte indices 0..1023 in name).
-    #[test]
-    fn scan_anchor_name_overflow_pos_multibyte_unicode() {
-        let name = "锚".repeat(MAX_ANCHOR_NAME_BYTES / 3 + 1);
-        let err = scan_anchor_name(&name, POS).unwrap_err();
-        assert_eq!(
-            err.pos.byte_offset,
-            1 + MAX_ANCHOR_NAME_BYTES,
-            "byte_offset"
-        );
-        assert_eq!(err.pos.line, 1, "line");
-        // 1 (indicator col) + 342 codepoints at byte indices 0,3,...,1023 in name.
-        assert_eq!(err.pos.column, 1 + 342, "column");
+        let ascii = "a".repeat(MAX_ANCHOR_NAME_BYTES + 1);
+        let multibyte = "锚".repeat(MAX_ANCHOR_NAME_BYTES / 3 + 1);
+        for name in [ascii, multibyte] {
+            let err = scan_anchor_name(&name, indicator).unwrap_err();
+            assert_eq!(err.pos, indicator);
+        }
     }
 
     // -----------------------------------------------------------------------

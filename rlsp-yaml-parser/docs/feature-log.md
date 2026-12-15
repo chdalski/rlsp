@@ -12,6 +12,34 @@ with existing infrastructure.
 
 ---
 
+### The Errors of a Tag and an Anchor Stand at the Place of the Mistake [completed]
+
+**Description:** Every error in a tag reported its `!`. A wrong character and a missing part
+now report their place.
+- A wrong character in a verbatim tag is an error at that character: `a: !<fo o> x` and
+  `a: !<fo%zz> x` report line 1, column 7, and `a: !<$x> x` column 5.
+- A verbatim tag without its `>` is an error at the end of the line, and one without its URI
+  at the `>`: `a: !<foo` reports column 8.
+- A tag handle without a suffix is an error right after the handle: `a: !! x` reports column 5
+  and `a: !e! x` column 6.
+- An anchor or an alias without a name is an error right after the `&` or `*`: `a: & x`
+  reports column 4.
+- An anchor or alias name over its length limit is an error at its `&` or `*`. It was an error
+  at the first byte over the limit.
+- Five messages named a byte offset; they name none now. For a resolved tag that offset counted
+  in the resolved tag, not in the text.
+
+A tag over its length limit and a resolved tag that is wrong stay errors at the `!`. No other
+message, no error kind and no input that loads changes.
+
+**Complexity:** Low
+**Comment:** The rule on error positions is in `docs/conformance/prose.md`. YAML 1.2.2 §6.9.1
+defines node tags, §6.9.2 node anchors and §7.1 alias nodes; the specification defines no
+position for an error (§3.3.1).
+**Tier:** 1
+
+---
+
 ### The Errors of a Directive Stand at the Wrong Character [completed]
 
 **Description:** Most errors of a `%YAML`, `%TAG` or reserved directive line reported its `%`.

@@ -47,7 +47,7 @@ fn percent_decode(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Validate a resolved tag URI against `ns-uri-char` [38].
+/// True when a resolved tag URI holds only `ns-uri-char` [38].
 ///
 /// The resolved tag is the concatenation of a stored prefix and a decoded suffix.
 /// The prefix may still contain `%HH` sequences (stored as-is from `%TAG`
@@ -56,14 +56,11 @@ fn percent_decode(s: &str) -> Cow<'_, str> {
 /// valid `%HH` sequences in the result are accepted; literal bytes that are
 /// neither `ns-uri-char` singles nor part of a valid `%HH` sequence are invalid.
 ///
-/// Returns `Ok(())` on success, or `Err(byte_offset)` where `byte_offset` is
-/// the position of the first invalid byte within `resolved`.
-///
 /// Rationale: §6.8.1 requires the resolved tag to be a valid `ns-uri-char*`
 /// string.  A percent-decoded suffix may introduce bytes (e.g., spaces decoded
 /// from `%20`) that are not valid URI characters — post-concatenation
 /// validation catches these cases that per-component validation misses.
-fn validate_resolved_tag(resolved: &str) -> Result<(), usize> {
+fn is_valid_resolved_tag(resolved: &str) -> bool {
     let bytes = resolved.as_bytes();
     let mut pos = 0usize;
     while pos < bytes.len() {
@@ -80,15 +77,15 @@ fn validate_resolved_tag(resolved: &str) -> Result<(), usize> {
                 pos += 3;
                 continue;
             }
-            return Err(pos);
+            return false;
         }
         let ch = resolved[pos..].chars().next().unwrap_or('\0');
         if !is_ns_uri_char_single(ch) {
-            return Err(pos);
+            return false;
         }
         pos += ch.len_utf8();
     }
-    Ok(())
+    true
 }
 
 /// Per-document directive state accumulated from `%YAML` and `%TAG` directives.
@@ -150,14 +147,12 @@ impl DirectiveScope {
             }
             // Post-concatenation check: percent-decoding the suffix may produce bytes
             // (e.g., space from `%20`) that are not valid ns-uri-char [38].
-            validate_resolved_tag(&resolved).map_err(|offset| {
-                Error::syntax(
+            if !is_valid_resolved_tag(&resolved) {
+                return Err(Error::syntax(
                     indicator_pos,
-                    format!(
-                        "resolved tag contains character not allowed in URI at byte offset {offset}"
-                    ),
-                )
-            })?;
+                    "resolved tag contains character not allowed in URI".into(),
+                ));
+            }
             return Ok(Cow::Owned(resolved));
         }
 
@@ -176,12 +171,12 @@ impl DirectiveScope {
                         ),
                     ));
                 }
-                validate_resolved_tag(&resolved).map_err(|offset| Error::syntax(
-                    indicator_pos,
-                    format!(
-                        "resolved tag contains character not allowed in URI at byte offset {offset}"
-                    ),
-                ))?;
+                if !is_valid_resolved_tag(&resolved) {
+                    return Err(Error::syntax(
+                        indicator_pos,
+                        "resolved tag contains character not allowed in URI".into(),
+                    ));
+                }
                 return Ok(Cow::Owned(resolved));
             }
             return Err(Error::syntax(
@@ -204,14 +199,12 @@ impl DirectiveScope {
                     format!("resolved tag exceeds maximum length of {MAX_RESOLVED_TAG_LEN} bytes"),
                 ));
             }
-            validate_resolved_tag(&resolved).map_err(|offset| {
-                Error::syntax(
+            if !is_valid_resolved_tag(&resolved) {
+                return Err(Error::syntax(
                     indicator_pos,
-                    format!(
-                        "resolved tag contains character not allowed in URI at byte offset {offset}"
-                    ),
-                )
-            })?;
+                    "resolved tag contains character not allowed in URI".into(),
+                ));
+            }
             return Ok(Cow::Owned(resolved));
         }
 

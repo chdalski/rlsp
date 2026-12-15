@@ -90,7 +90,7 @@ user of the editor reads.
 - [x] Task 4: errors in quoted scalars
 - [x] Task 5: errors in block scalars and after a scalar
 - [x] Task 6: errors in directives
-- [ ] Task 7: errors in tags and anchors
+- [x] Task 7: errors in tags and anchors
 - [ ] Task 8: errors in block structure
 - [ ] Task 9: errors in flow collections
 - [ ] Task 10: close the list of deviating sites
@@ -334,19 +334,19 @@ are errors.
 
 Review path: Security-Hybrid
 
-- [ ] A wrong character in a verbatim tag is an error at that
+- [x] A wrong character in a verbatim tag is an error at that
       character: `a: !<fo%zz> x` 1:7, `a: !<fo o> x` 1:7,
       `a: !<$x> x` 1:5
-- [ ] A missing part is an error where it belongs:
+- [x] A missing part is an error where it belongs:
       `a: !<foo` 1:8, `!<>` at the `>`, `a: !! x` 1:5,
       `a: !e! x` 1:6, `a: & x` 1:4, `a: *` 1:4
-- [ ] A tag over its length limit stays an error at its `!`;
+- [x] A tag over its length limit stays an error at its `!`;
       an anchor name over its length limit is an error at its
       `&` or `*`
-- [ ] No message of `properties.rs` or `directive_scope.rs`
+- [x] No message of `properties.rs` or `directive_scope.rs`
       names a byte offset; the errors of `directive_scope.rs`
       keep their positions
-- [ ] The rows of these sites are gone from the list in
+- [x] The rows of these sites are gone from the list in
       `prose.md`
 
 ### Task 8: Errors in block structure follow the rule

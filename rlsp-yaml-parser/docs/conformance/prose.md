@@ -446,17 +446,6 @@ the place.
 Items 9–14 of the table above name six sites as the audit found them. The sites below
 are the ones known today, by area, each with the position the rule gives.
 
-Tags and anchors (`src/event_iter/properties.rs`, the messages of
-`src/event_iter/directive_scope.rs`); errors in a tag report its `!` today:
-
-| Error | Position by the rule |
-|-------|----------------------|
-| Wrong character in a verbatim tag | That character |
-| Missing end of a verbatim tag, missing suffix after a tag handle, missing name after `&` or `*` | The place where the part belongs |
-| Empty verbatim tag `!<>` | Its `>`, where the URI belongs |
-| Anchor or alias name over its length limit | Its `&` or `*` |
-| Messages that name a byte offset | No position in the message |
-
 Block structure (`src/event_iter/step.rs`, `src/event_iter/block/sequence.rs`,
 `src/event_iter/block/mapping.rs`, the marker lines of `src/lexer.rs`):
 
