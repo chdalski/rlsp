@@ -235,15 +235,15 @@ these rules; make each one function first. Output is unchanged.
 
 Review path: Reviewer-only
 
-- [ ] One function builds the properties of a collection, one answers
+- [x] One function builds the properties of a collection, one answers
       whether a scalar's tag prints, and `is_block_collection` is the
       one test for a block collection
-- [ ] Every existing test passes with its assertions and fixture files
+- [x] Every existing test passes with its assertions and fixture files
       unchanged; the behavior is pinned by
       `tests/formatter_fixtures.rs`, `tests/formatter_keeps_data.rs`,
       `tests/formatter_conformance.rs`, `tests/code_action_fixtures.rs`
       and the unit tests in `formatter.rs`
-- [ ] The differences list is unchanged
+- [x] The differences list is unchanged
 
 ### Task 4: The print functions get the source text
 
