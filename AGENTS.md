@@ -145,7 +145,7 @@ The parser is the authority on valid YAML. The formatter must produce output the
 | `rlsp-yaml` | Language server + formatter (AST → text) | Formatter output doesn't round-trip — fix the output form, not the parser. |
 | `rlsp-fmt` | Generic pretty-printer (Doc IR → text) | Must remain YAML-agnostic. |
 
-Each crate's own `AGENTS.md` holds the order of rules that settles its behavior: `rlsp-yaml-parser/AGENTS.md` ("Spec and Reference Parser") for what the parser accepts, and `rlsp-yaml/AGENTS.md` ("Text the Server Writes") for the YAML text that the formatter and the code actions write.
+Each crate's own `AGENTS.md` holds the order of rules that settles its behavior: `rlsp-yaml-parser/AGENTS.md` ("Spec and Reference Parser") for what the parser accepts, and `rlsp-yaml/AGENTS.md` for the YAML text that the formatter and the code actions write ("Text the Server Writes") and for completion, hover and diagnostics ("What the Server Answers").
 
 ### Settings Sync
 

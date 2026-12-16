@@ -25,3 +25,27 @@ text follows these rules in this order; an earlier rule wins over a later one.
 4. **A deviation from Prettier that stays has a reason and an entry in
    `docs/configuration.md`, or it is an option.** A difference that has
    neither is work still to do, not a style of its own.
+
+## What the Server Answers
+
+Completion, hover, diagnostics and every other answer to the editor follow
+these sources in this order; an earlier one wins over a later one.
+
+1. **The AST says what the document holds.** See "One parser, one AST" in the
+   root `AGENTS.md`.
+2. **The Language Server Protocol says how the server answers.** A form that
+   the protocol ties to a client capability goes only to a client that
+   announced it.
+3. **JSON Schema says what a schema means.** A keyword means what the draft
+   says that the schema declares in `$schema`. A schema that declares none is
+   read as Draft-07. A keyword that only another draft knows is still read,
+   since it has one meaning.
+4. **Where YAML holds what JSON Schema does not know — an alias, a merge key,
+   a tag — the user decides,** and `docs/feature-log.md` records the decision.
+5. **Where no specification decides, the user decides,** and
+   `docs/feature-log.md` records the decision. Red Hat's yaml-language-server
+   is a sparring partner, not a source: what it does is a second opinion. The
+   settings and comment forms its users bring along keep working here.
+
+The code does not meet rules 2 and 3 everywhere yet. `.ai/backlog.md` holds
+the known places, and a change adds no new one.
