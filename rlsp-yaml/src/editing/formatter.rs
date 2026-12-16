@@ -88,13 +88,16 @@ pub fn format_yaml(text_input: &str, options: &YamlFormatOptions) -> String {
         Err(_) => return text_input.to_string(),
     };
 
-    let source_blocks = blank_lines::block_scalar_lines(&documents);
     let documents = settle_documents(documents, options);
 
     let mut result = if documents.is_empty() {
         match stream_comments(text_input) {
             Some(comments) if comments.is_empty() => return String::new(),
-            Some(comments) => comments.join("\n"),
+            Some(comments) => comments
+                .into_iter()
+                .map(|(_, comment)| comment)
+                .collect::<Vec<_>>()
+                .join("\n"),
             None => return text_input.to_string(),
         }
     } else {
@@ -108,7 +111,7 @@ pub fn format_yaml(text_input: &str, options: &YamlFormatOptions) -> String {
 
     // Blank lines are not in the AST; copy them from the input.
     // restore_blank_lines always produces LF output with a trailing newline.
-    result = blank_lines::restore_blank_lines(text_input, &source_blocks, &result, options);
+    result = blank_lines::restore_blank_lines(text_input, &documents, &result, options);
 
     // Apply line-ending substitution: replace all LF with the requested terminator.
     // restore_blank_lines produces only LF, so this replace is safe (no CR complications).
@@ -145,16 +148,22 @@ fn strip_final_terminator(output: &str, line_ending: LineEnding) -> &str {
     output.strip_suffix(terminator).unwrap_or(output)
 }
 
-/// The comments of a stream that holds no document, in source order, each with
-/// its `#`.  `None` when the stream does not parse.
-fn stream_comments(text_input: &str) -> Option<Vec<String>> {
-    rlsp_yaml_parser::parse_events(text_input)
+/// The comments of a stream that holds no document, in source order: for each
+/// the offset of its `#` and its text from there.  `None` when the stream does
+/// not parse.
+fn stream_comments(stream: &str) -> Option<Vec<(u32, &str)>> {
+    rlsp_yaml_parser::parse_events(stream)
         .filter_map(|event| match event {
-            Ok((Event::Comment { text }, _)) => Some(Ok(format!("#{text}"))),
+            Ok((Event::Comment { .. }, span)) => Some(
+                stream
+                    .get(span.start as usize..span.end as usize)
+                    .map(|comment| (span.start, comment))
+                    .ok_or(()),
+            ),
             Ok(_) => None,
-            Err(e) => Some(Err(e)),
+            Err(_) => Some(Err(())),
         })
-        .collect::<Result<Vec<_>, _>>()
+        .collect::<Result<Vec<_>, ()>>()
         .ok()
 }
 
@@ -913,6 +922,10 @@ mod tests {
         let docs = rlsp_yaml_parser::load(yaml).expect("test input must parse");
         if docs.is_empty() {
             let comments = stream_comments(yaml).expect("test input must parse");
+            let comments = comments
+                .into_iter()
+                .map(|(_, comment)| comment.to_string())
+                .collect();
             return vec![[comments, Vec::new(), Vec::new(), Vec::new()]];
         }
         docs.into_iter()
@@ -1172,9 +1185,9 @@ mod tests {
         "a: 1\n# d\n\n---\nb: 2\n",
         "a: 1\n# d\n\n---\nb: 2\n"
     )]
-    #[case::blank_lines_around_document_end_comments(
-        "a: 1\n\n# d\n...\n\n# e\n",
-        "a: 1\n\n# d\n...\n\n# e\n"
+    #[case::blank_line_below_the_document_end_is_removed(
+        "a: 1\n\n# d\n...\n\n# e\n\n# f\n",
+        "a: 1\n\n# d\n...\n# e\n\n# f\n"
     )]
     #[case::comment_only_stream_keeps_blank_line("# a\n\n# b\n", "# a\n\n# b\n")]
     #[case::comment_only_stream_drops_leading_blank_lines("\n\n# a\n", "# a\n")]
@@ -1347,15 +1360,15 @@ mod tests {
     #[rstest]
     #[case::literal_line_equals_changed_line(
         "a: 1\n\nb: \"y\"\nc: |\n  b: \"y\"\n  z\n",
-        "a: 1\nb: y\nc: |\n  b: \"y\"\n  z\n"
+        "a: 1\n\nb: y\nc: |\n  b: \"y\"\n  z\n"
     )]
     #[case::folded_line_equals_changed_line(
         "a: 1\n\nb: \"y\"\nc: >\n  b: \"y\"\n",
-        "a: 1\nb: y\nc: >\n  b: \"y\"\n"
+        "a: 1\n\nb: y\nc: >\n  b: \"y\"\n"
     )]
     #[case::literal_line_equals_changed_sequence_item(
         "- 1\n\n- \"x\"\n- |\n  - \"x\"\n  z\n",
-        "- 1\n- x\n- |\n  - \"x\"\n  z\n"
+        "- 1\n\n- x\n- |\n  - \"x\"\n  z\n"
     )]
     #[case::literal_in_second_literal(
         "a: |\n  p: \"y\"\n  q\n\nb: |\n  r\n  p: \"y\"\n",
@@ -1363,7 +1376,7 @@ mod tests {
     )]
     #[case::multiline_double_quoted_line_equals_changed_line(
         "a: 1\n\nb: \"y\"\nc: \"p\n\n  b: \\\"y\\\"\"\n",
-        "a: 1\nb: y\nc: \"p\\nb: \\\"y\\\"\"\n"
+        "a: 1\n\nb: y\nc: \"p\\nb: \\\"y\\\"\"\n"
     )]
     #[case::empty_keep_literal_after_space_only_line(
         "c: |+\n  x\n      \nc: |+\nc: |+\n",
@@ -1461,6 +1474,217 @@ mod tests {
         };
         let output = format_yaml("a: |\n  x\n\n  y\nb: |\n  p\nb: 2\n", &opts);
         assert_eq!(output, "a: |\n  x\n\n  y\nb: 2\n");
+    }
+
+    // ---- Group: blank lines come back from node and comment positions ----
+
+    fn quote_settings() -> [YamlFormatOptions; 3] {
+        [
+            default_opts(),
+            YamlFormatOptions {
+                single_quote: true,
+                ..default_opts()
+            },
+            YamlFormatOptions {
+                preserve_quotes: true,
+                ..default_opts()
+            },
+        ]
+    }
+
+    /// The lines of `text` that have a blank line above them.
+    fn lines_below_a_blank_line(output: &str) -> Vec<&str> {
+        let lines: Vec<&str> = output.lines().collect();
+        lines
+            .windows(2)
+            .filter_map(|pair| match pair {
+                [above, line] if above.is_empty() && !line.is_empty() => Some(*line),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[rstest]
+    #[case::after_a_line_that_is_rewritten("a: \"x\"\n\nb: 1\n\nc: 2\n")]
+    #[case::after_an_explicit_entry("? a\n: 1\n\nb: 1\n\nc: 2\n")]
+    fn blank_lines_after_a_rewritten_line_stay_with_each_quote_setting(#[case] input: &str) {
+        for options in quote_settings() {
+            let output = format_yaml(input, &options);
+            assert_eq!(lines_below_a_blank_line(&output), ["b: 1", "c: 2"]);
+        }
+    }
+
+    #[test]
+    fn blank_lines_after_a_removed_duplicate_key_stay() {
+        let opts = YamlFormatOptions {
+            format_remove_duplicate_keys: true,
+            ..default_opts()
+        };
+        let output = format_yaml("a: 1\n\nb: 2\n\nb: 3\n\nc: 4\n\nd: 5\n", &opts);
+        assert_eq!(output, "a: 1\n\nb: 3\n\nc: 4\n\nd: 5\n");
+    }
+
+    #[rstest]
+    #[case::after_a_value_that_gets_fewer_lines("a: x\n  y\n\nb: 1\n", "a: x y\n\nb: 1\n")]
+    #[case::above_a_comment_on_its_own_line(
+        "a: 1\n\n# c\nb: 2\n\n# e\n",
+        "a: 1\n\n# c\nb: 2\n\n# e\n"
+    )]
+    #[case::several_in_a_row_print_as_one("a: 1\n\n\n\nb: 2\n", "a: 1\n\nb: 2\n")]
+    #[case::file_of_comments_alone("# a\n\n\n# b\n\n# c\n", "# a\n\n# b\n\n# c\n")]
+    #[case::between_a_key_and_its_content("g:\n\n  h: 1\nk: 2\n", "g:\n  h: 1\nk: 2\n")]
+    #[case::around_the_document_markers(
+        "a: 1\n\n\n---\n\nb: 2\n\n...\n",
+        "a: 1\n\n---\nb: 2\n\n...\n"
+    )]
+    #[case::between_a_key_and_its_value_on_the_next_line("b:\n\n  2\n", "b: 2\n")]
+    #[case::not_after_a_block_scalar_with_keep_chomping(
+        "a: |+\n  x\nb: 1\n\nc: |+\n\nd: 1\n",
+        "a: |+\n  x\nb: 1\n\nc: |+\n\nd: 1\n"
+    )]
+    fn blank_lines_follow_the_positions_of_nodes_and_comments(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_formats_to(input, expected);
+    }
+
+    // The source writes the sequence on two lines and the formatter prints it
+    // on more: the comment keeps the blank line above it, and the line of the
+    // closing bracket gets none.
+    #[test]
+    fn blank_lines_in_a_flow_collection_that_gets_more_lines() {
+        let input = "k: [a, # c\n\n  # d\n  b\n\n  ]\n";
+        let output = format_yaml(input, &default_opts());
+        let below_a_blank_line: Vec<&str> = lines_below_a_blank_line(&output)
+            .into_iter()
+            .map(str::trim)
+            .collect();
+        assert_eq!(below_a_blank_line, ["# d"]);
+        assert_comments_kept(input, &default_opts(), "default");
+    }
+
+    #[rstest]
+    #[case::empty_value_at_the_end_without_a_line_break("a: 1\n\nb:", "a: 1\n\nb:\n")]
+    #[case::empty_item_at_the_end_without_a_line_break("- a\n\n-", "- a\n\n-\n")]
+    #[case::block_scalar_header_at_the_end("a: 1\n\nb: |", "a: 1\n\nb: |\n")]
+    #[case::comment_at_the_end_without_a_line_break("a: 1\n\n# c", "a: 1\n\n# c\n")]
+    #[case::after_a_byte_order_mark("\u{feff}a: 1\n\nb: 2\n", "a: 1\n\nb: 2\n")]
+    #[case::multibyte_text_before_and_in_a_comment(
+        "\u{e9}: \u{1f600} # \u{e9}\n\n# \u{1f600}\nb: 2\n",
+        "\u{e9}: \u{1f600}  # \u{e9}\n\n# \u{1f600}\nb: 2\n"
+    )]
+    #[case::crlf("a: 1\r\n\r\n# c\r\nb: 2\r\n", "a: 1\n\n# c\nb: 2\n")]
+    #[case::lone_cr("a: 1\r\r# c\rb: 2\r", "a: 1\n\n# c\nb: 2\n")]
+    fn blank_lines_at_the_limits_of_the_text(#[case] input: &str, #[case] expected: &str) {
+        // Compared without white space at the end of a line: the test is
+        // about the blank lines, not about how an empty value prints.
+        let output = format_yaml(input, &default_opts());
+        let lines: Vec<&str> = output.lines().map(str::trim_end).collect();
+        assert_eq!(lines, expected.lines().collect::<Vec<_>>());
+        assert!(output.ends_with('\n'));
+    }
+
+    #[test]
+    fn comments_at_a_removed_duplicate_key_are_kept_once() {
+        let opts = YamlFormatOptions {
+            format_remove_duplicate_keys: true,
+            ..default_opts()
+        };
+        let input =
+            "# one\na: 1 # two\n\n# three\nb: 2 # four\n\n# five\nb: 3 # six\n\n# seven\nc: 4\n";
+        let output = format_yaml(input, &opts);
+        for comment in [
+            "# one", "# two", "# three", "# four", "# five", "# six", "# seven",
+        ] {
+            assert_eq!(
+                output.matches(comment).count(),
+                1,
+                "{comment} in {output:?}"
+            );
+        }
+    }
+
+    /// The texts under `tests/prettier/`: Prettier's output and the
+    /// formatter's for the yaml-test-suite and the formatter fixtures.
+    fn comparison_texts() -> Vec<(String, String)> {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/prettier");
+        let mut texts: Vec<(String, String)> = ["expected", "actual"]
+            .iter()
+            .flat_map(|part| std::fs::read_dir(directory.join(part)).unwrap())
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "yaml")
+            })
+            .map(|path| {
+                (
+                    path.display().to_string(),
+                    std::fs::read_to_string(&path).unwrap(),
+                )
+            })
+            .collect();
+        texts.sort();
+        texts
+    }
+
+    // The restoration adds blank lines and nothing else, and the text with
+    // them loads to the data and the comments of the text without them.
+    #[test]
+    fn restoring_blank_lines_adds_only_blank_lines_and_keeps_data_and_comments() {
+        let without_blank_lines = |text: &str| -> Vec<String> {
+            text.lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(str::to_owned)
+                .collect()
+        };
+        let comments_of = |text: &str| -> Vec<Vec<String>> {
+            rlsp_yaml_parser::load(text)
+                .unwrap()
+                .iter()
+                .map(|document| {
+                    document
+                        .comment_spans()
+                        .iter()
+                        .map(|span| text[span.start as usize..span.end as usize].to_string())
+                        .collect()
+                })
+                .collect()
+        };
+        let texts = comparison_texts();
+        assert!(texts.len() > 100, "{} texts", texts.len());
+        for remove_duplicate_keys in [false, true] {
+            let options = YamlFormatOptions {
+                format_remove_duplicate_keys: remove_duplicate_keys,
+                ..default_opts()
+            };
+            for (name, text) in &texts {
+                let Ok(documents) = options.loader().load(text) else {
+                    continue;
+                };
+                let documents = settle_documents(documents, &options);
+                if documents.is_empty() {
+                    continue;
+                }
+                let mut printed = render_documents(&documents, &options);
+                printed.push('\n');
+                let Ok(printed_documents) = options.loader().load(&printed) else {
+                    continue;
+                };
+                let restored =
+                    blank_lines::restore_blank_lines(text, &documents, &printed, &options);
+                assert_eq!(
+                    without_blank_lines(&restored),
+                    without_blank_lines(&printed),
+                    "{name}"
+                );
+                assert!(
+                    blank_lines::same_content(&restored, &printed_documents, &options),
+                    "{name}"
+                );
+                assert_eq!(comments_of(&restored), comments_of(&printed), "{name}");
+            }
+        }
     }
 
     /// A unit of a generated top-level mapping.
@@ -3179,9 +3403,9 @@ mod tests {
         assert_eq!(format_yaml(&output, &opts), output);
     }
 
-    // A comment that moves above its entry takes the blank lines of the input
-    // with it only when the lines around it still pair up; the lines of the
-    // block scalar and the comment itself never get a blank line inside.
+    // A comment that moves above its entry takes the blank line of that entry
+    // with it; the lines of the block scalar and the comment itself never get a
+    // blank line inside.
     #[rstest]
     #[case::header_comment_between_blank_lines(
         "a: 1\n\nb: | # c\n  t\n\nc: 1\n",
@@ -3191,13 +3415,13 @@ mod tests {
         "a: 1\n\nk:  # c\n  sub: 1\n\nb: 1\n",
         "a: 1\n\nk:  # c\n  sub: 1\n\nb: 1\n"
     )]
-    #[case::moved_comment_stays_glued_to_its_entry_and_blank_lines_are_lost(
+    #[case::moved_comment_stays_glued_to_its_entry_below_the_blank_line(
         "a: 1\n\nk: # c\n  v # d\n\nb: 1\n",
-        "a: 1\n# c\nk: v  # d\nb: 1\n"
+        "a: 1\n\n# c\nk: v  # d\n\nb: 1\n"
     )]
-    #[case::leading_comment_line_stays_glued_to_following_entry_and_blank_lines_are_lost(
+    #[case::leading_comment_line_keeps_its_blank_line_after_a_moved_comment(
         "k: # c\n  v # d\n\n# e\nb: 1\n",
-        "# c\nk: v  # d\n# e\nb: 1\n"
+        "# c\nk: v  # d\n\n# e\nb: 1\n"
     )]
     fn moved_comment_does_not_disturb_blank_lines(#[case] input: &str, #[case] expected: &str) {
         let output = format_yaml(input, &default_opts());

@@ -656,7 +656,12 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 
 - **Indentation** (tab size) is controlled by the editor — the LSP formatting requests carry `tab_size` from the editor's own settings. The formatter always uses spaces; `insertSpaces: false` is silently ignored because YAML 1.2 §6.1 forbids tab indentation.
 - **Style options** (print width, quote style) are controlled via workspace settings (`formatPrintWidth`, `formatSingleQuote`, `formatPreserveQuotes`).
-- **Comments** are preserved during formatting. The formatter prints them from the parsed document, not from the input text, and keeps the input's blank lines (several in a row collapse to one). A comment on a `---`, `...`, or `%YAML` line moves to its own line next to the marker, so a comment such as a modeline written there starts to act as one.
+- **Comments** are preserved during formatting. The formatter prints them from the parsed document, not from the input text. A comment on a `---`, `...`, or `%YAML` line moves to its own line next to the marker, so a comment such as a modeline written there starts to act as one.
+- **Blank lines** of the input are kept where they separate two things, as Prettier keeps them; several in a row print as one. The formatter adds no blank line of its own.
+  - A blank line stays above an entry of a mapping, an item of a sequence, or a comment on a line of its own, unless that line is the first of its block: a blank line between a key and the content indented below it is removed (`g:`, blank line, `  h: 1` prints `g:` and `  h: 1`). A blank line between a comment and the first entry or item below it stays.
+  - A blank line above a `---` or `...` stays when content or a comment of a document stands above it.
+  - A blank line below a `---` and a blank line below a `...` are removed.
+  - Blank lines at the start and at the end of the file are removed. The lines of a block scalar are content and do not change.
 - **Syntax errors** — if the document cannot be parsed, the original text is returned unchanged so no content is lost.
 
 **Range formatting** uses the same settings and formatter as full-document formatting. The full document is formatted internally, which ensures consistent line-breaking decisions — the printer needs surrounding context to make correct choices. The edit replaces the whole region the formatter changes: everything between the leading and the trailing lines that formatting leaves as they are, line breaks included. A range that touches that region therefore gets an edit that may reach beyond the selected lines, and a range outside it gets no edit. Applying the edit gives the same text as full-document formatting, and the edit writes the line breaks of the formatter's output: LF unless `.editorconfig` sets `end_of_line`. A document whose line breaks differ from those, such as a CRLF document without `end_of_line`, shares no line with the output, so any range inside the document formats the whole text.
@@ -780,7 +785,20 @@ a: |
 # e
 ```
 
-Prettier prints a blank line between the block scalar and `# e`. The server prints none: it keeps the blank lines of the input and adds no other.
+Prettier prints a blank line between the block scalar and `# e`. The server prints none: it adds no blank line that the input does not have.
+
+#### Blank line above a document marker
+
+```yaml
+a: 1
+
+---
+b: 2
+
+...
+```
+
+Prettier removes both blank lines here. It has no rule of its own for these lines: whether one stays depends on details of its printing. For example, it keeps the first blank line when the document above has a second entry (`a: 1`, `c: 2`), and the second when a comment ends the line above it (`b: 2 # c`). The server keeps a blank line of the input above a `---` or `...` whenever content or a comment of a document stands above it, so that the result does not depend on such details. The lines that a block scalar with `|` or `|-` leaves out at its end count as blank lines here.
 
 #### Comment inside an inner flow sequence
 

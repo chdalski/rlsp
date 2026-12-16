@@ -31,6 +31,20 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The Formatter Keeps Blank Lines After a Line It Rewrites [completed]
+
+**Date:** 2026-12-16
+**Description:** The formatter used to find the blank lines of the input by the text of the lines around them. Once it changed the text of one line, every blank line after it was gone: `a: "x"`, a blank line, `b: 1`, a blank line and `c: 2` came out as three lines without a blank line, because the quotes of the first value were removed. The formatter now finds the blank lines by the entries, items and comments they stand above, so a rewritten line costs none.
+
+- Blank lines stay after a value that loses its quotes, after a value that gets fewer lines, after an entry that `formatRemoveDuplicateKeys` removes, and above a comment in a flow collection that prints on more lines.
+- A blank line that separates nothing is now removed, as Prettier removes it: between a key and the content indented below it, and below `---` and `...`. A blank line above a `---` or `...` stays; Prettier removes it in some cases (see "Differences from Prettier").
+- "Formatting" in `configuration.md` lists the rules.
+
+**Complexity:** Medium
+**Tier:** 1
+
+---
+
 ### Key Suggestions from the Document Come in Document Order [completed]
 
 **Date:** 2026-12-15

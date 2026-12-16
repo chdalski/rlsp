@@ -174,20 +174,6 @@ const ALLOW_LIST: &[AllowEntry] = &[
         },
     },
     AllowEntry {
-        file: "editing/formatter/blank_lines.rs",
-        func: "find_comment_on_line",
-        marker: AllowMarker::CarveOut {
-            reason: "pre-parse lexical: comment-boundary scan helper for blank-line restoration",
-        },
-    },
-    AllowEntry {
-        file: "editing/formatter/blank_lines.rs",
-        func: "content_signature",
-        marker: AllowMarker::CarveOut {
-            reason: "pre-parse lexical: helper of find_comment_on_line",
-        },
-    },
-    AllowEntry {
         file: "editing/code_actions/block_scalar.rs",
         func: "lsp_position",
         marker: AllowMarker::CarveOut {

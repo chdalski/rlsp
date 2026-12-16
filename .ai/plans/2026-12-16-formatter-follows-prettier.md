@@ -198,7 +198,16 @@ Review path: Security-Hybrid
       comment, also inside a flow collection the formatter prints on
       more lines than the source
 - [ ] `g:\n\n  h: 1\nk: 2\n` prints `g:\n  h: 1\nk: 2\n`
-- [ ] `a: 1\n\n---\n\nb: 2\n\n...\n` prints `a: 1\n---\nb: 2\n...\n`
+- [ ] `a: 1\n\n\n---\n\nb: 2\n\n...\n` prints
+      `a: 1\n\n---\nb: 2\n\n...\n` (ours by the Decisions entry on the
+      blank line above a document marker), and a reader finds in the
+      section "Blank line above a document marker" of "Differences
+      from Prettier" in `rlsp-yaml/docs/configuration.md` what Prettier
+      prints, what the server prints, and why
+- [ ] `a: 1\n---\n# c\n\n---\nb: 2\n`, `# c\n\n---\nb: 2\n` and
+      `a: 1\n---\n# c\n\n...\n` keep their blank line (ours by the same
+      entry), and the blank-line restoration puts none between `---`
+      and `---` for `---\n\n---\nb: 2\n`
 - [ ] `b:\n\n  2\n` prints no blank line above `b: 2`
 - [ ] A file that holds only comments keeps its blank lines, and
       several blank lines in a row print as one, as today
@@ -686,9 +695,29 @@ Review path: Reviewer-only
   compared after printing; placing blank lines while printing needs
   comment positions and belongs to the second plan.
 - **A blank line between a key and its indented content is removed,
-  and so are the blank lines around `---` and `...`.** Prettier
-  removes both. The document markers have no position in the AST, so
-  keeping those blank lines would also cost a second parser run.
+  and so are the blank lines below `---` and `...`.** Prettier removes
+  them. A document without content and without comments therefore
+  takes no blank line from the input.
+- **A blank line above a `---` or `...` stays when content or a
+  comment of a document stands above it; this is a deviation from
+  Prettier with a docs entry.** Prettier has no rule of its own for
+  this line: whether it stays depends on details of its printing.
+  Four examples, not the whole
+  behavior: above a `---` it removes the blank line below `a: 1` and
+  keeps it below `a: 1\nb: 2`; above the `...` that ends the file it
+  removes it below `a: 1\nb: 2` and keeps it below `a: 1 # c` (read
+  in `plugins/yaml.js` of Prettier 3.10.1 and run on 2026-12-16). The
+  formatter keeps it in every case, so that the result does not
+  depend on such details: below a document with content, below a
+  document of comments only, below the comments before a `---`, and
+  above the `...` that ends the file. No option removes it. The rule
+  reads the root node and the comments of the document, so it needs
+  no second parser run. The comparison inputs `suite-753E-0`,
+  `suite-M29M-0` and `suite-MYW6-0` have such a blank line above
+  their last `...` and are listed with this deviation; for
+  `suite-753E-0`, which agreed with Prettier before Task 2, this
+  entry is the exception to the shared criterion on comparison
+  inputs.
 - **A blank line between a key and its value on the next line is not
   moved above the entry, and a file of only comments keeps its blank
   lines.** The first has no position to return to once the value

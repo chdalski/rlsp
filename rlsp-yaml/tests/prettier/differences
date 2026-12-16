@@ -9,6 +9,7 @@
 #   later:<cause>       a difference the second formatter plan removes
 #   open                every difference no other cause of the line names
 
+fixture-blank-line-around-document-markers deviation:blank-line-above-a-document-marker
 fixture-block-scalar-explicit-indent-indicator open
 fixture-block-scalar-folded-paragraph open
 fixture-block-scalar-hash-line-is-content-not-comment deviation:blank-line-that-the-input-does-not-have
@@ -204,6 +205,7 @@ suite-6XDY-0 open
 suite-6ZKB-0 open
 suite-735Y-0 open
 suite-74H7-0 open
+suite-753E-0 deviation:blank-line-above-a-document-marker
 suite-7A4E-0 open
 suite-7BMT-0 open
 suite-7BUB-0 open
@@ -293,7 +295,7 @@ suite-LE5A-0 open
 suite-LP6E-0 open
 suite-LQZ7-0 open
 suite-LX3P-0 open
-suite-M29M-0 open
+suite-M29M-0 deviation:blank-line-above-a-document-marker
 suite-M2N8-0 open
 suite-M2N8-1 open
 suite-M5C3-0 open
@@ -305,7 +307,7 @@ suite-MUS6-3 open
 suite-MUS6-4 open
 suite-MUS6-5 open
 suite-MUS6-6 open
-suite-MYW6-0 open
+suite-MYW6-0 deviation:blank-line-above-a-document-marker
 suite-MZX3-0 open
 suite-NAT4-0 open
 suite-NB6Z-0 open
