@@ -188,39 +188,39 @@ inside a scalar is content.
 
 Review path: Security-Hybrid
 
-- [ ] `a: "x"\n\nb: 1\n\nc: 2\n` and `? a\n: 1\n\nb: 1\n\nc: 2\n`
+- [x] `a: "x"\n\nb: 1\n\nc: 2\n` and `? a\n: 1\n\nb: 1\n\nc: 2\n`
       keep both blank lines, with default options and with each quote
       setting
-- [ ] With `format_remove_duplicate_keys`, the blank lines after a
+- [x] With `format_remove_duplicate_keys`, the blank lines after a
       removed entry stay
-- [ ] `a: x\n  y\n\nb: 1\n` keeps its blank line
-- [ ] A blank line above a comment on its own line stays above that
+- [x] `a: x\n  y\n\nb: 1\n` keeps its blank line
+- [x] A blank line above a comment on its own line stays above that
       comment, also inside a flow collection the formatter prints on
       more lines than the source
-- [ ] `g:\n\n  h: 1\nk: 2\n` prints `g:\n  h: 1\nk: 2\n`
-- [ ] `a: 1\n\n\n---\n\nb: 2\n\n...\n` prints
+- [x] `g:\n\n  h: 1\nk: 2\n` prints `g:\n  h: 1\nk: 2\n`
+- [x] `a: 1\n\n\n---\n\nb: 2\n\n...\n` prints
       `a: 1\n\n---\nb: 2\n\n...\n` (ours by the Decisions entry on the
       blank line above a document marker), and a reader finds in the
       section "Blank line above a document marker" of "Differences
       from Prettier" in `rlsp-yaml/docs/configuration.md` what Prettier
       prints, what the server prints, and why
-- [ ] `a: 1\n---\n# c\n\n---\nb: 2\n`, `# c\n\n---\nb: 2\n` and
+- [x] `a: 1\n---\n# c\n\n---\nb: 2\n`, `# c\n\n---\nb: 2\n` and
       `a: 1\n---\n# c\n\n...\n` keep their blank line (ours by the same
       entry), and the blank-line restoration puts none between `---`
       and `---` for `---\n\n---\nb: 2\n`
-- [ ] `b:\n\n  2\n` prints no blank line above `b: 2`
-- [ ] A file that holds only comments keeps its blank lines, and
+- [x] `b:\n\n  2\n` prints no blank line above `b: 2`
+- [x] A file that holds only comments keeps its blank lines, and
       several blank lines in a row print as one, as today
-- [ ] A blank line before a line that holds only the closing bracket
+- [x] A blank line before a line that holds only the closing bracket
       of a flow collection is removed
-- [ ] No line of a block scalar changes, and no blank line is added
+- [x] No line of a block scalar changes, and no blank line is added
       directly after a block scalar with keep chomping
-- [ ] The output loads to the same data and comments as the
+- [x] The output loads to the same data and comments as the
       formatter's output without blank lines; where it does not, that
       output is returned, as today
-- [ ] No code of the formatter finds a document marker, a node or a
+- [x] No code of the formatter finds a document marker, a node or a
       comment by reading line text
-- [ ] The backlog entries on blank lines lost after a rewritten line,
+- [x] The backlog entries on blank lines lost after a rewritten line,
       after a removed duplicate key, after a value that gets fewer
       lines, and inside a flow collection with a comment are removed;
       the entry on directives keeps its half on the directives
