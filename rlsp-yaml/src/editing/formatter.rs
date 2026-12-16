@@ -22,6 +22,8 @@ pub(crate) use mapping_render::{SecondaryHandle, spell_collection_tags};
 pub(crate) use node_to_doc::prints_block_header;
 pub use options::YamlFormatOptions;
 
+use options::Print;
+
 /// Format a single AST node to text.
 ///
 /// Renders `node` using the same `rlsp-fmt` path as `format_yaml`.
@@ -33,15 +35,18 @@ pub use options::YamlFormatOptions;
 /// Empty collections (`{}`, `[]`) are emitted inline regardless of their
 /// `CollectionStyle`, matching `node_to_doc`'s short-circuit behavior.
 ///
+/// `source` is the text of the document `node` was loaded from.
+///
 /// The renderers drop core tags.  A caller that passes a collection runs
 /// [`spell_collection_tags`] on it first, or `!!set`, `!!omap` and `!` are lost.
 #[must_use]
 pub fn format_subtree(
     node: &Node<Span>,
+    source: &str,
     options: &YamlFormatOptions,
     base_indent: usize,
 ) -> String {
-    let doc = node_to_doc::node_to_doc(node, options, false);
+    let doc = node_to_doc::node_to_doc(node, Print { options, source }, false);
     let fmt_options = FormatOptions {
         print_width: options.print_width,
         tab_width: options.indent_width(),
@@ -101,7 +106,13 @@ pub fn format_yaml(text_input: &str, options: &YamlFormatOptions) -> String {
             None => return text_input.to_string(),
         }
     } else {
-        render_documents(&documents, options)
+        render_documents(
+            &documents,
+            Print {
+                options,
+                source: text_input,
+            },
+        )
     };
 
     // The rendered lines are joined, not terminated: end the last one.  A block
@@ -250,7 +261,8 @@ fn quote_block_scalar_without_content(root: &mut Node<Span>) {
 
 /// Render loaded documents with `rlsp-fmt`: for each document its comments, the
 /// `---` and `...` markers its position or `explicit_end` calls for, and the root.
-fn render_documents(documents: &[Document<Span>], options: &YamlFormatOptions) -> String {
+fn render_documents(documents: &[Document<Span>], print: Print<'_>) -> String {
+    let options = print.options;
     let fmt_options = FormatOptions {
         print_width: options.print_width,
         tab_width: options.indent_width(),
@@ -295,7 +307,7 @@ fn render_documents(documents: &[Document<Span>], options: &YamlFormatOptions) -
             };
             lines.extend(above.map(|comment| text(comment.to_string())));
             lines.push(mapping_render::with_line_end_comment(
-                node_to_doc::node_to_doc(&doc.root, options, false),
+                node_to_doc::node_to_doc(&doc.root, print, false),
                 line_end,
             ));
         }
@@ -1666,7 +1678,11 @@ mod tests {
                 if documents.is_empty() {
                     continue;
                 }
-                let mut printed = render_documents(&documents, &options);
+                let print = Print {
+                    options: &options,
+                    source: text,
+                };
+                let mut printed = render_documents(&documents, print);
                 printed.push('\n');
                 let Ok(printed_documents) = options.loader().load(&printed) else {
                     continue;
@@ -1807,7 +1823,7 @@ mod tests {
     #[test]
     fn format_subtree_scalar_base_indent_zero() {
         let node = parse_root("hello");
-        let result = format_subtree(&node, &default_opts(), 0);
+        let result = format_subtree(&node, "hello", &default_opts(), 0);
         assert_eq!(result, "hello");
     }
 
@@ -1815,7 +1831,7 @@ mod tests {
     #[test]
     fn format_subtree_scalar_base_indent_never_indents_first_line() {
         let node = parse_root("hello");
-        let result = format_subtree(&node, &default_opts(), 4);
+        let result = format_subtree(&node, "hello", &default_opts(), 4);
         assert_eq!(result, "hello");
     }
 
@@ -1823,7 +1839,7 @@ mod tests {
     #[test]
     fn format_subtree_empty_mapping_emits_inline() {
         let node = parse_root("{}");
-        let result = format_subtree(&node, &default_opts(), 0);
+        let result = format_subtree(&node, "{}", &default_opts(), 0);
         assert_eq!(result, "{}");
     }
 
@@ -1831,7 +1847,7 @@ mod tests {
     #[test]
     fn format_subtree_empty_sequence_emits_inline() {
         let node = parse_root("[]");
-        let result = format_subtree(&node, &default_opts(), 0);
+        let result = format_subtree(&node, "[]", &default_opts(), 0);
         assert_eq!(result, "[]");
     }
 
@@ -1846,7 +1862,7 @@ mod tests {
         #[case] expected_line1: &str,
     ) {
         let node = parse_root("a: 1\nb: 2\n");
-        let result = format_subtree(&node, &default_opts(), base_indent);
+        let result = format_subtree(&node, "a: 1\nb: 2\n", &default_opts(), base_indent);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, expected_line0, "line 0 mismatch: {result:?}");
@@ -1860,7 +1876,7 @@ mod tests {
     #[test]
     fn format_subtree_block_sequence_continuation_indented() {
         let node = parse_root("- x\n- y\n");
-        let result = format_subtree(&node, &default_opts(), 2);
+        let result = format_subtree(&node, "- x\n- y\n", &default_opts(), 2);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, "- x", "line 0 mismatch: {result:?}");
@@ -1874,7 +1890,7 @@ mod tests {
     #[test]
     fn format_subtree_nested_mapping_in_sequence_base_indent() {
         let node = parse_root("- a: 1\n  b: 2\n- c: 3\n");
-        let result = format_subtree(&node, &default_opts(), 2);
+        let result = format_subtree(&node, "- a: 1\n  b: 2\n- c: 3\n", &default_opts(), 2);
         let lines: Vec<&str> = result.lines().collect();
         // First line has no leading spaces regardless of base_indent
         let first = lines.first().expect("output must have at least one line");
@@ -1902,7 +1918,7 @@ mod tests {
             format_enforce_block_style: true,
             ..YamlFormatOptions::default()
         };
-        let result = format_subtree(&node, &opts, 2);
+        let result = format_subtree(&node, "{a: 1, b: 2}", &opts, 2);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, "a: 1", "line 0 mismatch: {result:?}");
@@ -1919,7 +1935,7 @@ mod tests {
         if let Node::Mapping { style, .. } = &mut node {
             *style = CollectionStyle::Block;
         }
-        let result = format_subtree(&node, &default_opts(), 2);
+        let result = format_subtree(&node, "{a: 1, b: 2}", &default_opts(), 2);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, "a: 1", "line 0 mismatch: {result:?}");
@@ -1936,7 +1952,7 @@ mod tests {
         if let Node::Sequence { style, .. } = &mut node {
             *style = CollectionStyle::Block;
         }
-        let result = format_subtree(&node, &default_opts(), 2);
+        let result = format_subtree(&node, "[a, b, c]", &default_opts(), 2);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, line2, ..] => {
                 assert_eq!(*line0, "- a", "line 0 mismatch: {result:?}");
@@ -1960,7 +1976,7 @@ mod tests {
                 }
             }
         }
-        let result = format_subtree(&node, &default_opts(), 2);
+        let result = format_subtree(&node, "[{a: 1}, {b: 2}]", &default_opts(), 2);
         // Each sequence item becomes a `- key: val` block entry
         assert!(result.contains("a: 1"), "a: 1 missing: {result:?}");
         assert!(result.contains("b: 2"), "b: 2 missing: {result:?}");
@@ -1982,7 +1998,7 @@ mod tests {
         if let Node::Mapping { style, .. } = &mut node {
             *style = CollectionStyle::Block;
         }
-        let result = format_subtree(&node, &default_opts(), 2);
+        let result = format_subtree(&node, "{\n  a: 1,\n  b: 2,\n}", &default_opts(), 2);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, "a: 1", "line 0 mismatch: {result:?}");

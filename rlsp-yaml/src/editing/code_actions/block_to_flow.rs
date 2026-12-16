@@ -102,7 +102,7 @@ pub(super) fn block_to_flow(
     spell_collection_tags(&mut flow_node, SecondaryHandle::below_directives(&doc.tags));
 
     let base_indent = idx.line_column(key_loc.start).1 as usize + 2;
-    let formatted = format_subtree(&flow_node, options, base_indent);
+    let formatted = format_subtree(&flow_node, text, options, base_indent);
     let new_text = format!(" {formatted}");
 
     if new_text.trim().is_empty() {

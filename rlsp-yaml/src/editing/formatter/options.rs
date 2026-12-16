@@ -78,6 +78,16 @@ impl YamlFormatOptions {
     }
 }
 
+/// What the print functions of the formatter work from: the options, and the
+/// text of the document the printed nodes were loaded from.  A node that a
+/// caller changed after loading keeps the span of its old text, so the text at
+/// a span is the node's written form only where the node is as loaded.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Print<'a> {
+    pub(super) options: &'a YamlFormatOptions,
+    pub(super) source: &'a str,
+}
+
 impl Default for YamlFormatOptions {
     fn default() -> Self {
         Self {

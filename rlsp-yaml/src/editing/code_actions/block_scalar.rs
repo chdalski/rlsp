@@ -96,7 +96,7 @@ pub(super) fn string_to_block_scalar(
         // scalar it would be part of the value, so the edit replaces it too and
         // the header carries it.
         let edit_end = comment_end.unwrap_or(blanks_end);
-        let new_text = format_subtree(&block_scalar, options, base_indent);
+        let new_text = format_subtree(&block_scalar, text, options, base_indent);
         if new_text.trim().is_empty() {
             return None;
         }

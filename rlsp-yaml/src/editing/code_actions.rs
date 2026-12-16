@@ -77,13 +77,13 @@ pub fn code_actions(
                     .collect::<Vec<_>>()
             }
             Some("yaml11Boolean" | "schemaYaml11Boolean") => {
-                yaml11_bool_actions(docs, diag, uri, options)
+                yaml11_bool_actions(docs, text, diag, uri, options)
             }
             Some("yaml11Octal" | "schemaYaml11Octal") => {
-                yaml11_octal_actions(docs, diag, uri, options)
+                yaml11_octal_actions(docs, text, diag, uri, options)
             }
             Some("schemaYaml11BooleanType") => {
-                schema_yaml11_bool_type_actions(docs, diag, uri, options)
+                schema_yaml11_bool_type_actions(docs, text, diag, uri, options)
             }
             _ => vec![],
         });
@@ -94,7 +94,7 @@ pub fn code_actions(
     let context_actions: Vec<CodeAction> = source_lines(text).nth(line_idx).map_or(vec![], |_| {
         let mut actions: Vec<CodeAction> = [
             tab_to_spaces(text, docs, line_idx, uri, options),
-            quoted_bool_to_unquoted(docs, line_idx, col, uri, options),
+            quoted_bool_to_unquoted(docs, text, line_idx, col, uri, options),
             block_to_flow(docs, text, line_idx, uri, options),
         ]
         .into_iter()

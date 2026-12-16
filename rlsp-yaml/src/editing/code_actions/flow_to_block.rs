@@ -138,7 +138,7 @@ pub(super) fn flow_to_block(
         &mut block_node,
         SecondaryHandle::below_directives(&doc.tags),
     );
-    let rendered = format_subtree(&block_node, options, 0);
+    let rendered = format_subtree(&block_node, text, options, 0);
     if rendered.trim().is_empty() {
         return None;
     }

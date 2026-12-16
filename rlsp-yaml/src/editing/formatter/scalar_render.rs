@@ -8,7 +8,7 @@ use rlsp_yaml_parser::{Chomp, ResolvedTag, ScalarStyle, Schema};
 
 use crate::server::YamlVersion;
 
-use super::options::YamlFormatOptions;
+use super::options::Print;
 
 /// The URI prefix of the YAML Core Schema tags (`!!str` is `tag:yaml.org,2002:str`).
 pub(super) const CORE_TAG_PREFIX: &str = "tag:yaml.org,2002:";
@@ -36,11 +36,12 @@ pub(super) fn format_tag(tag: &str) -> String {
 ///
 /// When `in_key` is `true`, the `single_quote` option is ignored — keys are
 /// never wrapped in single quotes by style preference alone.
-pub(super) fn string_to_doc(s: &str, options: &YamlFormatOptions, in_key: bool) -> Doc {
-    let quoted = needs_quoting(s, options.yaml_version) || (options.single_quote && !in_key);
+pub(super) fn string_to_doc(s: &str, print: Print<'_>, in_key: bool) -> Doc {
+    let quoted =
+        needs_quoting(s, print.options.yaml_version) || (print.options.single_quote && !in_key);
     if !quoted {
         text(s.to_string())
-    } else if options.single_quote && !s.contains('\'') {
+    } else if print.options.single_quote && !s.contains('\'') {
         text(format!("'{s}'"))
     } else {
         // A single-quoted scalar escapes `'` as `''`; a value that holds one is
@@ -53,8 +54,8 @@ pub(super) fn string_to_doc(s: &str, options: &YamlFormatOptions, in_key: bool) 
 ///
 /// Honours the `single_quote` preference like `string_to_doc`, except for keys
 /// and for values containing `'`, which are double-quoted.
-pub(super) fn flow_quoted_to_doc(s: &str, options: &YamlFormatOptions, in_key: bool) -> Doc {
-    if options.single_quote && !in_key && !s.contains('\'') {
+pub(super) fn flow_quoted_to_doc(s: &str, print: Print<'_>, in_key: bool) -> Doc {
+    if print.options.single_quote && !in_key && !s.contains('\'') {
         text(format!("'{s}'"))
     } else {
         text(format!("\"{}\"", escape_double_quoted(s)))

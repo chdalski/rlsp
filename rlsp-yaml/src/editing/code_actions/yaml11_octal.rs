@@ -12,6 +12,7 @@ use super::{block_to_flow::node_loc, diagnostic_code, make_action};
 
 pub(super) fn yaml11_octal_actions(
     docs: &[Document<Span>],
+    text: &str,
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
@@ -62,8 +63,8 @@ pub(super) fn yaml11_octal_actions(
         preserve_quotes: true,
         ..options.clone()
     };
-    let quoted_text = format_subtree(&quoted, &quote_opts, base_indent);
-    let converted_text = format_subtree(&converted, options, base_indent);
+    let quoted_text = format_subtree(&quoted, text, &quote_opts, base_indent);
+    let converted_text = format_subtree(&converted, text, options, base_indent);
     let edit_range = span_to_lsp(*loc, idx);
 
     vec![

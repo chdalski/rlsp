@@ -8,7 +8,7 @@ use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, Span};
 
 use super::mapping_render::{self, Entry, Lead, with_comments_above};
-use super::options::YamlFormatOptions;
+use super::options::Print;
 use super::scalar_render::{
     CORE_TAG_PREFIX, block_value_needs_quoting, escape_double_quoted, flow_quoted_to_doc,
     format_tag, is_core_schema_tag, needs_flow_quoting, needs_quoting, plain_core_tag,
@@ -23,14 +23,8 @@ use super::sequence_render;
 /// scalar strings — keys are never single-quoted by style preference alone.
 ///
 /// A block scalar prints its own trailing comment on its header line.
-pub(super) fn node_to_doc(node: &Node<Span>, options: &YamlFormatOptions, in_key: bool) -> Doc {
-    render_node(
-        node,
-        options,
-        in_key,
-        Context::Block,
-        node.trailing_comment(),
-    )
+pub(super) fn node_to_doc(node: &Node<Span>, print: Print<'_>, in_key: bool) -> Doc {
+    render_node(node, print, in_key, Context::Block, node.trailing_comment())
 }
 
 /// Convert a mapping value to a `Doc`.  A block scalar value prints
@@ -38,10 +32,10 @@ pub(super) fn node_to_doc(node: &Node<Span>, options: &YamlFormatOptions, in_key
 /// its comment (see `mapping_render::place_entry_comments`).
 pub(super) fn value_to_doc(
     node: &Node<Span>,
-    options: &YamlFormatOptions,
+    print: Print<'_>,
     header_comment: Option<&str>,
 ) -> Doc {
-    render_node(node, options, false, Context::Block, header_comment)
+    render_node(node, print, false, Context::Block, header_comment)
 }
 
 /// Whether the formatter prints `node` as a block scalar, so that its header
@@ -103,8 +97,8 @@ pub(super) fn empty_scalar_tag_prints(node: &Node<Span>, tag: &str) -> bool {
 
 /// The style `node`, a collection, prints in: a collection without entries
 /// prints as `{}` or `[]`.
-const fn printed_style(node: &Node<Span>, options: &YamlFormatOptions) -> CollectionStyle {
-    if mapping_render::is_block_collection(node, options.format_enforce_block_style) {
+const fn printed_style(node: &Node<Span>, print: Print<'_>) -> CollectionStyle {
+    if mapping_render::is_block_collection(node, print.options.format_enforce_block_style) {
         CollectionStyle::Block
     } else {
         CollectionStyle::Flow
@@ -148,9 +142,9 @@ enum Printed {
 impl Printed {
     /// A string value printed by `string_to_doc`: plain unless `single_quote`
     /// quotes it (a key is never quoted by that preference alone).
-    fn of_string(value: &str, options: &YamlFormatOptions, in_key: bool) -> Self {
-        let doc = string_to_doc(value, options, in_key);
-        if options.single_quote && !in_key {
+    fn of_string(value: &str, print: Print<'_>, in_key: bool) -> Self {
+        let doc = string_to_doc(value, print, in_key);
+        if print.options.single_quote && !in_key {
             Self::Quoted(doc)
         } else {
             Self::Plain(doc)
@@ -180,7 +174,7 @@ impl Printed {
 /// emitted quoted.
 fn render_node(
     node: &Node<Span>,
-    options: &YamlFormatOptions,
+    print: Print<'_>,
     in_key: bool,
     context: Context,
     header_comment: Option<&str>,
@@ -194,7 +188,7 @@ fn render_node(
                 context,
                 header_comment,
             };
-            scalar_to_doc(node, value, *style, tag.as_ref(), options, site)
+            scalar_to_doc(node, value, *style, tag.as_ref(), print, site)
         }
 
         Node::Mapping {
@@ -208,9 +202,9 @@ fn render_node(
                     .is_some(),
             };
             let Entry { above, doc } =
-                mapping_render::mapping_to_parts(entries, *style, options, lead);
+                mapping_render::mapping_to_parts(entries, *style, print, lead);
             // An empty mapping prints `{}` on the line of its properties.
-            let effective_style = printed_style(node, options);
+            let effective_style = printed_style(node, print);
             with_comments_above(
                 mapping_render::prepend_collection_properties(
                     doc,
@@ -225,9 +219,9 @@ fn render_node(
         Node::Sequence {
             items, style, tag, ..
         } => {
-            let Entry { above, doc } = sequence_render::sequence_to_parts(items, *style, options);
+            let Entry { above, doc } = sequence_render::sequence_to_parts(items, *style, print);
             // An empty sequence prints `[]` on the line of its properties.
-            let effective_style = printed_style(node, options);
+            let effective_style = printed_style(node, print);
             with_comments_above(
                 mapping_render::prepend_collection_properties(
                     doc,
@@ -261,7 +255,7 @@ fn scalar_to_doc(
     value: &str,
     style: ScalarStyle,
     tag: Option<&Cow<'static, str>>,
-    options: &YamlFormatOptions,
+    print: Print<'_>,
     site: Site<'_>,
 ) -> Doc {
     let Site {
@@ -281,7 +275,7 @@ fn scalar_to_doc(
                 Printed::Quoted(repr_block_to_doc(
                     value,
                     style,
-                    options.indent_width(),
+                    print.options.indent_width(),
                     header_comment,
                 ))
             }
@@ -293,14 +287,14 @@ fn scalar_to_doc(
                 // etc.) — always re-emit as double-quoted with proper
                 // escaping regardless of original style.
                 Printed::Quoted(text(format!("\"{}\"", escape_double_quoted(value))))
-            } else if needs_quoting(value, options.yaml_version) {
+            } else if needs_quoting(value, print.options.yaml_version) {
                 if matches!(style, ScalarStyle::DoubleQuoted) {
                     Printed::Quoted(text(format!("\"{}\"", escape_double_quoted(value))))
                 } else {
                     // Single-quoted: escape embedded single quotes as ''.
                     Printed::Quoted(text(format!("'{}'", value.replace('\'', "''"))))
                 }
-            } else if options.preserve_quotes {
+            } else if print.options.preserve_quotes {
                 // Safe-plain scalar: reproduce the source quote style
                 // instead of stripping to plain.
                 if matches!(style, ScalarStyle::DoubleQuoted) {
@@ -310,9 +304,9 @@ fn scalar_to_doc(
                 }
             } else if in_flow && needs_flow_quoting(value) {
                 // Stripping the quotes would leave a flow indicator in a plain scalar.
-                Printed::Quoted(flow_quoted_to_doc(value, options, in_key))
+                Printed::Quoted(flow_quoted_to_doc(value, print, in_key))
             } else {
-                Printed::of_string(value, options, in_key)
+                Printed::of_string(value, print, in_key)
             }
         }
         ScalarStyle::Plain => {
@@ -329,17 +323,17 @@ fn scalar_to_doc(
             } else if in_flow && (needs_flow_quoting(value) || value.starts_with(':')) {
                 // A plain scalar may start with `:` in a flow collection, but
                 // the parser reads `{ : :c }` as the value `c`.
-                Printed::Quoted(flow_quoted_to_doc(value, options, in_key))
+                Printed::Quoted(flow_quoted_to_doc(value, print, in_key))
             } else if value.ends_with(':') {
                 // A flow collection may hold `v:`; on a line of its own it is
                 // a key (`? v:` reads as the key `v`).
-                Printed::Quoted(string_to_doc(value, options, in_key))
-            } else if needs_quoting(value, options.yaml_version) {
+                Printed::Quoted(string_to_doc(value, print, in_key))
+            } else if needs_quoting(value, print.options.yaml_version) {
                 // Value needs quoting (reserved keyword, special char, etc.) but
                 // was originally plain — preserve plain style so round-trip matches.
                 Printed::Plain(text(value.to_owned()))
             } else {
-                Printed::of_string(value, options, in_key)
+                Printed::of_string(value, print, in_key)
             }
         }
     };
@@ -391,12 +385,8 @@ fn scalar_to_doc(
 ///
 /// A scalar that contains flow indicators is quoted whatever its source
 /// style, so it is not misread as a separator or delimiter by a YAML parser.
-pub(super) fn flow_item_to_doc(
-    node: &Node<Span>,
-    options: &YamlFormatOptions,
-    in_key: bool,
-) -> Doc {
-    render_node(node, options, in_key, Context::Flow, None)
+pub(super) fn flow_item_to_doc(node: &Node<Span>, print: Print<'_>, in_key: bool) -> Doc {
+    render_node(node, print, in_key, Context::Flow, None)
 }
 
 /// Emit a node for use as an item of a flow sequence.  An item that has no text
@@ -406,6 +396,6 @@ pub(super) fn flow_item_to_doc(
 /// and spells its null tag out (`[&a !!null ""]`).  The shorter `[&a]` would
 /// load to the same data; the longer form is kept so that the output does not
 /// depend on how a parser reads properties alone.
-pub(super) fn flow_seq_item_to_doc(node: &Node<Span>, options: &YamlFormatOptions) -> Doc {
-    render_node(node, options, false, Context::FlowSeqItem, None)
+pub(super) fn flow_seq_item_to_doc(node: &Node<Span>, print: Print<'_>) -> Doc {
+    render_node(node, print, false, Context::FlowSeqItem, None)
 }

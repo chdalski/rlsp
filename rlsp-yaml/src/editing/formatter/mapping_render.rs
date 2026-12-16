@@ -11,7 +11,7 @@ use rlsp_yaml_parser::{ScalarStyle, Span};
 use super::node_to_doc::{
     empty_scalar_tag_prints, prints_block_header, prints_no_text, renders_empty, value_to_doc,
 };
-use super::options::YamlFormatOptions;
+use super::options::{Print, YamlFormatOptions};
 use super::scalar_render::{CORE_TAG_PREFIX, format_tag, is_core_schema_tag};
 
 /// Join a collection's anchor and user-defined tag into `&anchor !tag`, or just
@@ -257,10 +257,10 @@ pub(super) struct Lead {
 pub(super) fn mapping_to_doc(
     entries: &[(Node<Span>, Node<Span>)],
     style: CollectionStyle,
-    options: &YamlFormatOptions,
+    print: Print<'_>,
     lead: Lead,
 ) -> Doc {
-    let Entry { above, doc } = mapping_to_parts(entries, style, options, lead);
+    let Entry { above, doc } = mapping_to_parts(entries, style, print, lead);
     with_comments_above(doc, above)
 }
 
@@ -271,7 +271,7 @@ pub(super) fn mapping_to_doc(
 pub(super) fn mapping_to_parts<'a>(
     entries: &'a [(Node<Span>, Node<Span>)],
     style: CollectionStyle,
-    options: &YamlFormatOptions,
+    print: Print<'_>,
     lead: Lead,
 ) -> Entry<'a> {
     if entries.is_empty() {
@@ -281,7 +281,7 @@ pub(super) fn mapping_to_parts<'a>(
         };
     }
 
-    let effective_style = if options.format_enforce_block_style {
+    let effective_style = if print.options.format_enforce_block_style {
         CollectionStyle::Block
     } else {
         style
@@ -290,9 +290,9 @@ pub(super) fn mapping_to_parts<'a>(
     match effective_style {
         CollectionStyle::Flow => Entry {
             above: Vec::new(),
-            doc: flow_mapping_to_doc(entries, options),
+            doc: flow_mapping_to_doc(entries, print),
         },
-        CollectionStyle::Block => block_mapping_parts(entries, options, lead),
+        CollectionStyle::Block => block_mapping_parts(entries, print, lead),
     }
 }
 
@@ -305,7 +305,7 @@ pub(super) fn mapping_to_parts<'a>(
 /// first key that is a collection would take them (see `forced_explicit_key`).
 pub(super) fn block_mapping_parts<'a>(
     entries: &'a [(Node<Span>, Node<Span>)],
-    options: &YamlFormatOptions,
+    print: Print<'_>,
     lead: Lead,
 ) -> Entry<'a> {
     let previous_values = iter::once(None).chain(entries.iter().map(|(_, value)| Some(value)));
@@ -315,7 +315,7 @@ pub(super) fn block_mapping_parts<'a>(
             .zip(previous_values)
             .map(|((key, value), previous)| {
                 let explicit_key = forced_explicit_key(previous, key, lead);
-                entry_to_parts(key, value, options, explicit_key)
+                entry_to_parts(key, value, print, explicit_key)
             }),
         "{}",
     )
@@ -401,17 +401,18 @@ pub(super) fn join_entries<'a>(
 /// on `bracket_spacing`. Uses `group()` so the printer keeps it on one line when
 /// it fits within `print_width` and holds no comment, and breaks it across lines
 /// when it does not.
-pub(super) fn flow_mapping_to_doc(
-    entries: &[(Node<Span>, Node<Span>)],
-    options: &YamlFormatOptions,
-) -> Doc {
+pub(super) fn flow_mapping_to_doc(entries: &[(Node<Span>, Node<Span>)], print: Print<'_>) -> Doc {
     // The padding only exists on one line; a broken mapping has none, so no line
     // ends in a space and the closing brace sits at the entries' column.
-    let pad = if options.bracket_spacing { " " } else { "" };
+    let pad = if print.options.bracket_spacing {
+        " "
+    } else {
+        ""
+    };
 
     let items = entries
         .iter()
-        .map(|(key, value)| flow_entry_item(key, value, options))
+        .map(|(key, value)| flow_entry_item(key, value, print))
         .collect();
     flow_collection_doc("{", "}", pad, items)
 }
@@ -444,9 +445,9 @@ pub(super) enum Comma {
 fn flow_entry_item<'a>(
     key: &'a Node<Span>,
     value: &'a Node<Span>,
-    options: &YamlFormatOptions,
+    print: Print<'_>,
 ) -> FlowItem<'a> {
-    let key_doc = super::node_to_doc::flow_item_to_doc(key, options, true);
+    let key_doc = super::node_to_doc::flow_item_to_doc(key, print, true);
     // An implicit key is one line of at most 1024 characters (YAML
     // 1.2.2 §7.4.2), and a collection key can be longer than that, or
     // break over lines, whose indentation counts; an explicit key has no
@@ -477,7 +478,7 @@ fn flow_entry_item<'a>(
     let above = key.leading_comments();
 
     if key_comment.is_none() && value.leading_comments().is_empty() {
-        let value_doc = super::node_to_doc::flow_item_to_doc(value, options, false);
+        let value_doc = super::node_to_doc::flow_item_to_doc(value, print, false);
         return FlowItem {
             above,
             doc: concat(vec![key_doc, text(bare_colon), text(" "), value_doc]),
@@ -495,7 +496,7 @@ fn flow_entry_item<'a>(
             comma: Comma::Below,
         };
     }
-    let value_doc = super::node_to_doc::flow_item_to_doc(value, options, false);
+    let value_doc = super::node_to_doc::flow_item_to_doc(value, print, false);
     FlowItem {
         above,
         doc: concat(vec![
@@ -614,13 +615,13 @@ pub(super) fn may_exceed_implicit_key_limit(node: &Node<Span>) -> bool {
 /// Whether the printed form of `key`, with its properties and the space before
 /// its colon, is longer than an implicit key may be.  Escaping makes a scalar
 /// longer than its value (`\L` for each U+2028), so the value does not tell.
-fn exceeds_implicit_key_limit(key: &Node<Span>, options: &YamlFormatOptions) -> bool {
+fn exceeds_implicit_key_limit(key: &Node<Span>, print: Print<'_>) -> bool {
     may_exceed_implicit_key_limit(key) && {
         let printed = rlsp_fmt::format(
-            &super::node_to_doc::node_to_doc(key, options, true),
+            &super::node_to_doc::node_to_doc(key, print, true),
             &rlsp_fmt::FormatOptions {
                 print_width: usize::MAX,
-                tab_width: options.indent_width(),
+                tab_width: print.options.indent_width(),
                 use_tabs: false,
             },
         );
@@ -747,12 +748,12 @@ pub(super) fn key_needs_space_before_colon(key: &Node<Span>) -> bool {
 pub(super) fn explicit_key_to_doc<'a>(
     key: &'a Node<Span>,
     value: &Node<Span>,
-    options: &YamlFormatOptions,
+    print: Print<'_>,
 ) -> Entry<'a> {
     let Entry {
         mut above,
         doc: key_doc,
-    } = explicit_key_parts(key, options);
+    } = explicit_key_parts(key, print);
     // A value with an anchor or a tag prints it after the `:`.
     let value_is_empty = renders_empty(value);
 
@@ -766,7 +767,10 @@ pub(super) fn explicit_key_to_doc<'a>(
     } else if is_block_collection(key, false) {
         // The first entry shares the line with the `?`; the entries after it
         // continue in its column.
-        concat(vec![text(options.compact_marker('?')), indent(key_doc)])
+        concat(vec![
+            text(print.options.compact_marker('?')),
+            indent(key_doc),
+        ])
     } else {
         concat(vec![text("? "), indent(key_doc)])
     };
@@ -785,7 +789,7 @@ pub(super) fn explicit_key_to_doc<'a>(
         doc: concat(vec![
             question_line,
             hard_line(),
-            explicit_value_line(value, value_is_empty, options),
+            explicit_value_line(value, value_is_empty, print),
         ]),
     }
 }
@@ -794,11 +798,7 @@ pub(super) fn explicit_key_to_doc<'a>(
 /// from `explicit_key_to_doc`: that function recurses into the key before it
 /// builds this line, and a debug build keeps the temporaries of this line in the
 /// frame of every level of nesting in a key.
-fn explicit_value_line(
-    value: &Node<Span>,
-    value_is_empty: bool,
-    options: &YamlFormatOptions,
-) -> Doc {
+fn explicit_value_line(value: &Node<Span>, value_is_empty: bool, print: Print<'_>) -> Doc {
     // `: value_doc` — the value part.
     let value_comment = line_end_comment(value);
     if value_is_empty {
@@ -812,12 +812,12 @@ fn explicit_value_line(
                 style,
                 tag,
                 ..
-            } if is_block_collection(value, options.format_enforce_block_style) => {
+            } if is_block_collection(value, print.options.format_enforce_block_style) => {
                 let colon_prefix = collection_colon(":", value.anchor(), tag.as_deref());
                 let lead = Lead {
                     properties: collection_properties(value.anchor(), tag.as_deref()).is_some(),
                 };
-                let Entry { above, doc } = mapping_to_parts(entries, *style, options, lead);
+                let Entry { above, doc } = mapping_to_parts(entries, *style, print, lead);
                 // A comment after the colon reads back as a comment of the first
                 // entry, so it is printed as one.
                 concat(vec![
@@ -831,12 +831,12 @@ fn explicit_value_line(
             // Block sequence value: `:\n  - item` (or `:\n- item` when indentless).
             Node::Sequence {
                 items, style, tag, ..
-            } if is_block_collection(value, options.format_enforce_block_style) => {
+            } if is_block_collection(value, print.options.format_enforce_block_style) => {
                 let colon_prefix = collection_colon(":", value.anchor(), tag.as_deref());
                 let Entry { above, doc } =
-                    super::sequence_render::sequence_to_parts(items, *style, options);
+                    super::sequence_render::sequence_to_parts(items, *style, print);
                 let seq_doc = with_comments_above(doc, value_comment.into_iter().chain(above));
-                if options.format_indent_sequences {
+                if print.options.format_indent_sequences {
                     concat(vec![
                         colon_prefix,
                         indent(concat(vec![hard_line(), seq_doc])),
@@ -850,7 +850,7 @@ fn explicit_value_line(
             | Node::Mapping { .. }
             | Node::Sequence { .. }
             | Node::Alias { .. } => {
-                let value_doc = super::node_to_doc::node_to_doc(value, options, false);
+                let value_doc = super::node_to_doc::node_to_doc(value, print, false);
                 concat(vec![
                     text(": "),
                     value_doc,
@@ -864,12 +864,12 @@ fn explicit_value_line(
 /// Render the key of an explicit key entry.  A block collection key starts on
 /// the `? ` line, so the comments above its first entry come back apart from the
 /// Doc.
-fn explicit_key_parts<'a>(key: &'a Node<Span>, options: &YamlFormatOptions) -> Entry<'a> {
+fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
     // A flow collection key stays flow, whatever the option says about the
     // other collections.
     let flow_key_options = YamlFormatOptions {
         format_enforce_block_style: false,
-        ..options.clone()
+        ..print.options.clone()
     };
     match key {
         Node::Mapping {
@@ -881,7 +881,7 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, options: &YamlFormatOptions) -> E
             let lead = Lead {
                 properties: collection_properties(key.anchor(), tag.as_deref()).is_some(),
             };
-            let Entry { above, doc } = block_mapping_parts(entries, options, lead);
+            let Entry { above, doc } = block_mapping_parts(entries, print, lead);
             Entry {
                 above,
                 doc: prepend_collection_properties(
@@ -895,7 +895,7 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, options: &YamlFormatOptions) -> E
         Node::Sequence {
             items, style, tag, ..
         } if is_block_collection(key, false) => {
-            let Entry { above, doc } = super::sequence_render::block_sequence_parts(items, options);
+            let Entry { above, doc } = super::sequence_render::block_sequence_parts(items, print);
             Entry {
                 above,
                 doc: prepend_collection_properties(
@@ -908,11 +908,18 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, options: &YamlFormatOptions) -> E
         }
         Node::Scalar { .. } | Node::Alias { .. } => Entry {
             above: Vec::new(),
-            doc: super::node_to_doc::node_to_doc(key, options, true),
+            doc: super::node_to_doc::node_to_doc(key, print, true),
         },
         Node::Mapping { .. } | Node::Sequence { .. } => Entry {
             above: Vec::new(),
-            doc: super::node_to_doc::node_to_doc(key, &flow_key_options, true),
+            doc: super::node_to_doc::node_to_doc(
+                key,
+                Print {
+                    options: &flow_key_options,
+                    source: print.source,
+                },
+                true,
+            ),
         },
     }
 }
@@ -925,10 +932,10 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, options: &YamlFormatOptions) -> E
 fn key_comment_before_flow_value(
     key: &Node<Span>,
     value: &Node<Span>,
-    options: &YamlFormatOptions,
+    print: Print<'_>,
 ) -> Option<Doc> {
     let key_comment = key.trailing_comment()?;
-    if options.format_enforce_block_style
+    if print.options.format_enforce_block_style
         || is_empty_key(key)
         || !is_flow_collection(value)
         || !super::flow_comments::holds_comment(value)
@@ -941,12 +948,12 @@ fn key_comment_before_flow_value(
         ":"
     };
     Some(concat(vec![
-        super::node_to_doc::node_to_doc(key, options, true),
+        super::node_to_doc::node_to_doc(key, print, true),
         text(bare_colon),
         trailing_comment_doc(Some(key_comment)),
         indent(concat(vec![
             hard_line(),
-            value_to_doc(value, options, None),
+            value_to_doc(value, print, None),
             trailing_comment_doc(line_end_comment(value)),
         ])),
     ]))
@@ -970,14 +977,14 @@ pub(super) struct Entry<'a> {
 pub(super) fn entry_to_parts<'a>(
     key: &'a Node<Span>,
     value: &'a Node<Span>,
-    options: &YamlFormatOptions,
+    print: Print<'_>,
     explicit_key: bool,
 ) -> Entry<'a> {
     let mut above: Vec<&str> = key.leading_comments().iter().map(String::as_str).collect();
 
     // Dispatch to explicit key form when the key type requires it.
-    if needs_explicit_key(key) || explicit_key || exceeds_implicit_key_limit(key, options) {
-        let explicit = explicit_key_to_doc(key, value, options);
+    if needs_explicit_key(key) || explicit_key || exceeds_implicit_key_limit(key, print) {
+        let explicit = explicit_key_to_doc(key, value, print);
         above.extend(explicit.above);
         return Entry {
             above,
@@ -985,7 +992,7 @@ pub(super) fn entry_to_parts<'a>(
         };
     }
 
-    if let Some(doc) = key_comment_before_flow_value(key, value, options) {
+    if let Some(doc) = key_comment_before_flow_value(key, value, print) {
         return Entry { above, doc };
     }
 
@@ -1005,7 +1012,7 @@ pub(super) fn entry_to_parts<'a>(
     let key_doc = if empty_key {
         text(String::new())
     } else {
-        super::node_to_doc::node_to_doc(key, options, true)
+        super::node_to_doc::node_to_doc(key, print, true)
     };
     let bare_colon = if key_needs_space_before_colon(key) {
         " :"
@@ -1021,7 +1028,7 @@ pub(super) fn entry_to_parts<'a>(
             style,
             tag,
             ..
-        } if is_block_collection(value, options.format_enforce_block_style) => {
+        } if is_block_collection(value, print.options.format_enforce_block_style) => {
             let colon = collection_colon(bare_colon, value.anchor(), tag.as_deref());
             let lead = Lead {
                 properties: collection_properties(value.anchor(), tag.as_deref()).is_some(),
@@ -1032,7 +1039,7 @@ pub(super) fn entry_to_parts<'a>(
                 trailing_comment_doc(line_end),
                 indent(concat(vec![
                     hard_line(),
-                    mapping_to_doc(entries, *style, options, lead),
+                    mapping_to_doc(entries, *style, print, lead),
                 ])),
             ])
         }
@@ -1041,11 +1048,11 @@ pub(super) fn entry_to_parts<'a>(
         // With tag: `key: !tag\n  - item` (anchor before tag per formatter convention).
         Node::Sequence {
             items, style, tag, ..
-        } if is_block_collection(value, options.format_enforce_block_style) => {
+        } if is_block_collection(value, print.options.format_enforce_block_style) => {
             let colon = collection_colon(bare_colon, value.anchor(), tag.as_deref());
-            let seq_doc = super::sequence_render::sequence_to_doc(items, *style, options);
+            let seq_doc = super::sequence_render::sequence_to_doc(items, *style, print);
             let key_line = concat(vec![key_doc, colon, trailing_comment_doc(line_end)]);
-            if options.format_indent_sequences {
+            if print.options.format_indent_sequences {
                 concat(vec![key_line, indent(concat(vec![hard_line(), seq_doc]))])
             } else {
                 concat(vec![key_line, hard_line(), seq_doc])
@@ -1053,7 +1060,7 @@ pub(super) fn entry_to_parts<'a>(
         }
         // Flow collections, scalars, empty collections, aliases — all inline.
         Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => {
-            let value_doc = value_to_doc(value, options, header_comment);
+            let value_doc = value_to_doc(value, print, header_comment);
             // When the key's rendered form ends with a tag, a space before `:` is
             // required to prevent the colon from being parsed as part of the tag URI.
             // A value that prints nothing leaves the separator's space at the end

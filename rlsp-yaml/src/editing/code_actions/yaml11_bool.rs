@@ -11,6 +11,7 @@ use super::{block_to_flow::node_loc, diagnostic_code, make_action};
 
 pub(super) fn yaml11_bool_actions(
     docs: &[Document<Span>],
+    text: &str,
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
@@ -61,8 +62,8 @@ pub(super) fn yaml11_bool_actions(
         preserve_quotes: true,
         ..options.clone()
     };
-    let quoted_text = format_subtree(&quoted, &quote_opts, base_indent);
-    let plain_text = format_subtree(&plain, options, base_indent);
+    let quoted_text = format_subtree(&quoted, text, &quote_opts, base_indent);
+    let plain_text = format_subtree(&plain, text, options, base_indent);
     let edit_range = Range::new(
         Position::new(
             idx.line_column(loc.start).0.saturating_sub(1),
@@ -100,6 +101,7 @@ pub(super) fn yaml11_bool_actions(
 
 pub(super) fn schema_yaml11_bool_type_actions(
     docs: &[Document<Span>],
+    text: &str,
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
@@ -132,7 +134,7 @@ pub(super) fn schema_yaml11_bool_type_actions(
         }
     }
 
-    let plain_text = format_subtree(&plain, options, base_indent);
+    let plain_text = format_subtree(&plain, text, options, base_indent);
     let edit_range = Range::new(
         Position::new(
             idx.line_column(loc.start).0.saturating_sub(1),

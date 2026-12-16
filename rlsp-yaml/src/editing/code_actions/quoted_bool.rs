@@ -11,6 +11,7 @@ use super::make_action;
 
 pub(super) fn quoted_bool_to_unquoted(
     docs: &[Document<Span>],
+    text: &str,
     line_idx: usize,
     col: usize,
     uri: &tower_lsp::lsp_types::Url,
@@ -41,7 +42,7 @@ pub(super) fn quoted_bool_to_unquoted(
     }
 
     let base_indent = idx.line_column(loc.start).1 as usize;
-    let new_text = format_subtree(&plain, options, base_indent);
+    let new_text = format_subtree(&plain, text, options, base_indent);
 
     let edit_range = Range::new(
         Position::new(
