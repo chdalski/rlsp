@@ -26,6 +26,14 @@ text follows these rules in this order; an earlier rule wins over a later one.
    `docs/configuration.md`, or it is an option.** A difference that has
    neither is work still to do, not a style of its own.
 
+Before a question of style is decided, read in the
+[YAML 1.2.2 specification](https://yaml.org/spec/1.2.2/) whether it counts the
+spelling in question as content or as a presentation detail, and name the
+section with the question. Memory is not a check. A spelling the specification
+counts as content, or one that changes how a reader's schema resolves a node,
+is a matter of rule 1, not of style. Where the specification calls it a
+presentation detail, the specification decides nothing and rules 2 to 4 do.
+
 ## What the Server Answers
 
 Completion, hover, diagnostics and every other answer to the editor follow
