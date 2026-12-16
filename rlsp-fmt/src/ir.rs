@@ -16,7 +16,8 @@ pub enum Doc {
     /// Increase indentation level for the child document.
     Indent(Box<Self>),
     /// Flat/break decision boundary. The printer tries flat mode first; if the
-    /// content does not fit within `print_width`, it switches to break mode.
+    /// content, together with what follows it up to the next possible line
+    /// break, does not fit within `print_width`, it switches to break mode.
     Group(Box<Self>),
     /// Sequential composition of multiple documents.
     Concat(Vec<Self>),
@@ -28,6 +29,11 @@ pub enum Doc {
         /// Document rendered when the enclosing group is in break mode.
         break_: Box<Self>,
     },
+    /// Text for the end of the current line. Must not contain newlines. The
+    /// printer writes it just before the next line break it emits, or at the
+    /// end of the output, after everything else on the line. It has no width:
+    /// it does not count when the printer decides whether a group fits.
+    LineSuffix(String),
 }
 
 /// Construct a `Doc::Text` node.
@@ -147,6 +153,28 @@ pub fn flat_alt(flat: Doc, break_: Doc) -> Doc {
         flat: Box::new(flat),
         break_: Box::new(break_),
     }
+}
+
+/// Construct a `Doc::LineSuffix` node: text for the end of the current line,
+/// left out of the width.
+///
+/// # Examples
+///
+/// ```
+/// use rlsp_fmt::{concat, group, hard_line, line, line_suffix, text, format, FormatOptions};
+///
+/// // The suffix goes to the end of its line, after the text that follows it.
+/// let doc = concat(vec![text("a"), line_suffix(" // note"), text(";"), hard_line(), text("b")]);
+/// assert_eq!(format(&doc, &FormatOptions::default()), "a; // note\nb");
+///
+/// // It does not count toward the width: the group stays flat.
+/// let doc = group(concat(vec![text("a"), line(), text("b"), line_suffix(" // a long note")]));
+/// let opts = FormatOptions { print_width: 3, ..Default::default() };
+/// assert_eq!(format(&doc, &opts), "a b // a long note");
+/// ```
+#[must_use]
+pub fn line_suffix(s: impl Into<String>) -> Doc {
+    Doc::LineSuffix(s.into())
 }
 
 /// Intersperse `separator` between each element of `docs`.

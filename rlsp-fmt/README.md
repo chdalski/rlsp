@@ -34,9 +34,10 @@ assert_eq!(format(&doc, &narrow), "[\n  a,\n  b\n]");
 | `HardLine` | Mandatory line break regardless of mode |
 | `Line` | Space in flat mode, newline + indent in break mode |
 | `Indent(Doc)` | Increases indentation level for the child |
-| `Group(Doc)` | Tries flat mode first; breaks if content exceeds width |
+| `Group(Doc)` | Tries flat mode first; breaks if its content, with what follows up to the next possible line break, exceeds the width |
 | `Concat(Vec<Doc>)` | Sequential composition of documents |
 | `FlatAlt { flat, break_ }` | Different content depending on flat/break mode |
+| `LineSuffix(String)` | Text for the end of the current line (must not contain newlines); has no width |
 
 ## Builder Functions
 
@@ -47,6 +48,7 @@ assert_eq!(format(&doc, &narrow), "[\n  a,\n  b\n]");
 - `group(doc)` — wrap in `Group`
 - `concat(docs)` — combine into `Concat`
 - `flat_alt(flat, break_)` — mode-dependent content
+- `line_suffix(s)` — create a `LineSuffix` node
 - `join(separator, docs)` — intersperse a separator between documents
 
 ## FormatOptions

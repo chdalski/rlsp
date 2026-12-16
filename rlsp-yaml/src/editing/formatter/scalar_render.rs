@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use rlsp_fmt::{Doc, concat, hard_line, indent, text};
+use rlsp_fmt::{Doc, concat, hard_line, indent, line_suffix, text};
 use rlsp_yaml_parser::schema::resolve_scalar;
 use rlsp_yaml_parser::{Chomp, ResolvedTag, ScalarStyle, Schema};
 
@@ -386,11 +386,8 @@ pub(super) fn repr_block_to_doc(
         base_header.to_string()
     };
 
-    let header = match header_comment {
-        Some(comment) => format!("{header} {comment}"),
-        None => header,
-    };
     let mut parts = vec![text(header)];
+    parts.extend(header_comment.map(|comment| line_suffix(format!(" {comment}"))));
 
     if matches!(style, ScalarStyle::Folded(_)) {
         // For folded scalars, blank lines encode the newline structure of the

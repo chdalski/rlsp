@@ -168,7 +168,7 @@ A modeline `$schema=` in the document takes priority over glob-based association
 - **Type:** `integer` (non-negative, written without a decimal point)
 - **Default:** `80`
 
-Maximum line width for the full-document formatter. The formatter tries to fit content on a single line up to this width. A flow collection that does not fit keeps its flow style and prints one element per line, with the closing bracket on a line of its own.
+Maximum line width for the full-document formatter. The formatter tries to fit content on a single line up to this width. Text that follows a flow collection on its line, such as a comma or a closing bracket, counts toward the width; a comment at the end of the line does not. A flow collection that does not fit keeps its flow style and prints one element per line, with the closing bracket on a line of its own.
 
 ### `formatSingleQuote`
 

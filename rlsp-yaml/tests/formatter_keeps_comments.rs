@@ -491,6 +491,7 @@ fn formatter_keeps_every_comment(
         OptionSet::Default,
         OptionSet::EnforceBlockStyle,
         OptionSet::Narrow,
+        OptionSet::Wide,
         OptionSet::IndentlessSequences,
         OptionSet::PreserveQuotes,
         OptionSet::SingleQuote,

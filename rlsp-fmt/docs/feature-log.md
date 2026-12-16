@@ -12,6 +12,41 @@ with existing infrastructure.
 
 ---
 
+### A Group Counts the Rest of Its Line [completed]
+
+**Date:** 2026-12-16
+**Description:** The printer used to decide whether a group prints
+on one line from the group's own content. Text that follows the
+group on the same line was not counted, so a line could pass
+`print_width` by that text: a group that ends at the width, followed
+by a comma, stayed on one line. The `fits` lookahead now also
+counts what follows the group, up to the first place where the line
+can end: a `HardLine`, or a `Line` whose enclosing group is broken.
+A group whose own content fits breaks when the following text on its
+line passes the width.
+**Complexity:** Medium
+**Comment:** The lookahead reads the work stack without changing
+it and stops at the next possible line break, at the width, or at
+the end of the document. Printers such as Prettier use the same
+rule.
+**Tier:** 1
+
+### Line Suffix [completed]
+
+**Date:** 2026-12-16
+**Description:** `line_suffix(text)` gives text for the end of the
+current line. The printer holds it back and writes it just before
+the next line break it emits, or at the end of the output, behind
+everything else on the line; several suffixes of one line keep
+their order. A line suffix has no width: it does not count when the
+printer decides whether a group fits. It is meant for text such as
+a trailing comment, which must stay last on its line and should not
+make the code before it break. `Doc::LineSuffix` is a new variant
+of the public `Doc` enum, so code that matches on `Doc` must handle
+it.
+**Complexity:** Medium
+**Tier:** 1
+
 ### Wadler-Lindig Pretty-Printing Algorithm [completed]
 
 **Description:** Core algorithm from Lindig's "Strictly Pretty"
@@ -33,12 +68,16 @@ for safety and performance.
 **Description:** `group(doc)` marks a subtree as a flat/break
 decision boundary. The printer runs a `fits` lookahead before
 committing to flat mode: if the group's content would exceed the
-remaining line width, the printer switches to break mode. The
+remaining line width, the printer switches to break mode. Since
+2026-12-16 the lookahead also counts what follows the group on its
+line (see "A Group Counts the Rest of Its Line"). The
 lookahead is also short-circuited by `HardLine` — any mandatory
 line break in a group forces break mode regardless of width.
 **Complexity:** Medium
-**Comment:** The `fits` lookahead uses its own flat-mode stack and
-tracks remaining width via saturating subtraction. `HardLine`
+**Comment:** The lookahead measures the group flat and then reads
+the printer's work stack, without changing it, each document in the
+mode it will print in. It stops at the width, at the next possible
+line break, or at the end. `HardLine` inside the group
 short-circuits immediately — this avoids scanning large groups
 when a forced break is inevitable.
 **Tier:** 1
@@ -148,7 +187,9 @@ is always relative.
 
 ### Line Suffix [won't implement]
 
-**Description:** Content that is appended to the end of the
+**Description:** Replaced on 2026-12-16: the printer now has it
+(see "Line Suffix [completed]"); what follows is the decision until
+then. Content that is appended to the end of the
 current line after all other content — used in some formatters
 for trailing comments.
 **Complexity:** Medium

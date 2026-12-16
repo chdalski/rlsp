@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Flow Collection Breaks Where Its Line Passes the Width [completed]
+
+**Date:** 2026-12-16
+**Description:** The formatter decided whether a flow collection (`[` `]` or `{` `}`) prints on one line from the collection alone. The text behind it on the same line was not counted, so a collection that ended at [`formatPrintWidth`](configuration.md#formatprintwidth) and was followed by a comma stayed on one line and the line passed the width by that comma. The formatter now counts the rest of the line, as Prettier does: such a collection prints one element per line. A comment at the end of the line does not count: a collection that fits the width without its comment stays on one line, with the comment behind it.
+**Complexity:** Medium
+**Comment:** The rule lives in `rlsp-fmt` (see its feature log: "A Group Counts the Rest of Its Line" and "Line Suffix").
+**Tier:** 1
+
 ### One Space Before a Comment at the End of a Line [completed]
 
 **Date:** 2026-12-16

@@ -536,10 +536,11 @@ fn failure_report(failures: &[Failure]) -> String {
 /// The option sets the sweep formats with.  `RemoveDuplicateKeys` and
 /// `Combined` are left out on purpose: `format_remove_duplicate_keys` deletes
 /// entries, and the comment sweep checks its data against `expected_data`.
-const SWEPT: [OptionSet; 8] = [
+const SWEPT: [OptionSet; 9] = [
     OptionSet::Default,
     OptionSet::EnforceBlockStyle,
     OptionSet::Narrow,
+    OptionSet::Wide,
     OptionSet::IndentlessSequences,
     OptionSet::PreserveQuotes,
     OptionSet::SingleQuote,
@@ -551,6 +552,7 @@ const SWEPT: [OptionSet; 8] = [
 #[case::default(OptionSet::Default)]
 #[case::enforce_block_style(OptionSet::EnforceBlockStyle)]
 #[case::narrow(OptionSet::Narrow)]
+#[case::wide(OptionSet::Wide)]
 #[case::indentless_sequences(OptionSet::IndentlessSequences)]
 #[case::preserve_quotes(OptionSet::PreserveQuotes)]
 #[case::single_quote(OptionSet::SingleQuote)]

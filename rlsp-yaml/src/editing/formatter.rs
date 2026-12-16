@@ -3532,6 +3532,79 @@ mod tests {
         }
     }
 
+    // A group breaks where Prettier breaks it: the text behind it on its line
+    // counts toward the width (here the comma behind the inner sequence).
+    #[rstest]
+    #[case::comma_ends_at_the_width(36, true)]
+    #[case::comma_passes_the_width(37, false)]
+    fn flow_collection_breaks_when_the_text_behind_it_passes_the_width(
+        #[case] second_item_len: usize,
+        #[case] inner_on_one_line: bool,
+    ) {
+        let first = "a".repeat(37);
+        let second = "b".repeat(second_item_len);
+        let input = format!("[[{first}, {second}], d]\n");
+        let inner = format!("  [{first}, {second}],");
+        assert_eq!(inner.len() <= 80, inner_on_one_line);
+
+        let output = format_yaml(&input, &default_opts());
+
+        assert_eq!(
+            output.lines().any(|line| line == inner),
+            inner_on_one_line,
+            "{output}"
+        );
+        assert_comments_kept(&input, &default_opts(), "default");
+        assert_eq!(format_yaml(&output, &default_opts()), output);
+    }
+
+    // A comment at the end of the line does not count toward the width.
+    #[test]
+    fn flow_collection_that_fits_without_its_comment_stays_on_one_line() {
+        let collection = format!("k: [{}, {}]", "a".repeat(36), "b".repeat(36));
+        assert_eq!(collection.len(), 79);
+        let input = format!("{collection} # a comment that passes the width\n");
+
+        assert_formats_to(&input, &input);
+        assert_comments_stay_at_their_elements(&input, &default_opts(), "default");
+    }
+
+    #[rstest]
+    #[case::default_width(80)]
+    #[case::narrow(20)]
+    #[case::widest(usize::MAX)]
+    fn many_flow_collections_with_comments_format_without_blowup(#[case] print_width: usize) {
+        let opts = YamlFormatOptions {
+            print_width,
+            ..default_opts()
+        };
+        let input = "- [aaaaaaaa, bbbbbbbb, cccccccc] # c\n".repeat(20_000);
+
+        let output = format_yaml(&input, &opts);
+
+        assert_eq!(output.matches("# c").count(), 20_000);
+        assert_comments_kept(&input, &opts, "many flow collections");
+        assert_eq!(format_yaml(&output, &opts), output);
+    }
+
+    #[rstest]
+    #[case::default_width(80)]
+    #[case::narrow(20)]
+    #[case::widest(usize::MAX)]
+    fn long_flow_sequence_formats_without_blowup(#[case] print_width: usize) {
+        let opts = YamlFormatOptions {
+            print_width,
+            ..default_opts()
+        };
+        let items: Vec<String> = (0..20_000).map(|i| format!("[a{i}, b{i}]")).collect();
+        let input = format!("k: [{}]\n", items.join(", "));
+
+        let output = format_yaml(&input, &opts);
+
+        assert_comments_kept(&input, &opts, "long flow sequence");
+        assert_eq!(format_yaml(&output, &opts), output);
+    }
+
     #[test]
     fn many_key_comments_format_without_blowup() {
         let input = "k: # c\n  v # d\n".repeat(5_000);

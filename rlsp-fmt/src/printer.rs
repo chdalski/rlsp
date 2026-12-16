@@ -20,9 +20,11 @@ struct Work<'a> {
 /// Render a `Doc` to a `String` using the Wadler-Lindig algorithm.
 ///
 /// The algorithm processes a work stack of `(indent, mode, doc)` triples.
-/// `Group` nodes attempt flat mode by checking whether the group fits within
-/// the remaining line width (`fits` lookahead). If it doesn't fit, the group
-/// switches to break mode.
+/// `Group` nodes attempt flat mode by checking whether the line fits within
+/// the remaining line width (`fits` lookahead): the group's content, and what
+/// follows the group up to the next possible line break. If it doesn't fit,
+/// the group switches to break mode. A `LineSuffix` is held back and written
+/// before the next line break, or at the end of the output.
 ///
 /// # Examples
 ///
@@ -48,6 +50,8 @@ struct Work<'a> {
 pub fn format(doc: &Doc, options: &FormatOptions) -> String {
     let mut output = String::new();
     let mut col: usize = 0; // current column position
+    // The line suffixes of the current line, in the order they came.
+    let mut suffixes: Vec<&str> = Vec::new();
 
     let mut stack: Vec<Work<'_>> = vec![Work {
         indent: 0,
@@ -61,22 +65,20 @@ pub fn format(doc: &Doc, options: &FormatOptions) -> String {
                 output.push_str(s);
                 col += s.len();
             }
-            Doc::HardLine => {
+            Doc::LineSuffix(s) => suffixes.push(s),
+            Doc::Line if mode == Mode::Flat => {
+                output.push(' ');
+                col += 1;
+            }
+            Doc::HardLine | Doc::Line => {
+                for suffix in &suffixes {
+                    output.push_str(suffix);
+                }
+                suffixes.clear();
                 output.push('\n');
                 push_indent(&mut output, indent, options);
                 col = indent_width(indent, options);
             }
-            Doc::Line => match mode {
-                Mode::Flat => {
-                    output.push(' ');
-                    col += 1;
-                }
-                Mode::Break => {
-                    output.push('\n');
-                    push_indent(&mut output, indent, options);
-                    col = indent_width(indent, options);
-                }
-            },
             Doc::Indent(inner) => {
                 stack.push(Work {
                     indent: indent + 1,
@@ -96,12 +98,13 @@ pub fn format(doc: &Doc, options: &FormatOptions) -> String {
             }
             Doc::Group(inner) => {
                 // Try flat mode first; fall back to break if it doesn't fit.
-                let effective_mode =
-                    if mode == Mode::Flat || fits(inner, options.print_width.saturating_sub(col)) {
-                        Mode::Flat
-                    } else {
-                        Mode::Break
-                    };
+                let effective_mode = if mode == Mode::Flat
+                    || fits(inner, &stack, options.print_width.saturating_sub(col))
+                {
+                    Mode::Flat
+                } else {
+                    Mode::Break
+                };
                 stack.push(Work {
                     indent,
                     mode: effective_mode,
@@ -122,52 +125,68 @@ pub fn format(doc: &Doc, options: &FormatOptions) -> String {
         }
     }
 
+    output.extend(suffixes);
     output
 }
 
-/// Returns `true` if `doc` fits within `remaining` columns when rendered flat.
+/// Returns `true` if `doc`, rendered flat, and what follows it on its line fit
+/// within `remaining` columns.
 ///
-/// The lookahead uses its own flat-mode stack. It returns `false` as soon as
-/// any content would exceed `remaining`, or when a `HardLine` is encountered
-/// (which forces a break regardless of mode).
-fn fits(doc: &Doc, remaining: usize) -> bool {
-    // Track remaining space using a saturating sentinel: if consumed > 0 after
-    // saturation we know it didn't fit.
-    let mut rem: Option<usize> = Some(remaining);
-    let mut stack: Vec<&Doc> = vec![doc];
+/// `rest` is the work stack: the documents that follow `doc`, the next one
+/// last, each in the mode it will be printed in.  The lookahead reads them
+/// without changing the stack, up to the first place where the line can end: a
+/// `HardLine`, or a `Line` in break mode.  It returns `false` as soon as the
+/// content would exceed `remaining`, or when `doc` itself holds a `HardLine`
+/// (which forces a break regardless of mode).  A `LineSuffix` has no width.
+fn fits(doc: &Doc, rest: &[Work<'_>], remaining: usize) -> bool {
+    let mut remaining = remaining;
+    let mut rest = rest.iter().rev();
+    // The documents still to measure, the next one last.  `doc` is measured
+    // first; each document of `rest` joins once those before it are measured.
+    let mut pending: Vec<(Mode, &Doc)> = vec![(Mode::Flat, doc)];
+    let mut in_rest = false;
 
-    while let Some(doc) = stack.pop() {
-        if rem.is_none() {
-            return false;
-        }
-        match doc {
-            Doc::Text(s) => {
-                rem = rem.and_then(|r| r.checked_sub(s.len()));
-            }
-            Doc::HardLine => {
-                // Hard line always breaks — doesn't fit in flat lookahead.
-                return false;
-            }
-            Doc::Line => {
-                // In flat mode, Line renders as a single space.
-                rem = rem.and_then(|r| r.checked_sub(1));
-            }
+    loop {
+        let Some((mode, doc)) = pending.pop() else {
+            let Some(next) = rest.next() else {
+                return true;
+            };
+            in_rest = true;
+            pending.push((next.mode, next.doc));
+            continue;
+        };
+        let width = match doc {
+            Doc::Text(s) => s.len(),
+            Doc::LineSuffix(_) => 0,
+            // The line can end here: what was measured is all of it.
+            Doc::HardLine if in_rest => return true,
+            Doc::Line if mode == Mode::Break => return true,
+            // A hard line inside the group itself forces the break.
+            Doc::HardLine => return false,
+            // In flat mode, Line renders as a single space.
+            Doc::Line => 1,
             Doc::Indent(inner) | Doc::Group(inner) => {
-                stack.push(inner);
+                pending.push((mode, inner));
+                0
             }
             Doc::Concat(docs) => {
-                for child in docs.iter().rev() {
-                    stack.push(child);
-                }
+                pending.extend(docs.iter().rev().map(|child| (mode, child)));
+                0
             }
-            Doc::FlatAlt { flat, .. } => {
-                // Lookahead is always flat — use the flat variant.
-                stack.push(flat.as_ref());
+            Doc::FlatAlt { flat, break_ } => {
+                let chosen = match mode {
+                    Mode::Flat => flat,
+                    Mode::Break => break_,
+                };
+                pending.push((mode, chosen));
+                0
             }
-        }
+        };
+        let Some(left) = remaining.checked_sub(width) else {
+            return false;
+        };
+        remaining = left;
     }
-
-    rem.is_some()
 }
 
 /// Write the indentation string for a given indent level to `out`.
@@ -198,7 +217,7 @@ const fn indent_width(indent: usize, options: &FormatOptions) -> usize {
 mod tests {
     use super::*;
     use crate::FormatOptions;
-    use crate::ir::{concat, flat_alt, group, hard_line, indent, join, line, text};
+    use crate::ir::{concat, flat_alt, group, hard_line, indent, join, line, line_suffix, text};
 
     fn opts(print_width: usize) -> FormatOptions {
         FormatOptions {
@@ -407,5 +426,196 @@ mod tests {
         let doc = Doc::Concat(vec![]);
         let result = format(&doc, &opts(80));
         assert_eq!(result, "");
+    }
+
+    // ---- Line suffix ----
+
+    #[test]
+    fn line_suffix_prints_before_a_hard_line() {
+        let doc = concat(vec![text("a"), line_suffix(" # c"), hard_line(), text("b")]);
+        assert_eq!(format(&doc, &opts(80)), "a # c\nb");
+    }
+
+    #[test]
+    fn line_suffix_prints_before_a_line_in_break_mode() {
+        let doc = group(concat(vec![
+            text("aaaa"),
+            line_suffix(" # c"),
+            line(),
+            text("bbbb"),
+        ]));
+        assert_eq!(format(&doc, &opts(5)), "aaaa # c\nbbbb");
+    }
+
+    #[test]
+    fn line_suffix_goes_behind_the_text_that_follows_on_its_line() {
+        let doc = group(concat(vec![
+            text("a"),
+            line_suffix(" # c"),
+            line(),
+            text("b"),
+            hard_line(),
+            text("d"),
+        ]));
+        // The hard line breaks the group; the line in it then breaks too.
+        assert_eq!(format(&doc, &opts(80)), "a # c\nb\nd");
+        let flat = concat(vec![
+            group(concat(vec![
+                text("a"),
+                line_suffix(" # c"),
+                line(),
+                text("b"),
+            ])),
+            text(","),
+            hard_line(),
+            text("d"),
+        ]);
+        assert_eq!(format(&flat, &opts(80)), "a b, # c\nd");
+    }
+
+    #[test]
+    fn line_suffixes_of_one_line_keep_their_order() {
+        let doc = concat(vec![
+            line_suffix(" # 1"),
+            text("a"),
+            line_suffix(" # 2"),
+            hard_line(),
+            text("b"),
+        ]);
+        assert_eq!(format(&doc, &opts(80)), "a # 1 # 2\nb");
+    }
+
+    #[test]
+    fn line_suffix_at_the_end_of_the_output_prints_once() {
+        let doc = concat(vec![text("a"), line_suffix(" # c")]);
+        assert_eq!(format(&doc, &opts(80)), "a # c");
+    }
+
+    #[test]
+    fn line_suffix_prints_once_when_several_lines_follow() {
+        let doc = concat(vec![
+            text("a"),
+            line_suffix(" # c"),
+            hard_line(),
+            text("b"),
+            hard_line(),
+            text("d"),
+        ]);
+        assert_eq!(format(&doc, &opts(80)), "a # c\nb\nd");
+    }
+
+    #[test]
+    fn empty_line_suffix_changes_nothing() {
+        let doc = concat(vec![text("a"), line_suffix(""), hard_line(), text("b")]);
+        assert_eq!(format(&doc, &opts(80)), "a\nb");
+    }
+
+    #[test]
+    fn line_suffix_does_not_count_toward_the_width() {
+        let doc = concat(vec![
+            group(concat(vec![text("aa"), line(), text("bb")])),
+            line_suffix(" # a comment longer than the width"),
+            hard_line(),
+            text("d"),
+        ]);
+        assert_eq!(
+            format(&doc, &opts(5)),
+            "aa bb # a comment longer than the width\nd"
+        );
+    }
+
+    // ---- The rest of the line counts ----
+
+    /// `[` group `]` with the text `tail` behind the group, then a hard line.
+    fn group_then(tail: &str) -> Doc {
+        concat(vec![
+            group(concat(vec![text("aa"), line(), text("bb")])),
+            text(tail),
+            hard_line(),
+            text("d"),
+        ])
+    }
+
+    #[test]
+    fn group_stays_flat_when_the_text_behind_it_ends_at_the_width() {
+        // `aa bb,` is 6 columns.
+        assert_eq!(format(&group_then(","), &opts(6)), "aa bb,\nd");
+    }
+
+    #[test]
+    fn group_breaks_when_the_text_behind_it_passes_the_width() {
+        // The group alone fits 5 columns; the comma is the sixth.
+        assert_eq!(format(&group_then(","), &opts(5)), "aa\nbb,\nd");
+    }
+
+    #[test]
+    fn rest_of_the_line_ends_at_a_line_in_break_mode() {
+        // The outer group is broken, so the line after the inner group can
+        // end the line: what follows it does not count.
+        let doc = group(concat(vec![
+            group(concat(vec![text("aa"), line(), text("bb")])),
+            line(),
+            text("a text longer than the width"),
+        ]));
+        assert_eq!(
+            format(&doc, &opts(5)),
+            "aa bb\na text longer than the width"
+        );
+    }
+
+    #[test]
+    fn rest_of_the_line_ends_at_a_hard_line() {
+        let doc = concat(vec![
+            group(concat(vec![text("aa"), line(), text("bb")])),
+            hard_line(),
+            text("a text longer than the width"),
+        ]);
+        assert_eq!(
+            format(&doc, &opts(5)),
+            "aa bb\na text longer than the width"
+        );
+    }
+
+    #[test]
+    fn flat_alt_behind_a_group_counts_in_the_mode_it_prints_in() {
+        // The rest is in break mode, so its `break_` side is measured.
+        let behind = |break_: &str| {
+            concat(vec![
+                group(concat(vec![text("aa"), line(), text("bb")])),
+                flat_alt(text("a flat side longer than the width"), text(break_)),
+                hard_line(),
+                text("d"),
+            ])
+        };
+        assert_eq!(format(&behind(","), &opts(6)), "aa bb,\nd");
+        assert_eq!(format(&behind(",,"), &opts(6)), "aa\nbb,,\nd");
+    }
+
+    #[test]
+    fn group_behind_a_group_can_break_at_its_line() {
+        // The second group is measured in break mode, the mode of the rest: its
+        // line can end the line of the first group.
+        let doc = concat(vec![
+            group(concat(vec![text("aa"), line(), text("bb")])),
+            group(concat(vec![
+                text(","),
+                line(),
+                text("a text longer than the width"),
+            ])),
+        ]);
+        assert_eq!(
+            format(&doc, &opts(6)),
+            "aa bb,\na text longer than the width"
+        );
+    }
+
+    #[test]
+    fn widest_print_width_keeps_every_group_flat() {
+        let doc = concat(vec![
+            group(concat(vec![text("aa"), line(), text("bb")])),
+            text(","),
+            group(concat(vec![line(), text("cc")])),
+        ]);
+        assert_eq!(format(&doc, &opts(usize::MAX)), "aa bb, cc");
     }
 }

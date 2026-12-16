@@ -347,6 +347,8 @@ pub enum OptionSet {
     Default,
     EnforceBlockStyle,
     Narrow,
+    /// No line is too long: every group prints on one line.
+    Wide,
     IndentlessSequences,
     PreserveQuotes,
     SingleQuote,
@@ -368,6 +370,10 @@ impl OptionSet {
             },
             Self::Narrow => YamlFormatOptions {
                 print_width: 20,
+                ..base()
+            },
+            Self::Wide => YamlFormatOptions {
+                print_width: usize::MAX,
                 ..base()
             },
             Self::IndentlessSequences => YamlFormatOptions {
@@ -406,10 +412,11 @@ impl OptionSet {
         }
     }
 
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Default,
         Self::EnforceBlockStyle,
         Self::Narrow,
+        Self::Wide,
         Self::IndentlessSequences,
         Self::PreserveQuotes,
         Self::SingleQuote,

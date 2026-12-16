@@ -6,7 +6,10 @@
 //! the printer decide where to break lines based on the available width.  The
 //! core idea: [`group`] marks a subtree as a flat/break decision boundary — the
 //! printer tries to render it on one line and falls back to multi-line only when
-//! the content would exceed [`FormatOptions::print_width`].
+//! the line would exceed [`FormatOptions::print_width`].  The line is the
+//! group's content and what follows it up to the next possible line break;
+//! text given as a [`line_suffix`] goes to the end of the line and does not
+//! count.
 //!
 //! # Quick start
 //!
@@ -36,7 +39,7 @@ pub mod ir;
 /// The Wadler-Lindig line-breaking printer.
 pub mod printer;
 
-pub use ir::{Doc, concat, flat_alt, group, hard_line, indent, join, line, text};
+pub use ir::{Doc, concat, flat_alt, group, hard_line, indent, join, line, line_suffix, text};
 pub use printer::format;
 
 /// Options that control how a document is rendered.

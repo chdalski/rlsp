@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::iter;
 
-use rlsp_fmt::{Doc, concat, flat_alt, group, hard_line, indent, join, line, text};
+use rlsp_fmt::{Doc, concat, flat_alt, group, hard_line, indent, join, line, line_suffix, text};
 use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ScalarStyle, Span};
@@ -154,9 +154,10 @@ pub(super) fn line_end_comment(node: &Node<Span>) -> Option<&str> {
 }
 
 /// A comment at the end of a line: one space, then the comment.  Nothing when
-/// there is none.
+/// there is none.  The comment does not count toward the width of its line, as
+/// in Prettier's output.
 pub(super) fn trailing_comment_doc(comment: Option<&str>) -> Doc {
-    text(comment.map_or_else(String::new, |c| format!(" {c}")))
+    line_suffix(comment.map_or_else(String::new, |c| format!(" {c}")))
 }
 
 /// Append a comment to the end of the last line of `doc`.
