@@ -255,13 +255,13 @@ callers. Output is unchanged.
 
 Review path: Reviewer-only
 
-- [ ] Every print function of the formatter can read the source text
+- [x] Every print function of the formatter can read the source text
       of the document it prints, for `format_yaml` and for every code
       action that calls `format_subtree`
-- [ ] Every existing test passes with its assertions and fixture files
+- [x] Every existing test passes with its assertions and fixture files
       unchanged, apart from the added argument in calls; the tests
       named in Task 3 pin the behavior
-- [ ] The differences list is unchanged
+- [x] The differences list is unchanged
 
 ### Task 5: One space before a comment at the end of a line
 

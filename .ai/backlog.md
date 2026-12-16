@@ -277,6 +277,7 @@ share a parent line with one sub-item each.
 - `scalar_value` in `rlsp-yaml/src/editing/code_actions/block_scalar.rs` has arms for a mapping, a sequence and an alias that are never reached, because `find_block_scalar_candidate` returns only scalars; take the value where the candidate is found; decided-backlog plan, review of Task 8 (no defect, Low).
 - `build_benches` in `scripts/perf-guard.sh` reuses `args` and skips `--bench` in its second loop; a separate array of the selected bench names would read more directly; a change to the script needs a security sign-off; performance guard plan Task 3 review.
 - `lines_below_the_first` in `rlsp-yaml/src/editing/formatter/blank_lines.rs` restates the end-line rule of `lsp_util::last_line_of` (a span that ends at column 0 does not cover that line) and could build its range from that helper; no defect, Low; plan `2026-12-16-formatter-follows-prettier` Task 2 review.
+- The doc comments of `format_subtree` (`rlsp-yaml/src/editing/formatter.rs`) and of `Print` (`rlsp-yaml/src/editing/formatter/options.rs`) call the source "the text of the document"; spans index the whole text the loader read, so "the whole text the node was loaded from, which its spans index" cannot be taken for one `---` section; no defect, Low; plan `2026-12-16-formatter-follows-prettier` Task 4 review.
 
 ## Documentation
 
