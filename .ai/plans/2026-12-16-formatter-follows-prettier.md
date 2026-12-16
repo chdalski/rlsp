@@ -309,14 +309,14 @@ value) and 8.2.1 "Block Sequences" (the compact form).
 
 Review path: Security-Hybrid
 
-- [ ] `a:\nb:\n- \n- - x\n  - y\n` prints
+- [x] `a:\nb:\n- \n- - x\n  - y\n` prints
       `a:\nb:\n  -\n  - - x\n    - y\n`
-- [ ] `k: { a: , b: }\n` prints `k: { a, b }\n`, and `[? a, b]` prints
+- [x] `k: { a: , b: }\n` prints `k: { a, b }\n`, and `[? a, b]` prints
       no doubled space
-- [ ] No line of formatter output ends in a space or tab outside a
+- [x] No line of formatter output ends in a space or tab outside a
       scalar; a test checks this over the comparison inputs at print
       widths 80 and 20
-- [ ] The backlog entries on the trailing space after `a:`, `- `,
+- [x] The backlog entries on the trailing space after `a:`, `- `,
       `? b`, `a:` before a comment, and after an empty value in a flow
       mapping are removed
 
@@ -610,6 +610,14 @@ Review path: Reviewer-only
   Prettier prints a key in brackets after an explicit entry and
   cannot read its own output; the entry keeps `?` there, as the docs
   section "Explicit entry before a flow-collection key" says
+- **Task 14:** a pair in a flow sequence prints in braces today, and
+  with an empty value as its key alone (`[{ a }]`). When pairs print
+  without braces, a pair with an empty value keeps `a:` or `? a`: the
+  key alone (`[a]`) would be a scalar. Security Engineer, Task 7
+- **Task 8 to Task 16:** the test
+  `no_line_of_formatter_output_ends_in_a_blank_outside_a_scalar` in
+  `rlsp-yaml/tests/formatter_prettier.rs` holds for every later
+  layout change
 
 ## Decisions
 
