@@ -71,12 +71,44 @@ pub(super) fn renders_empty(node: &Node<Span>) -> bool {
     else {
         return false;
     };
-    // A core tag is printed, in its short form, only on an empty scalar that
-    // carries it in the source; any other tag is always printed.
     let tag_printed = tag
         .as_ref()
-        .is_some_and(|t| !is_core_schema_tag(t) || node.tag_loc().is_some());
+        .is_some_and(|t| empty_scalar_tag_prints(node, t));
     value.is_empty() && !tag_printed && node.anchor().is_none()
+}
+
+/// Whether the scalar `node` prints its tag `tag`.  A tag outside the Core
+/// schema always prints.  A Core schema tag prints, in its short form, only
+/// when the source carries it (the resolver adds the others, and printing those
+/// would change the text on every run) and the text does not say the same: the
+/// value is empty, or the printed scalar resolves to another tag (`!!str 123`
+/// prints a plain scalar that is an int, `!!int "5"` a string; `!!str hello`
+/// loses its tag).  `resolved` gives the tag the printed scalar resolves to
+/// without a tag of its own.
+fn scalar_tag_prints(
+    node: &Node<Span>,
+    tag: &str,
+    value: &str,
+    resolved: impl FnOnce() -> &'static str,
+) -> bool {
+    !is_core_schema_tag(tag)
+        || (node.tag_loc().is_some() && (value.is_empty() || resolved() != tag))
+}
+
+/// Whether the scalar `node`, which has no value, prints its tag `tag`: what an
+/// empty scalar resolves to plays no part.
+pub(super) fn empty_scalar_tag_prints(node: &Node<Span>, tag: &str) -> bool {
+    scalar_tag_prints(node, tag, "", || "")
+}
+
+/// The style `node`, a collection, prints in: a collection without entries
+/// prints as `{}` or `[]`.
+const fn printed_style(node: &Node<Span>, options: &YamlFormatOptions) -> CollectionStyle {
+    if mapping_render::is_block_collection(node, options.format_enforce_block_style) {
+        CollectionStyle::Block
+    } else {
+        CollectionStyle::Flow
+    }
 }
 
 /// Whether the formatter prints no text for a scalar apart from its properties:
@@ -91,7 +123,7 @@ pub(super) fn prints_no_text(node: &Node<Span>) -> bool {
     };
     let tag_printed = tag
         .as_ref()
-        .is_some_and(|t| !is_core_schema_tag(t) || node.tag_loc().is_some());
+        .is_some_and(|t| empty_scalar_tag_prints(node, t));
     value.is_empty() && (matches!(style, ScalarStyle::Plain) || tag_printed)
 }
 
@@ -178,13 +210,7 @@ fn render_node(
             let Entry { above, doc } =
                 mapping_render::mapping_to_parts(entries, *style, options, lead);
             // An empty mapping prints `{}` on the line of its properties.
-            let effective_style = if entries.is_empty() {
-                CollectionStyle::Flow
-            } else if options.format_enforce_block_style {
-                CollectionStyle::Block
-            } else {
-                *style
-            };
+            let effective_style = printed_style(node, options);
             with_comments_above(
                 mapping_render::prepend_collection_properties(
                     doc,
@@ -201,13 +227,7 @@ fn render_node(
         } => {
             let Entry { above, doc } = sequence_render::sequence_to_parts(items, *style, options);
             // An empty sequence prints `[]` on the line of its properties.
-            let effective_style = if items.is_empty() {
-                CollectionStyle::Flow
-            } else if options.format_enforce_block_style {
-                CollectionStyle::Block
-            } else {
-                *style
-            };
+            let effective_style = printed_style(node, options);
             with_comments_above(
                 mapping_render::prepend_collection_properties(
                     doc,
@@ -324,24 +344,6 @@ fn scalar_to_doc(
         }
     };
 
-    // Prefix with a tag if present.
-    //
-    // Core schema tags (`tag:yaml.org,2002:*`) are handled as follows:
-    //
-    // - **Resolver-injected** (`tag_loc: None`): always stripped — the resolver
-    //   injects these automatically and re-emitting them breaks idempotency.
-    //
-    // - **User-authored on a non-empty scalar** (`tag_loc: Some`, `value` non-empty):
-    //   stripped when the printed scalar resolves to the same tag without it
-    //   (`!!str hello`), emitted in short form when it does not (`!!str 123`
-    //   prints a plain scalar that is an int, `!!int "5"` prints a string).
-    //
-    // - **User-authored on an empty scalar** (`tag_loc: Some`, `value` empty):
-    //   emitted in short form (`!!str`, `!!null`, etc.) — the tag carries
-    //   semantic meaning that cannot be inferred from an absent value.
-    //
-    // Non-core tags (user tags) are always emitted as-is.
-    let tag_loc_is_some = node.tag_loc().is_some();
     // The output has no text for the value of an empty scalar, except in
     // a flow sequence, where it is `""`.
     // A block scalar keeps its header, which holds the comment of its line,
@@ -351,27 +353,21 @@ fn scalar_to_doc(
     // A tag follows `&anchor ` and precedes the value, so it ends in a
     // space unless the value is absent.
     let tag_end = if value_absent { "" } else { " " };
-    let tag_prefix = tag.and_then(|t| {
-        if is_core_schema_tag(t) {
-            let suffix = t.trim_start_matches(CORE_TAG_PREFIX);
-            // `""` in a flow sequence reads as a string, so the null of an
-            // empty plain scalar needs its tag there.
-            let empty_null_item =
-                value.is_empty() && quote_empty && matches!(style, ScalarStyle::Plain);
-            if value.is_empty() && (tag_loc_is_some || empty_null_item) {
-                // Explicit core tag on empty scalar: emit in short form.
-                Some(format!("!!{suffix}{tag_end}"))
-            } else if tag_loc_is_some && scalar_doc.resolved_tag(value) != t.as_ref() {
-                // The printed scalar would not resolve to the tag: keep the tag.
-                Some(format!("!!{suffix} "))
+    // `""` in a flow sequence reads as a string, so the null of an empty
+    // plain scalar needs its tag there, also when the resolver added it.
+    let empty_null_item = value.is_empty() && quote_empty && matches!(style, ScalarStyle::Plain);
+    let tag_prefix = tag
+        .filter(|t| {
+            scalar_tag_prints(node, t, value, || scalar_doc.resolved_tag(value)) || empty_null_item
+        })
+        .map(|t| {
+            if is_core_schema_tag(t) {
+                // A Core schema tag prints in its short form.
+                format!("!!{}{tag_end}", t.trim_start_matches(CORE_TAG_PREFIX))
             } else {
-                // Resolver-injected, or user-authored and implied by the value.
-                None
+                format!("{}{tag_end}", format_tag(t))
             }
-        } else {
-            Some(format!("{}{tag_end}", format_tag(t)))
-        }
-    });
+        });
     let scalar_doc = scalar_doc.into_doc();
 
     // With an anchor alone, nothing follows the name.

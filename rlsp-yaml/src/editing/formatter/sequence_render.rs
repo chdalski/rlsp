@@ -6,12 +6,12 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 
 use super::mapping_render::{
-    Comma, Entry, FlowItem, Lead, block_mapping_parts, flow_collection_doc, join_entries,
-    line_end_comment, with_comments_above, with_line_end_comment,
+    Comma, Entry, FlowItem, Lead, block_mapping_parts, collection_properties, flow_collection_doc,
+    is_block_collection, join_entries, line_end_comment, with_comments_above,
+    with_line_end_comment,
 };
 use super::node_to_doc::renders_empty;
 use super::options::YamlFormatOptions;
-use super::scalar_render::{format_tag, is_core_schema_tag};
 
 /// Convert a YAML sequence to Doc, branching on block vs flow style.
 pub(super) fn sequence_to_doc(
@@ -89,14 +89,6 @@ pub(super) fn flow_sequence_to_doc(seq: &[Node<Span>], options: &YamlFormatOptio
 /// collection's own comment, so every comment of such an item prints above the
 /// `- `: the item's, and those of its first entry.
 fn sequence_item_parts<'a>(item: &'a Node<Span>, options: &YamlFormatOptions) -> Entry<'a> {
-    let effective_style = |style: CollectionStyle| {
-        if options.format_enforce_block_style {
-            CollectionStyle::Block
-        } else {
-            style
-        }
-    };
-
     let mut above: Vec<&str> = item.leading_comments().iter().map(String::as_str).collect();
 
     let (item_doc, line_end) = match item {
@@ -108,15 +100,9 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, options: &YamlFormatOptions) ->
             style,
             tag,
             ..
-        } if !entries.is_empty() && effective_style(*style) == CollectionStyle::Block => {
+        } if is_block_collection(item, options.format_enforce_block_style) => {
             above.extend(item.trailing_comment());
-            let user_tag = tag.as_ref().filter(|t| !is_core_schema_tag(t));
-            let prefix = match (item.anchor(), user_tag) {
-                (Some(name), Some(t)) => format!("&{name} {}", format_tag(t)),
-                (Some(name), None) => format!("&{name}"),
-                (None, Some(t)) => format_tag(t),
-                (None, None) => String::new(),
-            };
+            let prefix = collection_properties(item.anchor(), tag.as_deref()).unwrap_or_default();
             let Entry {
                 above: first_above,
                 doc: inner,
@@ -151,20 +137,15 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, options: &YamlFormatOptions) ->
         // With tag: `- !tag\n  - item` (anchor before tag per formatter convention).
         Node::Sequence {
             items, style, tag, ..
-        } if !items.is_empty() && effective_style(*style) == CollectionStyle::Block => {
+        } if is_block_collection(item, options.format_enforce_block_style) => {
             above.extend(item.trailing_comment());
             let Entry {
                 above: first_above,
                 doc: inner,
             } = block_sequence_parts(items, options);
             above.extend(first_above);
-            let user_tag = tag.as_ref().filter(|t| !is_core_schema_tag(t));
-            let prefix_doc = match (item.anchor(), user_tag) {
-                (Some(name), Some(t)) => text(format!("&{name} {}", format_tag(t))),
-                (Some(name), None) => text(format!("&{name}")),
-                (None, Some(t)) => text(format_tag(t)),
-                (None, None) => text(String::new()),
-            };
+            let prefix_doc =
+                text(collection_properties(item.anchor(), tag.as_deref()).unwrap_or_default());
             let doc = concat(vec![
                 text("- "),
                 prefix_doc,

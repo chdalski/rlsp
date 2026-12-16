@@ -8,7 +8,9 @@ use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ScalarStyle, Span};
 
-use super::node_to_doc::{prints_block_header, prints_no_text, renders_empty, value_to_doc};
+use super::node_to_doc::{
+    empty_scalar_tag_prints, prints_block_header, prints_no_text, renders_empty, value_to_doc,
+};
 use super::options::YamlFormatOptions;
 use super::scalar_render::{CORE_TAG_PREFIX, format_tag, is_core_schema_tag};
 
@@ -691,13 +693,7 @@ pub(super) fn is_empty_key(key: &Node<Span>) -> bool {
             style: ScalarStyle::Plain,
             tag: Some(t),
             ..
-        } if value.is_empty()
-            && key.anchor().is_none()
-            && is_core_schema_tag(t)
-            && key.tag_loc().is_none() =>
-        {
-            true
-        }
+        } if value.is_empty() && key.anchor().is_none() && !empty_scalar_tag_prints(key, t) => true,
         Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => {
             false
         }
@@ -732,8 +728,7 @@ pub(super) fn key_needs_space_before_colon(key: &Node<Span>) -> bool {
             ..
         } if value.is_empty() => {
             // Only need a space if the tag will actually be emitted.
-            // Resolver-injected core tags are suppressed → no space needed.
-            !(is_core_schema_tag(t) && key.tag_loc().is_none())
+            empty_scalar_tag_prints(key, t)
         }
         Node::Alias { .. } => true,
         Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } => false,
@@ -810,13 +805,6 @@ fn explicit_value_line(
         // Set-like entry or empty value: emit bare `:` with no trailing space.
         concat(vec![text(":"), trailing_comment_doc(value_comment)])
     } else {
-        let effective_style = |style: CollectionStyle| {
-            if options.format_enforce_block_style {
-                CollectionStyle::Block
-            } else {
-                style
-            }
-        };
         match value {
             // Block mapping value: `: \n  child: val` — indent the mapping.
             Node::Mapping {
@@ -824,7 +812,7 @@ fn explicit_value_line(
                 style,
                 tag,
                 ..
-            } if !entries.is_empty() && effective_style(*style) == CollectionStyle::Block => {
+            } if is_block_collection(value, options.format_enforce_block_style) => {
                 let colon_prefix = collection_colon(":", value.anchor(), tag.as_deref());
                 let lead = Lead {
                     properties: collection_properties(value.anchor(), tag.as_deref()).is_some(),
@@ -843,7 +831,7 @@ fn explicit_value_line(
             // Block sequence value: `:\n  - item` (or `:\n- item` when indentless).
             Node::Sequence {
                 items, style, tag, ..
-            } if !items.is_empty() && effective_style(*style) == CollectionStyle::Block => {
+            } if is_block_collection(value, options.format_enforce_block_style) => {
                 let colon_prefix = collection_colon(":", value.anchor(), tag.as_deref());
                 let Entry { above, doc } =
                     super::sequence_render::sequence_to_parts(items, *style, options);
@@ -883,14 +871,13 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, options: &YamlFormatOptions) -> E
         format_enforce_block_style: false,
         ..options.clone()
     };
-    let is_block = |style: CollectionStyle| style == CollectionStyle::Block;
     match key {
         Node::Mapping {
             entries,
             style,
             tag,
             ..
-        } if !entries.is_empty() && is_block(*style) => {
+        } if is_block_collection(key, false) => {
             let lead = Lead {
                 properties: collection_properties(key.anchor(), tag.as_deref()).is_some(),
             };
@@ -907,7 +894,7 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, options: &YamlFormatOptions) -> E
         }
         Node::Sequence {
             items, style, tag, ..
-        } if !items.is_empty() && is_block(*style) => {
+        } if is_block_collection(key, false) => {
             let Entry { above, doc } = super::sequence_render::block_sequence_parts(items, options);
             Entry {
                 above,
@@ -986,14 +973,6 @@ pub(super) fn entry_to_parts<'a>(
     options: &YamlFormatOptions,
     explicit_key: bool,
 ) -> Entry<'a> {
-    let effective_style = |style: CollectionStyle| {
-        if options.format_enforce_block_style {
-            CollectionStyle::Block
-        } else {
-            style
-        }
-    };
-
     let mut above: Vec<&str> = key.leading_comments().iter().map(String::as_str).collect();
 
     // Dispatch to explicit key form when the key type requires it.
@@ -1042,7 +1021,7 @@ pub(super) fn entry_to_parts<'a>(
             style,
             tag,
             ..
-        } if !entries.is_empty() && effective_style(*style) == CollectionStyle::Block => {
+        } if is_block_collection(value, options.format_enforce_block_style) => {
             let colon = collection_colon(bare_colon, value.anchor(), tag.as_deref());
             let lead = Lead {
                 properties: collection_properties(value.anchor(), tag.as_deref()).is_some(),
@@ -1062,7 +1041,7 @@ pub(super) fn entry_to_parts<'a>(
         // With tag: `key: !tag\n  - item` (anchor before tag per formatter convention).
         Node::Sequence {
             items, style, tag, ..
-        } if !items.is_empty() && effective_style(*style) == CollectionStyle::Block => {
+        } if is_block_collection(value, options.format_enforce_block_style) => {
             let colon = collection_colon(bare_colon, value.anchor(), tag.as_deref());
             let seq_doc = super::sequence_render::sequence_to_doc(items, *style, options);
             let key_line = concat(vec![key_doc, colon, trailing_comment_doc(line_end)]);
