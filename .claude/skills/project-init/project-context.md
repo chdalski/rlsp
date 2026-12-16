@@ -1,17 +1,17 @@
 # Project Context — Output Format
 
-Generated `CLAUDE.md` files provide context that agents
+Generated `AGENTS.md` files provide context that agents
 cannot infer from code alone: what the project is, how to
 verify work, and what non-obvious rules apply. Agents
 discover file structure, languages, and dependencies on
-their own — CLAUDE.md should not duplicate that.
+their own — AGENTS.md should not duplicate that.
 
 Target under 80 lines for most projects; under 200 for
 complex monorepos with many components.
 
 ## Sections
 
-Every generated `CLAUDE.md` starts with a level-1 heading
+Every generated `AGENTS.md` starts with a level-1 heading
 (the project name) followed by a 2-4 sentence overview
 synthesized from README.md and manifest `description`
 fields — what the project is, who it serves, why it
@@ -88,7 +88,7 @@ Always include the header and comment, even when empty.
 
 ## Re-generation
 
-When `/project-init` runs on an existing `CLAUDE.md`:
+When `/project-init` runs on an existing `AGENTS.md`:
 
 - **Regenerate**: Overview, Build and Test, Components —
   these reflect current project state and should be

@@ -1,7 +1,7 @@
 ---
 name: project-init
 description: >
-  Scan project to generate CLAUDE.md context files.
+  Scan project to generate AGENTS.md context files.
   Synthesizes overview from README, detects build commands,
   conventions, and references. Confirms findings with the
   user before writing. Re-running preserves user-confirmed
@@ -10,13 +10,13 @@ description: >
 
 # /project-init
 
-Generate `CLAUDE.md` files by scanning the project and
+Generate `AGENTS.md` files by scanning the project and
 synthesizing context that agents cannot infer from code
 alone. The output format is defined in
 `.claude/skills/project-init/project-context.md`.
 
 For projects with git-repository subdirectories (e.g., git
-submodules), also generate a `CLAUDE.md` in each
+submodules), also generate a `AGENTS.md` in each
 subdirectory that has its own `.git/`. Each sub-project is
 scanned independently so agents working there get context
 specific to that sub-project.
@@ -115,7 +115,7 @@ homepages, npm/crates.io package pages).
    `.claude/skills/project-init/project-context.md` for
    the output structure.
 
-2. **Check for existing CLAUDE.md** — if `CLAUDE.md`
+2. **Check for existing AGENTS.md** — if `AGENTS.md`
    exists at the project root, read it. If it has
    Language, Conventions, or References sections, extract
    their entries for preservation. Ask the user whether to
@@ -182,7 +182,7 @@ homepages, npm/crates.io package pages).
     - "I detected these conventions — are they correct?
       Anything to add or remove?" (list detected
       conventions plus any preserved from existing
-      CLAUDE.md)
+      AGENTS.md)
     - "These look like authoritative references — should
       I include them? Any to add?" (list detected
       references plus any preserved)
@@ -204,16 +204,16 @@ homepages, npm/crates.io package pages).
     Merge user feedback with preserved entries. If the
     user adds new entries, include them.
 
-13. **Write CLAUDE.md** — assemble the output following the
+13. **Write AGENTS.md** — assemble the output following the
     format in `.claude/skills/project-init/project-context.md`.
     Write to the project root. Then check for subdirectories
     with their own `.git/` — for each one, scan it
     independently (repeat steps 3-12 scoped to that
-    subdirectory) and write its own `CLAUDE.md`. Check for
-    existing `CLAUDE.md` in each location before writing.
+    subdirectory) and write its own `AGENTS.md`. Check for
+    existing `AGENTS.md` in each location before writing.
     Reuse the root's language answer for sub-projects
     instead of asking again, and write the Language section
-    to each sub-project `CLAUDE.md` — a sub-project may be
+    to each sub-project `AGENTS.md` — a sub-project may be
     opened as a session of its own.
 
 14. **Present summary** — report to the caller:
@@ -231,4 +231,4 @@ homepages, npm/crates.io package pages).
       which server binaries are missing. Plugins enabled
       here load only after the user runs `/reload-plugins`
       or starts a new session.
-    - Whether any files beyond `CLAUDE.md` were modified
+    - Whether any files beyond `AGENTS.md` were modified

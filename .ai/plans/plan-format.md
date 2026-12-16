@@ -71,7 +71,7 @@ contradict earlier ones.
 - Anything that narrows the solution space
 - **Specifications and reference implementations** — if the
   user's request references a specification (e.g., YAML
-  1.2, OAuth 2.0, RFC 7519) or the project's `CLAUDE.md`
+  1.2, OAuth 2.0, RFC 7519) or the project's `AGENTS.md`
   References section lists one that defines behavior a
   task adds, changes, or promises to keep unchanged, name
   it here; name the sections that apply in each task that
@@ -398,7 +398,7 @@ it. In particular, leave out:
   The plan tracks checkbox state; commit messages carry
   the rest.
 - **Restated project rules** — language, conventions, or
-  constraints already in a `CLAUDE.md` file, which every
+  constraints already in a `AGENTS.md` file, which every
   agent has loaded. A specification from References is no
   project rule: Context names it.
 - **Guards against settled readings** — clauses that exclude
@@ -425,7 +425,7 @@ it. In particular, leave out:
   across sessions; the slug makes the plan's subject
   visible without opening the file.
 - Write plan prose in the project language declared in
-  the root `CLAUDE.md` Language section (English if there
+  the root `AGENTS.md` Language section (English if there
   is none). Format tokens stay verbatim in English: header
   field names, status values, section and `Task N:`
   heading prefixes, and the `Plan:` trailer.

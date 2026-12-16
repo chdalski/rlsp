@@ -12,9 +12,9 @@ description: >
 
 Prepare the `.ai/` directory before writing any plan
 files. The lead writes plans to the
-configured plans directory and consults its `CLAUDE.md`
+configured plans directory and consults its `AGENTS.md`
 for the required format — without the directory, the
-CLAUDE.md pointer, and the format guide, the planning
+AGENTS.md pointer, and the format guide, the planning
 flow breaks. Open findings go into the backlog file, which
 must exist before the first task can add one.
 
@@ -60,12 +60,12 @@ needs moving.
       from the template, write the template to
       `<plansDirectory>/plan-format.md` using Write.
 
-   b. **Plans CLAUDE.md** — read the template from
+   b. **Plans AGENTS.md** — read the template from
       `.claude/skills/ensure-ai-dirs/claude-md-template.md`.
-      Read `<plansDirectory>/CLAUDE.md` if it exists. If
+      Read `<plansDirectory>/AGENTS.md` if it exists. If
       the file does not exist or its content differs from
       the template, write the template to
-      `<plansDirectory>/CLAUDE.md` using Write.
+      `<plansDirectory>/AGENTS.md` using Write.
 
    c. **Plan review checklist** — read the template from
       `.claude/skills/ensure-ai-dirs/plan-review-checklist.md`.
@@ -77,14 +77,14 @@ needs moving.
       at review time — syncing it here ensures the
       checklist is current before any plan is written.
 
-   d. **Completed plans CLAUDE.md** — create
+   d. **Completed plans AGENTS.md** — create
       `<plansDirectory>/completed/` if it does not exist.
       Read the template from
       `.claude/skills/ensure-ai-dirs/completed-claude-md-template.md`.
-      Read `<plansDirectory>/completed/CLAUDE.md` if it
+      Read `<plansDirectory>/completed/AGENTS.md` if it
       exists. If the file does not exist or its content
       differs from the template, write the template to
-      `<plansDirectory>/completed/CLAUDE.md` using Write.
+      `<plansDirectory>/completed/AGENTS.md` using Write.
       Claude Code loads this file whenever an agent reads
       a plan in `completed/`, so every reader of a
       finished plan learns that it is frozen.
@@ -93,7 +93,7 @@ needs moving.
       were already identical.
 
    This step is unconditional — execute it every time,
-   even if the files appear current. The plans CLAUDE.md is
+   even if the files appear current. The plans AGENTS.md is
    intentionally slim — it points agents to plan-format.md
    rather than embedding the full format guide, so agents
    reading plans do not load the format guide into their
@@ -115,7 +115,7 @@ needs moving.
 
    a. List files in `<plansDirectory>` matching the plan
       filename pattern `YYYY-MM-DD-*.md`. Exclude the
-      synced files (`CLAUDE.md`, `plan-format.md`,
+      synced files (`AGENTS.md`, `plan-format.md`,
       `plan-review-checklist.md`) and the `completed/`
       subdirectory itself.
 

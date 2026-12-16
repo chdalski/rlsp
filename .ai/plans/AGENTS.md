@@ -9,8 +9,8 @@ directory for the required format, naming conventions, and
 structure.
 
 Plans must follow the conventions documented in the
-project's CLAUDE.md files — the root CLAUDE.md and any
-sub-project CLAUDE.md files in directories the plan
+project's AGENTS.md files — the root AGENTS.md and any
+sub-project AGENTS.md files in directories the plan
 touches.
 
 **Completed and canceled plans are frozen** — once a plan's

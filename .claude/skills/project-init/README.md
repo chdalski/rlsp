@@ -1,6 +1,6 @@
 # project-init skill
 
-Scans a project and generates `CLAUDE.md` context files that
+Scans a project and generates `AGENTS.md` context files that
 give agents accurate, project-specific grounding. Run it once
 after copying `.claude/` into a new project, or re-run after
 major structural changes.
@@ -24,7 +24,7 @@ major structural changes.
    for confirmation, and asks for the project language (the
    language all repository files are written in) and its
    exceptions
-7. Writes `CLAUDE.md` at the project root — and at the root
+7. Writes `AGENTS.md` at the project root — and at the root
    of each sub-project that has its own `.git/`
 8. Re-running preserves user-confirmed and agent-discovered
    Language, Conventions, and References entries while refreshing

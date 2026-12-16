@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// Boundary audit: enforce the "One parser, one AST" rule from CLAUDE.md.
+// Boundary audit: enforce the "One parser, one AST" rule from AGENTS.md.
 //
 // Scans `rlsp-yaml/src/**/*.rs` for any `(pub )?fn` whose first positional
 // parameter is named `text`, `line`, `lines`, `content`, `source`, or `input`
@@ -607,7 +607,7 @@ fn parser_boundary_audit() {
         messages.push(format!(
             "BOUNDARY VIOLATION: {} new function(s) take a text-handling first parameter \
              outside the allow-list.\n\
-             These functions must consume the parser AST instead of raw text (CLAUDE.md rule).\n\
+             These functions must consume the parser AST instead of raw text (AGENTS.md rule).\n\
              Violations:\n{}",
             new_violations.len(),
             new_violations

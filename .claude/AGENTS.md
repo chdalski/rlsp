@@ -20,7 +20,7 @@ explicit request takes one away from them.
 **First-session checks.** On first contact with the user,
 check for existing state before clarifying new work:
 
-- If `CLAUDE.md` does not exist at the project root,
+- If `AGENTS.md` does not exist at the project root,
   invoke `/project-init` and commit its outputs (see
   Skill-Output Commits) — without project context, agents
   default to generic patterns. If it enabled code
@@ -378,7 +378,7 @@ When the user asks you to implement:
    after this one)` — planned now, it would judge code
    this plan changes.
 3. **Write the plan** to the plans directory following
-   `<plansDirectory>/CLAUDE.md`. Decompose the work into
+   `<plansDirectory>/AGENTS.md`. Decompose the work into
    vertical task slices, each independently committable —
    every slice becomes one reviewed commit. Each adopted
    preparatory refactor is its own task ahead of the feature
@@ -554,7 +554,7 @@ both paths.
    something: it is a tool, not a deliverable, and only the
    task's files belong in `git status`. Then run the build,
    format, lint, and test commands that apply to each
-   changed component (nearest `CLAUDE.md` and package or Cargo
+   changed component (nearest `AGENTS.md` and package or Cargo
    scripts). Record every command run with its result and
    a reason for any command that does not apply. Finish
    these runs before the handoff. From the handoff until
@@ -705,14 +705,14 @@ When every task is committed:
    adding task slices (with the user's approval) or asking
    the user to lower the target — see
    `no-silent-target-weakening.md`.
-2. **Measure performance.** When the project's `CLAUDE.md`
+2. **Measure performance.** When the project's `AGENTS.md`
    names a performance measurement and the plan meets the
    trigger it gives, run the measurement with its default
    reference, before the user review. A case within its
    limit needs no decision. A case above its limit goes to
    the user with two answers: optimize, as new tasks of this
    plan, or accept the loss, as a new task of this plan that
-   records it the way the project's `CLAUDE.md` says and
+   records it the way the project's `AGENTS.md` says and
    passes the Reviewer. Then measure again. A measurement
    that fails for another reason — a tool it needs is
    missing, a build fails — goes to the user with its cause:
@@ -786,7 +786,7 @@ it.
 
 Commit files that a skill's `SKILL.md` explicitly
 names as outputs — immediately after the skill completes:
-`/project-init` outputs (`CLAUDE.md`, lint and strictness
+`/project-init` outputs (`AGENTS.md`, lint and strictness
 config, plugin entries in `.claude/settings.json`),
 `/ensure-ai-dirs` outputs (format guide, review checklist,
 `completed/` moves, a newly created `.ai/backlog.md`), and

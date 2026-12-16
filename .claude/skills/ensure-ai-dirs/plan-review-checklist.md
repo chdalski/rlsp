@@ -44,7 +44,7 @@ could take and what each would deliver differently —
 behavior, scope, interface, or what gets tested — and put
 both in the finding. If you cannot name both, or the code
 the task targets (including the patterns it already
-follows) or a project rule — a `CLAUDE.md` file or a rule
+follows) or a project rule — a `AGENTS.md` file or a rule
 file the agents load — already decides between them, drop
 the finding, and do not report it as Advisory either: the
 lead applies Advisory findings, so the same text would
@@ -185,7 +185,7 @@ references in other documentation.
 - Are there references to changed files, functions, or
   concepts across `.md` files in the repo that would
   become outdated?
-- Do CLAUDE.md tables or sections describe the state being
+- Do AGENTS.md tables or sections describe the state being
   changed? If so, does a task update them?
 - Do test fixture descriptions reference behavior being
   fixed? If so, does a task update them?
@@ -253,7 +253,7 @@ passes every other check while silently reducing scope.
   disagree is Blocking: it hides each departure from the
   user at approval.
 - Does the References section of the project's
-  `CLAUDE.md` list a specification that defines behavior a
+  `AGENTS.md` list a specification that defines behavior a
   task adds, changes, or promises to keep unchanged?
   Context must name it, and each task resting on it the
   sections that apply — Blocking if not: every later check
@@ -417,7 +417,7 @@ Plan":
 - Search results that prove nothing else needs changing
 - Narration of the planning or review process
 - Execution logs beyond checkbox state
-- Project rules restated from a `CLAUDE.md` file — not a
+- Project rules restated from a `AGENTS.md` file — not a
   specification from References, which Context names
 - Clauses that exclude a reading the code or a project rule
   already excludes — except the remove-only clause §5 asks

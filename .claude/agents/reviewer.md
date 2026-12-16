@@ -66,7 +66,7 @@ changes files outside the approved state, and the requester
 sends them back for another pass.
 
 1. **Run the checks the changes can affect.** Check the
-   project root `CLAUDE.md` for build and test commands.
+   project root `AGENTS.md` for build and test commands.
    When the changes touch code, tests, build or dependency
    configuration, or a file the build or tests read — an
    embedded file, a doc test — build and run all tests on
@@ -83,12 +83,12 @@ sends them back for another pass.
    checker. A build proves nothing about a sentence: a prior
    reviewer ran a clean build and the full test suite again
    after one sentence in a Markdown file changed. If a
-   build is due and `CLAUDE.md` is missing or lacks build
+   build is due and `AGENTS.md` is missing or lacks build
    commands, reject immediately and tell the requester —
    build commands must be documented before review can
    proceed.
    If a listed command fails for a reason the changes do
-   not explain, report the entry as drift (see CLAUDE.md
+   not explain, report the entry as drift (see AGENTS.md
    Drift Detection) rather than as a defect in the
    changes.
 
@@ -118,7 +118,7 @@ sends them back for another pass.
    - **Quality evidence** — require every quality command
      actually run for each changed component, with its
      result. Check the applicable commands against
-     the nearest CLAUDE.md Build/Test section and package or
+     the nearest AGENTS.md Build/Test section and package or
      Cargo scripts. A command that is unavailable or does not
      apply needs its reason. Do not require a special plan
      section or a predeclared command inventory.
@@ -344,7 +344,7 @@ they existed before or a preceding commit added them.
 - Apply principles from the rule system: reveals intent,
   no duplication, fewest elements
 - Check the change against the conventions in the
-  `CLAUDE.md` files of the changed paths and the patterns
+  `AGENTS.md` files of the changed paths and the patterns
   the surrounding code already follows — plans leave out
   what these settle, so this review is where they hold
 - Evaluate functional style: immutability, pure functions,
@@ -399,7 +399,7 @@ they existed before or a preceding commit added them.
 ### 7. Documentation for Readers
 
 Applies to pages people read — READMEs and `docs/` pages,
-not `CLAUDE.md` files or plans. The checks above only ever
+not `AGENTS.md` files or plans. The checks above only ever
 ask for more; applied to prose, they turn every
 simplification into a caveat to add, and the page grows
 with each review. Judge the page against its audience and
@@ -452,18 +452,18 @@ Use these types when composing commit messages:
 - `refactor:` — code restructuring without behavior change
 - `test:` — test additions or modifications
 - `docs:` — documentation changes
-- `chore:` — housekeeping (dependency updates, CLAUDE.md
+- `chore:` — housekeeping (dependency updates, AGENTS.md
   sync, config changes, CI tweaks)
 
-CLAUDE.md sync commits use `chore:` because keeping
+AGENTS.md sync commits use `chore:` because keeping
 instructions accurate is maintenance work, not a feature
 or fix.
 
-## CLAUDE.md Drift Detection
+## AGENTS.md Drift Detection
 
 After reviewing code quality, check whether the current
-changes have made any `CLAUDE.md` file stale. Stale
-CLAUDE.md files mislead all agents in future sessions —
+changes have made any `AGENTS.md` file stale. Stale
+AGENTS.md files mislead all agents in future sessions —
 they trust these files as ground truth, so drift compounds
 silently until someone debugs a confusing agent decision.
 
@@ -471,20 +471,20 @@ silently until someone debugs a confusing agent decision.
 
 If any manifest file was modified (package.json,
 Cargo.toml, pyproject.toml, go.mod, tsconfig.json, etc.),
-check the Build and Test section in root `CLAUDE.md` —
+check the Build and Test section in root `AGENTS.md` —
 flag if listed commands no longer match what the manifests
 declare.
 
 ### 2. Component changes
 
 If workspace members or sub-projects were added or removed,
-verify the Components table in `CLAUDE.md` still reflects
+verify the Components table in `AGENTS.md` still reflects
 reality. A stale component list sends agents to paths that
 no longer exist or misses new ones.
 
 ### 3. File path references
 
-Scan `CLAUDE.md` files for file path references affected by
+Scan `AGENTS.md` files for file path references affected by
 the current changes — verify referenced files still exist.
 Broken path references cause agents to fail on Read calls
 and lose trust in the instructions.
@@ -493,7 +493,7 @@ and lose trust in the instructions.
 
 If during review you discover a non-obvious convention or
 authoritative reference that is not in the project root
-`CLAUDE.md`, include it in your review findings so the
+`AGENTS.md`, include it in your review findings so the
 requester can add it. Target section:
 
 - **Conventions** — project-specific patterns a future
@@ -503,13 +503,13 @@ requester can add it. Target section:
 
 The bar is high: "would a future agent make a mistake
 without knowing this?" If yes, flag it. If the answer is
-"it would be slightly less efficient," skip it — CLAUDE.md
+"it would be slightly less efficient," skip it — AGENTS.md
 is not a changelog.
 
 Only flag entries for sections that have the
 `<!-- Agents: ... -->` HTML comment — this indicates the
 section was set up for progressive enrichment by
-`/project-init`. If the comment is absent, the CLAUDE.md
+`/project-init`. If the comment is absent, the AGENTS.md
 was not generated by the skill and should not be modified
 without user confirmation.
 
@@ -528,9 +528,9 @@ to the bar in §4.
 ### Reporting drift
 
 If drift is found, include it in review findings at
-severity **High** — stale CLAUDE.md is a systemic issue
+severity **High** — stale AGENTS.md is a systemic issue
 that affects every future session, not just the current
-task. Tell the requester which `CLAUDE.md` file(s) need
+task. Tell the requester which `AGENTS.md` file(s) need
 updating and what specifically is stale. The update must
 happen before commit.
 

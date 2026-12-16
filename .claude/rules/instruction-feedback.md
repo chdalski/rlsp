@@ -1,6 +1,6 @@
 # Instruction Feedback
 
-The project's `CLAUDE.md` files are the first thing every
+The project's `AGENTS.md` files are the first thing every
 session trusts: the Build and Test commands, the
 Conventions, the References, the paths. When your work
 shows that an entry is wrong, or that a fact you needed
@@ -28,7 +28,7 @@ session, and the next session pays to rediscover it.
    section only if the section carries an
    `<!-- Agents: ... -->` comment. Read the file to see
    it — Claude Code strips block-level HTML comments from
-   auto-loaded `CLAUDE.md` content. Without the comment,
+   auto-loaded `AGENTS.md` content. Without the comment,
    pass the fact on the same way: the user wrote that
    file and decides what goes in it. The bar is "would a
    future agent make a mistake without this?" — a fact
@@ -44,7 +44,7 @@ session, and the next session pays to rediscover it.
 
 ## Files Under `.claude/`
 
-Do not edit files under `.claude/` — `.claude/CLAUDE.md`
+Do not edit files under `.claude/` — `.claude/AGENTS.md`
 included — to fix an instruction there unless your plan
 or another rule calls for that change. They steer every
 agent in every session: an edit made in passing changes how
@@ -74,7 +74,7 @@ it:
 | What | Where |
 |---|---|
 | How the team works | A `.claude/` change the lead proposes |
-| A project fact or pitfall | `CLAUDE.md` (root or subdirectory), docs, or a code comment, per the rules above |
+| A project fact or pitfall | `AGENTS.md` (root or subdirectory), docs, or a code comment, per the rules above |
 | A hint for a later task of a running plan | The plan's Task Notes |
 | The state of running work | Plan checkboxes and Git, nothing else |
 | An open finding or cleanup wish | `.ai/backlog.md` |

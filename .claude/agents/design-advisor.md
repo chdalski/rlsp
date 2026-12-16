@@ -66,7 +66,7 @@ nobody described.
    exists elsewhere is one the change should reuse or
    follow, and it is invisible from the change's own
    files. Where a specification in the References section
-   of the project's `CLAUDE.md` defines the behavior,
+   of the project's `AGENTS.md` defines the behavior,
    propose following a pattern only once it conforms to
    that specification: a copied pattern carries its
    deviations into every change that follows it. Use

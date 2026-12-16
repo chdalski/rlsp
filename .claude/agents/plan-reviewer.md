@@ -75,7 +75,7 @@ You receive:
    passes every other review while delivering less than the
    user approved. Then run every §8 bullet on
    specifications, with the References section of the
-   project's `CLAUDE.md` as their input. Where a task
+   project's `AGENTS.md` as their input. Where a task
    changes or promises to keep behavior such a
    specification defines, read the sections that apply
    (WebFetch for a URL, Read for a file) and the code, and
