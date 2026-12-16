@@ -271,10 +271,10 @@ comment is presentation.
 
 Review path: Security-Hybrid
 
-- [ ] `a: 1   # c\n` prints `a: 1 # c\n`
-- [ ] Every comment at the end of a line the formatter or a code
+- [x] `a: 1   # c\n` prints `a: 1 # c\n`
+- [x] Every comment at the end of a line the formatter or a code
       action prints has one space before `#`
-- [ ] Each comment stays at the entry it was at
+- [x] Each comment stays at the entry it was at
 
 ### Task 6: `rlsp-fmt` breaks a group where Prettier breaks it
 
@@ -599,6 +599,13 @@ Review path: Reviewer-only
   blank lines of the input and adds no other" says what the server
   does with blank lines once this task is done: several blank lines
   in a row still print as one
+- **Task 12 and Task 15:** the cases `in_a_flow_sequence`,
+  `in_a_flow_mapping` and `after_the_root_of_a_marked_document` of
+  `one_space_stands_before_a_comment_at_the_end_of_a_line` in
+  `rlsp-yaml/src/editing/formatter.rs` assert the whole output and so
+  hold today's layout of a flow collection with a comment and of a
+  root on the line below `---`; the task that changes that layout
+  changes these expectations with it
 - **Task 13:** `suite-M5DY-0` shows the Decisions case in which
   Prettier prints a key in brackets after an explicit entry and
   cannot read its own output; the entry keeps `?` there, as the docs

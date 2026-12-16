@@ -215,6 +215,7 @@ share a parent line with one sub-item each.
 - The settings-sync integration tests in `rlsp-yaml/integrations/vscode/src/test/integration/settings-sync.test.ts` skip themselves when no server binary is in place, so a run without the binary reports no failure for them; Dependabot alerts plan.
 - The comparison test (`rlsp-yaml/tests/formatter_prettier.rs`) does not notice a file in `tests/prettier/actual/` or `tests/prettier/expected/` whose name is no comparison input, for example after a fixture is renamed or removed; formatter-follows-prettier plan, review of Task 1 (no defect, Low).
 - `heading_anchor` (`rlsp-yaml/tests/formatter_prettier.rs`) does not model the `-1` suffix GitHub gives the second of two equal headings, so a `deviation` anchor can point to the first of them; formatter-follows-prettier plan, review of Task 1 (no defect, Low).
+- Some formatter tests lost the input with two spaces before a comment when their expectations went to one space (for example `key: 1 # this gets removed` in `rlsp-yaml/src/editing/formatter/dedup.rs`, `anchor_with_trailing_comment_preserved` and `hash_inside_plain_scalar_then_real_comment` in `rlsp-yaml/src/editing/formatter.rs`); `one_space_stands_before_a_comment_at_the_end_of_a_line` and the fixture `comment-trailing-one-space` hold inputs with several blanks and a tab; no defect, Low; plan `2026-12-16-formatter-follows-prettier` Task 5 review.
 
 ## Cleanup
 
@@ -309,6 +310,7 @@ share a parent line with one sub-item each.
 - `design-decisions.md` cites a wrong error text for `*a :\n :\n &y\n`, and its heading "[146], [148] — a flow mapping key that is a flow collection over several lines" names other productions than the specification check of 2026-12-10 found for that case ([148], [149]); not checked again.
 - Wording of the Completion procedure in `.claude/AGENTS.md`: step 2 could call the new tasks "a revision" as step 3 does, and step 3's "or that the plan did not meet its trigger" reads oddly for a project that names no measurement ("where step 2 applies"); performance guard plan Task 4 review.
 - The module doc comment in `rlsp-yaml/src/validation.rs` gives `# yaml-language-server: disable` as the example of a suppression comment; the server reads only `# rlsp-yaml-disable-next-line` and `# rlsp-yaml-disable-file` (`validation/suppression.rs`, where a test pins that the other form is ignored); code read by helper agents on 2026-12-16, the comment checked by the lead.
+- Three older entries of `rlsp-yaml/docs/feature-log.md` (the flow-to-block actions keep every comment; a flow collection with a comment stays flow; comments on a key's line are kept) show one space before a comment in their examples since plan `2026-12-16-formatter-follows-prettier` Task 5, not the output of their date; their subjects still hold; no defect, Low; Task 5 review.
 
 ## Tooling & CI
 
