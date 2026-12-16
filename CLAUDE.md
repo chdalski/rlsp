@@ -106,7 +106,6 @@ keywords.
 - Use `#[expect(lint, reason = "...")]` instead of `#[allow(lint)]` — enforced by `allow_attributes = "deny"` and `allow_attributes_without_reason = "deny"` in workspace lints
 - `clippy.toml` at the workspace root configures test-specific lint allowances (`allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests`, `allow-indexing-slicing-in-tests = true`) — `unwrap_used`, `expect_used`, `panic`, and `indexing_slicing` do not need `#[expect]` suppression in test code
 - Every commit that changes a file under `rlsp-yaml/integrations/claude-code/` must also bump `plugin.json`'s `version` in the same commit — see Claude Code Plugin Versioning below
-- A code action in `rlsp-yaml/` keeps every comment at its entry; where it cannot, it is offered disabled with the reason, and it never deletes or moves a comment. The one exception is the comment after the closing bracket of a flow collection, which "to block style" puts on the line of the key or above the sequence item — `docs/feature-log.md` describes it
 - A plan whose commits change a file under the `src/` directory of `rlsp-yaml-parser`, `rlsp-yaml` or `rlsp-fmt` runs the performance measurement `scripts/perf-guard.sh` at its end, before the user review. It needs `valgrind` on `PATH` and libfyaml where the linker finds it; the script's header and its list of guard cases say what it measures and against which reference
 - A benchmark case the guard measures keeps its name and its input and measures through `Bencher::iter`: the guard runs the reference's own bench code, so a renamed case has no reference and a changed input compares different work. A guard case must also count the same from run to run — code that iterates a hash set or map does not
 - A change to the bench file of a guard case can shift the counts of its cases without any change to the crate's code: the compiler lays out the bench's own code around the measured call anew. The guard reports such a shift like any loss, and it is recorded the same way
@@ -145,6 +144,8 @@ The parser is the authority on valid YAML. The formatter must produce output the
 | `rlsp-yaml-parser` | Lex, parse, load YAML → AST | Parser bug (incorrect parse, loader data loss), or AST needs to surface info already in the event stream. Never to accommodate formatter output. |
 | `rlsp-yaml` | Language server + formatter (AST → text) | Formatter output doesn't round-trip — fix the output form, not the parser. |
 | `rlsp-fmt` | Generic pretty-printer (Doc IR → text) | Must remain YAML-agnostic. |
+
+Each crate's own `CLAUDE.md` holds the order of rules that settles its behavior: `rlsp-yaml-parser/CLAUDE.md` ("Spec and Reference Parser") for what the parser accepts, and `rlsp-yaml/CLAUDE.md` ("Text the Server Writes") for the YAML text that the formatter and the code actions write.
 
 ### Settings Sync
 
