@@ -18,5 +18,5 @@ The key's comment must leave the entry because the value has one. Above the entr
 
 ```yaml
 # c
-- k: v  # d
+- k: v # d
 ```

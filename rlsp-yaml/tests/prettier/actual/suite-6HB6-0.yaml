@@ -7,7 +7,7 @@ Not indented:
       spaces
   Flow style: [
     # Leading spaces
-    By two,  # in flow style
-    Also by two,  # are neither
-    Still by two  # content nor
-    ]  # indentation.
+    By two, # in flow style
+    Also by two, # are neither
+    Still by two # content nor
+    ] # indentation.

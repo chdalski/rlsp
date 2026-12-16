@@ -22,5 +22,5 @@ a: 3 # keep
 ```yaml
 # x
 b: 2
-a: 3  # keep
+a: 3 # keep
 ```

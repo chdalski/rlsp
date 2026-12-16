@@ -11,6 +11,6 @@ The comment after the anchor stays on the key's line when formatted again.
 ## Test-Document
 
 ```yaml
-a: &x  # c
+a: &x # c
   b: 1
 ```

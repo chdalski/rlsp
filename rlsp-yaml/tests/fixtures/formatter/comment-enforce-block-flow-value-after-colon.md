@@ -18,7 +18,7 @@ a: [1, 2] # c
 ## Expected-Document
 
 ```yaml
-a:  # c
+a: # c
   - 1
   - 2
 ```

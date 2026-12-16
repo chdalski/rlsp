@@ -18,6 +18,6 @@ The root block scalar is printed below the marker with its header comment.
 
 ```yaml
 ---
-|  # c
+| # c
   x
 ```

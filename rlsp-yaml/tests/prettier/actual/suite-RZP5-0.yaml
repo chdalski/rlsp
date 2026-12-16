@@ -1,13 +1,13 @@
-a: double quotes  # lala
-b: plain value  # lala
-c: d  #lala
+a: double quotes # lala
+b: plain value # lala
+c: d #lala
 # lala
 ? - seq1
 :
   # lala
   #lala
   - seq2
-e: &node  # lala
+e: &node # lala
   - x: y
-block: >  # lala
+block: > # lala
   abcde

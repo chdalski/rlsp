@@ -145,7 +145,22 @@ pub(super) fn flow_to_block(
     let Some(block) = place_block(&rendered, start, start_col) else {
         return Some(disabled(kind, TOO_LARGE_DISABLED_REASON, diag));
     };
-    let start_position = Position::new(start_line.saturating_sub(1), start_col);
+    // A comment that moves to the key's line takes the place of the blanks
+    // before the collection, so that one space stands before it.
+    let blanks_before = if matches!(comment_place, Some(CommentPlace::KeyLine)) {
+        usize::try_from(loc.start)
+            .ok()
+            .and_then(|start| text.get(..start))
+            .map_or(0, |before| {
+                before.len() - before.trim_end_matches([' ', '\t']).len()
+            })
+    } else {
+        0
+    };
+    let start_position = Position::new(
+        start_line.saturating_sub(1),
+        start_col.saturating_sub(u32::try_from(blanks_before).unwrap_or(0)),
+    );
     let (end_line, end_col) = comment_after.map_or_else(
         || {
             let (line, col) = idx.line_column(loc.end);
@@ -175,8 +190,9 @@ pub(super) fn flow_to_block(
 /// text outside the brackets.
 fn block_form_of(node: &Node<Span>) -> Node<Span> {
     let mut block_node = node.clone();
-    // The edit range starts at loc.start (the '{' or '['), so any preceding &anchor/!tag
-    // prefix is outside the replaced range. Clear properties from the clone so
+    // The edit range starts at loc.start (the '{' or '['), or at the blanks before it
+    // when a comment moves to the key's line, so any preceding &anchor/!tag prefix is
+    // outside the replaced range. Clear properties from the clone so
     // format_subtree does not re-emit them in new_text and double the single source
     // occurrence. The collection's own comments are outside the brackets too, and
     // the comment after the closing bracket is placed by the edit itself.
@@ -641,8 +657,8 @@ mod tests {
         (result, new_text)
     }
 
-    // The edit range starts at the '{' or '[', so any preceding &anchor/!tag prefix is
-    // outside the replaced range. The fix clears properties from the cloned node before
+    // The edit range starts at the '{' or '[', or at the blanks before it, so any
+    // preceding &anchor/!tag prefix is outside the replaced range. The fix clears properties from the cloned node before
     // formatting, so new_text contains zero occurrences — the source buffer preserves
     // the single occurrence. The final document therefore contains exactly one occurrence.
 

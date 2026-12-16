@@ -734,7 +734,7 @@ mod tests {
     // AP-13: Anchor coexists with trailing inline comment.
     #[test]
     fn anchor_with_trailing_comment_preserved() {
-        let result = format_yaml("key: &anchor value  # inline comment\n", &default_opts());
+        let result = format_yaml("key: &anchor value # inline comment\n", &default_opts());
         assert!(
             result.contains("&anchor value"),
             "anchor+value missing: {result:?}"
@@ -824,10 +824,10 @@ mod tests {
     // comment; the formatter prints it on the header line, never after the
     // scalar's content, where it would become part of the value.
     #[rstest]
-    #[case::literal_value("a: | # c\n  t\nb: 1\n", "a: |  # c\n  t\nb: 1\n", "t\n")]
-    #[case::folded_value("a: > # c\n  t\n", "a: >  # c\n  t\n", "t\n")]
-    #[case::literal_item("- | # c\n  t\n- x\n", "- |  # c\n  t\n- x\n", "t\n")]
-    #[case::literal_explicit_key_value("? k\n: | # c\n  t\n", "k: |  # c\n  t\n", "t\n")]
+    #[case::literal_value("a: | # c\n  t\nb: 1\n", "a: | # c\n  t\nb: 1\n", "t\n")]
+    #[case::folded_value("a: > # c\n  t\n", "a: > # c\n  t\n", "t\n")]
+    #[case::literal_item("- | # c\n  t\n- x\n", "- | # c\n  t\n- x\n", "t\n")]
+    #[case::literal_explicit_key_value("? k\n: | # c\n  t\n", "k: | # c\n  t\n", "t\n")]
     fn block_scalar_header_comment_stays_in_the_header(
         #[case] input: &str,
         #[case] expected: &str,
@@ -973,7 +973,7 @@ mod tests {
     #[case::own_line_after_marker("---\n# c\na: 1\n", "---\n# c\na: 1\n")]
     #[case::prefix_before_marker("# c\n---\na: 1\n", "# c\n---\na: 1\n")]
     #[case::end_comment_before_marker("a: v\n# d\n---\nb: 1\n", "a: v\n# d\n---\nb: 1\n")]
-    #[case::root_scalar_trailing_comment_before_marker("v # c\n---\nw\n", "v  # c\n---\nw\n")]
+    #[case::root_scalar_trailing_comment_before_marker("v # c\n---\nw\n", "v # c\n---\nw\n")]
     #[case::end_and_prefix_around_document_end(
         "a: 1\n# d\n...\n# e\n---\nb: 2\n",
         "a: 1\n# d\n...\n# e\n---\nb: 2\n"
@@ -1015,7 +1015,7 @@ mod tests {
     #[case::comment_looks_like_yaml("# ---\n# ...\n# - x\n# a: \"b\na: 1\n")]
     #[case::comment_with_unbalanced_quotes("# it's \"odd\na: 1\n")]
     #[case::comment_with_inner_hash_unicode_and_trailing_spaces("# a # b ü 日本  \n---\na: 1\n")]
-    #[case::hash_inside_plain_scalar_then_real_comment("a: b#c  # d\n")]
+    #[case::hash_inside_plain_scalar_then_real_comment("a: b#c # d\n")]
     #[case::multiline_double_quoted_hash_line_is_no_comment("a: \"x\n  # y\"\nb: 1\n")]
     fn document_comment_survives_formatting(#[case] input: &str) {
         let output = format_yaml(input, &default_opts());
@@ -1134,10 +1134,35 @@ mod tests {
         assert!(suppression.is_suppressed(0, "any"));
     }
 
+    // Prettier prints one space before a comment at the end of a line; the
+    // comment stays at its entry and the data stays the same.
     #[rstest]
-    #[case::apostrophe_in_plain_scalar("a: don't # c\n", "a: don't  # c\n")]
-    #[case::single_quoted_with_escaped_quote("k: 'it''s' # c\n", "k: it's  # c\n")]
-    #[case::hash_inside_double_quotes("a: \"x # y\" # c\n", "a: \"x # y\"  # c\n")]
+    #[case::after_a_plain_scalar("a: b   # c\n", "a: b # c\n")]
+    #[case::after_a_single_quoted_scalar("a: 'x y'  # c\n", "a: x y # c\n")]
+    #[case::after_a_double_quoted_scalar("a: \"x: y\"  # c\n", "a: \"x: y\" # c\n")]
+    #[case::after_a_tab("a: 1\t# c\n", "a: 1 # c\n")]
+    #[case::after_a_key_with_a_block_value("a:   # c\n  b: 1\n", "a: # c\n  b: 1\n")]
+    #[case::after_an_anchor_alone("a: &x   # c\nb: 1\n", "a: &x # c\nb: 1\n")]
+    #[case::after_a_sequence_item("- a   # c\n- b\n", "- a # c\n- b\n")]
+    #[case::on_a_literal_header("a: |   # c\n  t\n", "a: | # c\n  t\n")]
+    #[case::on_a_header_with_indicators("a: >2-  # c\n   t\n", "a: >2- # c\n   t\n")]
+    #[case::on_a_header_with_keep("a: |+  # c\n  t\n\n", "a: |+ # c\n  t\n\n")]
+    #[case::in_a_flow_sequence("[a,   # c\n b]\n", "[\n  a, # c\n  b\n  ]\n")]
+    #[case::in_a_flow_mapping("{a: 1   # c\n, b: 2}\n", "{\n  a: 1, # c\n  b: 2\n  }\n")]
+    #[case::after_a_root_scalar("\"q: r\"   # c\n", "\"q: r\" # c\n")]
+    #[case::after_the_root_of_a_marked_document("--- a   # c\n", "---\na # c\n")]
+    fn one_space_stands_before_a_comment_at_the_end_of_a_line(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_formats_to(input, expected);
+        assert_comments_stay_at_their_elements(input, &default_opts(), "default");
+    }
+
+    #[rstest]
+    #[case::apostrophe_in_plain_scalar("a: don't # c\n", "a: don't # c\n")]
+    #[case::single_quoted_with_escaped_quote("k: 'it''s' # c\n", "k: it's # c\n")]
+    #[case::hash_inside_double_quotes("a: \"x # y\" # c\n", "a: \"x # y\" # c\n")]
     #[case::blank_lines_and_hash_line_in_literal(
         "a: |\n  x\n\n  # y\n\n  z\n# e\n",
         "a: |\n  x\n\n  # y\n\n  z\n# e\n"
@@ -1584,7 +1609,7 @@ mod tests {
     #[case::after_a_byte_order_mark("\u{feff}a: 1\n\nb: 2\n", "a: 1\n\nb: 2\n")]
     #[case::multibyte_text_before_and_in_a_comment(
         "\u{e9}: \u{1f600} # \u{e9}\n\n# \u{1f600}\nb: 2\n",
-        "\u{e9}: \u{1f600}  # \u{e9}\n\n# \u{1f600}\nb: 2\n"
+        "\u{e9}: \u{1f600} # \u{e9}\n\n# \u{1f600}\nb: 2\n"
     )]
     #[case::crlf("a: 1\r\n\r\n# c\r\nb: 2\r\n", "a: 1\n\n# c\nb: 2\n")]
     #[case::lone_cr("a: 1\r\r# c\rb: 2\r", "a: 1\n\n# c\nb: 2\n")]
@@ -2609,13 +2634,13 @@ mod tests {
     #[rstest]
     #[case::sequence_value_of_a_flow_key(
         "{ [ a ]: [ x #c\n ] #d\n }\n",
-        "{\n  [a]: [\n    x  #c\n    ]  #d\n  }\n"
+        "{\n  [a]: [\n    x #c\n    ] #d\n  }\n"
     )]
     #[case::mapping_value_of_a_flow_key(
         "{ [ a ]: { # c\n b: 1 } #d\n }\n",
-        "{\n  [a]: {\n    # c\n    b: 1\n    }  #d\n  }\n"
+        "{\n  [a]: {\n    # c\n    b: 1\n    } #d\n  }\n"
     )]
-    #[case::sequence_value_of_an_implicit_key("k: [ x #c\n ] #d\n", "k: [\n  x  #c\n  ]  #d\n")]
+    #[case::sequence_value_of_an_implicit_key("k: [ x #c\n ] #d\n", "k: [\n  x #c\n  ] #d\n")]
     fn comment_after_the_bracket_of_a_flow_collection_with_a_comment_stays_there(
         #[case] input: &str,
         #[case] expected: &str,
@@ -2633,13 +2658,13 @@ mod tests {
     #[rstest]
     #[case::sequence_value_of_an_explicit_key(
         "{ [ a ]: [ x #c\n ] #d\n }\n",
-        "? [a]\n:\n  #d\n  - x  #c\n"
+        "? [a]\n:\n  #d\n  - x #c\n"
     )]
     #[case::mapping_value_of_an_explicit_key(
         "{ [ a ]: { # c\n b: 1 } #d\n }\n",
         "? [a]\n:\n  #d\n  # c\n  b: 1\n"
     )]
-    #[case::sequence_value_of_an_implicit_key("k: [ x #c\n ] #d\n", "k:  #d\n  - x  #c\n")]
+    #[case::sequence_value_of_an_implicit_key("k: [ x #c\n ] #d\n", "k: #d\n  - x #c\n")]
     fn comment_after_the_bracket_moves_before_the_comments_inside_in_enforced_block_style(
         #[case] input: &str,
         #[case] expected: &str,
@@ -2776,35 +2801,35 @@ mod tests {
     #[rstest]
     #[case::nested_sequence_beside_a_sequence_without_comment(
         "k: [[a, # c\n  b], [x, y]]\n",
-        "k: [\n  [\n    a,  # c\n    b\n    ],\n  [x, y]\n  ]\n"
+        "k: [\n  [\n    a, # c\n    b\n    ],\n  [x, y]\n  ]\n"
     )]
     #[case::last_key_without_a_value_has_no_empty_line_before_the_bracket(
         "{a: # c\n}\n",
-        "{\n  a:  # c\n  }\n"
+        "{\n  a: # c\n  }\n"
     )]
     #[case::key_without_a_value_has_its_comma_on_the_next_line(
         "k: {a: # c\n  , b: 1}\n",
-        "k: {\n  a:  # c\n  ,\n  b: 1\n  }\n"
+        "k: {\n  a: # c\n  ,\n  b: 1\n  }\n"
     )]
     #[case::comment_before_a_comma_prints_after_it(
         "k: [a # c\n  , b]\n",
-        "k: [\n  a,  # c\n  b\n  ]\n"
+        "k: [\n  a, # c\n  b\n  ]\n"
     )]
     #[case::flow_key_of_a_flow_mapping_is_explicit(
         "k: {[a, # c\n  b]: 1}\n",
-        "k: {\n  ? [\n    a,  # c\n    b\n    ]: 1\n  }\n"
+        "k: {\n  ? [\n    a, # c\n    b\n    ]: 1\n  }\n"
     )]
     #[case::flow_key_of_a_single_pair_is_explicit(
         "[[a, # c\n  b]: 1]\n",
-        "[\n  {\n    ? [\n      a,  # c\n      b\n      ]: 1\n    }\n  ]\n"
+        "[\n  {\n    ? [\n      a, # c\n      b\n      ]: 1\n    }\n  ]\n"
     )]
     #[case::flow_key_of_a_block_mapping_is_explicit(
         "? [a, # c\n  b]\n: 1\n",
-        "? [\n    a,  # c\n    b\n    ]\n: 1\n"
+        "? [\n    a, # c\n    b\n    ]\n: 1\n"
     )]
     #[case::block_mapping_key_comment_stays_on_the_key_line(
         "k: # d\n  [a, # c\n  b]\n",
-        "k:  # d\n  [\n    a,  # c\n    b\n    ]\n"
+        "k: # d\n  [\n    a, # c\n    b\n    ]\n"
     )]
     #[case::blank_line_between_two_elements_stays(
         "k: [\n  a,\n\n  # c\n  b\n  ]\n",
@@ -2966,32 +2991,32 @@ mod tests {
     #[rstest]
     #[case::leading_comment_stays_above_hoisted_key_comment(
         "x:\n  # lead\n  k: # c\n    v # d\n",
-        "x:\n  # lead\n  # c\n  k: v  # d\n"
+        "x:\n  # lead\n  # c\n  k: v # d\n"
     )]
     #[case::hoisted_key_comment_in_second_entry_of_item(
         "- a: 1\n  k: # c\n    v # d\n",
-        "- a: 1\n  # c\n  k: v  # d\n"
+        "- a: 1\n  # c\n  k: v # d\n"
     )]
     #[case::hoisted_key_comment_above_first_entry_of_item_stays_above_the_dash(
         "a:\n  - k: # c\n      v # d\n",
-        "a:\n  # c\n  - k: v  # d\n"
+        "a:\n  # c\n  - k: v # d\n"
     )]
     #[case::hoisted_key_comment_follows_leading_comment_of_item(
         "# lead\n- k: # c\n    v # d\n",
-        "# lead\n# c\n- k: v  # d\n"
+        "# lead\n# c\n- k: v # d\n"
     )]
     #[case::hoisted_key_comment_of_item_in_item(
         "- - k: # c\n      v # d\n",
-        "# c\n- \n  - k: v  # d\n"
+        "# c\n- \n  - k: v # d\n"
     )]
     #[case::hoisted_key_comment_of_explicit_mapping_key_goes_above_the_question_mark(
         "? a: # c\n    v # d\n  b: 1\n: x\n",
-        "# c\n? a: v  # d\n  b: 1\n: x\n"
+        "# c\n? a: v # d\n  b: 1\n: x\n"
     )]
-    #[case::key_comment_of_item_entry_joins_the_value("- k: # c\n    v\n", "- k: v  # c\n")]
+    #[case::key_comment_of_item_entry_joins_the_value("- k: # c\n    v\n", "- k: v # c\n")]
     #[case::alias_key_without_value_keeps_the_space_before_the_colon(
         "&a x: 1\n*a : # c\n",
-        "&a x: 1\n*a :  # c\n"
+        "&a x: 1\n*a : # c\n"
     )]
     #[case::explicit_value_block_sequence_follows_the_entry(
         "? k\n: # c\n  - 1\n",
@@ -2999,37 +3024,37 @@ mod tests {
     )]
     #[case::explicit_block_sequence_key_keeps_the_comment_of_its_item(
         "? - a # c\n  - b\n: v\n",
-        "? - a  # c\n  - b\n: v\n"
+        "? - a # c\n  - b\n: v\n"
     )]
-    #[case::anchor_before_block_scalar("a: &x | # c\n  t\n", "a: &x |  # c\n  t\n")]
-    #[case::empty_block_scalar_keeps_its_header_comment("a: |- # c\nb: 1\n", "a: |-  # c\nb: 1\n")]
+    #[case::anchor_before_block_scalar("a: &x | # c\n  t\n", "a: &x | # c\n  t\n")]
+    #[case::empty_block_scalar_keeps_its_header_comment("a: |- # c\nb: 1\n", "a: |- # c\nb: 1\n")]
     #[case::block_scalar_content_comment_line_is_content(
         "a: | # c\n  # d\n  t\n",
-        "a: |  # c\n  # d\n  t\n"
+        "a: | # c\n  # d\n  t\n"
     )]
     #[case::keep_chomp_header_comment_with_blank_lines(
         "a: |+ # c\n  t\n\nb: 1\n",
-        "a: |+  # c\n  t\n\nb: 1\n"
+        "a: |+ # c\n  t\n\nb: 1\n"
     )]
     #[case::comment_after_keep_scalar_stays_below_it(
         "a: |+ # c\n  x\n# d\nb: 1\n",
-        "a: |+  # c\n  x\n# d\nb: 1\n"
+        "a: |+ # c\n  x\n# d\nb: 1\n"
     )]
     #[case::header_comment_with_block_scalar_indicators(
         "a: | # |- x: y\n  t\n",
-        "a: |  # |- x: y\n  t\n"
+        "a: | # |- x: y\n  t\n"
     )]
     #[case::double_quoted_comment_with_hash_and_quote(
         "a: \"q # x\" # it's\n",
-        "a: \"q # x\"  # it's\n"
+        "a: \"q # x\" # it's\n"
     )]
     #[case::block_scalar_with_space_only_line_is_quoted_and_comment_follows(
         "a: |+ # c\n  x\n   \nb: 1\n",
-        "a: \"x\\n \\n\"  # c\nb: 1\n"
+        "a: \"x\\n \\n\" # c\nb: 1\n"
     )]
     #[case::block_scalar_item_with_space_only_line_is_quoted_and_comment_follows(
         "- |+ # c\n  x\n   \n",
-        "- \"x\\n \\n\"  # c\n"
+        "- \"x\\n \\n\" # c\n"
     )]
     #[case::null_item_with_comment_has_the_comment_above("- # c\n- x\n", "# c\n- \n- x\n")]
     #[case::scalar_item_with_comment_on_dash_line_has_the_comment_above(
@@ -3038,17 +3063,17 @@ mod tests {
     )]
     #[case::empty_key_block_mapping_value_keeps_the_key_comment(
         ": # c\n  a: 1\n",
-        ":  # c\n  a: 1\n"
+        ": # c\n  a: 1\n"
     )]
     #[case::empty_key_block_sequence_value_keeps_the_key_comment(
         ": # c\n  - 1\n",
-        ":  # c\n  - 1\n"
+        ": # c\n  - 1\n"
     )]
     #[case::empty_key_with_both_comments_and_block_value(
         "? # c\n: # d\n  a: 1\n",
-        "# c\n:  # d\n  a: 1\n"
+        "# c\n: # d\n  a: 1\n"
     )]
-    #[case::empty_key_anchored_block_value(": &x # c\n  a: 1\n", ": &x  # c\n  a: 1\n")]
+    #[case::empty_key_anchored_block_value(": &x # c\n  a: 1\n", ": &x # c\n  a: 1\n")]
     #[case::empty_key_block_value_without_comment(":\n  a: 1\n", ":\n  a: 1\n")]
     #[case::dash_of_second_item_after_mapping_item(
         "- a: 1\n- # d\n  b: 2\n",
@@ -3057,7 +3082,7 @@ mod tests {
     #[case::dash_of_both_items("- # c\n  a: 1\n- # d\n  b: 2\n", "# c\n- a: 1\n# d\n- b: 2\n")]
     #[case::dash_of_items_with_key_and_value_comments(
         "- # c\n  k: # e\n    v # f\n- # g\n  l: 1\n",
-        "# c\n# e\n- k: v  # f\n# g\n- l: 1\n"
+        "# c\n# e\n- k: v # f\n# g\n- l: 1\n"
     )]
     #[case::question_mark_after_nested_mapping(
         "a:\n  y: 1\n? # d\n  z\n: 1\n",
@@ -3074,7 +3099,7 @@ mod tests {
     #[case::two_empty_items_with_dash_comments("- # c\n- # d\n", "# c\n- \n# d\n- \n")]
     #[case::multi_line_double_quoted_value_keeps_its_comment(
         "a: \"x\n  y\" # c\nb: 1\n",
-        "a: x y  # c\nb: 1\n"
+        "a: x y # c\nb: 1\n"
     )]
     #[case::properties_line_comment_and_dash_comment_of_next_item(
         "- !!str # c\n- # d\n- x\n",
@@ -3090,13 +3115,13 @@ mod tests {
         "- !!str\n\n# d\n\n- x\n"
     )]
     #[case::comment_below_anchor_only_value("a: &x\n# d\nb: 1\n", "a: &x\n# d\nb: 1\n")]
-    #[case::tab_before_comment_becomes_two_spaces("a: v\t# c\n", "a: v  # c\n")]
+    #[case::tab_before_comment_becomes_two_spaces("a: v\t# c\n", "a: v # c\n")]
     #[case::hash_without_space_is_no_comment("a: v#c\n", "a: v#c\n")]
-    #[case::comment_with_nel_stays_one_comment("a: v # x\u{85}y\n", "a: v  # x\u{85}y\n")]
-    #[case::key_comment_hoisted_with_nel("k: # x\u{85}y\n  v # d\n", "# x\u{85}y\nk: v  # d\n")]
-    #[case::comment_with_trailing_spaces_keeps_them("a: v # c  \n", "a: v  # c  \n")]
-    #[case::empty_comment("a: v #\n", "a: v  #\n")]
-    #[case::hoisted_empty_comment("k: #\n  v # d\n", "#\nk: v  # d\n")]
+    #[case::comment_with_nel_stays_one_comment("a: v # x\u{85}y\n", "a: v # x\u{85}y\n")]
+    #[case::key_comment_hoisted_with_nel("k: # x\u{85}y\n  v # d\n", "# x\u{85}y\nk: v # d\n")]
+    #[case::comment_with_trailing_spaces_keeps_them("a: v # c  \n", "a: v # c  \n")]
+    #[case::empty_comment("a: v #\n", "a: v #\n")]
+    #[case::hoisted_empty_comment("k: #\n  v # d\n", "#\nk: v # d\n")]
     #[case::flow_sequence_with_comment_stays_flow(
         "a: [\n  # c\n  1\n  ]\n",
         "a: [\n  # c\n  1\n  ]\n"
@@ -3112,25 +3137,25 @@ mod tests {
     )]
     #[case::flow_sequence_trailing_comment_of_item(
         "a: [1, # c\n 2]\n",
-        "a: [\n  1,  # c\n  2\n  ]\n"
+        "a: [\n  1, # c\n  2\n  ]\n"
     )]
     #[case::flow_mapping_comment_on_key_stays_on_the_key_line(
         "a: {b: # c\n 1}\n",
-        "a: {\n  b:  # c\n    1\n  }\n"
+        "a: {\n  b: # c\n    1\n  }\n"
     )]
     #[case::root_flow_mapping_comment_before_key("{ # c\n b: 1}\n", "{\n  # c\n  b: 1\n  }\n")]
     #[case::flow_mapping_trailing_comment_of_value(
         "{b: 1, # c\n d: 2}\n",
-        "{\n  b: 1,  # c\n  d: 2\n  }\n"
+        "{\n  b: 1, # c\n  d: 2\n  }\n"
     )]
     #[case::flow_sequence_item_with_comment_stays_flow(
         "- [ # c\n  1]\n- x\n",
         "- [\n  # c\n  1\n  ]\n- x\n"
     )]
-    #[case::flow_comment_on_the_collection_keeps_it_flow("a: [1] # c\n", "a: [1]  # c\n")]
+    #[case::flow_comment_on_the_collection_keeps_it_flow("a: [1] # c\n", "a: [1] # c\n")]
     #[case::flow_mapping_comment_on_the_collection_keeps_it_flow(
         "a: {b: 1} # c\n",
-        "a: { b: 1 }  # c\n"
+        "a: { b: 1 } # c\n"
     )]
     #[case::flow_comment_above_the_entry_keeps_it_flow("# c\na: [1]\n", "# c\na: [1]\n")]
     #[case::comment_before_the_closing_bracket_goes_above_the_next_entry(
@@ -3151,7 +3176,7 @@ mod tests {
     )]
     #[case::comment_on_inner_collection_breaks_the_outer(
         "[[1] # c\n, 2]\n",
-        "[\n  [1],  # c\n  2\n  ]\n"
+        "[\n  [1], # c\n  2\n  ]\n"
     )]
     #[case::sibling_without_comment_stays_on_one_line(
         "a: [1, 2]\nb: [ # c\n 3]\n",
@@ -3206,7 +3231,7 @@ mod tests {
     )]
     #[case::mapping_key_after_the_first_entry_keeps_every_inner_comment_at_its_node(
         "{ x: 1, { # c\n a: 1, # d\n b: [ # e\n 2]}: v, y: 2 }\n",
-        "{\n  x: 1,\n  ? {\n    # c\n    a: 1,  # d\n    b: [\n      # e\n      2\n      ]\n    }: v,\n  y: 2\n  }\n"
+        "{\n  x: 1,\n  ? {\n    # c\n    a: 1, # d\n    b: [\n      # e\n      2\n      ]\n    }: v,\n  y: 2\n  }\n"
     )]
     #[case::mapping_key_as_the_first_entry_keeps_its_comment_inside(
         "{ { # c\n a: 1}: v, x: 1 }\n",
@@ -3214,7 +3239,7 @@ mod tests {
     )]
     #[case::block_mapping_key_keeps_its_comments_where_they_are(
         "? a: 1 # c\n  b: 2\n: v\n",
-        "? a: 1  # c\n  b: 2\n: v\n"
+        "? a: 1 # c\n  b: 2\n: v\n"
     )]
     #[case::alias_key_with_an_anchored_block_value_keeps_the_space_before_the_colon(
         "x: &a k\n*a : &y\n  k: 1\n",
@@ -3226,7 +3251,7 @@ mod tests {
     )]
     #[case::tagged_empty_key_after_an_empty_value_in_a_flow_mapping_with_comment(
         "{ a, !t : 1, # c\n}\n",
-        "{\n  a: ,\n  !t : 1  # c\n  }\n"
+        "{\n  a: ,\n  !t : 1 # c\n  }\n"
     )]
     #[case::empty_key_after_an_empty_value_in_a_flow_mapping_with_comment(
         "{ # c\n a, : x, c: 1}\n",
@@ -3251,22 +3276,22 @@ mod tests {
     #[case::block_sequence_value_stays_indentless(
         YamlFormatOptions { format_indent_sequences: false, ..default_opts() },
         "k: # c\n- 1\n",
-        "k:  # c\n- 1\n"
+        "k: # c\n- 1\n"
     )]
     #[case::enforce_block_keeps_empty_flow_collection_inline(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "a: {} # c\n",
-        "a: {}  # c\n"
+        "a: {} # c\n"
     )]
     #[case::enforce_block_value_with_key_comment(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "a: # c\n  [1, 2] # d\n",
-        "# c\na:  # d\n  - 1\n  - 2\n"
+        "# c\na: # d\n  - 1\n  - 2\n"
     )]
     #[case::wrapped_flow_value_keeps_comment_after_the_last_line(
         YamlFormatOptions { print_width: 20, ..default_opts() },
         "k: [alpha, bravo, charlie] # c\n",
-        "k: [\n  alpha,\n  bravo,\n  charlie\n  ]  # c\n"
+        "k: [\n  alpha,\n  bravo,\n  charlie\n  ] # c\n"
     )]
     #[case::enforce_block_flow_collection_with_comment_prints_like_the_default(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
@@ -3301,12 +3326,12 @@ mod tests {
     #[case::enforce_block_flow_sequence_trailing_comment_of_item(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "a: [1, # c\n 2]\n",
-        "a:\n  - 1  # c\n  - 2\n"
+        "a:\n  - 1 # c\n  - 2\n"
     )]
     #[case::enforce_block_flow_mapping_comment_on_key_joins_the_value(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "a: {b: # c\n 1}\n",
-        "a:\n  b: 1  # c\n"
+        "a:\n  b: 1 # c\n"
     )]
     #[case::enforce_block_root_flow_mapping_comment_before_key(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
@@ -3316,7 +3341,7 @@ mod tests {
     #[case::enforce_block_flow_mapping_trailing_comment_of_value(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "{b: 1, # c\n d: 2}\n",
-        "b: 1  # c\nd: 2\n"
+        "b: 1 # c\nd: 2\n"
     )]
     #[case::enforce_block_flow_sequence_item_with_comment(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
@@ -3366,7 +3391,7 @@ mod tests {
     #[case::enforce_block_flow_mapping_key_keeps_every_inner_comment_at_its_node(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "{ x: 1, { # c\n a: 1, # d\n b: [ # e\n 2]}: v, y: 2 }\n",
-        "x: 1\n? {\n    # c\n    a: 1,  # d\n    b: [\n      # e\n      2\n      ]\n    }\n: v\ny: 2\n"
+        "x: 1\n? {\n    # c\n    a: 1, # d\n    b: [\n      # e\n      2\n      ]\n    }\n: v\ny: 2\n"
     )]
     #[case::enforce_block_flow_mapping_key_as_the_first_entry_keeps_its_comment_inside(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
@@ -3376,7 +3401,7 @@ mod tests {
     #[case::enforce_block_tagged_empty_key_after_an_empty_value_is_implicit(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "{ a, !t : 1, # c\n}\n",
-        "a: \n!t : 1  # c\n"
+        "a: \n!t : 1 # c\n"
     )]
     #[case::enforce_block_empty_key_after_an_empty_value_is_implicit(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
@@ -3391,12 +3416,12 @@ mod tests {
     #[case::crlf_header_comment(
         YamlFormatOptions { line_ending: LineEnding::Crlf, ..default_opts() },
         "a: | # c\r\n  t\r\n",
-        "a: |  # c\r\n  t\r\n"
+        "a: | # c\r\n  t\r\n"
     )]
     #[case::no_final_newline_after_header_comment(
         YamlFormatOptions { insert_final_newline: false, ..default_opts() },
         "a: | # c\n  t\n",
-        "a: |  # c\n  t"
+        "a: | # c\n  t"
     )]
     fn comment_position_prints_exactly_with_options(
         #[case] opts: YamlFormatOptions,
@@ -3415,7 +3440,7 @@ mod tests {
         };
         let input = "a: 1\nb: # c\n  v # d\na: 2\n";
         let output = format_yaml(input, &opts);
-        assert_eq!(output, "# c\nb: v  # d\na: 2\n");
+        assert_eq!(output, "# c\nb: v # d\na: 2\n");
         assert_eq!(format_yaml(&output, &opts), output);
     }
 
@@ -3425,19 +3450,19 @@ mod tests {
     #[rstest]
     #[case::header_comment_between_blank_lines(
         "a: 1\n\nb: | # c\n  t\n\nc: 1\n",
-        "a: 1\n\nb: |  # c\n  t\n\nc: 1\n"
+        "a: 1\n\nb: | # c\n  t\n\nc: 1\n"
     )]
     #[case::slot_comment_keeps_blank_lines(
-        "a: 1\n\nk:  # c\n  sub: 1\n\nb: 1\n",
-        "a: 1\n\nk:  # c\n  sub: 1\n\nb: 1\n"
+        "a: 1\n\nk: # c\n  sub: 1\n\nb: 1\n",
+        "a: 1\n\nk: # c\n  sub: 1\n\nb: 1\n"
     )]
     #[case::moved_comment_stays_glued_to_its_entry_below_the_blank_line(
         "a: 1\n\nk: # c\n  v # d\n\nb: 1\n",
-        "a: 1\n\n# c\nk: v  # d\n\nb: 1\n"
+        "a: 1\n\n# c\nk: v # d\n\nb: 1\n"
     )]
     #[case::leading_comment_line_keeps_its_blank_line_after_a_moved_comment(
         "k: # c\n  v # d\n\n# e\nb: 1\n",
-        "# c\nk: v  # d\n\n# e\nb: 1\n"
+        "# c\nk: v # d\n\n# e\nb: 1\n"
     )]
     fn moved_comment_does_not_disturb_blank_lines(#[case] input: &str, #[case] expected: &str) {
         let output = format_yaml(input, &default_opts());
@@ -3456,7 +3481,7 @@ mod tests {
             !crate::validation::suppression::build_suppression_map(input).is_suppressed(1, "any")
         );
         let output = format_yaml(input, &default_opts());
-        assert_eq!(output, "# rlsp-yaml-disable-next-line\nk: v  # d\n");
+        assert_eq!(output, "# rlsp-yaml-disable-next-line\nk: v # d\n");
         let suppression = crate::validation::suppression::build_suppression_map(&output);
         assert!(suppression.is_suppressed(1, "any"));
         assert!(!suppression.is_suppressed(0, "any"));
@@ -3467,7 +3492,7 @@ mod tests {
     fn key_comment_that_stays_on_its_line_stays_inactive() {
         let input = "k: # rlsp-yaml-disable-next-line\n  v\n";
         let output = format_yaml(input, &default_opts());
-        assert_eq!(output, "k: v  # rlsp-yaml-disable-next-line\n");
+        assert_eq!(output, "k: v # rlsp-yaml-disable-next-line\n");
         let suppression = crate::validation::suppression::build_suppression_map(&output);
         assert!(!suppression.is_suppressed(1, "any"));
         assert!(!suppression.is_suppressed(0, "any"));

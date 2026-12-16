@@ -422,7 +422,7 @@ mod tests {
             edit.new_text
         );
         assert!(
-            edit.new_text.starts_with("|-  # keep me\n"),
+            edit.new_text.starts_with("|- # keep me\n"),
             "the comment must be on the header line: {:?}",
             edit.new_text
         );
@@ -702,7 +702,7 @@ mod tests {
             .find(|l| l.contains("# c"))
             .expect("the comment is in the result");
         assert!(
-            comment_line.contains("|-  # c") || comment_line.contains(">-  # c"),
+            comment_line.contains("|- # c") || comment_line.contains(">- # c"),
             "the comment must be on the header line: {result:?}"
         );
         assert!(
@@ -725,7 +725,7 @@ mod tests {
         let yaml = format!("before: 1 # keep\na: \"{LONG_TEXT}\" # c\nafter: 2 # keep\n");
         let (result, _) = apply_action(&yaml, 1, "literal");
         assert!(
-            result.starts_with("before: 1 # keep\na: |-  # c\n"),
+            result.starts_with("before: 1 # keep\na: |- # c\n"),
             "{result:?}"
         );
         assert!(result.ends_with("\nafter: 2 # keep\n"), "{result:?}");

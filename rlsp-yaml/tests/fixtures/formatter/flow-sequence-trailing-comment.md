@@ -17,5 +17,5 @@ items: [a, b]  # my comment
 ## Expected-Document
 
 ```yaml
-items: [a, b]  # my comment
+items: [a, b] # my comment
 ```

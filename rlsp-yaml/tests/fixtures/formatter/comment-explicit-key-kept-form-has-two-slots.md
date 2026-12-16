@@ -17,6 +17,6 @@ A flow collection key keeps the `?` form, so the key line and the value line eac
 ## Expected-Document
 
 ```yaml
-? [a, b]  # c
-: v  # d
+? [a, b] # c
+: v # d
 ```

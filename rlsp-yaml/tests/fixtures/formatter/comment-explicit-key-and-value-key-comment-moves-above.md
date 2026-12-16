@@ -18,5 +18,5 @@ The entry has one line and one slot, which the value's comment takes. The key's 
 
 ```yaml
 # c
-k: v  # d
+k: v # d
 ```

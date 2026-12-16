@@ -11,6 +11,6 @@ The header comment is printed after the indicator and formatting it again change
 ## Test-Document
 
 ```yaml
-a: |  # c
+a: | # c
   t
 ```

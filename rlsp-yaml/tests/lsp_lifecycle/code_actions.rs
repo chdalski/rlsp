@@ -142,8 +142,8 @@ async fn should_offer_block_scalar_with_a_header_that_keeps_the_value() {
 
     let actions = result.as_array().expect("result should be an array");
     for (title, header) in [
-        ("Convert to block scalar (literal)", "|-  # c\n"),
-        ("Convert to block scalar (folded)", ">-  # c\n"),
+        ("Convert to block scalar (literal)", "|- # c\n"),
+        ("Convert to block scalar (folded)", ">- # c\n"),
     ] {
         let action = actions
             .iter()
@@ -422,7 +422,7 @@ async fn should_answer_to_block_style_with_the_comment_after_the_closing_bracket
     for (text, expected) in [
         (
             "k: [a, b] # c\n",
-            json!([edit(3, 13, " # c\n  - a\n  - b")]),
+            json!([edit(2, 13, " # c\n  - a\n  - b")]),
         ),
         (
             "- &\u{1F600} [a, b] # c\n",

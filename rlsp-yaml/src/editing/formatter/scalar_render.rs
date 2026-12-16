@@ -330,7 +330,7 @@ pub(super) fn block_value_needs_indent_indicator(s: &str) -> bool {
 /// value; without them, adjacent content lines would fold into a single space on
 /// re-parse, making the output non-idempotent.
 ///
-/// `header_comment` is printed on the header line, two spaces after the
+/// `header_comment` is printed on the header line, one space after the
 /// indicators.
 pub(super) fn repr_block_to_doc(
     s: &str,
@@ -387,7 +387,7 @@ pub(super) fn repr_block_to_doc(
     };
 
     let header = match header_comment {
-        Some(comment) => format!("{header}  {comment}"),
+        Some(comment) => format!("{header} {comment}"),
         None => header,
     };
     let mut parts = vec![text(header)];

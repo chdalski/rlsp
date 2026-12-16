@@ -30,7 +30,7 @@ Lists:
 Lists:
   # Style 1
   list-a:
-    - item1  # another : bug
+    - item1 # another : bug
     - item2
 
   # Style 2

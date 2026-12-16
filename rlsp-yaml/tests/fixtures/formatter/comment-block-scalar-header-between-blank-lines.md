@@ -13,7 +13,7 @@ The blank lines before and after the scalar stay, and none lands inside its valu
 ```yaml
 a: 1
 
-b: |  # c
+b: | # c
   t
 
 c: 1

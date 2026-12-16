@@ -24,7 +24,7 @@ a: 2
 ```yaml
 # x
 ? [
-    b,  # in
+    b, # in
     c
     ]
 : v

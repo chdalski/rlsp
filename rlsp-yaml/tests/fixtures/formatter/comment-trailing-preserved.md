@@ -16,5 +16,5 @@ key: value  # comment
 ## Expected-Document
 
 ```yaml
-key: value  # comment
+key: value # comment
 ```

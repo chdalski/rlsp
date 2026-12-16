@@ -17,5 +17,5 @@ The explicit key is printed as an implicit key, so the entry has one line and th
 ## Expected-Document
 
 ```yaml
-k: v  # c
+k: v # c
 ```

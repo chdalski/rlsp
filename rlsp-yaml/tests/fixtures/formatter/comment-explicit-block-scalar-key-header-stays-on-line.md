@@ -18,7 +18,7 @@ The block scalar key keeps the `?` form, and its header line keeps the comment.
 ## Expected-Document
 
 ```yaml
-? |  # c
+? | # c
     k
 : v
 ```

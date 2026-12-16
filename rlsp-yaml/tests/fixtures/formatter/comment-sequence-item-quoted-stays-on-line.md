@@ -16,5 +16,5 @@ The quotes stay because the value would otherwise load as a number; the comment 
 ## Expected-Document
 
 ```yaml
-- "1.32"  # msrv
+- "1.32" # msrv
 ```

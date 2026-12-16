@@ -3,6 +3,6 @@
 - |
   block node
 - 
-  - one  # Compact
-  - two  # sequence
-- one: two  # Compact mapping
+  - one # Compact
+  - two # sequence
+- one: two # Compact mapping

@@ -18,5 +18,5 @@ a: v
 ## Expected-Document
 
 ```yaml
-a: "v\nw"  # c
+a: "v\nw" # c
 ```

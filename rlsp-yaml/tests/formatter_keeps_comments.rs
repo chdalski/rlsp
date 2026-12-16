@@ -756,7 +756,7 @@ fn every_pinned_input_admits_a_variant() {
 #[case::empty_key_and_value_with_comments(
     OptionSet::Default,
     "k:\n  ? # a\n  : # b\n",
-    "k:\n  # a\n  :  # b\n"
+    "k:\n  # a\n  : # b\n"
 )]
 #[case::tag_on_an_empty_item_of_an_indented_sequence(
     OptionSet::IndentlessSequences,
@@ -794,7 +794,7 @@ fn every_pinned_input_admits_a_variant() {
 #[case::duplicate_key_with_a_comment(
     OptionSet::RemoveDuplicateKeys,
     "# lead\na: 1 # one\nb: 2\na: 3 # three\n",
-    "# lead\n# one\nb: 2\na: 3  # three\n"
+    "# lead\n# one\nb: 2\na: 3 # three\n"
 )]
 #[case::quoted_key_next_to_the_plain_one_in_yaml_1_1(
     OptionSet::Yaml11,
@@ -811,7 +811,7 @@ fn every_pinned_input_admits_a_variant() {
 #[case::flow_collection_with_a_comment_stays_flow(
     OptionSet::Default,
     "{\"foo\" # t0\n: \"bar\"} # t1\n",
-    "{\n  foo:  # t0\n    bar\n  }  # t1\n"
+    "{\n  foo: # t0\n    bar\n  } # t1\n"
 )]
 #[case::block_scalar_without_content_below_a_comment(
     OptionSet::Default,
@@ -820,8 +820,8 @@ fn every_pinned_input_admits_a_variant() {
 )]
 #[case::tagged_empty_block_scalar_keeps_its_header_comment(
     OptionSet::Default,
-    "- !t |  # d\n\n",
-    "- !t |  # d\n"
+    "- !t | # d\n\n",
+    "- !t | # d\n"
 )]
 #[case::keep_chomping_of_a_value_without_a_final_line_break(
     OptionSet::Default,

@@ -18,5 +18,5 @@ k: # c
 
 ```yaml
 # c
-k: v  # d
+k: v # d
 ```

@@ -153,10 +153,10 @@ pub(super) fn line_end_comment(node: &Node<Span>) -> Option<&str> {
     }
 }
 
-/// A comment at the end of a line: two spaces, then the comment.  Nothing when
+/// A comment at the end of a line: one space, then the comment.  Nothing when
 /// there is none.
 pub(super) fn trailing_comment_doc(comment: Option<&str>) -> Doc {
-    text(comment.map_or_else(String::new, |c| format!("  {c}")))
+    text(comment.map_or_else(String::new, |c| format!(" {c}")))
 }
 
 /// Append a comment to the end of the last line of `doc`.

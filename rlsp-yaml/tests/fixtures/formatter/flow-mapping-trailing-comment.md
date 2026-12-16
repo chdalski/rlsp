@@ -19,5 +19,5 @@ x: {a: 1}  # inline comment
 ## Expected-Document
 
 ```yaml
-x: { a: 1 }  # inline comment
+x: { a: 1 } # inline comment
 ```

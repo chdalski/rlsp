@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn dedup_removed_entry_with_trailing_comment_no_crash() {
         // The first `key` has an inline comment; it should be removed without panic.
-        let input = "key: 1  # this gets removed\nkey: 2\n";
+        let input = "key: 1 # this gets removed\nkey: 2\n";
         let result = format_yaml(input, &dedup_opts());
         assert!(
             result.contains("key: 2"),
@@ -450,7 +450,7 @@ mod tests {
     // K4: the comment of a removed entry prints above the key that stays.
     #[test]
     fn dedup_removed_entry_comment_lands_above_survivor() {
-        let result = format_yaml("key: 1  # this gets removed\nkey: 2\n", &dedup_opts());
+        let result = format_yaml("key: 1 # this gets removed\nkey: 2\n", &dedup_opts());
         assert_eq!(result, "# this gets removed\nkey: 2\n");
     }
 
@@ -458,14 +458,14 @@ mod tests {
     #[test]
     fn dedup_disabled_keeps_comments_in_place() {
         let result = format_yaml("a: 1 # x\nb: 2\na: 3\n", &default_opts());
-        assert_eq!(result, "a: 1  # x\nb: 2\na: 3\n");
+        assert_eq!(result, "a: 1 # x\nb: 2\na: 3\n");
     }
 
     // K6: without a duplicate nothing is removed, so no comment moves.
     #[test]
     fn dedup_without_duplicates_does_not_move_comments() {
         let result = format_yaml("a: 1 # x\nb: 2 # y\n", &dedup_opts());
-        assert_eq!(result, "a: 1  # x\nb: 2  # y\n");
+        assert_eq!(result, "a: 1 # x\nb: 2 # y\n");
     }
 
     // ---- Group I (dedup): Multiple documents ----

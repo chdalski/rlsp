@@ -656,7 +656,7 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 
 - **Indentation** (tab size) is controlled by the editor — the LSP formatting requests carry `tab_size` from the editor's own settings. The formatter always uses spaces; `insertSpaces: false` is silently ignored because YAML 1.2 §6.1 forbids tab indentation.
 - **Style options** (print width, quote style) are controlled via workspace settings (`formatPrintWidth`, `formatSingleQuote`, `formatPreserveQuotes`).
-- **Comments** are preserved during formatting. The formatter prints them from the parsed document, not from the input text. A comment on a `---`, `...`, or `%YAML` line moves to its own line next to the marker, so a comment such as a modeline written there starts to act as one.
+- **Comments** are preserved during formatting. The formatter prints them from the parsed document, not from the input text. A comment on a `---`, `...`, or `%YAML` line moves to its own line next to the marker, so a comment such as a modeline written there starts to act as one. A comment at the end of a line has one space before its `#`, as Prettier prints it.
 - **Blank lines** of the input are kept where they separate two things, as Prettier keeps them; several in a row print as one. The formatter adds no blank line of its own.
   - A blank line stays above an entry of a mapping, an item of a sequence, or a comment on a line of its own, unless that line is the first of its block: a blank line between a key and the content indented below it is removed (`g:`, blank line, `  h: 1` prints `g:` and `  h: 1`). A blank line between a comment and the first entry or item below it stays.
   - A blank line above a `---` or `...` stays when content or a comment of a document stands above it.

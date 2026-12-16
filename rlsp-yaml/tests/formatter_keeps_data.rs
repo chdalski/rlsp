@@ -851,11 +851,11 @@ fn flow_collection_key_keeps_its_flow_style(#[case] input: &str, #[case] expecte
 #[rstest]
 #[case::comments_after_the_values(
     "x: 1\n? a: 1 # c1\n  b: 2 # c2\n: v # c3\n",
-    "x: 1\n? a: 1  # c1\n  b: 2  # c2\n: v  # c3\n"
+    "x: 1\n? a: 1 # c1\n  b: 2 # c2\n: v # c3\n"
 )]
 #[case::comments_after_the_items_of_a_sequence_key(
     "x: 1\n? - a # ia\n  - b # ib\n: v\n",
-    "x: 1\n? - a  # ia\n  - b  # ib\n: v\n"
+    "x: 1\n? - a # ia\n  - b # ib\n: v\n"
 )]
 #[case::comment_on_its_own_line_between_entries(
     "x: 1\n? a: 1\n  # inner own line\n  b: 2\n: v\n",
@@ -867,7 +867,7 @@ fn flow_collection_key_keeps_its_flow_style(#[case] input: &str, #[case] expecte
 )]
 #[case::comment_on_the_question_mark_line(
     "x: 1\n? # lead\n  a: 1 # t\n  b: 2\n: v\n",
-    "x: 1\n# lead\n? a: 1  # t\n  b: 2\n: v\n"
+    "x: 1\n# lead\n? a: 1 # t\n  b: 2\n: v\n"
 )]
 #[case::comment_on_the_properties_line(
     "x: 1\n? &k # c\n  a: 1\n: v\n",
@@ -875,23 +875,23 @@ fn flow_collection_key_keeps_its_flow_style(#[case] input: &str, #[case] expecte
 )]
 #[case::comments_in_a_nested_explicit_entry(
     "? # c0\n  ? [a] # c1\n  : x # c2\n: v # c3\n",
-    "# c0\n? ? [a]  # c1\n  : x  # c2\n: v  # c3\n"
+    "# c0\n? ? [a] # c1\n  : x # c2\n: v # c3\n"
 )]
 #[case::comments_in_a_nested_explicit_entry_in_a_sequence_key(
     "x: 1\n? # c0\n  - ? [a] # c1\n    : x # c2\n: v # c3\n",
-    "x: 1\n# c0\n? - ? [a]  # c1\n    : x  # c2\n: v  # c3\n"
+    "x: 1\n# c0\n? - ? [a] # c1\n    : x # c2\n: v # c3\n"
 )]
 #[case::comment_in_a_flow_key_inside_the_key(
     "x: 1\n? a: 1\n  ? [b, # c\n     d]\n  : x\n: v\n",
-    "x: 1\n? a: 1\n  ? [\n      b,  # c\n      d\n      ]\n  : x\n: v\n"
+    "x: 1\n? a: 1\n  ? [\n      b, # c\n      d\n      ]\n  : x\n: v\n"
 )]
 #[case::comment_in_a_flow_key_at_the_start_of_the_key(
     "x: 1\n? ? [b, # c\n     d]\n  : x\n: v\n",
-    "x: 1\n? ? [\n      b,  # c\n      d\n      ]\n  : x\n: v\n"
+    "x: 1\n? ? [\n      b, # c\n      d\n      ]\n  : x\n: v\n"
 )]
 #[case::comment_in_a_flow_key_of_the_mapping(
     "x: 1\n? { a: 1, # c\n    b: 2 }\n: v\n",
-    "x: 1\n? {\n    a: 1,  # c\n    b: 2\n    }\n: v\n"
+    "x: 1\n? {\n    a: 1, # c\n    b: 2\n    }\n: v\n"
 )]
 fn comments_inside_a_collection_key_print_where_their_nodes_print(
     #[case] input: &str,
@@ -1058,9 +1058,9 @@ fn nested_explicit_key_text_the_parser_rejects_is_returned_unchanged(#[case] inp
 #[case::alias("--- *a\n", "---\n*a\n")]
 #[case::anchored_flow_sequence("--- &x [a]\n", "---\n&x [a]\n")]
 #[case::flow_sequence_over_two_lines("--- [a,\n  b]\n", "---\n[a, b]\n")]
-#[case::comment_after("--- [a] # c\n", "---\n[a]  # c\n")]
+#[case::comment_after("--- [a] # c\n", "---\n[a] # c\n")]
 #[case::comment_on_the_next_line("--- [a]\n# c\n", "---\n[a]\n# c\n")]
-#[case::alias_with_comments("--- *a # c\n# d\n", "---\n*a  # c\n# d\n")]
+#[case::alias_with_comments("--- *a # c\n# d\n", "---\n*a # c\n# d\n")]
 fn flow_node_on_the_marker_line_formats_as_the_root_node(
     #[case] input: &str,
     #[case] expected: &str,
@@ -1106,7 +1106,7 @@ fn plain_scalar_on_the_marker_line_keeps_its_data(#[case] input: &str) {
 #[case::continuation_at_column_zero("--- x\ny\n", "---\nx y\n")]
 #[case::percent_continuation("--- x\n%y\n", "---\nx %y\n")]
 #[case::indicator_continuation("--- x\n- y\n", "---\nx - y\n")]
-#[case::comment_after("--- x # c\n", "---\nx  # c\n")]
+#[case::comment_after("--- x # c\n", "---\nx # c\n")]
 fn plain_scalar_on_the_marker_line_formats_as_the_root_node(
     #[case] input: &str,
     #[case] expected: &str,
@@ -1553,7 +1553,7 @@ fn explicit_keys_nested_as_deep_as_the_parser_accepts_keep_their_data(
 
 /// Mappings nested `levels` deep, one per line, and in the innermost
 /// an entry with a comment the formatter moves (`k: 1 # c` becomes
-/// `k: 1  # c`; the blank lines are paired by the text before the comment), a
+/// `k: 1 # c`; the blank lines are paired by the text before the comment), a
 /// blank line, and another entry.
 fn mappings_with_a_blank_line_at_the_bottom(levels: usize) -> String {
     (0..levels)
@@ -1575,7 +1575,7 @@ fn blank_line_survives_in_a_text_nested_beyond_the_default_limit() {
     on_large_stack(|| {
         let input = mappings_with_a_blank_line_at_the_bottom(400);
         let output = format_yaml(&input, &deep_options(|_| {}));
-        let bottom = format!("{0}k: 1  # c\n\n{0}j: 2\n", "  ".repeat(400));
+        let bottom = format!("{0}k: 1 # c\n\n{0}j: 2\n", "  ".repeat(400));
         assert!(output.ends_with(&bottom), "the blank line is lost");
         assert_eq!(output.matches("\n\n").count(), 1);
     });
@@ -1590,7 +1590,7 @@ fn final_line_break_is_removed_in_a_text_nested_beyond_the_default_limit() {
         let output = format_yaml(&input, &deep_options(|o| o.insert_final_newline = false));
         assert!(output.ends_with("j: 2"), "the final line break stays");
         assert!(
-            output.contains("k: 1  # c"),
+            output.contains("k: 1 # c"),
             "the text came back unformatted"
         );
     });

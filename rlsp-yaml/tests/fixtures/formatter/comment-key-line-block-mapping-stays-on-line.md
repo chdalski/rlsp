@@ -17,6 +17,6 @@ k: # c
 ## Expected-Document
 
 ```yaml
-k:  # c
+k: # c
   sub: 1
 ```

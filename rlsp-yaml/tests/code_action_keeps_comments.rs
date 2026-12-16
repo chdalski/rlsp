@@ -55,10 +55,7 @@ fn to_block_style_on_the_outer_sequence_keeps_the_comment_inside_an_inner_sequen
 
     let output = to_block_style_at(input, 3).expect("the fix is offered with an edit");
 
-    assert_eq!(
-        output,
-        "k: \n  - [\n    a,  # c\n    b\n    ]\n  - [x, y]\n"
-    );
+    assert_eq!(output, "k: \n  - [\n    a, # c\n    b\n    ]\n  - [x, y]\n");
     assert_eq!(data_signature(&output), data_signature(input));
     let docs = docs_for(&output);
     let [doc] = docs.as_slice() else {
@@ -154,17 +151,19 @@ fn comments_of(yaml: &str) -> Option<Vec<String>> {
 // collection's line for a sequence item.  Every other comment stays at its
 // entry.  The output loads to the same data and holds the same comments.
 #[rstest]
-#[case::value("k: [a, b] # c\n", 0, 3, "k:  # c\n  - a\n  - b\n")]
-#[case::value_before_another_entry("k: [a, b] # c\nn: 1\n", 0, 3, "k:  # c\n  - a\n  - b\nn: 1\n")]
+#[case::value("k: [a, b] # c\n", 0, 3, "k: # c\n  - a\n  - b\n")]
+#[case::value_before_another_entry("k: [a, b] # c\nn: 1\n", 0, 3, "k: # c\n  - a\n  - b\nn: 1\n")]
 #[case::value_before_an_own_line_comment(
     "k: [a, b] # c\n# own\nz: 1\n",
     0,
     3,
-    "k:  # c\n  - a\n  - b\n# own\nz: 1\n"
+    "k: # c\n  - a\n  - b\n# own\nz: 1\n"
 )]
-#[case::value_with_a_tag("k: !t [a, b] # c\n", 0, 6, "k: !t  # c\n  - a\n  - b\n")]
-#[case::value_with_an_anchor("k: &x [a, b] # c\n", 0, 6, "k: &x  # c\n  - a\n  - b\n")]
-#[case::comment_with_blanks_around_it("k: [a, b]   # c   \n", 0, 3, "k:  # c   \n  - a\n  - b\n")]
+#[case::value_with_a_tag("k: !t [a, b] # c\n", 0, 6, "k: !t # c\n  - a\n  - b\n")]
+#[case::value_with_an_anchor("k: &x [a, b] # c\n", 0, 6, "k: &x # c\n  - a\n  - b\n")]
+#[case::comment_with_blanks_around_it("k: [a, b]   # c   \n", 0, 3, "k: # c   \n  - a\n  - b\n")]
+#[case::several_blanks_before_the_collection("k:   [a, b] # c\n", 0, 5, "k: # c\n  - a\n  - b\n")]
+#[case::tab_before_the_collection("k:\t[a, b] # c\n", 0, 3, "k: # c\n  - a\n  - b\n")]
 #[case::item("- [a, b] # c\n", 0, 2, "# c\n- - a\n  - b\n")]
 #[case::item_with_a_tag("- !t [a, b] # c\n", 0, 5, "# c\n- !t \n  - a\n  - b\n")]
 #[case::later_item_of_an_indented_sequence(
@@ -180,33 +179,33 @@ fn comments_of(yaml: &str) -> Option<Vec<String>> {
 #[case::item_in_an_explicit_key("? - [a, b] # c\n", 0, 4, "  # c\n? - - a\n    - b\n")]
 // Comments between the brackets stay at their entries, apart from the one after
 // the closing bracket.
-#[case::comment_inside_and_after("k: [ x #c\n  ] #d\n", 0, 3, "k:  #d\n  - x  #c\n")]
+#[case::comment_inside_and_after("k: [ x #c\n  ] #d\n", 0, 3, "k: #d\n  - x #c\n")]
 #[case::mapping_with_a_comment_inside_and_after(
     "k: {a: 1, # c\n  b: 2} # d\n",
     0,
     3,
-    "k:  # d\n  a: 1  # c\n  b: 2\n"
+    "k: # d\n  a: 1 # c\n  b: 2\n"
 )]
 #[case::comment_above_the_first_item_and_after(
     "k: [ # c\n  a] # d\n",
     0,
     3,
-    "k:  # d\n  # c\n  - a\n"
+    "k: # d\n  # c\n  - a\n"
 )]
 #[case::comment_after_an_inner_collection_and_after(
     "k: [a, {b: 1} # i\n  ] # c\n",
     0,
     3,
-    "k:  # c\n  - a\n  - { b: 1 }  # i\n"
+    "k: # c\n  - a\n  - { b: 1 } # i\n"
 )]
-#[case::comment_after_a_key_without_a_value("k: {a: # c\n  }\n", 0, 3, "k: \n  a:  # c\n")]
+#[case::comment_after_a_key_without_a_value("k: {a: # c\n  }\n", 0, 3, "k: \n  a: # c\n")]
 #[case::comment_after_a_key_without_a_value_before_another_entry(
     "k: {a: # c\n  , b: 1}\n",
     0,
     3,
-    "k: \n  a:  # c\n  b: 1\n"
+    "k: \n  a: # c\n  b: 1\n"
 )]
-#[case::comment_inside_only("k: [a, # c\n  b]\n", 0, 3, "k: \n  - a  # c\n  - b\n")]
+#[case::comment_inside_only("k: [a, # c\n  b]\n", 0, 3, "k: \n  - a # c\n  - b\n")]
 fn to_block_style_keeps_every_comment(
     #[case] input: &str,
     #[case] line: u32,
@@ -263,7 +262,7 @@ fn to_block_style_leaves_the_line_break_after_the_comment() {
     assert_eq!(
         edits_of(&action),
         [TextEdit {
-            range: Range::new(Position::new(0, 3), Position::new(0, 13)),
+            range: Range::new(Position::new(0, 2), Position::new(0, 13)),
             new_text: " # c\n  - a\n  - b".to_string(),
         }]
     );

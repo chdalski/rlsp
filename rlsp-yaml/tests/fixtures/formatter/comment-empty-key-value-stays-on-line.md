@@ -16,5 +16,5 @@ The entry with no key keeps the comment on its line.
 ## Expected-Document
 
 ```yaml
-: v  # c
+: v # c
 ```
