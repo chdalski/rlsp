@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-16
 
 # Formatter follows Prettier, first plan
@@ -147,9 +147,9 @@ changes.
 
 Review path: Reviewer-only
 
-- [ ] `cargo test` runs the comparison test without Node or Prettier
+- [x] `cargo test` runs the comparison test without Node or Prettier
       installed
-- [ ] The comparison test fails when a comparison input differs and
+- [x] The comparison test fails when a comparison input differs and
       is not in the differences list, when a listed input no longer
       differs, when the formatter's output for a listed input is not
       the one committed, when a `deviation` cause names an anchor that
@@ -157,20 +157,20 @@ Review path: Reviewer-only
       comparison input has neither a committed Prettier output nor a
       `rejected` entry, and when a cause has a kind other than the
       three
-- [ ] One documented command regenerates the committed Prettier
+- [x] One documented command regenerates the committed Prettier
       outputs with the pinned Prettier version and records each input
       Prettier does not format
-- [ ] `rlsp-yaml/docs/configuration.md` has a section on differences
+- [x] `rlsp-yaml/docs/configuration.md` has a section on differences
       from Prettier; for each case of "Where Prettier's output is
       wrong, ours stays" a reader finds what Prettier prints, what the
       server prints, and why; the section says that an input Prettier
       does not format has no reference output
-- [ ] Each comparison input that shows one of those cases under
+- [x] Each comparison input that shows one of those cases under
       default options has a `deviation` cause for it, each input
       Prettier does not format is `rejected`, and every other entry
       that differs has the cause `open`, next to a `deviation` cause
       where the input shows other differences too
-- [ ] The handoff names each case of that Decisions entry that no
+- [x] The handoff names each case of that Decisions entry that no
       comparison input shows under default options
 
 ### Task 2: Blank lines come back from node and comment positions
@@ -582,6 +582,18 @@ Review path: Reviewer-only
       of `rlsp-yaml` follows Prettier" and step 1 of the order of the
       next plans) say what is done and list the causes the second
       plan still owns
+
+## Task Notes
+
+- **Task 2:** In `rlsp-yaml/docs/configuration.md`, section "Blank
+  line that the input does not have", the sentence "it keeps the
+  blank lines of the input and adds no other" says what the server
+  does with blank lines once this task is done: several blank lines
+  in a row still print as one
+- **Task 13:** `suite-M5DY-0` shows the Decisions case in which
+  Prettier prints a key in brackets after an explicit entry and
+  cannot read its own output; the entry keeps `?` there, as the docs
+  section "Explicit entry before a flow-collection key" says
 
 ## Decisions
 
