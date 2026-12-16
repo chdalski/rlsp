@@ -767,11 +767,11 @@ fn every_pinned_input_admits_a_variant() {
 #[case::tag_on_an_empty_item_with_comments(
     OptionSet::Default,
     "- !!str # c\n- # d\n- x\n",
-    "# c\n- !!str\n# d\n- \n- x\n"
+    "# c\n- !!str\n# d\n-\n- x\n"
 )]
 #[case::empty_explicit_entries(OptionSet::Default, "?\n:\n?\n:\n", ":\n:\n")]
 #[case::anchor_on_an_empty_explicit_key(OptionSet::Default, "? &x\n: v\n", "&x : v\n")]
-#[case::tag_on_an_empty_explicit_key(OptionSet::Default, "? !!str\n? &x\n", "!!str : \n&x : \n")]
+#[case::tag_on_an_empty_explicit_key(OptionSet::Default, "? !!str\n? &x\n", "!!str :\n&x :\n")]
 #[case::dash_marker_of_a_compact_mapping(
     OptionSet::TabWidthFour,
     "- a: 1\n  b: 2\n",
@@ -835,7 +835,7 @@ fn every_pinned_input_admits_a_variant() {
     "{ a: !!str \"\", b: !!str }\n"
 )]
 #[case::properties_alone_in_a_flow_sequence(OptionSet::Default, "[ !!str ]\n", "[!!str \"\"]\n")]
-#[case::properties_alone_as_a_flow_mapping_key(OptionSet::Default, "{ !!str }\n", "{ !!str :  }\n")]
+#[case::properties_alone_as_a_flow_mapping_key(OptionSet::Default, "{ !!str }\n", "{ !!str : }\n")]
 #[case::anchor_on_a_single_pair_value(OptionSet::Default, "[ a: &x ]\n", "[{ a: &x }]\n")]
 #[case::explicit_key_indicator_block_scalar_prints_quoted(
     OptionSet::Default,

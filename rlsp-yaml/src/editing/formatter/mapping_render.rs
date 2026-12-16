@@ -478,11 +478,22 @@ fn flow_entry_item<'a>(
     let value_comment = line_end_comment(value);
     let above = key.leading_comments();
 
+    if key_comment.is_none() && value_comment.is_none() && key_stands_alone(key, value) {
+        return FlowItem {
+            above,
+            doc: key_doc,
+            line_end: None,
+            comma: Comma::OnLine,
+        };
+    }
     if key_comment.is_none() && value.leading_comments().is_empty() {
+        // A value that prints nothing would leave the space after the colon
+        // before the closing brace or at the end of the line.
+        let space = if renders_empty(value) { "" } else { " " };
         let value_doc = super::node_to_doc::flow_item_to_doc(value, print, false);
         return FlowItem {
             above,
-            doc: concat(vec![key_doc, text(bare_colon), text(" "), value_doc]),
+            doc: concat(vec![key_doc, text(bare_colon), text(space), value_doc]),
             line_end: value_comment,
             comma: Comma::OnLine,
         };
@@ -515,6 +526,19 @@ fn flow_entry_item<'a>(
         line_end: value_comment,
         comma: Comma::OnLine,
     }
+}
+
+/// Whether an entry of a flow mapping prints as its key alone (`{ a, b }`): a
+/// key without `:` and value means the same as one with an empty value (YAML
+/// 1.2.2 §7.4.2).  The value prints nothing and has no comment above it, and
+/// the key has text of its own: `{ : }` without its colon is the empty
+/// mapping, and properties or an alias alone keep the colon that tells them
+/// from a value.
+fn key_stands_alone(key: &Node<Span>, value: &Node<Span>) -> bool {
+    renders_empty(value)
+        && value.leading_comments().is_empty()
+        && !prints_no_text(key)
+        && !key_needs_space_before_colon(key)
 }
 
 /// A comment at the end of a line inside a flow collection, and the line break
@@ -1064,13 +1088,9 @@ pub(super) fn entry_to_parts<'a>(
             let value_doc = value_to_doc(value, print, header_comment);
             // When the key's rendered form ends with a tag, a space before `:` is
             // required to prevent the colon from being parsed as part of the tag URI.
-            // A value that prints nothing leaves the separator's space at the end
-            // of the line, so it is left out before a comment and after an
-            // empty key.
-            let sep = match (
-                key_needs_space_before_colon(key),
-                renders_empty(value) && (line_end.is_some() || empty_key),
-            ) {
+            // A value that prints nothing would leave the separator's space at
+            // the end of the line, so it is left out.
+            let sep = match (key_needs_space_before_colon(key), renders_empty(value)) {
                 (true, true) => text(" :"),
                 (true, false) => text(" : "),
                 (false, true) => text(":"),

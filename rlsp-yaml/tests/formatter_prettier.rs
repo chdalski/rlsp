@@ -32,6 +32,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_yaml};
+use rlsp_yaml_parser::Span;
+use rlsp_yaml_parser::node::Node;
 
 // ---- The differences list -----------------------------------------------------
 
@@ -427,6 +429,82 @@ fn formatter_output_follows_prettier() {
         "{} problems; see the head of tests/formatter_prettier.rs:\n{}",
         found.len(),
         found.join("\n")
+    );
+}
+
+// ---- No space at the end of a line ----------------------------------------------
+
+/// The spans of the scalars in `node`, in `spans`.
+fn collect_scalar_spans(node: &Node<Span>, spans: &mut Vec<Span>) {
+    match node {
+        Node::Scalar { loc, .. } => spans.push(*loc),
+        Node::Mapping { entries, .. } => {
+            for (key, value) in entries {
+                collect_scalar_spans(key, spans);
+                collect_scalar_spans(value, spans);
+            }
+        }
+        Node::Sequence { items, .. } => {
+            for item in items {
+                collect_scalar_spans(item, spans);
+            }
+        }
+        Node::Alias { .. } => {}
+    }
+}
+
+/// The lines of `text` that end in a space or tab outside a scalar, each with
+/// its number.  Where the scalars are comes from the spans of `text` as loaded:
+/// a space at the end of a line of a block scalar or of a quoted scalar is part
+/// of the value.
+fn lines_ending_in_a_blank(text: &str) -> Vec<String> {
+    let mut scalars = Vec::new();
+    for document in rlsp_yaml_parser::load(text).unwrap() {
+        collect_scalar_spans(&document.root, &mut scalars);
+    }
+    let mut found = Vec::new();
+    let mut start = 0;
+    for (number, line) in text.split('\n').enumerate() {
+        let end = start + line.len();
+        if line.ends_with([' ', '\t']) {
+            let last = u32::try_from(end - 1).unwrap();
+            if !scalars
+                .iter()
+                .any(|span| span.start <= last && last < span.end)
+            {
+                found.push(format!("line {}: {line:?}", number + 1));
+            }
+        }
+        start = end + 1;
+    }
+    found
+}
+
+#[test]
+fn no_line_of_formatter_output_ends_in_a_blank_outside_a_scalar() {
+    let problems: Vec<String> = comparison_inputs()
+        .iter()
+        .flat_map(|(name, input)| {
+            [80, 20].into_iter().flat_map(move |print_width| {
+                let options = YamlFormatOptions {
+                    print_width,
+                    ..YamlFormatOptions::default()
+                };
+                let output = format_yaml(&input.text, &options);
+                lines_ending_in_a_blank(&output)
+                    .into_iter()
+                    .map(move |line| format!("{name} at width {print_width}, {line}"))
+            })
+        })
+        .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn a_blank_at_the_end_of_a_line_counts_only_outside_a_scalar() {
+    assert_eq!(
+        lines_ending_in_a_blank("a: \nb: |\n  t  \nc: \"x \n  y\"\n"),
+        ["line 1: \"a: \""]
     );
 }
 

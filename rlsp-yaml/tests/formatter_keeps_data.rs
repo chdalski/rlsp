@@ -385,7 +385,7 @@ fn single_quote_prefers_double_quotes_for_a_value_with_an_apostrophe(
 #[rstest]
 #[case::double_quoted("\"\": v\n", "\"\": v\n")]
 #[case::single_quoted("'': v\n", "'': v\n")]
-#[case::as_a_key_with_an_empty_value("\"\":\n", "\"\": \n")]
+#[case::as_a_key_with_an_empty_value("\"\":\n", "\"\":\n")]
 #[case::in_a_flow_mapping("{\"\": v}\n", "{ \"\": v }\n")]
 fn empty_string_key_stays_an_empty_string(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);
@@ -413,11 +413,11 @@ fn anchor_on_an_empty_scalar_stays(#[case] input: &str) {
 // key of a mapping that is the value of an entry.  An alias key never needed
 // `? ` there.
 #[rstest]
-#[case::tagged_empty_key("a:\n!t : 1\n", "a: \n!t : 1\n", "{'a'=>'', !t ''=>'1'}")]
-#[case::anchored_empty_key("a:\n&x : 1\n", "a: \n&x : 1\n", "{'a'=>'', &x ''=>'1'}")]
-#[case::empty_key("a:\n: 1\n", "a: \n: 1\n", "{'a'=>'', ''=>'1'}")]
-#[case::tagged_scalar_key("a:\n!t b: 1\n", "a: \n!t b: 1\n", "{'a'=>'', !t 'b'=>'1'}")]
-#[case::anchored_scalar_key("a:\n&y b: 1\n", "a: \n&y b: 1\n", "{'a'=>'', &y 'b'=>'1'}")]
+#[case::tagged_empty_key("a:\n!t : 1\n", "a:\n!t : 1\n", "{'a'=>'', !t ''=>'1'}")]
+#[case::anchored_empty_key("a:\n&x : 1\n", "a:\n&x : 1\n", "{'a'=>'', &x ''=>'1'}")]
+#[case::empty_key("a:\n: 1\n", "a:\n: 1\n", "{'a'=>'', ''=>'1'}")]
+#[case::tagged_scalar_key("a:\n!t b: 1\n", "a:\n!t b: 1\n", "{'a'=>'', !t 'b'=>'1'}")]
+#[case::anchored_scalar_key("a:\n&y b: 1\n", "a:\n&y b: 1\n", "{'a'=>'', &y 'b'=>'1'}")]
 #[case::tagged_empty_key_after_a_tagged_value(
     "a: !t\n!u : 1\n",
     "a: !t\n!u : 1\n",
@@ -445,12 +445,12 @@ fn anchor_on_an_empty_scalar_stays(#[case] input: &str) {
 )]
 #[case::tagged_empty_key_with_an_empty_value(
     "a:\n!t :\nb: 1\n",
-    "a: \n!t : \nb: 1\n",
+    "a:\n!t :\nb: 1\n",
     "{'a'=>'', !t ''=>'', 'b'=>'1'}"
 )]
 #[case::two_tagged_empty_keys(
     "a:\n!t : 1\n!u : 2\n",
-    "a: \n!t : 1\n!u : 2\n",
+    "a:\n!t : 1\n!u : 2\n",
     "{'a'=>'', !t ''=>'1', !u ''=>'2'}"
 )]
 #[case::tagged_empty_key_first_in_a_value(
@@ -486,7 +486,7 @@ fn anchor_on_an_empty_scalar_stays(#[case] input: &str) {
 )]
 #[case::tagged_empty_key_later_in_a_value(
     "k:\n  a:\n  !t : 2\n",
-    "k:\n  a: \n  !t : 2\n",
+    "k:\n  a:\n  !t : 2\n",
     "{'k'=>{'a'=>'', !t ''=>'2'}}"
 )]
 #[case::alias_key_after_an_anchored_empty_value(
@@ -520,10 +520,10 @@ fn two_empty_keys_in_a_value_stay_two_entries() {
 // A collection key with properties after a value with none, or below the
 // properties of its mapping, keeps `? `.
 #[rstest]
-#[case::tagged_sequence_key("a:\n!t [x] : 1\n", "a: \n? !t [x]\n: 1\n", "{'a'=>'', !t ['x']=>'1'}")]
+#[case::tagged_sequence_key("a:\n!t [x] : 1\n", "a:\n? !t [x]\n: 1\n", "{'a'=>'', !t ['x']=>'1'}")]
 #[case::anchored_mapping_key(
     "a:\n&x {p: 1} : 1\n",
-    "a: \n? &x { p: 1 }\n: 1\n",
+    "a:\n? &x { p: 1 }\n: 1\n",
     "{'a'=>'', &x {'p'=>'1'}=>'1'}"
 )]
 #[case::key_below_the_properties_of_its_mapping(
@@ -592,12 +592,12 @@ fn properties_of_an_empty_collection_stay_on_its_line(#[case] input: &str) {
 }
 
 #[rstest]
-#[case::set("s: !!set\n  ? a\n  ? b\n", "s: !!set\n  a: \n  b: \n")]
+#[case::set("s: !!set\n  ? a\n  ? b\n", "s: !!set\n  a:\n  b:\n")]
 #[case::omap("o: !!omap\n  - a: 1\n", "o: !!omap\n  - a: 1\n")]
-#[case::flow_set("!!set {a, b}\n", "!!set { a: , b:  }\n")]
+#[case::flow_set("!!set {a, b}\n", "!!set { a, b }\n")]
 #[case::str_on_a_sequence("- !!str [a]\n", "- !!str [a]\n")]
-#[case::set_as_a_key("? !!set {a}\n: !!omap [b]\n", "? !!set { a:  }\n: !!omap [b]\n")]
-#[case::anchor_and_set("o: &x !!set {a}\n", "o: &x !!set { a:  }\n")]
+#[case::set_as_a_key("? !!set {a}\n: !!omap [b]\n", "? !!set { a }\n: !!omap [b]\n")]
+#[case::anchor_and_set("o: &x !!set {a}\n", "o: &x !!set { a }\n")]
 #[case::map_on_a_mapping_is_implied("- !!map {a: 1}\n- !!seq [a]\n", "- { a: 1 }\n- [a]\n")]
 // A shorthand holds every tag character that is no flow indicator.
 #[case::core_tag_with_a_dot("k: [!!a.b {x: 1}, c]\n", "k: [!!a.b { x: 1 }, c]\n")]
@@ -623,7 +623,7 @@ fn properties_of_an_empty_collection_stay_on_its_line(#[case] input: &str) {
 // The formatter prints no directive, so `!!` is the core handle in its output.
 #[case::verbatim_core_tag_below_a_directive_that_redefines_the_handle(
     "%TAG !! tag:other:\n---\nk: !<tag:yaml.org,2002:set> {x: }\n",
-    "---\nk: !!set { x:  }\n"
+    "---\nk: !!set { x }\n"
 )]
 fn core_tag_of_another_type_stays_on_a_collection(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);

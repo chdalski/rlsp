@@ -19,7 +19,6 @@ With `format_enforce_block_style` the item is a block sequence. A comment on the
 
 ```yaml
 # c
-- 
-  - 1
+- - 1
   - 2
 ```

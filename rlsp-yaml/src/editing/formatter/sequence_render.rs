@@ -125,7 +125,7 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, print: Print<'_>) -> Entry<'a> 
             };
             (doc, None)
         }
-        // Block sequence item: `- \n  - item`.
+        // Block sequence item: `- - item`.
         // With anchor: `- &anchor\n  - item`.
         // With tag: `- !tag\n  - item` (anchor before tag per formatter convention).
         Node::Sequence {
@@ -137,25 +137,25 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, print: Print<'_>) -> Entry<'a> 
                 doc: inner,
             } = block_sequence_parts(items, print);
             above.extend(first_above);
-            let prefix_doc =
-                text(collection_properties(item.anchor(), tag.as_deref()).unwrap_or_default());
-            let doc = concat(vec![
-                text("- "),
-                prefix_doc,
-                indent(concat(vec![hard_line(), inner])),
-            ]);
+            let doc = match collection_properties(item.anchor(), tag.as_deref()) {
+                // `- - x\n  - y` — the first item on the dash line, the items
+                // after it in its column.
+                None => concat(vec![text(print.options.compact_marker('-')), indent(inner)]),
+                // `- &anchor\n  - x` — the properties on the dash line.
+                Some(properties) => concat(vec![
+                    text("- "),
+                    text(properties),
+                    indent(concat(vec![hard_line(), inner])),
+                ]),
+            };
             (doc, None)
         }
         // Flow collections, scalars, empty collections, aliases — inline under `- `.
         Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => {
             let comment = line_end_comment(item);
-            // An item that prints nothing leaves the dash's space at the end of
-            // the line, so it is left out before a comment.
-            let dash = if renders_empty(item) && comment.is_some() {
-                "-"
-            } else {
-                "- "
-            };
+            // An item that prints nothing would leave the dash's space at the
+            // end of the line, so it is left out.
+            let dash = if renders_empty(item) { "-" } else { "- " };
             (
                 concat(vec![
                     text(dash),

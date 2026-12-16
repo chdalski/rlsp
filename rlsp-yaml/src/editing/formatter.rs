@@ -341,6 +341,10 @@ fn strip_blank_line_indent(rendered: &str) -> String {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "YAML flow mappings such as `{ : }` look like format arguments"
+)]
 mod tests {
     use proptest::prelude::*;
     use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
@@ -451,7 +455,7 @@ mod tests {
         20,
         true,
         2,
-        "- \n  - [\n    alpha,\n    bravo,\n    charlie\n    ]\n"
+        "- - [\n    alpha,\n    bravo,\n    charlie\n    ]\n"
     )]
     #[case::nested_flow_in_flow_seq(
         "k: [[alpha, bravo], [charlie, delta]]",
@@ -3005,10 +3009,7 @@ mod tests {
         "# lead\n- k: # c\n    v # d\n",
         "# lead\n# c\n- k: v # d\n"
     )]
-    #[case::hoisted_key_comment_of_item_in_item(
-        "- - k: # c\n      v # d\n",
-        "# c\n- \n  - k: v # d\n"
-    )]
+    #[case::hoisted_key_comment_of_item_in_item("- - k: # c\n      v # d\n", "# c\n- - k: v # d\n")]
     #[case::hoisted_key_comment_of_explicit_mapping_key_goes_above_the_question_mark(
         "? a: # c\n    v # d\n  b: 1\n: x\n",
         "# c\n? a: v # d\n  b: 1\n: x\n"
@@ -3056,7 +3057,7 @@ mod tests {
         "- |+ # c\n  x\n   \n",
         "- \"x\\n \\n\" # c\n"
     )]
-    #[case::null_item_with_comment_has_the_comment_above("- # c\n- x\n", "# c\n- \n- x\n")]
+    #[case::null_item_with_comment_has_the_comment_above("- # c\n- x\n", "# c\n-\n- x\n")]
     #[case::scalar_item_with_comment_on_dash_line_has_the_comment_above(
         "- # c\n  v\n",
         "# c\n- v\n"
@@ -3094,20 +3095,20 @@ mod tests {
     )]
     #[case::dash_of_second_inner_item(
         "- - a: 1\n  - # d\n    b: 1\n",
-        "- \n  - a: 1\n  # d\n  - b: 1\n"
+        "- - a: 1\n  # d\n  - b: 1\n"
     )]
-    #[case::two_empty_items_with_dash_comments("- # c\n- # d\n", "# c\n- \n# d\n- \n")]
+    #[case::two_empty_items_with_dash_comments("- # c\n- # d\n", "# c\n-\n# d\n-\n")]
     #[case::multi_line_double_quoted_value_keeps_its_comment(
         "a: \"x\n  y\" # c\nb: 1\n",
         "a: x y # c\nb: 1\n"
     )]
     #[case::properties_line_comment_and_dash_comment_of_next_item(
         "- !!str # c\n- # d\n- x\n",
-        "# c\n- !!str\n# d\n- \n- x\n"
+        "# c\n- !!str\n# d\n-\n- x\n"
     )]
     #[case::anchor_only_item_and_dash_comment_of_next_item(
         "- &x # c\n- # d\n",
-        "# c\n- &x\n# d\n- \n"
+        "# c\n- &x\n# d\n-\n"
     )]
     #[case::comment_below_tag_only_item_stays_below("- !!str\n# d\n- x\n", "- !!str\n# d\n- x\n")]
     #[case::comment_below_tag_only_item_after_blank_line(
@@ -3251,17 +3252,17 @@ mod tests {
     )]
     #[case::tagged_empty_key_after_an_empty_value_in_a_flow_mapping_with_comment(
         "{ a, !t : 1, # c\n}\n",
-        "{\n  a: ,\n  !t : 1 # c\n  }\n"
+        "{\n  a,\n  !t : 1 # c\n  }\n"
     )]
     #[case::empty_key_after_an_empty_value_in_a_flow_mapping_with_comment(
         "{ # c\n a, : x, c: 1}\n",
-        "{\n  # c\n  a: ,\n  : x,\n  c: 1\n  }\n"
+        "{\n  # c\n  a,\n  : x,\n  c: 1\n  }\n"
     )]
     #[case::explicit_tagged_empty_key_after_an_empty_value_prints_implicit(
         "a:\n? !t\n: 1\nb: 2\n",
-        "a: \n!t : 1\nb: 2\n"
+        "a:\n!t : 1\nb: 2\n"
     )]
-    #[case::explicit_empty_key_after_an_empty_value_prints_implicit("a:\n?\n: x\n", "a: \n: x\n")]
+    #[case::explicit_empty_key_after_an_empty_value_prints_implicit("a:\n?\n: x\n", "a:\n: x\n")]
     #[case::tagged_empty_key_after_a_value_stays_implicit("a: 1\n!t : 2\n", "a: 1\n!t : 2\n")]
     #[case::sequence_key_keeps_its_comment_inside(
         "{ [ # c\n a ]: v }\n",
@@ -3346,12 +3347,12 @@ mod tests {
     #[case::enforce_block_flow_sequence_item_with_comment(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "- [ # c\n  1]\n- x\n",
-        "# c\n- \n  - 1\n- x\n"
+        "# c\n- - 1\n- x\n"
     )]
     #[case::enforce_block_inner_flow_comment_makes_every_level_block(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "a: [x, [ # c\n y], z]\n",
-        "a:\n  - x\n  # c\n  - \n    - y\n  - z\n"
+        "a:\n  - x\n  # c\n  - - y\n  - z\n"
     )]
     #[case::enforce_block_anchor_of_flow_collection_with_comment_stays_before_the_items(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
@@ -3401,12 +3402,12 @@ mod tests {
     #[case::enforce_block_tagged_empty_key_after_an_empty_value_is_implicit(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "{ a, !t : 1, # c\n}\n",
-        "a: \n!t : 1 # c\n"
+        "a:\n!t : 1 # c\n"
     )]
     #[case::enforce_block_empty_key_after_an_empty_value_is_implicit(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "{ # c\n a, : x, c: 1}\n",
-        "# c\na: \n: x\nc: 1\n"
+        "# c\na:\n: x\nc: 1\n"
     )]
     #[case::enforce_block_flow_sequence_key_keeps_its_comment_inside(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
@@ -3602,6 +3603,140 @@ mod tests {
         let output = format_yaml(&input, &opts);
 
         assert_comments_kept(&input, &opts, "long flow sequence");
+        assert_eq!(format_yaml(&output, &opts), output);
+    }
+
+    // Nothing follows the `:`, `-` or `?` of an entry without a value, so no
+    // space does; properties after it keep theirs.  A block sequence that is an
+    // item starts on the dash line.
+    #[rstest]
+    #[case::keys_without_a_value_and_a_nested_sequence(
+        "a:\nb:\n- \n- - x\n  - y\n",
+        "a:\nb:\n  -\n  - - x\n    - y\n"
+    )]
+    #[case::anchor_as_a_value("a: &x\n", "a: &x\n")]
+    #[case::tag_as_a_value("a: !t\n", "a: !t\n")]
+    #[case::null_tag_as_a_value("a: !!null\n", "a: !!null\n")]
+    #[case::quoted_empty_value("a: \"\"\n", "a: \"\"\n")]
+    #[case::alias_key_without_a_value("b: &a 1\n*a :\n", "b: &a 1\n*a :\n")]
+    #[case::anchor_key_without_a_value("&x :\n", "&x :\n")]
+    #[case::tag_key_without_a_value("!t :\n", "!t :\n")]
+    #[case::explicit_key_without_a_value("? a\n", "a:\n")]
+    #[case::anchor_as_an_item("- &x\n", "- &x\n")]
+    #[case::tag_as_an_item("- !t\n", "- !t\n")]
+    #[case::empty_item("-\n", "-\n")]
+    #[case::empty_item_in_an_item("- -\n", "- -\n")]
+    #[case::three_levels("- - - x\n    - y\n  - z\n", "- - - x\n    - y\n  - z\n")]
+    #[case::mapping_in_a_nested_sequence("- - a: 1\n    b: 2\n", "- - a: 1\n    b: 2\n")]
+    #[case::anchored_sequence_item("- &a\n  - y\n", "- &a\n  - y\n")]
+    #[case::tagged_sequence_item("- !t\n  - - q\n", "- !t\n  - - q\n")]
+    #[case::block_scalar_in_a_nested_sequence("- - |\n    t  \n", "- - |\n    t  \n")]
+    #[case::key_without_a_value_with_a_comment("a: # c\n", "a: # c\n")]
+    #[case::key_without_a_value_above_a_comment("a:\n  # c\n", "a:\n# c\n")]
+    fn entry_without_a_value_ends_its_line(#[case] input: &str, #[case] expected: &str) {
+        assert_formats_to(input, expected);
+        assert_comments_kept(input, &default_opts(), "default");
+        assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    // In a flow mapping an entry with an empty value prints as its key alone
+    // (YAML 1.2.2 §7.4.2).  A key with no text of its own keeps its colon, and
+    // a pair in a flow sequence keeps its braces.
+    #[rstest]
+    #[case::keys_alone("k: { a: , b: }\n", "k: { a, b }\n")]
+    #[case::trailing_comma("{ a: , }\n", "{ a }\n")]
+    #[case::explicit_key("{ ? a, b }\n", "{ a, b }\n")]
+    #[case::empty_key_keeps_its_colon("{ : }\n", "{ : }\n")]
+    #[case::empty_key_before_another("{ : , b: }\n", "{ :, b }\n")]
+    #[case::anchor_as_a_value("{ a: &x }\n", "{ a: &x }\n")]
+    #[case::tag_as_a_value("{ a: !t }\n", "{ a: !t }\n")]
+    #[case::quoted_empty_value("{ a: \"\" }\n", "{ a: \"\" }\n")]
+    #[case::alias_key_keeps_its_colon("{ *a : , b: &a 1 }\n", "{ *a :, b: &a 1 }\n")]
+    #[case::anchor_key_keeps_its_colon("{ &x : , b }\n", "{ &x :, b }\n")]
+    #[case::tag_key_keeps_its_colon("{ !t : , b }\n", "{ !t :, b }\n")]
+    #[case::sequence_key("{ [a]: , b: }\n", "{ [a], b }\n")]
+    #[case::mapping_key("{ {b: c}: }\n", "{ { b: c } }\n")]
+    #[case::quoted_keys_that_read_as_indicators(
+        "{ \"?\": , \"-\": , \":\": , \"a:\": , \"a #b\": , \"&a\": }\n",
+        "{ \"?\", \"-\", \":\", \"a:\", \"a #b\", \"&a\" }\n"
+    )]
+    #[case::quoted_empty_key("{ \"\": , b }\n", "{ \"\", b }\n")]
+    #[case::pair_in_a_flow_sequence("[a: ]\n", "[{ a }]\n")]
+    #[case::explicit_pair_in_a_flow_sequence("[? a]\n", "[{ a }]\n")]
+    #[case::explicit_pair_before_an_item("[? a, b]\n", "[{ a }, b]\n")]
+    #[case::comment_on_the_key_line("{ a: # c\n  , b }\n", "{\n  a: # c\n  ,\n  b\n  }\n")]
+    #[case::comment_after_the_comma("{ a: , # c\n b: }\n", "{\n  a,\n  # c\n  b\n  }\n")]
+    fn flow_entry_without_a_value_prints_its_key_alone(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_formats_to(input, expected);
+        assert_comments_kept(input, &default_opts(), "default");
+        assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    #[rstest]
+    #[case::keys_alone("{ a: , b: }\n", "{a, b}\n")]
+    #[case::alias_key("{ *a : , b: &a 1 }\n", "{*a :, b: &a 1}\n")]
+    #[case::tag_key("{ !t : }\n", "{!t :}\n")]
+    #[case::anchor_key("{ &x : }\n", "{&x :}\n")]
+    #[case::empty_key("{ : }\n", "{:}\n")]
+    #[case::sequence_key("{ [a]: }\n", "{[a]}\n")]
+    fn flow_entry_without_a_value_keeps_its_data_without_bracket_spacing(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        let opts = YamlFormatOptions {
+            bracket_spacing: false,
+            ..default_opts()
+        };
+        assert_eq!(format_yaml(input, &opts), expected);
+        assert_comments_kept(input, &opts, "no bracket spacing");
+        assert_eq!(format_yaml(expected, &opts), expected);
+    }
+
+    #[rstest]
+    #[case::two_levels("- - x\n  - y\n", "-   - x\n    - y\n")]
+    #[case::three_levels("- - - x\n    - y\n", "-   -   - x\n        - y\n")]
+    #[case::block_scalar("- - |\n    t  \n", "-   - |\n        t  \n")]
+    fn nested_sequence_starts_on_the_dash_line_at_tab_width_four(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        let opts = YamlFormatOptions {
+            tab_width: 4,
+            ..default_opts()
+        };
+        assert_eq!(format_yaml(input, &opts), expected);
+        assert_comments_kept(input, &opts, "tab width four");
+        assert_eq!(format_yaml(expected, &opts), expected);
+    }
+
+    // A flow collection key that breaks over lines keeps its `?`, with and
+    // without a value.
+    #[rstest]
+    #[case::broken_at_a_narrow_width(
+        "{ [aaaaaaaaaaaa, bbbbbbbbbbbb]: , c: }\n".to_string(),
+        20
+    )]
+    #[case::longer_than_an_implicit_key(format!("{{ [{}]: , c: }}\n", "a".repeat(1100)), 80)]
+    #[case::longer_than_an_implicit_key_on_one_line(
+        format!("{{ [{}]: , c: }}\n", "a".repeat(1100)),
+        usize::MAX
+    )]
+    fn collection_key_without_a_value_keeps_its_question_mark(
+        #[case] input: String,
+        #[case] print_width: usize,
+    ) {
+        let opts = YamlFormatOptions {
+            print_width,
+            ..default_opts()
+        };
+
+        let output = format_yaml(&input, &opts);
+
+        assert!(output.contains("? ["), "{output}");
+        assert_comments_kept(&input, &opts, "collection key");
         assert_eq!(format_yaml(&output, &opts), output);
     }
 

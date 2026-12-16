@@ -1,6 +1,5 @@
 sequence:
   - entry
-  - 
-    - nested
+  - - nested
 mapping:
   foo: bar

@@ -105,7 +105,6 @@ fixture-quoting-trailing-space-preserved open
 fixture-quoting-value-starts-with-double-quote open
 fixture-quoting-yes-stays-quoted-v1-1 open
 fixture-quoting-yes-stripped-v1-2 open
-fixture-structure-nested-sequence-in-sequence open
 fixture-tag-core-schema-stripped open
 fixture-tag-core-schema-stripped-on-non-empty-scalar open
 fixture-tag-core-schema-suppressed-on-empty-document open
@@ -122,7 +121,6 @@ suite-2XXW-0 open
 suite-33X3-0 open
 suite-35KP-0 open
 suite-36F6-0 open
-suite-3ALJ-0 open
 suite-3MYT-0 open
 suite-3RLN-0 open
 suite-3RLN-1 open
@@ -154,7 +152,6 @@ suite-5NYZ-0 open
 suite-5T43-0 open
 suite-5TYM-0 open
 suite-5WE3-0 open
-suite-6BCT-0 open
 suite-6BFJ-0 open
 suite-6CK3-0 open
 suite-6FWR-0 deviation:final-newline-after-a-keep-block-scalar open
@@ -176,9 +173,7 @@ suite-7A4E-0 open
 suite-7FWL-0 open
 suite-7T8X-0 open
 suite-7TMG-0 open
-suite-7W2P-0 open
 suite-7Z25-0 open
-suite-7ZZ5-0 open
 suite-82AN-0 open
 suite-87E4-0 open
 suite-8CWC-0 open
@@ -197,7 +192,6 @@ suite-9SHH-0 open
 suite-9TFX-0 open
 suite-9WXW-0 open
 suite-9YRD-0 open
-suite-A2M4-0 open
 suite-A984-0 open
 suite-AB8U-0 open
 suite-B3HG-0 open
@@ -218,7 +212,6 @@ suite-DE56-2 deviation:escaped-tab-at-the-end-of-a-line open
 suite-DE56-3 deviation:escaped-tab-at-the-end-of-a-line open
 suite-DE56-4 open
 suite-DE56-5 open
-suite-DFF7-0 open
 suite-DK3J-0 open
 suite-DK95-2 open
 suite-DK95-7 open
@@ -231,7 +224,6 @@ suite-F2C7-0 open
 suite-F8F9-0 deviation:final-newline-after-a-keep-block-scalar
 suite-FBC9-0 open
 suite-FP8R-0 open
-suite-FRK4-0 open
 suite-G4RS-0 open
 suite-G992-0 open
 suite-H2RW-0 open
@@ -261,7 +253,6 @@ suite-M2N8-0 open
 suite-M2N8-1 open
 suite-M5C3-0 open
 suite-M5DY-0 deviation:explicit-entry-before-a-flow-collection-key open
-suite-M6YH-0 open
 suite-M7A3-0 open
 suite-MUS6-2 open
 suite-MUS6-3 open
@@ -273,13 +264,11 @@ suite-MZX3-0 open
 suite-NAT4-0 open
 suite-NB6Z-0 open
 suite-NJ66-0 open
-suite-NKF9-0 open
 suite-NP9H-0 open
 suite-P2AD-0 open
 suite-P76L-0 open
 suite-P94K-0 open
 suite-PRH3-0 open
-suite-PW8X-0 open
 suite-Q88A-0 open
 suite-Q8AD-0 open
 suite-Q9WF-0 open
@@ -291,7 +280,6 @@ suite-RZP5-0 open
 suite-RZT7-0 open
 suite-S3PD-0 open
 suite-S4JQ-0 open
-suite-SM9W-0 open
 suite-SSW6-0 open
 suite-T26H-0 open
 suite-T4YY-0 open
@@ -314,4 +302,3 @@ suite-XW4D-0 open
 suite-Y79Y-1 open
 suite-Z67P-0 open
 suite-Z9M4-0 open
-suite-ZWK4-0 open

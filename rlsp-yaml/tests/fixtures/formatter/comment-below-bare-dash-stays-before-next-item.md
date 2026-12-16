@@ -19,7 +19,7 @@ The empty item stays, the comment is kept once, and it stays above `x`.
 ## Expected-Document
 
 ```yaml
-- 
+-
 # c
 - x
 ```

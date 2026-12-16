@@ -118,16 +118,16 @@ fn assert_keeps_tags(input: &str, output: &str, expected: &str) {
 }
 
 #[rstest]
-#[case::set_in_a_sequence("k: [!!set {a, b}, c]\n", 0, 3, "k: \n  - !!set { a: , b:  }\n  - c\n")]
+#[case::set_in_a_sequence("k: [!!set {a, b}, c]\n", 0, 3, "k: \n  - !!set { a, b }\n  - c\n")]
 #[case::omap_in_a_sequence("k: [!!omap [a: 1], c]\n", 0, 3, "k: \n  - !!omap [{ a: 1 }]\n  - c\n")]
 #[case::non_specific_tag_on_a_mapping("k: [! {a: 1}, c]\n", 0, 3, "k: \n  - ! { a: 1 }\n  - c\n")]
 #[case::non_specific_tag_on_a_sequence("k: [! [a], c]\n", 0, 3, "k: \n  - ! [a]\n  - c\n")]
 #[case::str_on_a_sequence("k: [!!str [a]]\n", 0, 3, "k: \n  - !!str [a]\n")]
-#[case::set_as_a_mapping_value("k: {a: !!set {x, y}}\n", 0, 3, "k: \n  a: !!set { x: , y:  }\n")]
+#[case::set_as_a_mapping_value("k: {a: !!set {x, y}}\n", 0, 3, "k: \n  a: !!set { x, y }\n")]
 #[case::local_tag("k: [!t {a: 1}]\n", 0, 3, "k: \n  - !t { a: 1 }\n")]
 #[case::core_tag_with_a_dot("k: [!!a.b {x: 1}, c]\n", 0, 3, "k: \n  - !!a.b { x: 1 }\n  - c\n")]
 // The tag of the converted collection stays in the text before the edit.
-#[case::set_on_the_converted_mapping("k: !!set {a, b}\n", 0, 9, "k: !!set \n  a: \n  b: \n")]
+#[case::set_on_the_converted_mapping("k: !!set {a, b}\n", 0, 9, "k: !!set \n  a:\n  b:\n")]
 #[case::non_specific_tag_on_the_converted_sequence("k: ! [a, b]\n", 0, 5, "k: ! \n  - a\n  - b\n")]
 // A shorthand cannot hold these tags: the loader decodes `%2C` to `,`, which
 // ends a flow entry, and `!!` alone is no tag.  They take the verbatim form.
@@ -155,7 +155,7 @@ fn assert_keeps_tags(input: &str, output: &str, expected: &str) {
     "%TAG !! tag:other:\n---\nk: [!<tag:yaml.org,2002:set> {x}, c]\n",
     2,
     3,
-    "%TAG !! tag:other:\n---\nk: \n  - !<tag:yaml.org,2002:set> { x:  }\n  - c\n"
+    "%TAG !! tag:other:\n---\nk: \n  - !<tag:yaml.org,2002:set> { x }\n  - c\n"
 )]
 fn to_block_style_keeps_the_tags_of_collections(
     #[case] input: &str,
@@ -169,7 +169,7 @@ fn to_block_style_keeps_the_tags_of_collections(
 }
 
 #[rstest]
-#[case::set("a: !!set\n  x:\n  y:\n", 0, "a: !!set { x: , y:  }\n")]
+#[case::set("a: !!set\n  x:\n  y:\n", 0, "a: !!set { x, y }\n")]
 #[case::omap(
     "a: !!omap\n  - x: 1\n  - y: 2\n",
     0,
@@ -178,8 +178,8 @@ fn to_block_style_keeps_the_tags_of_collections(
 #[case::non_specific_tag_on_a_mapping("a: !\n  x: 1\n", 0, "a: ! { x: 1 }\n")]
 #[case::non_specific_tag_on_a_sequence("a: !\n  - x\n", 0, "a: ! [x]\n")]
 #[case::str_on_a_sequence("a: !!str\n  - x\n", 0, "a: !!str [x]\n")]
-#[case::set_below_another_key("a:\n  b: !!set\n    x:\n", 1, "a:\n  b: !!set { x:  }\n")]
-#[case::set_on_an_item("a:\n  - !!set\n    x:\n  - c\n", 0, "a: [!!set { x:  }, c]\n")]
+#[case::set_below_another_key("a:\n  b: !!set\n    x:\n", 1, "a:\n  b: !!set { x }\n")]
+#[case::set_on_an_item("a:\n  - !!set\n    x:\n  - c\n", 0, "a: [!!set { x }, c]\n")]
 #[case::local_tag("a: !t\n  x: 1\n", 0, "a: !t { x: 1 }\n")]
 #[case::core_tag_with_an_escaped_comma(
     "a:\n  b: !!a%2Cb\n    x: 1\n",
@@ -200,12 +200,12 @@ fn to_block_style_keeps_the_tags_of_collections(
 #[case::core_tag_in_the_document_after_one_that_redefines_the_handle(
     "%TAG !! tag:other:\n---\nz: 1\n...\n---\na: !!set\n  x:\n",
     5,
-    "%TAG !! tag:other:\n---\nz: 1\n...\n---\na: !!set { x:  }\n"
+    "%TAG !! tag:other:\n---\nz: 1\n...\n---\na: !!set { x }\n"
 )]
 #[case::core_tag_below_a_directive_that_redefines_the_handle(
     "%TAG !! tag:other:\n---\na: !<tag:yaml.org,2002:set>\n  x:\n",
     2,
-    "%TAG !! tag:other:\n---\na: !<tag:yaml.org,2002:set> { x:  }\n"
+    "%TAG !! tag:other:\n---\na: !<tag:yaml.org,2002:set> { x }\n"
 )]
 fn to_flow_style_keeps_the_tags_of_collections(
     #[case] input: &str,

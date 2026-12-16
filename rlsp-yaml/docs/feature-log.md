@@ -31,6 +31,13 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Entries Without a Value Leave No Space at the End of the Line [completed]
+
+**Date:** 2026-12-16
+**Description:** The formatter printed a space after the `:` of a key without a value (`a: `), after the `-` of an empty sequence item, and before the closing brace of a flow mapping whose last value is empty (`{ a: , b:  }`). It now prints what Prettier prints. A key without a value ends at its colon (`a:`), and an empty item is the dash alone. In a flow mapping an entry with an empty value prints as its key alone (`{ a, b }`), which means the same (YAML 1.2.2 section 7.4.2); a key that has no text of its own — the empty key, an alias, or an anchor or tag alone — keeps its colon (`{ : }`, `{ *a :, b }`). A block sequence that is an item of a block sequence starts on the line of the outer dash (`- - x`, with the next inner items below the first), where the formatter used to print the outer dash on a line of its own; an inner sequence with an anchor or tag still starts on the next line (`- &a`). No line of the output ends in a space or tab outside a scalar.
+**Complexity:** Low
+**Tier:** 1
+
 ### A Flow Collection Breaks Where Its Line Passes the Width [completed]
 
 **Date:** 2026-12-16

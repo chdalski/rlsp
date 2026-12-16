@@ -19,6 +19,6 @@ A comment line below the last bare `-` of a sequence is kept after the empty ite
 
 ```yaml
 - a
-- 
+-
 # c
 ```
