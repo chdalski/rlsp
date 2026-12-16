@@ -1,0 +1,3 @@
+command: [python, "-m", http.server, "5000"]
+quoted-key: single-val
+plain: value

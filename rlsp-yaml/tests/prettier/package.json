@@ -1,0 +1,9 @@
+{
+  "name": "rlsp-yaml-prettier-reference",
+  "private": true,
+  "description": "Pins the Prettier version whose output tests/formatter_prettier.rs compares with.",
+  "type": "module",
+  "dependencies": {
+    "prettier": "3.10.1"
+  }
+}

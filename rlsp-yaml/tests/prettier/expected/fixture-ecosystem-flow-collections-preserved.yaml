@@ -1,0 +1,3 @@
+name: example
+tags: [web, backend, rust]
+labels: { env: prod, app: myapp }

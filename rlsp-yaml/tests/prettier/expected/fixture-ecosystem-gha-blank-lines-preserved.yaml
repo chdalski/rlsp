@@ -1,0 +1,7 @@
+name: CI
+
+permissions:
+  contents: read
+
+env:
+  COLOR: always

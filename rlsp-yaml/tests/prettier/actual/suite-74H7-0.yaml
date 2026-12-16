@@ -1,0 +1,5 @@
+a: b
+c: 42
+e: f
+g: h
+!!str 23: false

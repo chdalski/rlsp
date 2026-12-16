@@ -1,0 +1,21 @@
+---
+- name: Configure web server
+  hosts: webservers
+  become: yes
+  gather_facts: yes
+  vars:
+    app_enabled: yes
+    debug_mode: no
+    service_started: on
+  tasks:
+    - name: Install nginx
+      apt:
+        name: nginx
+        state: present
+        update_cache: yes
+
+    - name: Start nginx
+      service:
+        name: nginx
+        state: started
+        enabled: yes

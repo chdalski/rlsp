@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cargo build --release
+          echo "Build done"
+      - name: Test
+        run: |
+          cargo test --workspace
+          cargo clippy --all-targets
+      - name: Check formatting
+        run: cargo fmt --check

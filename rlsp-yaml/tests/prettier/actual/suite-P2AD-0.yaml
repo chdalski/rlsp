@@ -1,0 +1,9 @@
+- |  # Empty header↓
+  literal
+- >2  # Indentation indicator↓
+   folded
+- |+  # Chomping indicator↓
+  keep
+
+- >2-  # Both indicators↓
+   strip

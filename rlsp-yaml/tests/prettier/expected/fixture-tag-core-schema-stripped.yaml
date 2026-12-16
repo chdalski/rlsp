@@ -1,0 +1,4 @@
+mapping: !!map
+  a: 1
+sequence: !!seq
+  - a

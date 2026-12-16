@@ -1,0 +1,2 @@
+seq: &items [a, b, c]
+map: &coords { x: 1, y: 2 }

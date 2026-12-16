@@ -1,0 +1,4 @@
+script: |
+  echo hello
+  echo world
+  exit 0

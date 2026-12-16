@@ -1,0 +1,10 @@
+Lists:
+  # Style 1
+  list-a:
+    - item1 # another comment
+    - item2
+
+  # Style 2
+  list-b:
+    - item1
+    - item2

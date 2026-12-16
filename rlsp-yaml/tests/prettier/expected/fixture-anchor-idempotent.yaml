@@ -1,0 +1,9 @@
+defaults: &defaults
+  timeout: 30
+  retries: 3
+service: &service
+  <<: *defaults
+  port: 8080
+replica:
+  <<: *service
+  port: 9090

@@ -1,0 +1,8 @@
+outer:
+  - name: Alice
+    tags:
+      - admin
+      - user
+  - name: Bob
+    tags:
+      - guest

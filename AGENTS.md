@@ -111,6 +111,7 @@ keywords.
 - A change to the bench file of a guard case can shift the counts of its cases without any change to the crate's code: the compiler lays out the bench's own code around the measured call anew. The guard reports such a shift like any loss, and it is recorded the same way
 - A loss the guard reports is recorded only after the user accepted it: as a line in `scripts/perf-guard-allowances` that names the plan and replaces an allowance that applies to the same case, added by a task that also removes the allowances the guard reports as stale. A change to `scripts/perf-guard.sh` is checked with `bash scripts/perf-guard-test.sh`
 - Features in `rlsp-yaml/` count columns in code points; the handlers in `src/server.rs` convert every position they read or answer to and from the client's UTF-16 columns through `src/position_encoding.rs`, and no other file in `src/` counts UTF-16 units
+- A change of formatter output, or a new formatter fixture, updates `rlsp-yaml/tests/prettier/` (Prettier's outputs, the differences list, the formatter's outputs of the listed inputs); the head of `rlsp-yaml/tests/formatter_prettier.rs` says how, and `regenerate.sh` there needs Node and pnpm
 
 ### Claude Code Plugin Versioning
 

@@ -1,0 +1,5 @@
+steps:
+  - name: Build
+    run: |
+      cargo build
+      cargo test

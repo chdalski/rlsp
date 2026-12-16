@@ -1,0 +1,6 @@
+# Private
+!foo bar
+...
+# Global
+---
+!<tag:example.com,2000:app/foo> bar

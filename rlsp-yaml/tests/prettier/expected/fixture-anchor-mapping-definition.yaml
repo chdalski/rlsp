@@ -1,0 +1,2 @@
+defaults: &defaults
+  timeout: 30

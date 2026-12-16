@@ -720,6 +720,94 @@ Equivalent Prettier settings to keep in sync with rlsp-yaml:
 
 **Not in scope.** rlsp-yaml does not read `.prettierrc` or `.dprint.json`. Settings must be configured directly in rlsp-yaml's workspace settings. For `.editorconfig` interop, see the [.editorconfig support](#editorconfig-support) section above.
 
+### Differences from Prettier
+
+The formatter follows the style Prettier prints for YAML. In the cases below its output differs on purpose; each case gives the reason. The comparison is with Prettier 3.10.1 and default options. An input that Prettier does not format has no reference output and is not compared.
+
+#### Escaped tab at the end of a line
+
+A double-quoted scalar may hold an escaped tab directly before a line break:
+
+```yaml
+"3 trailing\<tab>
+    tab"
+```
+
+Prettier prints `"3 trailing\` and `tab"` on two lines, which loads as `3 trailingtab`: the tab and the space of the line fold are gone. The server prints `"3 trailing\t tab"`, which loads to the value of the input.
+
+#### Explicit entry before a flow-collection key
+
+```yaml
+? - a
+: - b
+
+? [c, d]
+: [e]
+```
+
+Prettier prints the second entry as `[c, d]: [e]` after the explicit first entry, and it reports a syntax error when it reads that output again. The server keeps `? [c, d]` and `: [e]` here, so its output stays readable for Prettier.
+
+#### Comment after the last document end marker
+
+```yaml
+a: 1
+...
+# z
+```
+
+Prettier moves `# z` above the `...`, into the document. The server leaves the comment after the marker, where it was written.
+
+#### Final newline after a keep block scalar
+
+```yaml
+a: |+
+  x
+# c
+```
+
+When a comment or `...` follows a block scalar with the keep indicator (`|+` or `>+`) at the end of the file, or when that scalar is empty, Prettier ends its output without a line break. The server ends every file with one line break, or as `insert_final_newline` in `.editorconfig` says: whether a file ends in a line break does not depend on its last value.
+
+#### Space before a comma after a tag without a value
+
+For `{ foo: !!str, !!str : bar }` Prettier prints `{ foo: !!str , !!str : bar }`, with a space between the tag and the comma. The server prints no space there: no other value has a space before its comma, and the input has none.
+
+#### Blank line that the input does not have
+
+```yaml
+a: |
+  t
+  # d
+# e
+```
+
+Prettier prints a blank line between the block scalar and `# e`. The server prints none: it keeps the blank lines of the input and adds no other.
+
+#### Comment inside an inner flow sequence
+
+```yaml
+[[1, 2], [ # c
+  3]]
+```
+
+Prettier prints `# c` after `[1, 2],`, outside the sequence it was written in. The server keeps the comment inside that sequence.
+
+#### Blank line before a lone document end marker
+
+For a file that holds only `...`, Prettier prints an empty line and then `...`. The server prints no empty line at the start of a file: the input has none, and the server adds no blank line.
+
+#### Block scalar with an indentation indicator
+
+Prettier prints a block scalar that has an indentation indicator (`|1`, `>2`) with its lines as they are in the input, also when the indentation around the scalar changes:
+
+```yaml
+a:
+  b: |1
+     lead
+    x
+```
+
+With an indentation width of 4, Prettier moves `b:` to column 4 and leaves the two content lines where they are, which is no valid YAML; with other inputs the value gains or loses leading spaces. The server indents the content together with its key, so the value stays the same. With default options and an input indented by two spaces, both outputs load to the same value; they differ in the digit and in the indentation of the content lines.
+
 ## Schema Resolution Priority
 
 When a YAML file is opened or changed, the server resolves a schema using the following chain (first match wins):

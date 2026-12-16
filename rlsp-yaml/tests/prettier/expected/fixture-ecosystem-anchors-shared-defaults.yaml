@@ -1,0 +1,13 @@
+defaults: &defaults
+  retries: 3
+  timeout: 30
+  log_level: info
+
+services:
+  api:
+    <<: *defaults
+    timeout: 60
+    port: 8080
+  worker:
+    <<: *defaults
+    port: 8081
