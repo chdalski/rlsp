@@ -288,15 +288,15 @@ breaks the public API of `rlsp-fmt`; the commit is marked as breaking.
 
 Review path: Security-Hybrid
 
-- [ ] A group whose own text fits but whose following text on the same
+- [x] A group whose own text fits but whose following text on the same
       line passes the width breaks; unit tests in `rlsp-fmt` show both
       sides of the limit
-- [ ] A flow collection that fits the width without its trailing
+- [x] A flow collection that fits the width without its trailing
       comment stays on one line with the comment after it
-- [ ] `rlsp-fmt` stays free of YAML terms; its `README.md`, its
+- [x] `rlsp-fmt` stays free of YAML terms; its `README.md`, its
       `docs/feature-log.md` and the doc comments in `ir.rs` describe
       the new fit rule and the new kind of `Doc`
-- [ ] The commit message carries the breaking-change marker for
+- [x] The commit message carries the breaking-change marker for
       `rlsp-fmt`
 
 ### Task 7: Entries without a value and nested sequences
