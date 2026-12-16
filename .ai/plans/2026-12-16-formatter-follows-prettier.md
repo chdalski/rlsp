@@ -1,0 +1,720 @@
+**Repository:** root
+**Status:** NotStarted
+**Created:** 2026-12-16
+
+# Formatter follows Prettier, first plan
+
+## Goal
+
+The formatter of `rlsp-yaml` writes YAML in a style of its own in many
+places where nothing forces it to. Make its output match what Prettier
+prints wherever the data and the comments allow it, apart from the
+spellings the Non-Goals leave to the second formatter plan, and add a
+test that keeps it so: every remaining difference is listed with its
+kind, and each deviation that stays is documented with its reason.
+
+## Context
+
+- **Rules.** `rlsp-yaml/AGENTS.md`, "Text the Server Writes", rules 1
+  to 4, decide the output; Decisions cite them by number. The code
+  actions print through `format_subtree` and get every change of this
+  plan.
+- **Specifications.** The YAML 1.2.2 specification (local copy
+  `.ai/references/yaml-1.2.2-spec.md`) says which spellings are
+  content and which are presentation; each task names its sections.
+  Prettier 3.10.1 is the reference for rule 3: its output for an
+  input is the expected output, and its YAML printer
+  (`plugins/yaml.js` of the npm package) is the reference for the
+  rule behind an output.
+- **Formatter.** `rlsp-yaml/src/editing/formatter.rs` and
+  `formatter/*.rs` print a document from the AST of
+  `rlsp-yaml-parser` into the `Doc` of `rlsp-fmt`, which lays out the
+  lines (`rlsp-fmt/src/ir.rs`, `printer.rs`).
+  `formatter/options.rs` holds `YamlFormatOptions`; root `AGENTS.md`,
+  "Settings Sync", names what follows an option, and
+  `rlsp-yaml/tests/fixtures/AGENTS.md` names the fixtures a new option
+  needs.
+- **Terms.**
+  - The *comparison inputs* are the yaml-test-suite cases, read
+    through `rlsp-yaml/tests/suite_cases/`, and the test documents of
+    the formatter fixtures in `rlsp-yaml/tests/fixtures/formatter/`,
+    each only when it loads with `rlsp-yaml-parser`.
+  - The *comparison test* formats each comparison input with default
+    options and compares the result with the Prettier output
+    committed for it.
+  - The *differences list* is the committed file that names every
+    comparison input whose two outputs differ. An entry is one input
+    with one or more causes, and each cause has its kind: `deviation`
+    with the anchor of its section in
+    `rlsp-yaml/docs/configuration.md`, `later` with a cause the second
+    plan removes, or `open`, which stands for every difference of the
+    input that no other cause of the entry names. An input Prettier
+    does not format is an entry marked `rejected`, without causes.
+    The formatter's output for each listed input is committed next to
+    Prettier's, so a change of it shows in a task's diff. Tasks 2 to
+    15 remove an entry when its outputs agree and need not edit the
+    causes of an entry that still differs; Task 16 makes the causes
+    complete.
+  - A *written* tag, quote kind, escape or property order is the one
+    in the source text, read through the spans the AST holds.
+  - The *second plan* is the later formatter plan that prints the
+    spellings the formatter does not keep today, comment positions
+    first; it follows the rewrite of the parser's AST into one flat
+    array (`.ai/backlog.md`, "Open decisions", order of the next
+    plans, steps 4 and 5).
+- **Examples in criteria.** Where a criterion gives an output for an
+  input, the output is what Prettier 3.10.1 prints for it, run on
+  2026-12-16, unless the criterion says the output is ours by a
+  Decisions entry.
+- **Changed output readers observe.** Formatted text changes for most
+  files that hold quotes, tags, directives, comments at the end of a
+  line, or entries without a value. Readers besides the user: the
+  code actions, whose replacement text changes with it; the corpus
+  invariants in `rlsp-yaml/tests/corpus_invariants/`; the fixtures of
+  `tests/formatter_fixtures.rs` and `tests/code_action_fixtures.rs`;
+  the VS Code extension, which lists every formatter setting; and its
+  integration test `src/test/integration/settings-sync.test.ts`, which
+  asserts the default output for a quoted value.
+- **Code actions change nodes and keep their spans.** Several code
+  actions clone a node, change its style, value or tag, and print it
+  with the span of the old text (`yaml11_bool.rs`, `yaml11_octal.rs`,
+  `quoted_bool.rs`, `block_scalar.rs`, `flow_to_block.rs`,
+  `block_to_flow.rs` under `src/editing/code_actions/`). For such a
+  node the source text at its span is not its written form.
+- **Risk categories.** Untrusted input: every task that changes
+  behavior changes how the server writes back a document it parsed.
+  Two tasks add a setting the client sends.
+- **Shared criteria.** For every task:
+  - `cargo fmt`, `cargo clippy --all-targets`, `cargo build` and
+    `cargo test` pass for the workspace.
+  - The comparison test passes. The task removes from the differences
+    list each input whose outputs now agree. From Task 2 on, no entry
+    is added for an input that was a comparison input before the
+    task: an input that agreed with Prettier before the task agrees
+    after it. Where the task changes the committed formatter output
+    of a listed input, no changed line is a new difference from
+    Prettier's output. A fixture the task renames keeps its entry. A
+    comparison input the task adds, such as a new fixture, gets its
+    committed Prettier output and agrees with it, or is listed as a
+    case a Decisions entry keeps or as `later` with a cause of the
+    Non-Goals.
+  - A user-visible change has its entry in
+    `rlsp-yaml/docs/feature-log.md`; an existing entry there that the
+    task contradicts is marked as replaced and points to the new one,
+    as the entry "The Formatter Prints a Flow Collection That Holds a
+    Comment in Block Style" shows.
+  - Every text in the repository outside `.ai/plans/` and the
+    changelogs that describes behavior the task changes says what the
+    code now does: docs, README files, setting descriptions of the VS
+    Code extension, `AGENTS.md` files, doc comments, and the name,
+    title and prose of each fixture whose expected output or settings
+    the task changes.
+  - Each `.ai/backlog.md` entry the task resolves is removed.
+
+## Steps
+
+- [ ] Add the comparison test, the differences list and the docs
+      section on deviations
+- [ ] Restore blank lines from node and comment positions
+- [ ] Merge the duplicated helpers of the formatter
+- [ ] Pass the source text to the print functions
+- [ ] Print one space before a comment at the end of a line
+- [ ] Make `rlsp-fmt` measure the rest of the line and leave trailing
+      comments out of the width
+- [ ] Print entries without a value and nested sequences as Prettier
+      does
+- [ ] Print explicit entries as Prettier does and keep the comment
+      after a key
+- [ ] Remove the three guards whose reason is gone
+- [ ] Keep quotes by default, with the three quote settings
+- [ ] Keep tags as written and print the directives
+- [ ] Lay out a broken flow collection as Prettier does
+- [ ] Print a flow collection as an implicit key
+- [ ] Keep a single pair in a flow sequence without braces
+- [ ] Print document markers as Prettier does
+- [ ] Give every remaining difference its kind
+
+## Tasks
+
+### Task 1: A test compares the formatter's output with Prettier's
+
+Nothing checks today whether the output follows Prettier. Commit
+Prettier's output for every comparison input, a test that compares,
+and the differences list. The docs get a section that holds the
+deviations that stay; it starts with the cases of the Decisions entry
+"Where Prettier's output is wrong, ours stays". No formatter code
+changes.
+
+Review path: Reviewer-only
+
+- [ ] `cargo test` runs the comparison test without Node or Prettier
+      installed
+- [ ] The comparison test fails when a comparison input differs and
+      is not in the differences list, when a listed input no longer
+      differs, when the formatter's output for a listed input is not
+      the one committed, when a `deviation` cause names an anchor that
+      `rlsp-yaml/docs/configuration.md` does not have, when a
+      comparison input has neither a committed Prettier output nor a
+      `rejected` entry, and when a cause has a kind other than the
+      three
+- [ ] One documented command regenerates the committed Prettier
+      outputs with the pinned Prettier version and records each input
+      Prettier does not format
+- [ ] `rlsp-yaml/docs/configuration.md` has a section on differences
+      from Prettier; for each case of "Where Prettier's output is
+      wrong, ours stays" a reader finds what Prettier prints, what the
+      server prints, and why; the section says that an input Prettier
+      does not format has no reference output
+- [ ] Each comparison input that shows one of those cases under
+      default options has a `deviation` cause for it, each input
+      Prettier does not format is `rejected`, and every other entry
+      that differs has the cause `open`, next to a `deviation` cause
+      where the input shows other differences too
+- [ ] The handoff names each case of that Decisions entry that no
+      comparison input shows under default options
+
+### Task 2: Blank lines come back from node and comment positions
+
+`blank_lines.rs` puts the input's blank lines back after printing. It
+pairs input and output lines by their text, so a line the formatter
+rewrites costs the blank line before it and every one after it. Pair
+by position instead: walk the source tree, as it is after duplicate
+keys are removed, and the tree of the formatted output in step, and
+pair comments by their text in order. A blank line goes before an
+output line when the source line of the first node or comment printed
+on it had one. Rests on the specification sections 6.6 "Comments" and
+6.4 "Empty Lines": a blank line outside a scalar is presentation, one
+inside a scalar is content.
+
+Review path: Security-Hybrid
+
+- [ ] `a: "x"\n\nb: 1\n\nc: 2\n` and `? a\n: 1\n\nb: 1\n\nc: 2\n`
+      keep both blank lines, with default options and with each quote
+      setting
+- [ ] With `format_remove_duplicate_keys`, the blank lines after a
+      removed entry stay
+- [ ] `a: x\n  y\n\nb: 1\n` keeps its blank line
+- [ ] A blank line above a comment on its own line stays above that
+      comment, also inside a flow collection the formatter prints on
+      more lines than the source
+- [ ] `g:\n\n  h: 1\nk: 2\n` prints `g:\n  h: 1\nk: 2\n`
+- [ ] `a: 1\n\n---\n\nb: 2\n\n...\n` prints `a: 1\n---\nb: 2\n...\n`
+- [ ] `b:\n\n  2\n` prints no blank line above `b: 2`
+- [ ] A file that holds only comments keeps its blank lines, and
+      several blank lines in a row print as one, as today
+- [ ] A blank line before a line that holds only the closing bracket
+      of a flow collection is removed
+- [ ] No line of a block scalar changes, and no blank line is added
+      directly after a block scalar with keep chomping
+- [ ] The output loads to the same data and comments as the
+      formatter's output without blank lines; where it does not, that
+      output is returned, as today
+- [ ] No code of the formatter finds a document marker, a node or a
+      comment by reading line text
+- [ ] The backlog entries on blank lines lost after a rewritten line,
+      after a removed duplicate key, after a value that gets fewer
+      lines, and inside a flow collection with a comment are removed;
+      the entry on directives keeps its half on the directives
+
+### Task 3: One function each for the duplicated helpers
+
+The properties of a collection are built in three places, the question
+whether a scalar's tag prints stands twice in `node_to_doc.rs`, and
+six places compare `effective_style` with `Block` where
+`is_block_collection` answers the same. Later tasks change each of
+these rules; make each one function first. Output is unchanged.
+
+Review path: Reviewer-only
+
+- [ ] One function builds the properties of a collection, one answers
+      whether a scalar's tag prints, and `is_block_collection` is the
+      one test for a block collection
+- [ ] Every existing test passes with its assertions and fixture files
+      unchanged; the behavior is pinned by
+      `tests/formatter_fixtures.rs`, `tests/formatter_keeps_data.rs`,
+      `tests/formatter_conformance.rs`, `tests/code_action_fixtures.rs`
+      and the unit tests in `formatter.rs`
+- [ ] The differences list is unchanged
+
+### Task 4: The print functions get the source text
+
+Printing a tag or a quoted scalar as written needs the source text,
+and the print functions get only the options. Replace the options
+parameter of the print functions with one value that holds the options
+and the source text; `format_subtree` takes the document text from its
+callers. Output is unchanged.
+
+Review path: Reviewer-only
+
+- [ ] Every print function of the formatter can read the source text
+      of the document it prints, for `format_yaml` and for every code
+      action that calls `format_subtree`
+- [ ] Every existing test passes with its assertions and fixture files
+      unchanged, apart from the added argument in calls; the tests
+      named in Task 3 pin the behavior
+- [ ] The differences list is unchanged
+
+### Task 5: One space before a comment at the end of a line
+
+The formatter prints two spaces before a trailing comment, Prettier
+one. Specification section 6.6 "Comments": the white space before a
+comment is presentation.
+
+Review path: Security-Hybrid
+
+- [ ] `a: 1   # c\n` prints `a: 1 # c\n`
+- [ ] Every comment at the end of a line the formatter or a code
+      action prints has one space before `#`
+- [ ] Each comment stays at the entry it was at
+
+### Task 6: `rlsp-fmt` breaks a group where Prettier breaks it
+
+`rlsp-fmt` decides whether a group fits from the group alone. Prettier
+also counts the text that follows on the line (`,`, `]`, `:`) and does
+not count a comment at the end of the line. Give `rlsp-fmt` both: the
+fit test measures the rest of the line, and a new kind of `Doc` holds
+text that prints at the end of the line and is left out of the width.
+The formatter prints trailing comments with it. The new `Doc` variant
+breaks the public API of `rlsp-fmt`; the commit is marked as breaking.
+
+Review path: Security-Hybrid
+
+- [ ] A group whose own text fits but whose following text on the same
+      line passes the width breaks; unit tests in `rlsp-fmt` show both
+      sides of the limit
+- [ ] A flow collection that fits the width without its trailing
+      comment stays on one line with the comment after it
+- [ ] `rlsp-fmt` stays free of YAML terms; its `README.md`, its
+      `docs/feature-log.md` and the doc comments in `ir.rs` describe
+      the new fit rule and the new kind of `Doc`
+- [ ] The commit message carries the breaking-change marker for
+      `rlsp-fmt`
+
+### Task 7: Entries without a value and nested sequences
+
+The formatter leaves a space after `a:`, `-` and `?` when nothing
+follows, breaks a nested sequence after its dash, and writes the empty
+values of a flow mapping. Specification sections 7.4.2 "Flow Mappings"
+(a key without `:` and value means the same as one with an empty
+value) and 8.2.1 "Block Sequences" (the compact form).
+
+Review path: Security-Hybrid
+
+- [ ] `a:\nb:\n- \n- - x\n  - y\n` prints
+      `a:\nb:\n  -\n  - - x\n    - y\n`
+- [ ] `k: { a: , b: }\n` prints `k: { a, b }\n`, and `[? a, b]` prints
+      no doubled space
+- [ ] No line of formatter output ends in a space or tab outside a
+      scalar; a test checks this over the comparison inputs at print
+      widths 80 and 20
+- [ ] The backlog entries on the trailing space after `a:`, `- `,
+      `? b`, `a:` before a comment, and after an empty value in a flow
+      mapping are removed
+
+### Task 8: Explicit entries and the comment after a key
+
+The formatter keeps `?` and `:` lines where Prettier writes `key:
+value`, and it pulls a value up to its key when a comment follows the
+key, which moves the comment. Specification sections 8.2.2 "Block
+Mappings" (the `?` is presentation) and 6.6 "Comments". Keys that are
+flow collections follow in Task 13.
+
+Review path: Security-Hybrid
+
+- [ ] `? a\n: 1\n? b\n` prints `a: 1\nb:\n`
+- [ ] `? a\n:\n  - x\n` prints `a:\n  - x\n`
+- [ ] `!!set\n? a\n? b\n` and `? |\n  x\n: v\n` print unchanged
+- [ ] `k: # c\n  v\n` prints unchanged
+- [ ] An entry keeps `?` where the implicit form would not load to
+      the same data or would move a comment; each such form has a test
+
+### Task 9: Three guards whose reason is gone
+
+Three rules protect against parser defects that are fixed: a plain
+value that starts with `:` gets quotes; a block scalar with a line of
+spaces becomes a quoted scalar; a block scalar whose first line is
+only a tab gets an indentation digit. Prettier keeps the written form
+in each. Specification sections 3.3.2 "Resolved Tags" (quoting a plain
+scalar changes how a schema resolves it) and 8.1 "Block Scalar
+Styles". `strip_blank_line_indent` in `formatter.rs` empties lines of
+spaces today; inside a block scalar such a line is content.
+
+Review path: Security-Hybrid
+
+- [ ] For each of the three forms, a test loads the form Prettier
+      prints with `rlsp-yaml-parser` and compares the data with the
+      input's, and passes before the guard is removed
+- [ ] `a: :x\n` prints unchanged
+- [ ] A block scalar with a line of spaces prints as a block scalar
+      with the same value
+- [ ] A block scalar whose first line is only a tab prints without an
+      indentation digit and with the same value
+- [ ] The fixture `block-scalar-spaces-only-content-uses-quoted` tests
+      what the formatter now does, under a name that says so, and its
+      backlog entry is removed
+- [ ] `rlsp-yaml/docs/feature-log.md` says that "Convert to block
+      scalar" is offered for the values the guards excluded
+
+### Task 10: Quotes stay; three settings say what happens to them
+
+One function decides for every scalar whether it prints plain, single
+quoted or double quoted, in this order:
+
+1. A value only double quotes can write prints double.
+2. The checks that keep the data stay as they are.
+3. With `format_remove_unneeded_quotes`, a quoted scalar prints plain
+   where the value reads the same.
+4. With `preserve_quotes`, a quoted scalar keeps its written kind.
+5. Prettier's rule, on the written text between the quotes: a
+   double-quoted scalar whose text holds a `\` that is not part of
+   `\"`, and a single-quoted scalar whose text holds `\`, keep their
+   kind and their text; otherwise text that holds `"` prints single,
+   and text that holds `'` prints double.
+6. Otherwise `single_quote` chooses.
+
+A quoted scalar written on one line prints the text rule 5 gives. One
+that spans lines, and a node a code action changed, have no written
+text to print: they take their kind by the same order applied to the
+value and print from the value, as today. Specification sections
+3.2.3.1 "Node Styles", 3.3.2 "Resolved Tags", 5.7 "Escaped Characters"
+and 7.3 "Flow Scalar Styles".
+
+Review path: Security-Hybrid
+
+- [ ] With default options, `a: "double"\nb: 'single'\n` prints
+      `a: "double"\nb: "single"\n`, and
+      `a: 'C:\p'\nb: "say \"hi\""\n'k': "it's"\n` prints
+      `a: 'C:\p'\nb: 'say "hi"'\n"k": "it's"\n`
+- [ ] `a: "\u00e9 \"x\""\nb: "\x41"\n` prints unchanged with default
+      options and with `single_quote`
+- [ ] With `single_quote`, `name: web\n"key": "value"\n` prints
+      `name: web\n'key': 'value'\n`
+- [ ] With `preserve_quotes`, each quoted scalar keeps its written
+      kind, and a plain scalar stays plain
+- [ ] With `format_remove_unneeded_quotes`, a quoted scalar prints
+      plain exactly where the default options print it plain before
+      this task; the setting is off by default and is named
+      `formatRemoveUnneededQuotes` for the client
+- [ ] No plain scalar gains quotes and no quoted scalar loses them
+      with default options, except where the output would not load to
+      the same data
+- [ ] No code outside that one function decides the quote kind of a
+      scalar
+- [ ] A scalar that a code action changed prints from the node: the
+      actions that put a value in quotes print it in quotes, and the
+      action that removes the quotes of a boolean prints it plain,
+      each with every combination of the three settings; every other
+      code action still does what its title says
+- [ ] The setting is in every place "Settings Sync" names, and both
+      fixture harnesses read it and reject a key they do not know;
+      fixtures cover each quote setting alone and each pair of them
+      that interacts
+- [ ] A reader of `rlsp-yaml/docs/configuration.md` finds the new
+      setting, what it does and its default, and each README file
+      that lists the format settings lists it
+- [ ] `rlsp-yaml/docs/configuration.md` describes `formatSingleQuote`
+      and `formatPreserveQuotes` as they now behave, and its table of
+      Prettier equivalents holds for `formatSingleQuote`
+- [ ] `settings-sync.test.ts` of the VS Code extension asserts the new
+      default, and `pnpm run test:integration` passes in a run that
+      has the server binary in place and does not skip that test
+      (`cargo test` does not run it, and it skips itself without the
+      binary)
+- [ ] `rlsp-yaml/docs/feature-log.md` names the new default, the
+      changed meaning of the two settings, and the new setting
+
+### Task 11: Tags stay as written; directives are printed
+
+The formatter drops a core tag that changes nothing, rewrites the tags
+that stay, and drops `%YAML` and `%TAG`. Print each tag from its span
+in the source, each node's tag and anchor in the order written, and
+both directives. A shorthand loads only under its `%TAG` line, so tags
+and directives change together. `format_remove_redundant_tags` drops
+the tags the formatter drops today and leaves the others as written. A
+tag a code action removed from a node prints nothing.
+Specification sections 3.3.2 "Resolved Tags" (a written tag is
+content), 6.8 "Directives" and 6.9 "Node Properties".
+
+Review path: Security-Hybrid
+
+- [ ] With default options,
+      `!!str a: b\nc: !!int 42\ne: !!str f\n!!str 23: !!bool false\n`
+      prints unchanged
+- [ ] `%TAG !e! tag:example.com,2000:app/\n---\n!e!foo "bar"\n` and
+      `%YAML 1.2\n---\na: 1\n` print unchanged
+- [ ] `a: &x !t v\nb: !t &y v\n` prints unchanged
+- [ ] A lone `!` and a tag on a block key, `!!map` included, stay
+- [ ] With `format_remove_redundant_tags`,
+      `%TAG !e! tag:example.com,2000:\n---\na: !!int 1\nb: ! 123\nc: !e!foo x\n`
+      prints
+      `%TAG !e! tag:example.com,2000:\n---\na: 1\nb: ! 123\nc: !e!foo x\n`
+      (ours; Prettier has no such setting); the setting is off by
+      default and is named `formatRemoveRedundantTags` for the client
+- [ ] A code action prints the tags of the text it replaces as
+      written, and its result loads to the same data in a document
+      with a `%TAG` directive
+- [ ] No code outside one function decides whether a node's tag prints
+      or how it is spelled, and no code rewrites a tag to another
+      spelling
+- [ ] The setting is in every place "Settings Sync" names, and both
+      fixture harnesses read it, with fixtures for it alone and for
+      each setting it interacts with
+- [ ] A reader of `rlsp-yaml/docs/configuration.md` finds the new
+      setting, what it does and its default, and each README file
+      that lists the format settings lists it
+- [ ] `rlsp-yaml/tests/fixtures/AGENTS.md` no longer names tags and
+      the order of tag and anchor as spellings the formatter cannot
+      see
+- [ ] `rlsp-yaml/docs/feature-log.md` names the kept tags and
+      directives and the new setting
+- [ ] The backlog entries on the dropped `!!map` and on the dropped
+      directives are removed
+
+### Task 12: A broken flow collection is laid out as Prettier lays it out
+
+A flow collection that does not fit prints one element per line with a
+layout of its own. Specification sections 6.1 "Indentation Spaces" and
+7.4 "Flow Collection Styles" (the comma after the last entry is
+optional).
+
+Review path: Security-Hybrid
+
+- [ ] `k: [aaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccc, dddddddddddddddddddd]\n`
+      prints `k:`, then `[` one level in, one element per line two
+      levels in, each with a comma after it, the last included, and
+      `]` one level in
+- [ ] A flow mapping that does not fit is laid out the same way, with
+      and without `bracket_spacing`
+- [ ] A comment inside a broken flow collection stays at its element
+
+### Task 13: A flow collection as a key prints without `?`
+
+`? [a]` with `: v` prints as written; Prettier prints `[a]: v` and
+goes back to `?` only when the key does not fit the line. That choice
+depends on whether the key broke, which `rlsp-fmt` cannot express:
+give it a `Doc` that prints a head and then one of two continuations,
+by whether the head broke. Specification section 7.4.2 "Flow Mappings"
+(without `?`, the key stands on one line and its `:` at most 1024
+characters after its start).
+
+Review path: Security-Hybrid
+
+- [ ] `? [a]\n: v\n` prints `[a]: v\n`
+- [ ] `[aaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc, ddddd]: v\n`
+      prints `? [`, one element per line, `  ]`, then `: v`, as
+      Prettier prints it
+- [ ] A mapping with a tag or anchor on the line above it whose first
+      key is a flow collection keeps `?` on that key, and loads to the
+      same data (ours by the Decisions entry on that form)
+- [ ] A key that passes the limit of 1024 characters keeps `?`, as
+      today (ours by the Decisions entry on that limit)
+- [ ] `rlsp-fmt` stays free of YAML terms; its `README.md`, its
+      `docs/feature-log.md` and the doc comments in `ir.rs` describe
+      the new kind of `Doc`; the commit message carries the
+      breaking-change marker for `rlsp-fmt`
+
+### Task 14: A single pair in a flow sequence keeps its written form
+
+`[a: b]` prints as `[{ a: b }]`; Prettier keeps it without braces. The
+span of such a pair starts at its key or its `?`, and the span of a
+flow mapping at its `{`, so the source text at the span shows which
+was written. A pair a code action built or changed prints with braces,
+as today. Specification section 7.4.2 "Flow Mappings" (a single pair
+in a flow sequence may stand without braces).
+
+Review path: Security-Hybrid
+
+- [ ] `c: [a: b]\nd: [? a: b, c]\ne: [a: b, x: y]\nf: [a: [p: q]]\n`
+      prints `c: [a: b]\nd: [a: b, c]\ne: [a: b, x: y]\nf: [a: [p: q]]\n`
+- [ ] `d: [{a: b}]\n` prints `d: [{ a: b }]\n`
+- [ ] A pair keeps its braces where the form without them would not
+      load to the same data or would move a comment; each such form
+      has a test
+- [ ] A pair that a code action built or changed prints with braces,
+      as today: "Convert block to flow style" on
+      `k:\n  - a: 1\n  - b: 2\n` gives `k: [{ a: 1 }, { b: 2 }]`, and
+      its result loads to the same data
+
+### Task 15: Document markers
+
+The formatter inserts `---` after `...`, prints a blank line for an
+empty document, and one before `...` after a block scalar.
+Specification sections 9.2 "Streams" (after `...` a document may start
+without `---`) and 9.1.4 "Explicit Documents" (a document after `---`
+may be empty).
+
+Review path: Security-Hybrid
+
+- [ ] `a: 1\n...\nb: 2\n`, `a: 1\n---\n---\nb: 2\n` and
+      `a: |\n  x\n...\n` print unchanged
+- [ ] The output holds as many documents as the input, each with the
+      same data
+- [ ] The backlog entry on the blank line of an empty document is
+      removed
+
+### Task 16: Every remaining difference has its kind
+
+The differences list still holds `open` causes. Replace each by the
+causes it stands for. A `later` cause is one of the Non-Goals. A
+`deviation` cause is a case a Decisions entry keeps, or a case in which Prettier's output
+does not load to the same data with `rlsp-yaml-parser` or moves a
+comment (rules 1 and 2). A difference that is neither is not a
+deviation: the lead puts it to the user as a revision of this plan,
+and the task stays open until none is left. No formatter code changes.
+
+Review path: Reviewer-only
+
+- [ ] No entry of the differences list has the cause `open`, and the
+      comparison test rejects that kind
+- [ ] For each entry, every place where its two committed outputs
+      differ comes from a cause the entry names, and the entry names
+      no cause its outputs do not show
+- [ ] Each `deviation` cause points to a section of
+      `rlsp-yaml/docs/configuration.md` that says what Prettier
+      prints, what the server prints, and why; the section names the
+      Decisions case, or a test shows that Prettier's output for the
+      input loads to other data or moves a comment
+- [ ] The handoff lists each `deviation` cause that rests on such a test
+      and not on a Decisions entry
+- [ ] Each `later` cause is one the Non-Goals list as work of the
+      second plan
+- [ ] The two entries of `.ai/backlog.md` on this work ("The formatter
+      of `rlsp-yaml` follows Prettier" and step 1 of the order of the
+      next plans) say what is done and list the causes the second
+      plan still owns
+
+## Decisions
+
+- **Quotes stay by default; removing them is an option.** The default
+  follows Prettier: a quoted scalar keeps quotes, and only the kind is
+  normalized. `format_remove_unneeded_quotes` removes quotes where the
+  value reads the same without them, which is today's behavior.
+  Removing quotes changes how a reader's schema resolves the node
+  (specification 3.3.2), so it is never the default.
+- **`single_quote` means what Prettier's `singleQuote` means;
+  `preserve_quotes` keeps the written kind.** `single_quote` chooses
+  the preferred kind for scalars that are quoted, keys included, and
+  no longer quotes plain scalars. `preserve_quotes` narrows to: leave
+  the kind as written. No existing setting becomes unknown.
+- **The kind of quotes follows the written text, as in Prettier.**
+  Follows from the decision on `single_quote`; the rule is the one in
+  Prettier's printer, which reads the text between the quotes.
+- **Escapes stay as written.** Follows from rule 3 and from Prettier's
+  rule above; the specification calls the escape sequence a
+  presentation detail (5.7).
+- **A quoted scalar that spans lines prints from its value, as
+  today.** Prettier keeps its line breaks; printing them as written is
+  the same work as for plain scalars and stays with it in the second
+  plan.
+- **Written tags stay by default; removing redundant core tags is an
+  option.** The default follows Prettier (rule 3), and a written tag
+  is content (specification 3.3.2). `format_remove_redundant_tags`
+  removes a core-schema tag that does not change how the value
+  resolves.
+- **With that option on, the tags that stay print as written.** Today
+  the formatter also rewrites them (`!` to `!!str`, a shorthand to its
+  full form) because its output held no `%TAG` line. That reason ends
+  with the directives; the rewriting code goes.
+- **The directives `%YAML` and `%TAG` are printed.** Prettier keeps
+  them; the specification calls them a presentation detail (6.8), so
+  rule 3 decides.
+- **Tags are cut from the source text at the span the parser gives.**
+  Root `AGENTS.md` allows byte-range arithmetic on parser-provided
+  spans under "One parser, one AST".
+- **Setting names.** `format_remove_unneeded_quotes` and
+  `format_remove_redundant_tags`, both off by default. Follows the
+  pattern of `format_remove_duplicate_keys` in `options.rs`.
+- **The code actions keep quotes and tags too.** Follows from
+  `rlsp-yaml/AGENTS.md`: the code actions print through the formatter.
+  A node a code action changed prints from the node.
+- **The indentation digit of block scalars is not touched in this
+  plan.** Prettier keeps the source digit and the content lines as
+  written, which breaks the data when the indentation around the
+  scalar changes. A differing digit under default options is a
+  `later` cause.
+- **Where Prettier's output is wrong, ours stays,** each case with its
+  reason in the docs and, where a comparison input shows it, in the
+  differences list: an escaped tab at the end of a line changes the
+  data; an explicit entry before a key in brackets gives output
+  Prettier itself rejects; a comment moved before the last `...`; a
+  missing final newline after `|+`; a space before `,` after a tag
+  without a value; an added blank line, a comment moved out of an
+  inner list, a blank line before a lone `...`; block scalars with an
+  indentation digit that are not re-indented when the indentation
+  around them changes, which default options do not show.
+- **`?` stays on a first key that is a flow collection when a tag or
+  anchor stands on the line above the mapping.** Without `?` our
+  parser reads the property at the key, not at the mapping, and the
+  data changes; rule 1 decides. Which reading the specification
+  prescribes is a question for the parser that `.ai/backlog.md` holds.
+- **`?` stays on a key that passes 1024 characters.** The
+  specification requires it (7.4.2); rule 1 decides.
+- **A flow-collection key wider than the line breaks as Prettier
+  breaks it, and `rlsp-fmt` is extended for it.** The extension breaks
+  the public API of `rlsp-fmt`, which gets a breaking release. A loss
+  the performance guard reports for it is decided after the last task.
+- **All flow collections break where Prettier breaks.** Text that
+  follows a group on its line counts toward the width; a comment at
+  the end of the line does not. Follows from rule 3 and from the
+  decision on the wide key.
+- **`rlsp-fmt` gets a `Doc` for "head, then one of two continuations"
+  and no general group identifiers.** Prettier's YAML printer uses a
+  group identifier in one place, the mapping key. The narrower `Doc`
+  covers it; a second use elsewhere would bring the general form.
+- **Agreement with Prettier is tested from committed Prettier outputs
+  and a differences list tied to the docs.** `cargo test` needs
+  neither Node nor Prettier. The comparison runs with default options
+  only: the two removal settings have no counterpart in Prettier, and
+  the other settings follow once the default agrees.
+- **An input Prettier does not format is listed as `rejected` and not
+  compared.** There is no reference output for it.
+- **Blank lines are restored from node and comment positions, not from
+  line text, ahead of the style changes.** A rewritten line then no
+  longer costs the blank lines around and after it. The two trees are
+  compared after printing; placing blank lines while printing needs
+  comment positions and belongs to the second plan.
+- **A blank line between a key and its indented content is removed,
+  and so are the blank lines around `---` and `...`.** Prettier
+  removes both. The document markers have no position in the AST, so
+  keeping those blank lines would also cost a second parser run.
+- **A blank line between a key and its value on the next line is not
+  moved above the entry, and a file of only comments keeps its blank
+  lines.** The first has no position to return to once the value
+  joins its key; the second is today's behavior and Prettier's.
+- **A blank line before a line that holds only a closing bracket is
+  removed.** Prettier removes it.
+- **The duplicated helper functions of the formatter are merged, and
+  the source text is passed to the print functions, each in a task of
+  its own** before the style changes build on them. The parser keeps
+  the source text private, and opening it would change the parser's
+  API, which this plan does not.
+- **One space before a comment at the end of a line; no space at the
+  end of a line; `- - a` on one line; `{ a, b }`; explicit entries
+  print implicit; the comment after a key stays; the layout of a
+  broken flow collection; tag and anchor in the order written; the
+  document markers; the three guards.** Each follows from "Prettier is
+  the guideline" (rule 3) and, for the comment after a key, rule 2.
+- **The line breaks of multi-line scalars stay for the second plan.**
+  The spans and the source text would show them today. Indenting a
+  multi-line value anew without changing its data is the part of the
+  formatter where an error costs most, no design report covers it
+  yet, and the second plan builds the printing of a node from its
+  written form.
+- **A single pair in a flow sequence keeps the braces it was written
+  with or without.** Prettier keeps both forms (rule 3); the span of
+  the pair shows which was written.
+- **The formatter's tests are not consolidated in this plan.** The
+  duplicates among them are entries of `.ai/backlog.md`, section
+  "Tests", and stay there.
+
+## Non-Goals
+
+- Work of the second plan (separate plan after this one), listed as
+  `later` until then: comments after `-`, `?` or `:` and on a line
+  with `---`; indented comment lines; the line breaks of multi-line
+  plain and quoted scalars; blank lines inside a multi-line value the
+  formatter joins; unknown directives, which the AST does not
+  hold; the indentation digit of block scalars.
+- Any change to the API or the behavior of `rlsp-yaml-parser`.
+- A guard in `format_yaml` that returns the input when the output
+  does not load to the same data (`.ai/backlog.md`, Security).
