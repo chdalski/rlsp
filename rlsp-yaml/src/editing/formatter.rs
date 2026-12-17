@@ -19,7 +19,6 @@ mod scalar_render;
 mod sequence_render;
 
 pub(crate) use mapping_render::{SecondaryHandle, spell_collection_tags};
-pub(crate) use node_to_doc::prints_block_header;
 pub use options::YamlFormatOptions;
 
 use options::Print;
@@ -317,26 +316,13 @@ fn render_documents(documents: &[Document<Span>], print: Print<'_>) -> String {
         lines.extend(comment_lines(&doc.after_end_comments));
     }
 
-    strip_blank_line_indent(&fmt_format(&join(&hard_line(), lines), &fmt_options))
+    fmt_format(&join(&hard_line(), lines), &fmt_options)
 }
 
 /// Whether the formatter prints nothing for `node`: an empty plain scalar with
 /// no anchor, no tag that is printed, and no trailing comment that is printed.
 fn prints_nothing(node: &Node<Span>) -> bool {
     node_to_doc::renders_empty(node) && mapping_render::line_end_comment(node).is_none()
-}
-
-/// Empty the lines that hold only spaces.  The printer indents the line after
-/// every line break, so a blank line (of a block scalar's value, say) inside an
-/// indented collection comes out as trailing spaces.  No other line of the
-/// output consists of spaces alone: a block scalar line of spaces alone is
-/// printed double-quoted instead.
-fn strip_blank_line_indent(rendered: &str) -> String {
-    rendered
-        .split('\n')
-        .map(|l| if l.bytes().all(|b| b == b' ') { "" } else { l })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 #[cfg(test)]
@@ -1420,15 +1406,15 @@ mod tests {
     )]
     #[case::empty_keep_literal_after_space_only_line(
         "c: |+\n  x\n      \nc: |+\nc: |+\n",
-        "c: \"x\\n    \\n\"\nc: |+\nc: |+\n"
+        "c: |+\n  x\n      \nc: |+\nc: |+\n"
     )]
     #[case::empty_keep_literal_after_tab_only_line(
         "- |+\n  \t\n- |+\n- |+\n  q\n",
-        "- |2+\n  \t\n- |+\n- |+\n  q\n"
+        "- |+\n  \t\n- |+\n- |+\n  q\n"
     )]
     #[case::empty_keep_literal_after_space_and_tab_line(
         "- |1+\n  \t\n- |+\n- |+\n  q\n",
-        "- \" \\t\\n\"\n- |+\n- |+\n  q\n"
+        "- |2+\n   \t\n- |+\n- |+\n  q\n"
     )]
     #[case::folded_leading_blank_line("k: >\n\n  x y\n", "k: >\n\n  x y\n")]
     #[case::folded_strip_leading_blank_line("k: >-\n\n  z\n", "k: >-\n\n  z\n")]
@@ -1479,18 +1465,17 @@ mod tests {
     }
 
     #[rstest]
-    #[case::top_level("a: |\n  x\n     \n  y\n", "a: \"x\\n   \\ny\\n\"\n")]
+    #[case::top_level("a: |\n  x\n     \n  y\n", "a: |\n  x\n     \n  y\n")]
     #[case::nested_in_sequence(
         "k:\n  - |\n    x\n       \n    y\n",
-        "k:\n  - \"x\\n   \\ny\\n\"\n"
+        "k:\n  - |\n    x\n       \n    y\n"
     )]
-    #[case::keep_chomp("a: |+\n  x\n   \n", "a: \"x\\n \\n\"\n")]
+    #[case::keep_chomp("a: |+\n  x\n   \n", "a: |+\n  x\n   \n")]
     fn space_only_value_line_of_a_literal_keeps_its_value(
         #[case] input: &str,
         #[case] expected: &str,
     ) {
-        // The value line of spaces is no blank line to empty: the scalar is
-        // printed double-quoted, so no output line consists of spaces alone.
+        // The value line of spaces is content, no blank line to empty.
         let output = format_yaml(input, &default_opts());
         assert_eq!(output, expected);
         assert_eq!(scalar_values(&output), scalar_values(input));
@@ -3054,13 +3039,13 @@ mod tests {
         "a: \"q # x\" # it's\n",
         "a: \"q # x\" # it's\n"
     )]
-    #[case::block_scalar_with_space_only_line_is_quoted_and_comment_follows(
+    #[case::block_scalar_with_space_only_line_keeps_the_comment_on_its_header(
         "a: |+ # c\n  x\n   \nb: 1\n",
-        "a: \"x\\n \\n\" # c\nb: 1\n"
+        "a: |+ # c\n  x\n   \nb: 1\n"
     )]
-    #[case::block_scalar_item_with_space_only_line_is_quoted_and_comment_follows(
+    #[case::block_scalar_item_with_space_only_line_keeps_the_comment_on_its_header(
         "- |+ # c\n  x\n   \n",
-        "- \"x\\n \\n\" # c\n"
+        "- |+ # c\n  x\n   \n"
     )]
     #[case::null_item_with_comment_has_the_comment_above("- # c\n- x\n", "# c\n-\n- x\n")]
     #[case::scalar_item_with_comment_on_dash_line_has_the_comment_above(
@@ -3989,6 +3974,190 @@ mod tests {
         let input = "!!set {a, b}\n";
         assert_eq!(format_yaml(input, &opts), "!!set\n? a\n? b\n");
         assert_comments_kept(input, &opts, "enforce block style");
+    }
+
+    // Three rules of the formatter protected against parser defects that are
+    // fixed.  The form Prettier prints for each such value loads to the data of
+    // the input, so the formatter can print it too.
+    #[rstest]
+    #[case::colon_first_in_a_flow_sequence("[:x]\n", "[:x]\n")]
+    #[case::colon_first_as_a_flow_mapping_value("{a: :x}\n", "{ a: :x }\n")]
+    #[case::colon_first_after_the_empty_key("{ : :c }\n", "{ : :c }\n")]
+    #[case::colon_first_as_a_flow_mapping_key("{:x: 1}\n", "{ :x: 1 }\n")]
+    #[case::line_of_spaces_in_a_literal("a: |\n  x\n    \n  y\n", "a: |\n  x\n    \n  y\n")]
+    #[case::line_of_spaces_in_a_folded("a: >\n  x\n    \n  y\n", "a: >\n  x\n    \n  y\n")]
+    #[case::line_of_spaces_in_a_nested_literal(
+        "- a: |\n    x\n       \n    y\n",
+        "- a: |\n    x\n       \n    y\n"
+    )]
+    #[case::line_of_spaces_first("a: |2\n    \n  x\n", "a: |2\n    \n  x\n")]
+    #[case::tab_line_first("a: |\n  \t\n  x\n", "a: |\n  \t\n  x\n")]
+    #[case::tab_line_alone("a: |\n  \t\n", "a: |\n  \t\n")]
+    fn form_prettier_prints_for_a_guarded_value_loads_to_the_same_data(
+        #[case] input: &str,
+        #[case] prettier_form: &str,
+    ) {
+        let limit = default_opts().max_nesting_depth;
+        assert_eq!(
+            data_signature_within(prettier_form, limit),
+            data_signature_within(input, limit)
+        );
+    }
+
+    // A plain scalar that starts with `:` stays plain in a flow collection, as
+    // Prettier prints it.
+    #[rstest]
+    #[case::item("[:x]\n", "[:x]\n")]
+    #[case::value("{ a: :x }\n", "{ a: :x }\n")]
+    #[case::key("{ :x: 1 }\n", "{ :x: 1 }\n")]
+    #[case::pair_in_a_sequence("[ :x: :y ]\n", "[{ :x: :y }]\n")]
+    #[case::value_of_the_empty_key("{ : :c }\n", "{ : :c }\n")]
+    #[case::pair_with_the_empty_key("[ : :c ]\n", "[{ : :c }]\n")]
+    #[case::explicit_key("{ ? :x }\n", "{ :x }\n")]
+    #[case::with_properties("[ !!str :x, &a :y, *a ]\n", "[:x, &a :y, *a]\n")]
+    #[case::with_a_comment("[ :x # c\n]\n", "[\n  :x # c\n  ]\n")]
+    #[case::value_below_a_quoted_key("[\"a\":\n  :b]\n", "[{ a: :b }]\n")]
+    #[case::value_below_a_collection_key("[[x]:\n  :b]\n", "[{ [x]: :b }]\n")]
+    #[case::block_value("a: :x\n", "a: :x\n")]
+    fn plain_scalar_that_starts_with_a_colon_stays_plain(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_comments_kept(input, &default_opts(), "default");
+    }
+
+    // A value that ends in `:` keeps its quotes in a flow collection: plain, it
+    // would be the key of a pair.
+    #[rstest]
+    #[case::colon_alone("[\":\"]\n")]
+    #[case::two_colons("[\"::\"]\n")]
+    #[case::colon_at_both_ends("[\":x:\"]\n")]
+    #[case::as_a_mapping_value("{ a: \":x:\" }\n")]
+    fn value_that_ends_in_a_colon_keeps_its_quotes_in_a_flow_collection(#[case] input: &str) {
+        assert_eq!(format_yaml(input, &default_opts()), input);
+        assert_comments_kept(input, &default_opts(), "default");
+    }
+
+    #[test]
+    fn colon_first_item_starts_a_line_of_a_broken_flow_sequence() {
+        let opts = YamlFormatOptions {
+            print_width: 12,
+            ..default_opts()
+        };
+        let input = "[aaaaaa, :bbbbbb, :cccccc]\n";
+
+        let output = format_yaml(input, &opts);
+
+        assert!(output.lines().any(|line| line == "  :bbbbbb,"), "{output}");
+        assert_comments_kept(input, &opts, "narrow");
+    }
+
+    // A line of a block scalar that holds only white space is content where it
+    // is longer than the indentation: the scalar stays a block scalar, and the
+    // line keeps its spaces and tabs.
+    #[rstest]
+    #[case::spaces_inside("a: |\n  x\n    \n  y\n", "a: |\n  x\n    \n  y\n")]
+    #[case::spaces_at_the_end("a: |\n  x\n    \n", "a: |\n  x\n    \n")]
+    #[case::spaces_first("a: |2\n    \n  x\n", "a: |2\n    \n  x\n")]
+    #[case::spaces_alone("- |2\n    \n", "- |2\n    \n")]
+    #[case::spaces_alone_stripped("- |2-\n    \n", "- |2-\n    \n")]
+    #[case::two_lines_of_spaces("a: |\n  x\n    \n    \n  y\n", "a: |\n  x\n    \n    \n  y\n")]
+    #[case::spaces_then_a_tab("a: |\n  x\n   \t\n  y\n", "a: |\n  x\n   \t\n  y\n")]
+    #[case::space_tab_space("a: |\n  x\n   \t \n  y\n", "a: |\n  x\n   \t \n  y\n")]
+    #[case::keep("a: |+\n  x\n    \n\n", "a: |+\n  x\n    \n\n")]
+    #[case::strip("a: |-\n  x\n    \n", "a: |-\n  x\n    \n")]
+    #[case::folded("a: >\n  x\n    \n  y\n", "a: >\n  x\n    \n  y\n")]
+    #[case::folded_strip("a: >-\n  x\n    \n", "a: >-\n  x\n    \n")]
+    #[case::folded_keep("a: >+\n  x\n    \n\n", "a: >+\n  x\n    \n\n")]
+    #[case::folded_spaces_first("a: >2\n    \n  x\n", "a: >2\n    \n  x\n")]
+    #[case::root("--- |\n x\n   \n y\n", "---\n|\n  x\n    \n  y\n")]
+    #[case::in_a_mapping_of_an_item(
+        "- a: |\n    x\n       \n    y\n",
+        "- a: |\n    x\n       \n    y\n"
+    )]
+    #[case::key("? |\n  x\n    \n  y\n: v\n", "? |\n  x\n    \n  y\n: v\n")]
+    #[case::with_a_header_comment("a: | # c\n  x\n    \nb: 1\n", "a: | # c\n  x\n    \nb: 1\n")]
+    #[case::item_with_a_header_comment("- | # c\n  x\n    \n", "- | # c\n  x\n    \n")]
+    fn line_of_white_space_in_a_block_scalar_stays_content(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_comments_stay_at_their_elements(input, &default_opts(), "default");
+        assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    // A block scalar whose first line starts with a tab needs no indentation
+    // indicator: the tab is content, and its line gives the indentation.
+    #[rstest]
+    #[case::tab_line_first("a: |\n  \t\n  x\n", "a: |\n  \t\n  x\n")]
+    #[case::tab_line_alone("a: |\n  \t\n", "a: |\n  \t\n")]
+    #[case::tab_then_text("a: |\n  \tx\n  y\n", "a: |\n  \tx\n  y\n")]
+    #[case::folded("a: >\n  \t\n  x\n", "a: >\n  \t\n  x\n")]
+    #[case::item("- |\n  \t\n", "- |\n  \t\n")]
+    #[case::key("? |\n  \t\n: v\n", "? |\n  \t\n: v\n")]
+    #[case::indicator_written("a: |2\n  \t\n  x\n", "a: |\n  \t\n  x\n")]
+    #[case::deeper_text_and_a_line_of_spaces_below(
+        "a: |\n  \t\n    x\n   \nb: 1\n",
+        "a: |\n  \t\n    x\n   \nb: 1\n"
+    )]
+    #[case::line_of_spaces_and_deeper_text_below(
+        "a: |\n  \t\n   \n    x\n",
+        "a: |\n  \t\n   \n    x\n"
+    )]
+    fn block_scalar_that_starts_with_a_tab_line_gets_no_indentation_indicator(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_comments_kept(input, &default_opts(), "default");
+        assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    #[rstest]
+    #[case::one(1)]
+    #[case::two(2)]
+    #[case::four(4)]
+    #[case::eight(8)]
+    fn white_space_lines_of_a_block_scalar_keep_their_data_at_every_tab_width(
+        #[case] tab_width: usize,
+    ) {
+        let opts = YamlFormatOptions {
+            tab_width,
+            ..default_opts()
+        };
+        for input in [
+            "a: |\n  x\n    \n  y\n",
+            "- a: |2\n      \n    x\n",
+            "a: |\n  \t\n  x\n",
+            "a: >\n  x\n   \t \n  y\n",
+            "? |\n  x\n    \n: v\n",
+        ] {
+            assert_comments_kept(input, &opts, "tab width");
+        }
+    }
+
+    // The indentation indicator is one digit.  At an indent width above 9 a
+    // scalar that needs one is printed double-quoted; one that starts with a
+    // tab line needs none and stays a block scalar.
+    #[test]
+    fn indent_width_above_nine_quotes_only_the_scalar_that_needs_an_indicator() {
+        let opts = YamlFormatOptions {
+            tab_width: 10,
+            ..default_opts()
+        };
+
+        assert_eq!(
+            format_yaml("a: |2\n    \n  x\n", &opts),
+            "a: \"  \\nx\\n\"\n"
+        );
+        assert_eq!(
+            format_yaml("a: |\n  \t\n  x\n", &opts),
+            "a: |\n          \t\n          x\n"
+        );
+        assert_comments_kept("a: |2\n    \n  x\n", &opts, "wide indent");
+        assert_comments_kept("a: |\n  \t\n  x\n", &opts, "wide indent");
     }
 
     #[test]

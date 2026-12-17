@@ -31,6 +31,20 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Three Forms the Formatter Rewrote Stay as Written [completed]
+
+**Date:** 2026-12-17
+**Description:** Three rules of the formatter protected against parser defects that are fixed. Each changed text that Prettier leaves alone, and each is gone:
+
+- A block scalar with a line that holds only spaces (beyond the indentation, so the spaces are content) was printed double-quoted. It stays a block scalar, and the line keeps its spaces.
+- A block scalar whose first line is only a tab got an indentation indicator (`|2`). It gets none: a tab is content, and its line gives the indentation. A scalar whose first line starts with a space still gets the indicator.
+- A plain scalar that starts with `:` got quotes in a flow collection (`[:x]` became `[":x"]`). It stays plain. A value that ends in `:` keeps its quotes there, because plain it would be a key.
+
+The "Convert to block scalar" quick fixes are now offered for a value with a line of spaces; before, they were offered disabled with the reason "A block scalar cannot hold this value", which no longer exists. They still check their own result and are offered disabled when the document after the edit would not load to the same data and comments.
+**Complexity:** Low
+**Comment:** The printer in `rlsp-fmt` no longer indents an empty line (see its feature log: "An Empty Line Gets No Indentation"), so the formatter no longer has to empty lines of spaces in its output, which also emptied such lines of a block scalar.
+**Tier:** 1
+
 ### A Comment After a Key Stays on the Key's Line, and the Value Below It [completed]
 
 **Date:** 2026-12-16
@@ -137,7 +151,7 @@ In a document that loads, the action also checks its result: it is offered disab
 **Date:** 2026-12-13
 **Description:** The quick fixes "Convert to block scalar (literal)" and "Convert to block scalar (folded)" always wrote the header `|` or `>`. Such a block scalar ends in a line break, so the converted value gained one: `key: "text"` became a block scalar with the value `text` plus a line break. The header now follows the end of the value: `|-` or `>-` for a value that ends without a line break, `|` or `>` for a value that ends in one.
 
-The action also checks its own result. It is offered disabled, and changes nothing, when the document after the edit would not load to the same data and comments, with the reason "The block scalar would change the value or the comments of the document". Known cases: an indented comment line directly below the value, which would become part of the block scalar; a value that ends in two or more line breaks; a value that holds a carriage return or a byte order mark. When the value cannot be written as a block scalar at all, for example because a line of it holds only spaces, the action is offered disabled with the reason "A block scalar cannot hold this value"; before, it wrote a double-quoted scalar under its title. A client that does not announce `disabledSupport` gets no action in these cases.
+The action also checks its own result. It is offered disabled, and changes nothing, when the document after the edit would not load to the same data and comments, with the reason "The block scalar would change the value or the comments of the document". Known cases: an indented comment line directly below the value, which would become part of the block scalar; a value that ends in two or more line breaks; a value that holds a carriage return or a byte order mark. When the value could not be written as a block scalar at all, because a line of it held only spaces, the action was offered disabled with the reason "A block scalar cannot hold this value" (replaced on 2026-12-17: such a value is now converted, see "Three Forms the Formatter Rewrote Stay as Written"). A client that does not announce `disabledSupport` gets no action in these cases.
 
 **Complexity:** Low
 **Tier:** 2

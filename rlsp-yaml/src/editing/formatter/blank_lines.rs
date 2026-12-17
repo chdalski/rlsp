@@ -200,9 +200,11 @@ impl BlockContent {
         if block_value_needs_indent_indicator(value) {
             return Self::EveryLineWithWhiteSpace;
         }
+        // A tab is content: the first line that holds more than spaces gives
+        // the indentation (YAML 1.2.2 section 8.1.1.1).
         lines
             .iter()
-            .find(|line| !line.chars().all(is_white))
+            .find(|line| line.chars().any(|c| c != ' '))
             .map_or(Self::EveryLineWithWhiteSpace, |line| {
                 Self::LongerThan(line.chars().take_while(|c| *c == ' ').count())
             })

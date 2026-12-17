@@ -5,15 +5,11 @@ use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Position, Range, TextEdit
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Chomp, CollectionStyle, Document, LineIndex, ScalarStyle, Span};
 
-use crate::editing::formatter::{YamlFormatOptions, format_subtree, prints_block_header};
+use crate::editing::formatter::{YamlFormatOptions, format_subtree};
 use crate::lsp_util::offset_to_lsp;
 
 use super::same_data::keeps_data_and_comments;
 use super::{BLANKS, block_to_flow::node_loc, disabled_action, make_action};
-
-/// Why the action is offered disabled when the formatter prints the value in
-/// another style than a block scalar.
-const NOT_A_BLOCK_SCALAR_REASON: &str = "A block scalar cannot hold this value";
 
 /// Why the action is offered disabled when the text after the edit would not
 /// load to the same data and comments.
@@ -88,9 +84,6 @@ pub(super) fn string_to_block_scalar(
                 m.tag_loc = None;
                 m.leading_comments = None;
             }
-        }
-        if !prints_block_header(&block_scalar) {
-            return Some(disabled(title, NOT_A_BLOCK_SCALAR_REASON));
         }
         // The trailing comment follows the scalar on its line.  After the block
         // scalar it would be part of the value, so the edit replaces it too and
@@ -283,7 +276,7 @@ mod tests {
 
     use super::super::test_helpers::{apply_block_scalar_edit, apply_text_edit};
     use super::super::{CodeAction, CodeActionKind};
-    use super::{CHANGES_DOCUMENT_REASON, NOT_A_BLOCK_SCALAR_REASON, string_to_block_scalar};
+    use super::{CHANGES_DOCUMENT_REASON, string_to_block_scalar};
 
     fn count(haystack: &str, needle: &str) -> usize {
         let mut count = 0;
@@ -1047,17 +1040,40 @@ mod tests {
         assert_both_disabled(&actions, CHANGES_DOCUMENT_REASON);
     }
 
-    // The formatter prints such a value double-quoted: under the title of the
-    // action no quoted scalar is written.
+    // A line of spaces and a line that starts with a tab are content of a
+    // block scalar: the action writes them, also below a sequence item, where
+    // the block text is indented further.
     #[rstest]
-    #[case::a_line_of_spaces_at_the_end(format!("k: \"{A}\\n   \"\n"))]
+    #[case::a_line_of_spaces_at_the_end(format!("k: \"{A}\\n   \"\n"), "|-\n  {A}\n     ")]
     #[case::a_line_of_one_space_inside(
-        "a: \"this is a long string that\\n \\nexceeds forty chars\" # c\nb: 1\n".to_string()
+        format!("a: \"{A}\\n \\nb\"\nb: 1\n"),
+        "|-\n  {A}\n   \n  b"
     )]
-    fn a_value_that_cannot_be_a_block_scalar_is_offered_disabled(#[case] yaml: String) {
+    #[case::a_line_of_spaces_first(format!("a: \"  \\n{A}\\n\"\n"), "|2\n    \n  {A}")]
+    #[case::a_tab_line_first(format!("a: \"\\t\\n{A}\\n\"\n"), "|\n  \t\n  {A}")]
+    #[case::a_line_of_spaces_in_a_sequence_item(
+        format!("- k: \"{A}\\n  \\nb\\n\"\n"),
+        "|\n    {A}\n      \n    b"
+    )]
+    fn a_value_with_a_line_of_white_space_becomes_a_block_scalar(
+        #[case] yaml: String,
+        #[case] literal: &str,
+    ) {
         let actions = actions_with_options(&yaml, &YamlFormatOptions::default());
 
-        assert_both_disabled(&actions, NOT_A_BLOCK_SCALAR_REASON);
+        assert_eq!(actions.len(), 2, "{actions:?}");
+        assert_eq!(new_text_of(&actions[0]), literal.replace("{A}", A));
+        for action in &actions {
+            let edit = &action
+                .edit
+                .as_ref()
+                .expect("an edit")
+                .changes
+                .as_ref()
+                .unwrap()[&test_uri()][0];
+            let result = apply_text_edit(&yaml, edit);
+            assert_eq!(scalar_values(&result), scalar_values(&yaml), "{result:?}");
+        }
     }
 
     // The text after the edit is loaded with the nesting limit of the options.

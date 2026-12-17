@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+use std::ops::Range;
+
 use crate::FormatOptions;
 use crate::ir::Doc;
 
@@ -52,6 +54,9 @@ pub fn format(doc: &Doc, options: &FormatOptions) -> String {
     let mut col: usize = 0; // current column position
     // The line suffixes of the current line, in the order they came.
     let mut suffixes: Vec<&str> = Vec::new();
+    // Where the indentation written after the last line break starts and ends.
+    // A line that gets nothing else loses it again (see `end_line`).
+    let mut own_indent = 0..0;
 
     let mut stack: Vec<Work<'_>> = vec![Work {
         indent: 0,
@@ -75,8 +80,11 @@ pub fn format(doc: &Doc, options: &FormatOptions) -> String {
                     output.push_str(suffix);
                 }
                 suffixes.clear();
+                end_line(&mut output, &own_indent);
                 output.push('\n');
+                let start = output.len();
                 push_indent(&mut output, indent, options);
+                own_indent = start..output.len();
                 col = indent_width(indent, options);
             }
             Doc::Indent(inner) => {
@@ -126,7 +134,17 @@ pub fn format(doc: &Doc, options: &FormatOptions) -> String {
     }
 
     output.extend(suffixes);
+    end_line(&mut output, &own_indent);
     output
+}
+
+/// End the current line of `out`: a line that holds nothing but the indentation
+/// the printer wrote itself, at `own_indent`, becomes empty.  Text of spaces is
+/// text and stays.
+fn end_line(out: &mut String, own_indent: &Range<usize>) {
+    if out.len() == own_indent.end {
+        out.truncate(own_indent.start);
+    }
 }
 
 /// Returns `true` if `doc`, rendered flat, and what follows it on its line fit
@@ -502,6 +520,95 @@ mod tests {
             text("d"),
         ]);
         assert_eq!(format(&doc, &opts(80)), "a # c\nb\nd");
+    }
+
+    #[test]
+    fn empty_line_keeps_no_indentation() {
+        let doc = indent(concat(vec![
+            hard_line(),
+            text("a"),
+            hard_line(),
+            hard_line(),
+            text("b"),
+        ]));
+        assert_eq!(format(&doc, &opts(80)), "\n  a\n\n  b");
+    }
+
+    #[test]
+    fn text_of_spaces_alone_on_an_indented_line_stays() {
+        let doc = indent(concat(vec![
+            hard_line(),
+            text("  "),
+            hard_line(),
+            text("b"),
+        ]));
+        assert_eq!(format(&doc, &opts(80)), "\n    \n  b");
+    }
+
+    #[test]
+    fn spaces_at_the_end_of_a_text_stay() {
+        let doc = indent(concat(vec![
+            hard_line(),
+            text("x  "),
+            hard_line(),
+            text("b"),
+        ]));
+        assert_eq!(format(&doc, &opts(80)), "\n  x  \n  b");
+    }
+
+    #[test]
+    fn indented_line_with_only_a_line_suffix_keeps_its_indentation() {
+        let doc = indent(concat(vec![
+            hard_line(),
+            line_suffix("# c"),
+            hard_line(),
+            text("b"),
+        ]));
+        assert_eq!(format(&doc, &opts(80)), "\n  # c\n  b");
+    }
+
+    #[test]
+    fn last_line_with_only_a_line_suffix_keeps_its_indentation() {
+        let doc = indent(concat(vec![hard_line(), line_suffix("# c")]));
+        assert_eq!(format(&doc, &opts(80)), "\n  # c");
+    }
+
+    #[test]
+    fn indentation_at_the_end_of_the_output_is_removed() {
+        let doc = indent(concat(vec![hard_line(), text("a"), hard_line()]));
+        assert_eq!(format(&doc, &opts(80)), "\n  a\n");
+    }
+
+    #[test]
+    fn empty_line_keeps_no_tab_indentation() {
+        let options = FormatOptions {
+            use_tabs: true,
+            ..opts(80)
+        };
+        let doc = indent(concat(vec![
+            hard_line(),
+            text("a"),
+            hard_line(),
+            hard_line(),
+            text("b"),
+        ]));
+        assert_eq!(format(&doc, &options), "\n\ta\n\n\tb");
+    }
+
+    #[test]
+    fn empty_text_on_an_indented_line_leaves_it_empty() {
+        let doc = indent(concat(vec![hard_line(), text(""), hard_line(), text("b")]));
+        assert_eq!(format(&doc, &opts(80)), "\n\n  b");
+    }
+
+    #[test]
+    fn flat_line_keeps_its_space_before_a_line_break() {
+        let doc = concat(vec![
+            group(concat(vec![text("a"), line()])),
+            hard_line(),
+            text("b"),
+        ]);
+        assert_eq!(format(&doc, &opts(80)), "a \nb");
     }
 
     #[test]

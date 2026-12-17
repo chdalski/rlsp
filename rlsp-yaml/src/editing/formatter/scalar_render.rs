@@ -285,26 +285,14 @@ pub(super) fn escape_double_quoted(s: &str) -> String {
     out
 }
 
-/// Whether a block scalar's value cannot be printed as a block scalar: a
-/// non-empty line of the value consists of spaces and tabs only and starts with
-/// a space.  After the formatter's indentation such a line is an over-indented
-/// blank line, which a re-parser rejects; the scalar is printed double-quoted
-/// instead.  A line of whitespace that starts with a tab is safe.
-pub(super) fn block_value_needs_quoting(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .lines()
-            .filter(|l| !l.is_empty())
-            .any(|l| l.starts_with(' ') && l.chars().all(|c| c == ' ' || c == '\t'))
-}
-
 /// Whether the block scalar with the value `s` needs an indentation indicator in
 /// its header (see `repr_block_to_doc`): its first non-empty line starts with a
-/// space or holds only white space.
+/// space.  A line that starts with a tab is content and gives the indentation
+/// itself.
 pub(super) fn block_value_needs_indent_indicator(s: &str) -> bool {
     s.lines()
         .find(|l| !l.is_empty())
-        .is_some_and(|l| l.starts_with(' ') || l.chars().all(char::is_whitespace))
+        .is_some_and(|l| l.starts_with(' '))
 }
 
 /// Convert a block scalar to Doc using hard lines.
@@ -338,19 +326,11 @@ pub(super) fn repr_block_to_doc(
     tab_width: usize,
     header_comment: Option<&str>,
 ) -> Doc {
-    // Detect whether the first non-empty content line requires an explicit
-    // indentation indicator digit.
-    //
-    // Case 1 — leading space: a leading space in the decoded value means the
-    // YAML parser would auto-detect a higher indentation level than intended
-    // (treating the extra space as indentation rather than content).
-    //
-    // Case 2 — whitespace-only line: when the first non-empty content line
-    // consists entirely of whitespace characters, the indicator fixes the
-    // content indentation.  Without it, a line of spaces would be a leading
-    // empty line and its spaces would not be content.
-    //
-    // Only the first non-empty content line matters for auto-detection.
+    // The first non-empty line of the value gives the indentation of the
+    // content unless the header has an indentation indicator.  When that line
+    // starts with a space, a parser would take the space for indentation, or,
+    // on a line of spaces alone, for an empty line; the indicator makes it
+    // content.
     let needs_indent_indicator = block_value_needs_indent_indicator(s);
 
     // Keeping the final line breaks of a value that ends in none is stripping
@@ -466,9 +446,7 @@ pub(super) fn repr_block_to_doc(
             parts.push(hard_line());
         }
     } else {
-        // Every empty line of the value is a blank line of the output.  It sits
-        // outside `indent()` so it carries no indentation, which would make it
-        // an over-indented line for a re-parser.
+        // Every empty line of the value is a blank line of the output.
         for line_str in s.lines() {
             if line_str.is_empty() {
                 parts.push(hard_line());

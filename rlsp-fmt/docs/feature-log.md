@@ -12,6 +12,22 @@ with existing infrastructure.
 
 ---
 
+### An Empty Line Gets No Indentation [completed]
+
+**Date:** 2026-12-17
+**Description:** The printer wrote the indentation after every line
+break, also when the next thing was another line break or the end of
+the output, so an empty line inside an `Indent` came out as a line of
+spaces or tabs. A line that gets no text and no line suffix now stays
+empty. Only the indentation the printer wrote itself is taken back:
+a `Text` of spaces is text and stays, and so do spaces at the end of
+a `Text`.
+**Complexity:** Low
+**Comment:** A caller no longer has to strip such lines from the
+output, which it could not tell apart from a `Text` of spaces on an
+indented line.
+**Tier:** 1
+
 ### A Group Counts the Rest of Its Line [completed]
 
 **Date:** 2026-12-16

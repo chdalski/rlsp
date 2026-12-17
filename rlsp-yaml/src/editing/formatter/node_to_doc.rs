@@ -10,10 +10,9 @@ use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, Span};
 use super::mapping_render::{self, Entry, Lead, with_comments_above};
 use super::options::Print;
 use super::scalar_render::{
-    CORE_TAG_PREFIX, block_value_needs_quoting, escape_double_quoted, flow_quoted_to_doc,
-    format_tag, is_core_schema_tag, needs_flow_quoting, needs_quoting, plain_core_tag,
-    reads_as_another_node_on_its_own_line, repr_block_to_doc, requires_double_quoting,
-    string_to_doc,
+    CORE_TAG_PREFIX, escape_double_quoted, flow_quoted_to_doc, format_tag, is_core_schema_tag,
+    needs_flow_quoting, needs_quoting, plain_core_tag, reads_as_another_node_on_its_own_line,
+    repr_block_to_doc, requires_double_quoting, string_to_doc,
 };
 use super::sequence_render;
 
@@ -82,17 +81,14 @@ pub(super) fn value_to_parts(node: &Node<Span>, print: Print<'_>) -> (Option<Str
 }
 
 /// Whether the formatter prints `node` as a block scalar, so that its header
-/// line is a slot for a comment.  A block scalar whose value cannot be printed
-/// as one (see `block_value_needs_quoting`) comes out double-quoted and has no
-/// header.
-pub fn prints_block_header(node: &Node<Span>) -> bool {
+/// line is a slot for a comment.
+pub(super) const fn prints_block_header(node: &Node<Span>) -> bool {
     matches!(
         node,
         Node::Scalar {
             style: ScalarStyle::Literal(_) | ScalarStyle::Folded(_),
-            value,
             ..
-        } if !block_value_needs_quoting(value)
+        }
     )
 }
 
@@ -324,20 +320,12 @@ fn scalar_to_parts(
     let in_flow = context != Context::Block;
     let quote_empty = context == Context::FlowSeqItem;
     let scalar_doc = match style {
-        ScalarStyle::Literal(_) | ScalarStyle::Folded(_) => {
-            // A value with an over-indented blank line cannot be printed as a
-            // block scalar (see `block_value_needs_quoting`).
-            if block_value_needs_quoting(value) {
-                Printed::Quoted(text(format!("\"{}\"", escape_double_quoted(value))))
-            } else {
-                Printed::Quoted(repr_block_to_doc(
-                    value,
-                    style,
-                    print.options.indent_width(),
-                    header_comment,
-                ))
-            }
-        }
+        ScalarStyle::Literal(_) | ScalarStyle::Folded(_) => Printed::Quoted(repr_block_to_doc(
+            value,
+            style,
+            print.options.indent_width(),
+            header_comment,
+        )),
         ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted => {
             if requires_double_quoting(value) {
                 // Decoded value contains chars that cannot appear unquoted
@@ -378,9 +366,7 @@ fn scalar_to_parts(
             } else if requires_double_quoting(value) || reads_as_another_node_on_its_own_line(value)
             {
                 Printed::Quoted(text(format!("\"{}\"", escape_double_quoted(value))))
-            } else if in_flow && (needs_flow_quoting(value) || value.starts_with(':')) {
-                // A plain scalar may start with `:` in a flow collection, but
-                // the parser reads `{ : :c }` as the value `c`.
+            } else if in_flow && needs_flow_quoting(value) {
                 Printed::Quoted(flow_quoted_to_doc(value, print, in_key))
             } else if value.ends_with(':') {
                 // A flow collection may hold `v:`; on a line of its own it is

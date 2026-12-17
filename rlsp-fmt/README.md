@@ -33,7 +33,7 @@ assert_eq!(format(&doc, &narrow), "[\n  a,\n  b\n]");
 | `Text(String)` | Literal text (must not contain newlines) |
 | `HardLine` | Mandatory line break regardless of mode |
 | `Line` | Space in flat mode, newline + indent in break mode |
-| `Indent(Doc)` | Increases indentation level for the child |
+| `Indent(Doc)` | Increases indentation level for the child; a line that gets no text gets no indentation |
 | `Group(Doc)` | Tries flat mode first; breaks if its content, with what follows up to the next possible line break, exceeds the width |
 | `Concat(Vec<Doc>)` | Sequential composition of documents |
 | `FlatAlt { flat, break_ }` | Different content depending on flat/break mode |

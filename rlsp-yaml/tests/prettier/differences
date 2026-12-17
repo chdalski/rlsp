@@ -14,7 +14,6 @@ fixture-block-scalar-explicit-indent-indicator open
 fixture-block-scalar-folded-paragraph open
 fixture-block-scalar-hash-line-is-content-not-comment deviation:blank-line-that-the-input-does-not-have
 fixture-block-scalar-indent-indicator-tab-width open
-fixture-block-scalar-tab-only-content-line open
 fixture-block-scalar-whitespace-only-mixed-whitespace open
 fixture-comment-after-document-end-moves-below open
 fixture-comment-after-multiline-plain-scalar-at-eof open
@@ -133,7 +132,6 @@ suite-4ZYM-0 open
 suite-52DL-0 open
 suite-565N-0 open
 suite-57H4-0 open
-suite-58MP-0 open
 suite-5BVJ-0 open
 suite-5GBF-0 open
 suite-5MUD-0 open
@@ -193,7 +191,6 @@ suite-CN3R-0 open
 suite-CT4Q-0 open
 suite-CUP7-0 open
 suite-D83L-0 open
-suite-DBG4-0 open
 suite-DE56-0 open
 suite-DE56-1 open
 suite-DE56-2 deviation:escaped-tab-at-the-end-of-a-line open
@@ -204,7 +201,6 @@ suite-DK3J-0 open
 suite-DK95-2 open
 suite-DK95-7 open
 suite-DK95-8 open
-suite-DWX9-0 open
 suite-EHF6-0 open
 suite-EX5H-0 open
 suite-EXG3-0 open
@@ -214,8 +210,6 @@ suite-FBC9-0 open
 suite-FP8R-0 open
 suite-G4RS-0 open
 suite-G992-0 open
-suite-H2RW-0 open
-suite-HM87-0 open
 suite-HMK4-0 open
 suite-HMQ5-0 open
 suite-HS5T-0 open
@@ -228,8 +222,6 @@ suite-KH5V-1 open
 suite-KH5V-2 open
 suite-KK5P-0 open
 suite-KSS4-0 open
-suite-L24T-0 open
-suite-L24T-1 open
 suite-L94M-0 open
 suite-L9U5-0 open
 suite-LE5A-0 open
@@ -269,7 +261,6 @@ suite-RZT7-0 open
 suite-S3PD-0 open
 suite-S4JQ-0 open
 suite-SSW6-0 open
-suite-T26H-0 open
 suite-T4YY-0 open
 suite-TL85-0 open
 suite-TS54-0 open
@@ -287,6 +278,5 @@ suite-X8DW-0 open
 suite-XLQ9-0 open
 suite-XV9V-0 open
 suite-XW4D-0 open
-suite-Y79Y-1 open
 suite-Z67P-0 open
 suite-Z9M4-0 open

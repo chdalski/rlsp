@@ -179,16 +179,10 @@ async fn should_offer_block_scalar_with_a_header_that_keeps_the_value() {
 async fn should_offer_block_scalar_disabled_when_the_edit_would_change_the_document() {
     let capabilities = json!({ "textDocument": { "codeAction": { "disabledSupport": true } } });
 
-    for (text, reason) in [
-        (
-            format!("k: \"{LONG_VALUE}\"\n  # note\nm: 1\n"),
-            "The block scalar would change the value or the comments of the document",
-        ),
-        (
-            format!("k: \"{LONG_VALUE}\\n   \"\nm: 1\n"),
-            "A block scalar cannot hold this value",
-        ),
-    ] {
+    for (text, reason) in [(
+        format!("k: \"{LONG_VALUE}\"\n  # note\nm: 1\n"),
+        "The block scalar would change the value or the comments of the document",
+    )] {
         let result = code_action_result(&capabilities, &text).await;
 
         let actions = result.as_array().expect("result should be an array");

@@ -3,15 +3,11 @@ test-name: block-scalar-tab-only-content-line
 category: block-scalar
 ---
 
-# Test: Literal Block Scalar With Whitespace-Only Content Line Uses Explicit Indent Indicator
+# Test: Literal Block Scalar Whose First Line Is Only A Tab Gets No Indentation Indicator
 
-When a literal block scalar's decoded value consists entirely of whitespace
-(spaces and/or tabs), the YAML parser cannot reliably auto-detect the block
-indentation level. An explicit indentation indicator digit (`|2`, `|2-`, etc.)
-is emitted so the re-parser uses the correct indent, preventing a spurious
-leading space from being prepended to the value.
-
-The explicit indicator ensures idempotent round-tripping.
+A tab is content, not indentation. The line that holds only a tab is the first
+line of content and gives the indentation of the scalar, so the header needs no
+indentation indicator.
 
 ## Test-Document
 
@@ -24,7 +20,7 @@ bar: 1
 ## Expected-Document
 
 ```yaml
-foo: |2
+foo: |
   	
 bar: 1
 ```

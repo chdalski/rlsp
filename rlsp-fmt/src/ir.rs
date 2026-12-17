@@ -13,7 +13,8 @@ pub enum Doc {
     HardLine,
     /// Soft break: space in flat mode, newline + current indent in break mode.
     Line,
-    /// Increase indentation level for the child document.
+    /// Increase indentation level for the child document.  A line that
+    /// gets no text and no line suffix gets no indentation.
     Indent(Box<Self>),
     /// Flat/break decision boundary. The printer tries flat mode first; if the
     /// content, together with what follows it up to the next possible line
