@@ -512,16 +512,16 @@ characters after its start).
 
 Review path: Security-Hybrid
 
-- [ ] `? [a]\n: v\n` prints `[a]: v\n`
-- [ ] `[aaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc, ddddd]: v\n`
+- [x] `? [a]\n: v\n` prints `[a]: v\n`
+- [x] `[aaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc, ddddd]: v\n`
       prints `? [`, one element per line, `  ]`, then `: v`, as
       Prettier prints it
-- [ ] A mapping with a tag or anchor on the line above it whose first
+- [x] A mapping with a tag or anchor on the line above it whose first
       key is a flow collection keeps `?` on that key, and loads to the
       same data (ours by the Decisions entry on that form)
-- [ ] A key that passes the limit of 1024 characters keeps `?`, as
+- [x] A key that passes the limit of 1024 characters keeps `?`, as
       today (ours by the Decisions entry on that limit)
-- [ ] `rlsp-fmt` stays free of YAML terms; its `README.md`, its
+- [x] `rlsp-fmt` stays free of YAML terms; its `README.md`, its
       `docs/feature-log.md` and the doc comments in `ir.rs` describe
       the new kind of `Doc`; the commit message carries the
       breaking-change marker for `rlsp-fmt`
