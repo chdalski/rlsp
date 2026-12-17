@@ -390,47 +390,47 @@ and 7.3 "Flow Scalar Styles".
 
 Review path: Security-Hybrid
 
-- [ ] With default options, `a: "double"\nb: 'single'\n` prints
+- [x] With default options, `a: "double"\nb: 'single'\n` prints
       `a: "double"\nb: "single"\n`, and
       `a: 'C:\p'\nb: "say \"hi\""\n'k': "it's"\n` prints
       `a: 'C:\p'\nb: 'say "hi"'\n"k": "it's"\n`
-- [ ] `a: "\u00e9 \"x\""\nb: "\x41"\n` prints unchanged with default
+- [x] `a: "\u00e9 \"x\""\nb: "\x41"\n` prints unchanged with default
       options and with `single_quote`
-- [ ] With `single_quote`, `name: web\n"key": "value"\n` prints
+- [x] With `single_quote`, `name: web\n"key": "value"\n` prints
       `name: web\n'key': 'value'\n`
-- [ ] With `preserve_quotes`, each quoted scalar keeps its written
+- [x] With `preserve_quotes`, each quoted scalar keeps its written
       kind, and a plain scalar stays plain
-- [ ] With `format_remove_unneeded_quotes`, a quoted scalar prints
+- [x] With `format_remove_unneeded_quotes`, a quoted scalar prints
       plain exactly where the default options print it plain before
       this task, except where the plain form would not load (see
       Decisions); the setting is off by default and is named
       `formatRemoveUnneededQuotes` for the client
-- [ ] No plain scalar gains quotes and no quoted scalar loses them
+- [x] No plain scalar gains quotes and no quoted scalar loses them
       with default options, except where the output would not load to
       the same data
-- [ ] No code outside that one function decides the quote kind of a
+- [x] No code outside that one function decides the quote kind of a
       scalar
-- [ ] A scalar that a code action changed prints from the node: the
+- [x] A scalar that a code action changed prints from the node: the
       actions that put a value in quotes print it in quotes, and the
       action that removes the quotes of a boolean prints it plain,
       each with every combination of the three settings; every other
       code action still does what its title says
-- [ ] The setting is in every place "Settings Sync" names, and both
+- [x] The setting is in every place "Settings Sync" names, and both
       fixture harnesses read it and reject a key they do not know;
       fixtures cover each quote setting alone and each pair of them
       that interacts
-- [ ] A reader of `rlsp-yaml/docs/configuration.md` finds the new
+- [x] A reader of `rlsp-yaml/docs/configuration.md` finds the new
       setting, what it does and its default, and each README file
       that lists the format settings lists it
-- [ ] `rlsp-yaml/docs/configuration.md` describes `formatSingleQuote`
+- [x] `rlsp-yaml/docs/configuration.md` describes `formatSingleQuote`
       and `formatPreserveQuotes` as they now behave, and its table of
       Prettier equivalents holds for `formatSingleQuote`
-- [ ] `settings-sync.test.ts` of the VS Code extension asserts the new
+- [x] `settings-sync.test.ts` of the VS Code extension asserts the new
       default, and `pnpm run test:integration` passes in a run that
       has the server binary in place and does not skip that test
       (`cargo test` does not run it, and it skips itself without the
       binary)
-- [ ] `rlsp-yaml/docs/feature-log.md` names the new default, the
+- [x] `rlsp-yaml/docs/feature-log.md` names the new default, the
       changed meaning of the two settings, and the new setting
 
 ### Task 11: Tags stay as written; directives are printed
