@@ -738,6 +738,147 @@ fn empty_item_of_a_flow_sequence_prints_its_empty_string(
     assert_data_kept_under_every_option_set(input);
 }
 
+// ---- single pairs in flow sequences ----------------------------------------
+
+// A single pair in a flow sequence keeps the braces it was written with or
+// without, as Prettier prints it; the expected outputs are Prettier's.
+#[rstest]
+#[case::plan_examples(
+    "c: [a: b]\nd: [? a: b, c]\ne: [a: b, x: y]\nf: [a: [p: q]]\n",
+    "c: [a: b]\nd: [a: b, c]\ne: [a: b, x: y]\nf: [a: [p: q]]\n"
+)]
+#[case::written_in_braces("d: [{a: b}]\n", "d: [{ a: b }]\n")]
+#[case::before_a_scalar_item("a: [a: b, c]\n", "a: [a: b, c]\n")]
+#[case::anchor_of_the_key("a: [&x a: b]\n", "a: [&x a: b]\n")]
+#[case::flow_sequence_as_the_key("a: [[x]: y]\n", "a: [[x]: y]\n")]
+#[case::flow_mapping_as_the_key("a: [{a: b}: c]\n", "a: [{ a: b }: c]\n")]
+#[case::in_a_flow_sequence_key("[a: b]: v\n", "[a: b]: v\n")]
+#[case::in_an_explicit_flow_sequence_key("? [a: b]\n: v\n", "[a: b]: v\n")]
+#[case::in_a_key_of_a_flow_mapping("{[a: b]: v}\n", "{ [a: b]: v }\n")]
+#[case::anchor_of_a_mapping_in_braces("a: [&m {a: b}]\n", "a: [&m { a: b }]\n")]
+#[case::core_tag_of_a_mapping_in_braces("a: [!!map {a: b}]\n", "a: [!!map { a: b }]\n")]
+#[case::local_tag_of_a_mapping_in_braces("a: [!t {a: b}]\n", "a: [!t { a: b }]\n")]
+#[case::empty_value_written_with_a_question_mark("a: [? a]\n", "a: [? a]\n")]
+#[case::empty_value_written_with_a_colon("a: [a:]\n", "a: [? a]\n")]
+#[case::empty_value_before_an_item("[? a, b]\n", "[? a, b]\n")]
+#[case::empty_value_after_a_flow_sequence_key("a: [? [a] ]\n", "a: [? [a]]\n")]
+#[case::empty_value_after_a_flow_mapping_key("a: [? {a: b} ]\n", "a: [? { a: b }]\n")]
+#[case::empty_value_after_an_alias_key("a: &x k\nb: [? *x ]\n", "a: &x k\nb: [? *x]\n")]
+#[case::empty_value_in_braces("a: [{a: }]\n", "a: [{ a }]\n")]
+#[case::empty_key("a: [: b]\n", "a: [: b]\n")]
+#[case::empty_key_with_an_anchor("a: [&x : b]\n", "a: [&x : b]\n")]
+#[case::empty_key_and_value_in_braces("a: [{:}]\n", "a: [{ : }]\n")]
+#[case::quoted_key_before_a_value_that_starts_with_a_colon(
+    "a: [{\"a\": :b}]\n",
+    "a: [{ \"a\": :b }]\n"
+)]
+#[case::collection_key_before_a_value_that_starts_with_a_colon(
+    "a: [{[x]: :b}]\n",
+    "a: [{ [x]: :b }]\n"
+)]
+#[case::plain_key_before_a_value_that_starts_with_a_colon("a: [a: :b]\n", "a: [a: :b]\n")]
+#[case::alias_key("a: &a x\nb: [*a : b]\n", "a: &a x\nb: [*a : b]\n")]
+#[case::comment_after_the_pair("a: [a: b, # c\n  x]\n", "a: [\n    a: b, # c\n    x,\n  ]\n")]
+fn single_pair_in_a_flow_sequence_keeps_its_written_form(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// Prettier prints these pairs without braces too.  Ours keep them, where a
+// comment on the key or the value would sit between the pair's parts
+// (Decisions of the formatter plan).
+#[rstest]
+#[case::comment_after_the_key(
+    "a: [a: # c\n  b]\n",
+    "a: [\n    {\n      a: # c\n        b,\n    },\n  ]\n"
+)]
+#[case::comment_after_the_key_written_with_a_question_mark(
+    "a: [? a # c\n  : b]\n",
+    "a: [\n    {\n      a: # c\n        b,\n    },\n  ]\n"
+)]
+#[case::comment_after_the_value(
+    "a: [a: b # c\n  ]\n",
+    "a: [\n    {\n      a: b, # c\n    },\n  ]\n"
+)]
+#[case::comment_above_the_key(
+    "a: [ # c\n  a: b]\n",
+    "a: [\n    {\n      # c\n      a: b,\n    },\n  ]\n"
+)]
+fn single_pair_with_a_comment_keeps_its_braces(#[case] input: &str, #[case] expected: &str) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// A pair whose value prints only its properties, or nothing after an empty
+// key, keeps its `:`; Prettier prints a blank before the closing bracket
+// there (`[a: &v ]`).
+#[rstest]
+#[case::anchor_on_the_empty_value("a: [a: &v]\n", "a: [a: &v]\n")]
+#[case::tag_on_the_empty_value("a: [a: !!null]\n", "a: [a: !!null]\n")]
+#[case::empty_key_and_value("a: [:]\n", "a: [:]\n")]
+fn single_pair_with_a_value_of_properties_keeps_its_colon(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// Without braces, the key of a pair is an implicit key: one line of at most
+// 1024 characters (YAML 1.2.2 §7.4.2).  Our parser also loads a longer or a
+// broken key there, so the text of the output is checked.
+#[test]
+fn single_pair_keeps_its_braces_past_1024_characters_of_its_key() {
+    let options = options(|o| o.print_width = usize::MAX);
+    for (length, without_braces) in [(1023, true), (1024, true), (1025, false)] {
+        let key = "k".repeat(length);
+        let input = format!("a: [? {key} : v]\n");
+        let expected = if without_braces {
+            format!("a: [{key}: v]\n")
+        } else {
+            format!("a: [{{ {key}: v }}]\n")
+        };
+        assert_eq!(
+            format_yaml(&input, &options),
+            expected,
+            "{length} characters"
+        );
+        assert_data_kept(&input, &options, &format!("{length} characters"));
+    }
+}
+
+#[test]
+fn collection_key_of_a_single_pair_without_a_value_breaks_after_its_question_mark() {
+    let input = "a: [? [aaaaaaaa, bbbbbbbbb, ccccccccc], x]\n";
+    let options = options(|o| o.print_width = 20);
+    assert_eq!(
+        format_yaml(input, &options),
+        "a:\n  [\n    ? [\n        aaaaaaaa,\n        bbbbbbbbb,\n        ccccccccc,\n      ],\n    x,\n  ]\n"
+    );
+    assert_data_kept(input, &options, "width 20");
+}
+
+#[test]
+fn key_of_a_single_pair_written_over_two_lines_prints_on_one() {
+    let input = "a: [? a\n  b : c]\n";
+    assert_eq!(format_default(input), "a: [a b: c]\n");
+    assert_data_kept_under_every_option_set(input);
+}
+
+#[test]
+fn collection_key_of_a_single_pair_gets_a_question_mark_once_it_breaks() {
+    let input = "a: [[aaaaaaaa, bbbbbbbbb, ccccccccc]: v, x]\n";
+    let options = options(|o| o.print_width = 20);
+    assert_eq!(
+        format_yaml(input, &options),
+        "a:\n  [\n    ? [\n      aaaaaaaa,\n      bbbbbbbbb,\n      ccccccccc,\n    ]: v,\n    x,\n  ]\n"
+    );
+    assert_data_kept(input, &options, "width 20");
+}
+
 // ---- collection keys --------------------------------------------------------
 
 #[rstest]

@@ -4000,8 +4000,7 @@ mod tests {
     }
 
     // In a flow mapping an entry with an empty value prints as its key alone
-    // (YAML 1.2.2 §7.4.2).  A key with no text of its own keeps its colon, and
-    // a pair in a flow sequence keeps its braces.
+    // (YAML 1.2.2 §7.4.2).  A key with no text of its own keeps its colon.
     #[rstest]
     #[case::keys_alone("k: { a: , b: }\n", "k: { a, b }\n")]
     #[case::trailing_comma("{ a: , }\n", "{ a }\n")]
@@ -4021,9 +4020,6 @@ mod tests {
         "{ \"?\", \"-\", \":\", \"a:\", \"a #b\", \"&a\" }\n"
     )]
     #[case::quoted_empty_key("{ \"\": , b }\n", "{ \"\", b }\n")]
-    #[case::pair_in_a_flow_sequence("[a: ]\n", "[{ a }]\n")]
-    #[case::explicit_pair_in_a_flow_sequence("[? a]\n", "[{ a }]\n")]
-    #[case::explicit_pair_before_an_item("[? a, b]\n", "[{ a }, b]\n")]
     #[case::comment_on_the_key_line("{ a: # c\n  , b }\n", "{\n  a: # c\n  ,\n  b,\n}\n")]
     #[case::comment_after_the_comma("{ a: , # c\n b: }\n", "{\n  a,\n  # c\n  b,\n}\n")]
     fn flow_entry_without_a_value_prints_its_key_alone(
@@ -4371,9 +4367,9 @@ mod tests {
     #[case::item("[:x]\n", "[:x]\n")]
     #[case::value("{ a: :x }\n", "{ a: :x }\n")]
     #[case::key("{ :x: 1 }\n", "{ :x: 1 }\n")]
-    #[case::pair_in_a_sequence("[ :x: :y ]\n", "[{ :x: :y }]\n")]
+    #[case::pair_in_a_sequence("[ :x: :y ]\n", "[:x: :y]\n")]
     #[case::value_of_the_empty_key("{ : :c }\n", "{ : :c }\n")]
-    #[case::pair_with_the_empty_key("[ : :c ]\n", "[{ : :c }]\n")]
+    #[case::pair_with_the_empty_key("[ : :c ]\n", "[: :c]\n")]
     #[case::explicit_key("{ ? :x }\n", "{ :x }\n")]
     #[case::with_properties("[ !!str :x, &a :y, *a ]\n", "[!!str :x, &a :y, *a]\n")]
     #[case::with_a_comment("[ :x # c\n]\n", "[\n  :x, # c\n]\n")]

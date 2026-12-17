@@ -842,7 +842,7 @@ fn every_pinned_input_admits_a_variant() {
 )]
 #[case::properties_alone_in_a_flow_sequence(OptionSet::Default, "[ !!str ]\n", "[!!str \"\"]\n")]
 #[case::properties_alone_as_a_flow_mapping_key(OptionSet::Default, "{ !!str }\n", "{ !!str : }\n")]
-#[case::anchor_on_a_single_pair_value(OptionSet::Default, "[ a: &x ]\n", "[{ a: &x }]\n")]
+#[case::anchor_on_a_single_pair_value(OptionSet::Default, "[ a: &x ]\n", "[a: &x]\n")]
 #[case::explicit_key_indicator_block_scalar_prints_quoted(
     OptionSet::Default,
     "? >1\n  t\n  u\n: v\n",

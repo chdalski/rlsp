@@ -5,9 +5,10 @@ use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 
+use super::blank_lines::span_of;
 use super::mapping_render::{
     Comma, Entry, FlowItem, Lead, block_mapping_parts, flow_collection_doc, flow_lines_in,
-    is_block_collection, join_entries, line_end_comment, with_comments_above,
+    is_block_collection, join_entries, line_end_comment, pair_without_braces, with_comments_above,
     with_line_end_comment,
 };
 use super::node_to_doc::renders_empty;
@@ -16,7 +17,7 @@ use super::properties::collection_properties;
 
 /// Convert a YAML sequence to Doc, branching on block vs flow style.
 pub(super) fn sequence_to_doc(seq: &[Node<Span>], style: CollectionStyle, print: Print<'_>) -> Doc {
-    let Entry { above, doc } = sequence_to_parts(seq, style, print);
+    let Entry { above, doc } = sequence_to_parts(seq, style, Pairs::InBraces, print);
     with_comments_above(doc, above)
 }
 
@@ -26,6 +27,7 @@ pub(super) fn sequence_to_doc(seq: &[Node<Span>], style: CollectionStyle, print:
 pub(super) fn sequence_to_parts<'a>(
     seq: &'a [Node<Span>],
     style: CollectionStyle,
+    pairs: Pairs,
     print: Print<'_>,
 ) -> Entry<'a> {
     if seq.is_empty() {
@@ -44,7 +46,7 @@ pub(super) fn sequence_to_parts<'a>(
     match effective_style {
         CollectionStyle::Flow => Entry {
             above: Vec::new(),
-            doc: flow_sequence_to_doc(seq, print),
+            doc: flow_sequence_to_doc(seq, pairs, print),
         },
         CollectionStyle::Block => block_sequence_parts(seq, print),
     }
@@ -60,16 +62,48 @@ pub(super) fn block_sequence_parts<'a>(seq: &'a [Node<Span>], print: Print<'_>) 
     )
 }
 
+/// How the single pairs of a flow sequence (`[a: b]`) print.
+#[derive(Clone, Copy)]
+pub(super) enum Pairs {
+    /// Without braces where they were written so (`pair_without_braces`).
+    AsWritten,
+    /// In braces, as every pair of a sequence the source does not show in
+    /// flow style: one a code action turned from block into flow style keeps
+    /// the spans of its block text, which do not show the written form.
+    InBraces,
+}
+
+impl Pairs {
+    /// How the pairs of the sequence `node` print: as written where its text
+    /// starts with `[`.
+    pub(super) fn of(node: &Node<Span>, print: Print<'_>) -> Self {
+        let written_in_flow = print
+            .tree
+            .source
+            .get(span_of(node).start as usize..)
+            .is_some_and(|text| text.starts_with('['));
+        if written_in_flow {
+            Self::AsWritten
+        } else {
+            Self::InBraces
+        }
+    }
+}
+
 /// Render a flow sequence as `[item1, item2, item3]`. Uses `group()` so the
 /// printer keeps it on one line when it fits within `print_width` and holds no
 /// comment, and breaks it across lines (one item per line, indented) when it
 /// does not.
-pub(super) fn flow_sequence_to_doc(seq: &[Node<Span>], print: Print<'_>) -> Doc {
+fn flow_sequence_to_doc(seq: &[Node<Span>], pairs: Pairs, print: Print<'_>) -> Doc {
     let items = seq
         .iter()
         .map(|item| FlowItem {
             above: item.leading_comments(),
-            doc: super::node_to_doc::flow_seq_item_to_doc(item, print),
+            doc: match pairs {
+                Pairs::AsWritten => pair_without_braces(item, print),
+                Pairs::InBraces => None,
+            }
+            .unwrap_or_else(|| super::node_to_doc::flow_seq_item_to_doc(item, print)),
             line_end: line_end_comment(item),
             comma: Comma::OnLine,
         })

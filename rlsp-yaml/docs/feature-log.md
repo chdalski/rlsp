@@ -31,6 +31,18 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Single Pair in a Flow Sequence Keeps Its Written Form [completed]
+
+**Date:** 2026-12-17
+**Description:** A key and its value in a flow sequence (`[a: b]`) is a mapping with one entry, which YAML lets you write without braces. The formatter always added them: `[a: b, c]` became `[{ a: b }, c]`. It now keeps the form you wrote, as Prettier does: `[a: b]` stays without braces, and `[{a: b}]` prints as `[{ a: b }]`.
+
+- A pair without a value prints with `?` (`[a:]` prints as `[? a]`), because the key alone (`[a]`) would be a plain item.
+- The pair keeps its braces where the form without them would not load as the same data or would move a comment: when the key or the value has a comment, when the key prints longer than 1024 characters, and when a quoted or bracketed key has a value that starts with `:`.
+
+The "Convert block to flow style" quick fix still writes braces around each mapping it turns into an item of a flow sequence (`k: [{ a: 1 }, { b: 2 }]`).
+
+---
+
 ### A Flow Collection as a Key Prints Without `?` [completed]
 
 **Date:** 2026-12-17

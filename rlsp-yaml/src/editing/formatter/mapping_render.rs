@@ -303,17 +303,25 @@ fn prettier_cannot_read_without_question_mark(key: &Node<Span>, print: Print<'_>
         && (!key.leading_comments().is_empty() || stands_below_a_blank_or_comment_line(key, print))
 }
 
+/// Where `node` starts in the source with its anchor and tag; its span starts
+/// after them.
+fn start_with_properties(node: &Node<Span>) -> u32 {
+    [node.anchor_loc(), node.tag_loc()]
+        .into_iter()
+        .flatten()
+        .fold(span_of(node).start, |start, span| start.min(span.start))
+}
+
 /// Whether `node`, with its anchor and tag, starts its source line, after
 /// nothing but blanks and a `?`, and the source line above it is blank or
 /// holds only a comment.  The blank lines and the comments of the output come
 /// from the source, so the output has such a line above the node only then.
 fn stands_below_a_blank_or_comment_line(node: &Node<Span>, print: Print<'_>) -> bool {
-    // The span of a node starts after its properties.
-    let start = [node.anchor_loc(), node.tag_loc()]
-        .into_iter()
-        .flatten()
-        .fold(span_of(node).start, |start, span| start.min(span.start));
-    let Some(before) = print.tree.source.get(..start as usize) else {
+    let Some(before) = print
+        .tree
+        .source
+        .get(..start_with_properties(node) as usize)
+    else {
         return false;
     };
     let mut lines = before.rsplit('\n');
@@ -393,6 +401,84 @@ pub(super) fn flow_mapping_to_doc(entries: &[(Node<Span>, Node<Span>)], print: P
         .map(|(key, value)| flow_entry_item(key, value, print))
         .collect();
     flow_collection_doc("{", "}", pad, items)
+}
+
+/// A single pair of a flow sequence that was written without braces
+/// (`[a: b]`), printed so, as Prettier prints it (YAML 1.2.2 §7.4.2 allows
+/// it).  `None` for a pair written in braces, and where the form without them
+/// would not load to the same data or would move a comment: the pair keeps its
+/// braces there.
+///
+/// Without braces the key is an implicit key of one line and at most 1024
+/// characters, unless it starts with `?`: a scalar key that may print longer
+/// keeps the braces, and a collection key gets `?` once it breaks, as in a
+/// flow mapping.  A comment on the key or the value would sit between the
+/// pair's parts, so such a pair keeps its braces too.
+pub(super) fn pair_without_braces(item: &Node<Span>, print: Print<'_>) -> Option<Doc> {
+    let Node::Mapping {
+        entries,
+        style: CollectionStyle::Flow,
+        ..
+    } = item
+    else {
+        return None;
+    };
+    let [(key, value)] = entries.as_slice() else {
+        return None;
+    };
+    let has_comment = [key, value]
+        .iter()
+        .any(|node| !node.leading_comments().is_empty() || node.trailing_comment().is_some())
+        || print.tree.comment_holders.hold(key);
+    let key_fits_one_line = match key {
+        Node::Scalar { .. } | Node::Alias { .. } => {
+            !may_exceed_implicit_key_limit(key)
+                || printed_length(&super::node_to_doc::flow_item_to_doc(key, print), print)
+                    + usize::from(key_needs_space_before_colon(key, print))
+                    <= IMPLICIT_KEY_LIMIT
+        }
+        Node::Mapping { .. } | Node::Sequence { .. } => true,
+    };
+    // After a quoted or collection key, a plain value that starts with `:`
+    // does not load without braces (`["a": :b]`).
+    let plain_key = matches!(
+        key,
+        Node::Scalar {
+            style: ScalarStyle::Plain,
+            ..
+        } | Node::Alias { .. }
+    );
+    let value_starts_with_colon =
+        matches!(value, Node::Scalar { value, .. } if value.starts_with(':'));
+    if collection_properties(item, print).is_some()
+        || written_in_braces(item, key, print)
+        || has_comment
+        || !key_fits_one_line
+        || (value_starts_with_colon && !plain_key)
+    {
+        return None;
+    }
+    if renders_empty(value, print) && !prints_no_text(key, print) {
+        // The key alone would be an item of its own (`[a]`); `?` keeps the
+        // pair, and no `:` follows the key.
+        return Some(concat(vec![
+            text("? "),
+            indent(super::node_to_doc::flow_item_to_doc(key, print)),
+        ]));
+    }
+    Some(flow_entry_item(key, value, print).doc)
+}
+
+/// Whether the pair `item` of a flow sequence, whose key is `key`, was written
+/// in braces: its text starts with `{` before its key does.  A span outside
+/// the source counts as braces.
+fn written_in_braces(item: &Node<Span>, key: &Node<Span>, print: Print<'_>) -> bool {
+    let start = span_of(item).start;
+    print
+        .tree
+        .source
+        .get(start as usize..)
+        .is_none_or(|text| text.starts_with('{') && start < start_with_properties(key))
 }
 
 /// One element of a flow collection with its comments: those on their own lines
@@ -1023,8 +1109,12 @@ fn explicit_value_line(value: &Node<Span>, value_is_empty: bool, print: Print<'_
                 items, style, tag, ..
             } if is_block_collection(value, print.options.format_enforce_block_style) => {
                 let colon_prefix = collection_colon(":", value, print);
-                let Entry { above, doc } =
-                    super::sequence_render::sequence_to_parts(items, *style, print);
+                let Entry { above, doc } = super::sequence_render::sequence_to_parts(
+                    items,
+                    *style,
+                    super::sequence_render::Pairs::InBraces,
+                    print,
+                );
                 let seq_doc = with_comments_above(doc, value_comment.into_iter().chain(above));
                 if print.options.format_indent_sequences {
                     concat(vec![

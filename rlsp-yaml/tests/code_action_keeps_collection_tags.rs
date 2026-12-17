@@ -4,7 +4,9 @@
 // style" keep the tag of every collection they print.  A collection's tag is
 // part of the data (YAML 1.2.2, "Node Properties" and "Node Tags"): `!!set` on
 // a mapping and `!!omap` on a sequence are other types than the kind's own tag,
-// and the non-specific `!` is told from no tag only by its text.
+// and the non-specific `!` is told from no tag only by its text.  "Convert
+// block to flow style" also keeps the braces of a mapping it turns into an item
+// of a flow sequence, where the source shows no written form.
 
 #![expect(missing_docs, reason = "test code")]
 
@@ -119,7 +121,7 @@ fn assert_keeps_tags(input: &str, output: &str, expected: &str) {
 
 #[rstest]
 #[case::set_in_a_sequence("k: [!!set {a, b}, c]\n", 0, 3, "k: \n  - !!set { a, b }\n  - c\n")]
-#[case::omap_in_a_sequence("k: [!!omap [a: 1], c]\n", 0, 3, "k: \n  - !!omap [{ a: 1 }]\n  - c\n")]
+#[case::omap_in_a_sequence("k: [!!omap [a: 1], c]\n", 0, 3, "k: \n  - !!omap [a: 1]\n  - c\n")]
 #[case::non_specific_tag_on_a_mapping("k: [! {a: 1}, c]\n", 0, 3, "k: \n  - ! { a: 1 }\n  - c\n")]
 #[case::non_specific_tag_on_a_sequence("k: [! [a], c]\n", 0, 3, "k: \n  - ! [a]\n  - c\n")]
 #[case::str_on_a_sequence("k: [!!str [a]]\n", 0, 3, "k: \n  - !!str [a]\n")]
@@ -235,4 +237,14 @@ fn to_flow_style_keeps_the_tags_of_collections(
     let output = to_flow_style(input, line).expect("the action is offered with one edit");
 
     assert_keeps_tags(input, &output, expected);
+}
+
+#[test]
+fn to_flow_style_keeps_the_braces_of_mappings_with_one_entry() {
+    let input = "k:\n  - a: 1\n  - b: 2\n";
+
+    let output = to_flow_style(input, 0).expect("the action is offered with one edit");
+
+    assert_eq!(output, "k: [{ a: 1 }, { b: 2 }]\n");
+    assert_eq!(data_signature(&output), data_signature(input));
 }

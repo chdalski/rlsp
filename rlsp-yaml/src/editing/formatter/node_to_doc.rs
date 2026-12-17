@@ -58,7 +58,12 @@ pub(super) fn value_to_parts(node: &Node<Span>, print: Print<'_>) -> (Option<Str
             )
         }
         Node::Sequence { items, style, .. } => {
-            let Entry { above, doc } = sequence_render::sequence_to_parts(items, *style, print);
+            let Entry { above, doc } = sequence_render::sequence_to_parts(
+                items,
+                *style,
+                sequence_render::Pairs::of(node, print),
+                print,
+            );
             (
                 collection_properties(node, print),
                 with_comments_above(doc, above),
@@ -201,7 +206,12 @@ fn render_node(
         }
 
         Node::Sequence { items, style, .. } => {
-            let Entry { above, doc } = sequence_render::sequence_to_parts(items, *style, print);
+            let Entry { above, doc } = sequence_render::sequence_to_parts(
+                items,
+                *style,
+                sequence_render::Pairs::of(node, print),
+                print,
+            );
             // An empty sequence prints `[]` on the line of its properties.
             let effective_style = printed_style(node, print);
             with_comments_above(

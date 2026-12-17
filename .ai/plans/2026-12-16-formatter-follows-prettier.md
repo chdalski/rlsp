@@ -654,6 +654,16 @@ Review path: Reviewer-only
   prints `[a]: # c` above `  !t`, and `[a]: | # c`. For a plain key
   with a comment, a value of properties alone prints `k: !t # c`;
   Prettier prints `k: # c` above `  !t`. Reviewer, Task 13
+- **Task 16, differences from Task 14:** no comparison input shows
+  these except `suite-CT4Q-0`. A single pair in a flow sequence with
+  a comment on its key or value keeps its braces (Decisions); Prettier
+  prints it without, as `[? a # c` above `: b]`. A pair whose value
+  prints only properties, or with empty key and value, prints
+  `[a: &v]` and `[:]`; Prettier adds a blank before the bracket
+  (`[a: &v ]`, `[: ]`). A key written over two lines prints on one
+  (`[a b: c]`); Prettier keeps the lines after `?` (`suite-CT4Q-0`).
+  A pair whose key is only an anchor or a tag and whose value is empty
+  prints `[&x :]`; Prettier prints `[? &x ]`. Task 14
 
 ## Decisions
 
@@ -863,6 +873,11 @@ Review path: Reviewer-only
   in `rlsp-yaml/src/editing/formatter/mapping_render.rs`; Prettier
   prints the same. A key that breaks keeps the comment after its
   closing bracket. Task 13
+- **A single pair in a flow sequence with a comment on its key or its
+  value keeps its braces.** Gate demand of the Security Engineer, Task
+  14: every comment stays at its place, and braces are the safe form
+  where a rule for the form without them is not met. Prettier prints
+  such a pair without braces (`[? a # c` above `: b]`). Task 14
 - **"Convert flow mapping to block style" tells the formatter that
   the mapping's properties stay above it.** The conversion prints the
   mapping without its properties, which stay in the text; without
