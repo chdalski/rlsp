@@ -709,6 +709,7 @@ The server implements `textDocument/formatting` for full-document YAML formattin
   - A blank line above a `---` or `...` stays when content or a comment of a document stands above it.
   - A blank line below a `---` and a blank line below a `...` are removed.
   - Blank lines at the start and at the end of the file are removed. The lines of a block scalar are content and do not change.
+- **Document markers** print as written, as Prettier prints them: a document after `...` starts without `---` when it was written so (`a: 1`, `...`, `b: 2` stays), and an empty document prints as its `---` alone, with no blank line (`---`, `---`). A `---` is added where the output needs it: before a document that follows one without `...`, after the directives of a document, and before a document that prints nothing. Two `...` in a row print as one.
 - **Entries without a value** end at their indicator, as Prettier prints them: `a:` and `-` have no space after them. In a flow mapping such an entry prints as its key alone (`{ a, b }`); a key with no text of its own keeps its colon (`{ : }`). No line of the output ends in a space or tab outside a scalar.
 - **A block sequence in a block sequence** starts on the line of the outer dash (`- - x`); with an anchor or tag it starts on the next line.
 - **Block scalars** keep a line that holds only spaces or tabs where it is content, that is, longer than the indentation of the scalar. A scalar whose first line starts with a space gets an indentation indicator (`|2`); one whose first line starts with a tab needs none.

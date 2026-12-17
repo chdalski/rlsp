@@ -664,6 +664,10 @@ Review path: Reviewer-only
   (`[a b: c]`); Prettier keeps the lines after `?` (`suite-CT4Q-0`).
   A pair whose key is only an anchor or a tag and whose value is empty
   prints `[&x :]`; Prettier prints `[? &x ]`. Task 14
+- **Task 16, differences from Task 15:** no comparison input shows
+  this. Two `...` in a row print as one (`a: 1`, `...`, `b: 2`);
+  Prettier prints the second after a blank line. The data and the
+  number of documents are the same. Task 15
 
 ## Decisions
 

@@ -31,6 +31,13 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Document Markers Print as Written [completed]
+
+**Date:** 2026-12-17
+**Description:** The formatter added a `---` after every `...` (`a: 1`, `...`, `b: 2` printed `---` above `b: 2`), and printed a blank line for an empty document (`---`, blank line, `---`). It now keeps the markers as written, as Prettier does: a document after `...` may start without `---` (YAML 1.2.2 section 9.2), and an empty document prints as its `---` alone. A `---` is still added where the output needs it, for example before a document that prints nothing after `...`, so every document stays a document of its own.
+
+---
+
 ### A Single Pair in a Flow Sequence Keeps Its Written Form [completed]
 
 **Date:** 2026-12-17

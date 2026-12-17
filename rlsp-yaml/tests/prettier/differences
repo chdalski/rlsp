@@ -45,8 +45,6 @@ fixture-explicit-key-idempotent-sequence-as-key open
 fixture-explicit-key-literal-block-scalar-key open
 fixture-explicit-key-mapping-as-key open
 fixture-explicit-key-null-value open
-fixture-multi-doc-three-mixed-separators open
-fixture-tag-core-schema-suppressed-on-empty-document open
 fixture-tagged-empty-key-flow-mapping-idempotent deviation:space-before-a-comma-after-a-tag-without-a-value
 fixture-tagged-empty-key-space-before-colon-in-flow-mapping deviation:space-before-a-comma-after-a-tag-without-a-value
 suite-2G84-2 open
@@ -78,13 +76,10 @@ suite-6LVF-0 open
 suite-6PBE-0 open
 suite-6VJK-0 open
 suite-6WPF-0 open
-suite-6XDY-0 open
-suite-6ZKB-0 open
 suite-735Y-0 open
 suite-753E-0 deviation:blank-line-above-a-document-marker
 suite-7A4E-0 open
 suite-7T8X-0 open
-suite-7Z25-0 open
 suite-82AN-0 open
 suite-8CWC-0 open
 suite-8KB6-0 open
@@ -92,7 +87,6 @@ suite-8UDB-0 open
 suite-93WF-0 open
 suite-96L6-0 open
 suite-9BXH-0 open
-suite-9DXL-0 open
 suite-9MQT-0 open
 suite-9SA2-0 open
 suite-9TFX-0 open
@@ -159,7 +153,6 @@ suite-UT92-0 open
 suite-UV7Q-0 open
 suite-V9D5-0 open
 suite-W42U-0 open
-suite-W4TN-0 open
 suite-WZ62-0 deviation:space-before-a-comma-after-a-tag-without-a-value
 suite-X8DW-0 open
 suite-XLQ9-0 open

@@ -6,10 +6,9 @@ category: structure
 # Test: Three-Document File with Mixed `---` and `...` Separators
 
 A three-document file using a mix of `...` and `---` separators is parsed as
-three separate documents. The formatter preserves `...` when `explicit_end` is
-true and `---` when `explicit_start` is true. Doc1 ends with `...`; doc2 starts
-implicitly but is separated by `---` between docs; doc3 starts explicitly with
-`---`.
+three separate documents. The formatter keeps each marker as written, as
+Prettier does: doc1 ends with `...`; doc2 starts after it without `---`, which
+YAML 1.2.2 section 9.2 allows; doc3 starts with `---`.
 
 ## Test-Document
 
@@ -26,7 +25,6 @@ key3: value3
 ```yaml
 key: value
 ...
----
 key2: value2
 ---
 key3: value3

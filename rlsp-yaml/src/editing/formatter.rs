@@ -322,14 +322,17 @@ fn render_documents(
     // One entry per output line, except that a root renders as one entry.
     //
     // Rules:
-    // - Emit `---` before a document when it has `explicit_start: true` (first
-    //   doc), when it is not the first document (separator always required), or
-    //   when it has directives, which end at the marker.
+    // - Emit `---` before a document when it has `explicit_start: true`, when
+    //   it has directives, which end at the marker, when its root prints
+    //   nothing, and when it follows a document without `...`: a document
+    //   after `...` may start without `---` (YAML 1.2.2 §9.2).
     // - Emit `...` after a document when it has `explicit_end: true`, or when
     //   directives follow it: without the marker they would be content.
     let comment_lines =
         |comments: &[String]| -> Vec<Doc> { comments.iter().map(|c| text(c.clone())).collect() };
     let mut lines: Vec<Doc> = Vec::new();
+    // Whether the document before printed `...`; the first has none before it.
+    let mut after_end_marker = true;
     for (i, doc) in documents.iter().enumerate() {
         let tree = Tree::of(&doc.root, source);
         let print = Print {
@@ -344,7 +347,7 @@ fn render_documents(
         // A document with nothing to print needs its `---`: without it, no
         // document is there (`&x` alone loads as one, and so does the one before
         // a `---`).
-        if i > 0
+        if !after_end_marker
             || doc.explicit_start
             || has_directives
             || node_to_doc::renders_empty(&doc.root, print)
@@ -352,13 +355,9 @@ fn render_documents(
             lines.push(text("---"));
         }
         lines.extend(comment_lines(&doc.comments));
-        let ends_output = i + 1 == documents.len()
-            && doc.end_comments.is_empty()
-            && !doc.explicit_end
-            && doc.after_end_comments.is_empty();
-        // An empty root that ends the output is no line at all; the final
-        // newline ends the line before it.
-        if !(ends_output && prints_nothing(&doc.root, print)) {
+        // An empty root is no line at all (YAML 1.2.2 §9.1.4: a document
+        // after `---` may be empty).
+        if !prints_nothing(&doc.root, print) {
             // The comment behind a flow collection that turned block is printed
             // before the comments inside it, which take the end of the lines.
             let root_comment = mapping_render::line_end_comment(&doc.root);
@@ -386,7 +385,8 @@ fn render_documents(
         let directives_follow = documents
             .get(i + 1)
             .is_some_and(|next| !directive_lines(next).is_empty());
-        if doc.explicit_end || directives_follow {
+        after_end_marker = doc.explicit_end || directives_follow;
+        if after_end_marker {
             lines.push(text("..."));
         }
         lines.extend(comment_lines(&doc.after_end_comments));
@@ -1061,9 +1061,9 @@ mod tests {
     )]
     #[case::document_end_line_comment_moves_below("a: 1\n... # c\n", "a: 1\n...\n# c\n")]
     #[case::comment_only_stream("# only\n", "# only\n")]
-    #[case::implicit_second_document_keeps_prefix_before_inserted_marker(
+    #[case::second_document_after_the_end_marker_keeps_its_comment_above_it(
         "a: 1\n...\n# e\nb: 2\n",
-        "a: 1\n...\n# e\n---\nb: 2\n"
+        "a: 1\n...\n# e\nb: 2\n"
     )]
     #[case::end_comment_without_document_end(
         "a: 1\n# d\n---\nb: 1\n# e\n",

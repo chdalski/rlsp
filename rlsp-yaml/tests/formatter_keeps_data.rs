@@ -1589,6 +1589,69 @@ fn invalid_marker_line_is_returned_unchanged(#[case] input: &str) {
     assert_eq!(format_default(input), input);
 }
 
+// ---- document markers -------------------------------------------------------
+
+/// The number of documents `yaml` loads to.
+#[expect(clippy::expect_used, reason = "test helper")]
+fn document_count(yaml: &str) -> usize {
+    load(yaml).expect("the text must load").len()
+}
+
+// The markers print as written, as Prettier prints them: a document after
+// `...` may start without `---` (YAML 1.2.2 §9.2), and a document after `---`
+// may be empty (§9.1.4), which prints as its `---` alone.
+#[rstest]
+#[case::document_after_the_end_marker("a: 1\n...\nb: 2\n", 2)]
+#[case::empty_document_between_two_others("a: 1\n---\n---\nb: 2\n", 3)]
+#[case::end_marker_after_a_block_scalar("a: |\n  x\n...\n", 1)]
+#[case::empty_document_with_an_end_marker("---\n...\n", 1)]
+#[case::empty_document_with_an_end_marker_between_two_others("a: 1\n---\n...\nb: 2\n", 3)]
+#[case::empty_last_document_with_an_end_marker("a\n---\n...\n", 2)]
+#[case::comment_between_the_end_marker_and_the_next_document("a: 1\n...\n# c\nb: 2\n", 2)]
+#[case::comment_in_an_empty_document("a\n---\n# c\n---\nb\n", 3)]
+#[case::kept_line_breaks_before_the_end_marker("a: |+\n  x\n\n...\nb\n", 2)]
+#[case::directives_of_both_documents("%YAML 1.2\n---\na\n...\n%YAML 1.2\n---\nb\n", 2)]
+#[case::block_sequence_after_the_end_marker("a\n...\n- x\n", 2)]
+#[case::flow_sequence_after_the_end_marker("a\n...\n[x]\n", 2)]
+#[case::block_scalar_after_the_end_marker("a\n...\n|\n  x\n", 2)]
+#[case::tag_alone_after_the_end_marker("a\n...\n!t\n", 2)]
+#[case::anchor_alone_after_the_end_marker("a\n...\n&x\n", 2)]
+#[case::tagged_scalar_after_the_end_marker("a\n...\n!t x\n", 2)]
+fn document_markers_print_as_written(#[case] input: &str, #[case] documents: usize) {
+    assert_eq!(format_default(input), input);
+    assert_eq!(document_count(input), documents);
+    assert_data_kept_under_every_option_set(input);
+}
+
+#[test]
+fn explicit_entry_after_the_end_marker_prints_as_an_implicit_one() {
+    let input = "a\n...\n? x\n: y\n";
+    assert_eq!(format_default(input), "a\n...\nx: y\n");
+    assert_eq!(document_count(input), 2);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// A scalar that starts with `%` keeps its quotes after `...`: at the start of
+// a line there, `%` starts a directive.
+#[rstest]
+#[case::scalar("a\n...\n\"%x\"\n")]
+#[case::key("a\n...\n\"%k\": v\n")]
+fn quoted_percent_sign_after_the_end_marker_keeps_its_quotes(#[case] input: &str) {
+    let options = options(|o| o.format_remove_unneeded_quotes = true);
+    assert_eq!(format_yaml(input, &options), input);
+    assert_data_kept(input, &options, "remove unneeded quotes");
+}
+
+// Two `...` in a row end one document; the second prints no more.  Prettier
+// prints it after a blank line.
+#[test]
+fn second_end_marker_in_a_row_is_dropped() {
+    let input = "a: 1\n...\n...\nb: 2\n";
+    assert_eq!(format_default(input), "a: 1\n...\nb: 2\n");
+    assert_eq!(document_count(input), 2);
+    assert_data_kept_under_every_option_set(input);
+}
+
 // ---- plain scalars over blank lines and comments in flow collections ---------
 
 #[rstest]
