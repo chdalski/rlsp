@@ -148,7 +148,7 @@ const BLOCK_SEQUENCE: &str = "items:\n  - aaaa\n  - bbbb\n  - cccc\n  - dddd\n  
 
 #[rstest]
 #[case::tab_size_of_the_request(json!({}), 4, "a:\n  b:\n    c: 1\n", "a:\n    b:\n        c: 1\n", "a:\n  b:\n    c: 1\n")]
-#[case::print_width(json!({ "formatPrintWidth": 20 }), 2, WIDE_FLOW_SEQUENCE, "k: [\n  aaaa,\n  bbbb,\n  cccc,\n  dddd,\n  eeee\n  ]\n", WIDE_FLOW_SEQUENCE)]
+#[case::print_width(json!({ "formatPrintWidth": 20 }), 2, WIDE_FLOW_SEQUENCE, "k:\n  [\n    aaaa,\n    bbbb,\n    cccc,\n    dddd,\n    eeee,\n  ]\n", WIDE_FLOW_SEQUENCE)]
 #[case::single_quote(json!({ "formatSingleQuote": true }), 2, "k: [\"x, y\"]\n", "k: ['x, y']\n", "k: [\"x, y\"]\n")]
 #[case::preserve_quotes(json!({ "formatPreserveQuotes": true }), 2, "a: 'abc'\n", "a: 'abc'\n", "a: \"abc\"\n")]
 #[case::remove_unneeded_quotes(json!({ "formatRemoveUnneededQuotes": true }), 2, "a: \"abc\"\n", "a: abc\n", "a: \"abc\"\n")]
@@ -156,7 +156,7 @@ const BLOCK_SEQUENCE: &str = "items:\n  - aaaa\n  - bbbb\n  - cccc\n  - dddd\n  
 #[case::remove_redundant_tags_is_no_boolean(json!({ "formatRemoveRedundantTags": "yes" }), 2, "a: !!str abc\n", "a: !!str abc\n", "a: !!str abc\n")]
 #[case::bracket_spacing_off(json!({ "formatBracketSpacing": false }), 2, "a: {x: 1}\n", "a: {x: 1}\n", "a: { x: 1 }\n")]
 #[case::enforce_block_style(json!({ "formatEnforceBlockStyle": true }), 2, "a: {x: 1}\n", "a:\n  x: 1\n", "a: { x: 1 }\n")]
-#[case::enforce_block_style_with_a_comment_in_a_flow_collection(json!({ "formatEnforceBlockStyle": true }), 2, "k: [a, # c\n  b]\n", "k:\n  - a # c\n  - b\n", "k: [\n  a, # c\n  b\n  ]\n")]
+#[case::enforce_block_style_with_a_comment_in_a_flow_collection(json!({ "formatEnforceBlockStyle": true }), 2, "k: [a, # c\n  b]\n", "k:\n  - a # c\n  - b\n", "k: [\n    a, # c\n    b,\n  ]\n")]
 #[case::remove_duplicate_keys(json!({ "formatRemoveDuplicateKeys": true }), 2, "a: 1\na: 2\n", "a: 2\n", "a: 1\na: 2\n")]
 #[case::indent_sequences_off(json!({ "formatIndentSequences": false }), 2, "a:\n  - 1\n", "a:\n- 1\n", "a:\n  - 1\n")]
 #[case::yaml_version_1_1(json!({ "yamlVersion": "1.1", "formatRemoveUnneededQuotes": true }), 2, "v: \"yes\"\nw: \"x\"\n", "v: \"yes\"\nw: x\n", "v: \"yes\"\nw: \"x\"\n")]
@@ -554,7 +554,7 @@ async fn range_formatting_with_a_range_outside_the_document_is_safe() {
 // The print_width case also pins CODE_ACTION_TAB_WIDTH: the wrapped lines are
 // indented by it.
 #[rstest]
-#[case::print_width(json!({ "formatPrintWidth": 20 }), BLOCK_SEQUENCE, "block to flow", Some(" [\n    aaaa,\n    bbbb,\n    cccc,\n    dddd,\n    eeee\n    ]"), Some(" [aaaa, bbbb, cccc, dddd, eeee]"))]
+#[case::print_width(json!({ "formatPrintWidth": 20 }), BLOCK_SEQUENCE, "block to flow", Some(" [\n    aaaa,\n    bbbb,\n    cccc,\n    dddd,\n    eeee,\n  ]"), Some(" [aaaa, bbbb, cccc, dddd, eeee]"))]
 #[case::bracket_spacing_off(json!({ "formatBracketSpacing": false }), "m:\n  a: 1\n  b: 2\n", "block to flow", Some(" {a: 1, b: 2}"), Some(" { a: 1, b: 2 }"))]
 #[case::single_quote(json!({ "formatSingleQuote": true }), "items:\n  - \"x, y\"\n  - 1\n", "block to flow", Some(" ['x, y', 1]"), Some(" [\"x, y\", 1]"))]
 #[case::preserve_quotes(json!({ "formatPreserveQuotes": true }), "items:\n  - 'abc'\n  - d\n", "block to flow", Some(" ['abc', d]"), Some(" [\"abc\", d]"))]
@@ -589,7 +589,7 @@ async fn code_action_uses_editorconfig_max_line_length_without_a_setting() {
 
     assert_eq!(
         edit.as_deref(),
-        Some(" [\n    aaaa,\n    bbbb,\n    cccc,\n    dddd,\n    eeee\n    ]")
+        Some(" [\n    aaaa,\n    bbbb,\n    cccc,\n    dddd,\n    eeee,\n  ]")
     );
 }
 

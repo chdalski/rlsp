@@ -390,12 +390,43 @@ fn check(shape: Shape, call: Call, levels: usize, json: &str, formatter: Formatt
         &json[..json.len().min(300)]
     );
     if let (Call::CodeAction, Some(conversion)) = (call, shape.conversion(formatter)) {
-        assert!(
-            json.contains(conversion),
-            "{shape:?} {formatter:?}: no {conversion} action in {}",
-            &json[..json.len().min(300)]
-        );
+        assert_conversion_on_offer(shape, formatter, conversion, json);
     }
+}
+
+/// The reason a conversion comes disabled when its new text exceeds the size
+/// of one edit.
+const TOO_LARGE_REASON: &str = "The block form of this collection is too large for one edit";
+
+/// The `conversion` action is on offer in the answer `json`.  It may come
+/// disabled only where the block form of the deepest flow mappings exceeds
+/// the size of one edit: the handler built that text to the bottom to find
+/// out.  The actions for the inner collections, which come disabled because a
+/// flow collection cannot hold block style, do not count.
+fn assert_conversion_on_offer(shape: Shape, formatter: Formatter, conversion: &str, json: &str) {
+    let answer: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+    let on_offer = answer
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|action| {
+            action
+                .get("title")
+                .and_then(Value::as_str)
+                .is_some_and(|title| title.contains(conversion))
+        })
+        .any(|action| {
+            action
+                .get("disabled")
+                .and_then(|disabled| disabled.get("reason"))
+                .and_then(Value::as_str)
+                .is_none_or(|reason| shape == Shape::FlowMappings && reason == TOO_LARGE_REASON)
+        });
+    assert!(
+        on_offer,
+        "{shape:?} {formatter:?}: no {conversion} action on offer in {}",
+        &json[..json.len().min(300)]
+    );
 }
 
 /// The validators read the whole document: the anchor of the anchor-and-alias
@@ -1230,7 +1261,10 @@ impl StdioServer {
             "id": INITIALIZE_ID,
             "method": "initialize",
             "params": {
-                "capabilities": {},
+                // A conversion whose text exceeds the size of one edit comes as
+                // a disabled action; the handler still went to the bottom to
+                // build that text (see `assert_conversion_on_offer`).
+                "capabilities": { "textDocument": { "codeAction": { "disabledSupport": true } } },
                 "processId": null,
                 "rootUri": null,
                 "initializationOptions": options

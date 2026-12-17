@@ -6,8 +6,9 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 
 use super::mapping_render::{
-    Comma, Entry, FlowItem, Lead, block_mapping_parts, flow_collection_doc, is_block_collection,
-    join_entries, line_end_comment, with_comments_above, with_line_end_comment,
+    Comma, Entry, FlowItem, Lead, block_mapping_parts, flow_collection_doc, flow_lines_in,
+    is_block_collection, join_entries, line_end_comment, with_comments_above,
+    with_line_end_comment,
 };
 use super::node_to_doc::renders_empty;
 use super::options::Print;
@@ -155,10 +156,7 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, print: Print<'_>) -> Entry<'a> 
                 "- "
             };
             (
-                concat(vec![
-                    text(dash),
-                    super::node_to_doc::node_to_doc(item, print),
-                ]),
+                concat(vec![text(dash), flow_lines_in(item, print)]),
                 comment,
             )
         }

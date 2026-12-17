@@ -268,7 +268,10 @@ fn scalar_to_parts(
             let scalar = FlowScalar {
                 value,
                 style,
-                span_text: print.source.get(span.start as usize..span.end as usize),
+                span_text: print
+                    .tree
+                    .source
+                    .get(span.start as usize..span.end as usize),
                 in_flow,
                 flow_seq_item: quote_empty,
             };

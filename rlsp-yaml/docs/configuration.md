@@ -171,7 +171,7 @@ A modeline `$schema=` in the document takes priority over glob-based association
 - **Type:** `integer` (non-negative, written without a decimal point)
 - **Default:** `80`
 
-Maximum line width for the full-document formatter. The formatter tries to fit content on a single line up to this width. Text that follows a flow collection on its line, such as a comma or a closing bracket, counts toward the width; a comment at the end of the line does not. A flow collection that does not fit keeps its flow style and prints one element per line, with the closing bracket on a line of its own.
+Maximum line width for the full-document formatter. The formatter tries to fit content on a single line up to this width. Text that follows a flow collection on its line, such as a comma or a closing bracket, counts toward the width; a comment at the end of the line does not. A flow collection that does not fit keeps its flow style and prints one element per line, with the closing bracket on a line of its own (see [Formatting](#formatting)).
 
 ### `formatSingleQuote`
 
@@ -714,6 +714,7 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 - **Block scalars** keep a line that holds only spaces or tabs where it is content, that is, longer than the indentation of the scalar. A scalar whose first line starts with a space gets an indentation indicator (`|2`); one whose first line starts with a tab needs none.
 - **Quotes** stay: a quoted string keeps quotes, with the kind Prettier chooses from its text, and a plain string stays plain. See [`formatSingleQuote`](#formatsinglequote), [`formatPreserveQuotes`](#formatpreservequotes) and [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes).
 - **Tags and directives** stay as written: a tag keeps its spelling (`!!str`, `!e!foo`, `!<tag:x>`) and its place before or after the anchor, and the `%YAML` and `%TAG` lines of a document print before its `---`. A document with directives starts with `---`, and the document before it ends with `...`. See [`formatRemoveRedundantTags`](#formatremoveredundanttags) for removing the tags that say nothing.
+- **Flow collections** that do not fit on one line, or that hold a comment, print one element per line, as Prettier prints them. Every element ends in a comma, the last one included. The closing bracket stands on a line of its own, one level deeper than the key or the `-`, `?` or `:` before the collection; at the root of a document it stands at the start of the line (one exception is under [Differences from Prettier](#comment-after-a-root-flow-collection-on-several-lines)). The value of a key moves to the line below the key, one level in, when it does not fit on the key's line (`k:`, then `  [`, the elements at four spaces, and `  ]`). A collection with a comment inside it or after it stays on the key's line (`k: [`, the elements at four spaces, and `  ] # c`), because the comment breaks it anyway.
 - **A plain scalar that starts with `:`** stays plain, also in a flow collection (`[:x]`).
 - **A comment after a key** stays on the key's line, and the value stays on the line below it, as Prettier prints them (`k: # c` above `  v`). A block scalar keeps its header on the key's line, before the comment (`k: | # c`); when the header has a comment of its own, the key's comment moves to its own line above the entry. An anchor or tag of a value on the line below stays on the line it was written on (`a: &x # c` above `  v`, or `a: # c` above `  &x v`).
 - **Entries written with `?`** print as `key: value` where that reads as the same data, and the comment after the key stays there (`? a # c` above `: 1` prints `a: # c` above `  1`). A key that is a block scalar or a block collection keeps its `?`. The members of a set (`!!set`) print as `? key`, as Prettier prints them.
@@ -863,6 +864,15 @@ Prettier removes both blank lines here. It has no rule of its own for these line
 ```
 
 Prettier prints `# c` after `[1, 2],`, outside the sequence it was written in. The server keeps the comment inside that sequence.
+
+#### Comment after a root flow collection on several lines
+
+```yaml
+[a, # d
+ b] # e
+```
+
+Prettier puts the closing bracket of the root collection at the start of the line, before `# e`. When the server reads that output again, a comment after a closing bracket at the start of a line belongs to the document, not to the collection, and formatting moves `# e` to a line of its own. The server indents the elements and the closing bracket of such a collection by one more level (`  ] # e`), so the comment stays after the bracket.
 
 #### Blank line before a lone document end marker
 

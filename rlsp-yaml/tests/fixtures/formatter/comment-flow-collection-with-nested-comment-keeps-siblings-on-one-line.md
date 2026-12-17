@@ -21,7 +21,7 @@ A comment ends at the line break, so every flow collection around a comment prin
   [1, 2],
   [
     # c
-    3
-    ]
-  ]
+    3,
+  ],
+]
 ```

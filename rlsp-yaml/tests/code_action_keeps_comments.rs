@@ -55,7 +55,10 @@ fn to_block_style_on_the_outer_sequence_keeps_the_comment_inside_an_inner_sequen
 
     let output = to_block_style_at(input, 3).expect("the fix is offered with an edit");
 
-    assert_eq!(output, "k: \n  - [\n    a, # c\n    b\n    ]\n  - [x, y]\n");
+    assert_eq!(
+        output,
+        "k: \n  - [\n      a, # c\n      b,\n    ]\n  - [x, y]\n"
+    );
     assert_eq!(data_signature(&output), data_signature(input));
     let docs = docs_for(&output);
     let [doc] = docs.as_slice() else {

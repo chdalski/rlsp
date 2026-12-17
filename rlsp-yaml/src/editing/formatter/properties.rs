@@ -68,6 +68,7 @@ pub(super) fn tag_text<'a>(
         return unwritten_tag(tag, print, untagged);
     };
     let written = print
+        .tree
         .source
         .get(span.start as usize..span.end as usize)
         .filter(|text| text.starts_with('!') && !text.contains([' ', '\t', '\r', '\n']));
@@ -163,6 +164,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::editing::formatter::options::Tree;
     use crate::editing::formatter::{Directives, YamlFormatOptions};
 
     /// The root of the one document of `yaml`.
@@ -176,9 +178,10 @@ mod tests {
     fn printed_tag(loaded_from: &str, source: &str) -> Option<String> {
         let node = root_of(loaded_from);
         let options = YamlFormatOptions::default();
+        let tree = Tree::of(&node, source);
         let print = Print {
             options: &options,
-            source,
+            tree: &tree,
             directives: Directives::NONE,
         };
         tag_text(&node, print, || "").map(Cow::into_owned)

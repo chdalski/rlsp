@@ -23,19 +23,13 @@ fixture-comment-below-last-bare-dash-is-kept open
 fixture-comment-directive-line-moves-above-directives open
 fixture-comment-document-all-four-places-multi-document deviation:comment-after-the-last-document-end-marker
 fixture-comment-document-level-with-duplicate-keys-removed deviation:comment-after-the-last-document-end-marker
-fixture-comment-duplicate-key-removed-comment-in-flow-mapping-keeps-it-flow open
-fixture-comment-duplicate-key-removed-comment-in-root-flow-mapping-keeps-it-flow open
-fixture-comment-duplicate-key-removed-flow-sequence-value-comment open
 fixture-comment-duplicate-key-removed-nested-value-comments-in-source-order open
-fixture-comment-duplicate-key-removed-survivor-flow-key-holds-comment open
 fixture-comment-duplicate-key-removed-survivor-is-flow-collection-key open
 fixture-comment-duplicate-key-removed-value-sequence-with-inner-comments open
 fixture-comment-explicit-key-kept-form-has-two-slots open
 fixture-comment-explicit-own-line-before-value-follows-entry open
 fixture-comment-explicit-value-line-comment-follows-entry open
 fixture-comment-flow-collection-with-nested-comment-keeps-siblings-on-one-line deviation:comment-inside-an-inner-flow-sequence open
-fixture-comment-flow-mapping-stays-flow open
-fixture-comment-flow-sequence-stays-flow open
 fixture-comment-line-after-multiline-plain-value-indented open
 fixture-comment-line-after-plain-mapping-value-at-eof open
 fixture-comment-line-after-plain-mapping-value-indented open
@@ -93,7 +87,6 @@ suite-735Y-0 open
 suite-753E-0 deviation:blank-line-above-a-document-marker
 suite-7A4E-0 open
 suite-7T8X-0 open
-suite-7TMG-0 open
 suite-7Z25-0 open
 suite-82AN-0 open
 suite-87E4-0 open

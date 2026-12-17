@@ -8,7 +8,9 @@ settings:
 # Test: Long Flow Sequence Breaks Across Lines
 
 When a flow sequence is too wide to fit on one line within `print_width`, the
-Wadler-Lindig pretty-printer breaks it across lines with indented items.
+Wadler-Lindig pretty-printer breaks it across lines as Prettier does: the
+sequence moves to the line below its key, each item ends in a comma, and the
+closing bracket stands on a line of its own, one level deeper than the key.
 
 ## Test-Document
 
@@ -19,9 +21,10 @@ items: [alpha, bravo, charlie]
 ## Expected-Document
 
 ```yaml
-items: [
-  alpha,
-  bravo,
-  charlie
+items:
+  [
+    alpha,
+    bravo,
+    charlie,
   ]
 ```

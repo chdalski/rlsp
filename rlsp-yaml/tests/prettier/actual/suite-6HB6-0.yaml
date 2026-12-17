@@ -6,8 +6,8 @@ Not indented:
     By four
       spaces
   Flow style: [
-    # Leading spaces
-    By two, # in flow style
-    Also by two, # are neither
-    Still by two # content nor
+      # Leading spaces
+      By two, # in flow style
+      Also by two, # are neither
+      Still by two, # content nor
     ] # indentation.

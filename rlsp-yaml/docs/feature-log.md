@@ -31,6 +31,20 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Flow Collection on Several Lines Is Laid Out as Prettier Lays It Out [completed]
+
+**Date:** 2026-12-17
+**Description:** A flow collection (`[` `]` or `{` `}`) that does not fit on one line, or that holds a comment, prints one element per line. The formatter used to put these lines at the column of the key, with no comma after the last element and the closing bracket at the column of the elements. It now prints them as Prettier does:
+
+- The value of a key moves to the line below the key, one level in, when it fits there and not on the key's line. When it fits on neither, it breaks on that line: `k: [aaaa, bbbb, cccc]` becomes `k:`, then `[` one level in, each element two levels in, and `]` one level in.
+- Every element ends in a comma, the last one included. A comment after an element stays after its comma.
+- The closing bracket stands on a line of its own, one level deeper than the key or the `-`, `?` or `:` before the collection; at the root of a document it stands at the start of the line.
+- A collection with a comment inside it or after it stays on the key's line (`k: [`, then `a, # c` and `b,` two levels in, then `]` one level in), because the comment breaks it anyway.
+
+The "Convert block to flow style" quick fix breaks a collection that does not fit the same way, but leaves it on the line of the key; formatting moves it below the key. The data stays the same.
+
+---
+
 ### Tags and Directives Stay as Written [completed]
 
 **Date:** 2026-12-17
@@ -289,7 +303,7 @@ Two more changes come with it. A collection on the line of the document marker (
 ### The Formatter Keeps a Flow Collection That Holds a Comment in Flow Style [completed]
 
 **Date:** 2026-12-13
-**Description:** The formatter printed a flow collection (`[` `]` or `{` `}`) with a comment inside in block style, and it moved some of the comments to do so. It now keeps the flow style and keeps each comment at the element it was written on. Such a collection prints one element per line: a comment on its own line stays above its element, and a comment at the end of a line stays there, after the comma. `k: [a, # c` followed by `b]` becomes `k: [`, then `a, # c`, `b` and `]` on lines of their own, which is the layout of a flow collection that is longer than [`formatPrintWidth`](configuration.md#formatprintwidth). Every flow collection around the comment prints on several lines, because a comment ends at the line break; a flow collection next to it, without a comment, stays on one line. A flow collection used as a key keeps its comments inside it as well, and is written with `? `, because a key without it is one line. The data stays the same. A flow collection that holds a comment keeps its `flowMap` or `flowSeq` warning after formatting, since its style no longer changes. Three positions are an exception, because the parser attaches these comments outside the collection: a comment on its own line before the closing bracket, a comment inside an empty flow collection, and a comment on its own line between a key and its `:` or value. The formatter prints them after the collection, above the next entry or at the end of the document, as before. With [`formatEnforceBlockStyle`](configuration.md#formatenforceblockstyle) on, every collection prints in block style and its comments go where block style has a place for them, as before; a flow collection used as a key stays flow there too and keeps its comments inside it.
+**Description:** Replaced in part on 2026-12-17: a flow collection on several lines now has the layout Prettier gives it, with a comma after the last element and the closing bracket one level deeper than the key (see "A Flow Collection on Several Lines Is Laid Out as Prettier Lays It Out"). The formatter printed a flow collection (`[` `]` or `{` `}`) with a comment inside in block style, and it moved some of the comments to do so. It now keeps the flow style and keeps each comment at the element it was written on. Such a collection prints one element per line: a comment on its own line stays above its element, and a comment at the end of a line stays there, after the comma. `k: [a, # c` followed by `b]` becomes `k: [`, then `a, # c`, `b` and `]` on lines of their own, which is the layout of a flow collection that is longer than [`formatPrintWidth`](configuration.md#formatprintwidth). Every flow collection around the comment prints on several lines, because a comment ends at the line break; a flow collection next to it, without a comment, stays on one line. A flow collection used as a key keeps its comments inside it as well, and is written with `? `, because a key without it is one line. The data stays the same. A flow collection that holds a comment keeps its `flowMap` or `flowSeq` warning after formatting, since its style no longer changes. Three positions are an exception, because the parser attaches these comments outside the collection: a comment on its own line before the closing bracket, a comment inside an empty flow collection, and a comment on its own line between a key and its `:` or value. The formatter prints them after the collection, above the next entry or at the end of the document, as before. With [`formatEnforceBlockStyle`](configuration.md#formatenforceblockstyle) on, every collection prints in block style and its comments go where block style has a place for them, as before; a flow collection used as a key stays flow there too and keeps its comments inside it.
 **Complexity:** Medium
 **Tier:** 1
 

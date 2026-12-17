@@ -22,6 +22,6 @@ A root flow mapping that receives a moved comment stays a flow mapping and print
 {
   # c
   b: 2,
-  a: 3
-  }
+  a: 3,
+}
 ```

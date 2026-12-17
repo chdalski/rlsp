@@ -802,6 +802,28 @@ Review path: Reviewer-only
   to another type (`!!str yes`, `!!str 012`), and quotes stay there
   under `format_remove_unneeded_quotes` too (`"yes"`). The `%YAML`
   line now prints, so the output tells such a reader to apply 1.1.
+- **A root flow collection with a comment after its closing bracket
+  stands one level in.** Follows from rule 2: Prettier puts the
+  bracket at column 0 (`] # e`), and this parser reads a comment after
+  a bracket at column 0 as a comment of the document, so a second
+  format moves it to its own line. The server indents the elements
+  and the bracket of such a root one more level; the docs list it
+  under "Differences from Prettier". The parser behavior is a
+  pre-existing entry of `.ai/backlog.md`, section "Bugs". Task 12
+- **Whether a flow collection holds a comment is found once per
+  printed tree; a broken flow collection's lines stand deeper than
+  the block node that holds it; the comma after the last element
+  appears only when the collection breaks.** Gate demands of the
+  Security Engineer, Task 12, with the tests it asked for: the
+  bracket column in each context, each kind of last element, the
+  width boundary, the deepest nesting on a 2 MiB stack, and deep and
+  wide inputs that must not cost depth times width.
+- **The test client of the shipped-server depth test announces that
+  it shows disabled code actions.** At the deepest nesting the block
+  form of a flow mapping now passes the size limit of one edit, so
+  "Convert flow mapping to block style" comes disabled; the client
+  that hid disabled actions received none. The size limit is
+  unchanged. Task 12
 - **The formatter's tests are not consolidated in this plan.** The
   duplicates among them are entries of `.ai/backlog.md`, section
   "Tests", and stay there.

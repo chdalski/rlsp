@@ -818,7 +818,7 @@ fn every_pinned_input_admits_a_variant() {
 #[case::flow_collection_with_a_comment_stays_flow(
     OptionSet::Default,
     "{\"foo\" # t0\n: \"bar\"} # t1\n",
-    "{\n  \"foo\": # t0\n    \"bar\"\n  } # t1\n"
+    "{\n    \"foo\": # t0\n      \"bar\",\n  } # t1\n"
 )]
 #[case::block_scalar_without_content_below_a_comment(
     OptionSet::Default,

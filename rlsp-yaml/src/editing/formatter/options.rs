@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-use rlsp_yaml_parser::node::Document;
+use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Loader, LoaderBuilder, Span};
 
 use crate::editing::editor_config::LineEnding;
 use crate::server::YamlVersion;
 
+use super::mapping_render::CommentHolders;
 use super::scalar_render::CORE_TAG_PREFIX;
 
 /// YAML-specific formatting options.
@@ -135,16 +136,35 @@ impl Directives {
     }
 }
 
-/// What the print functions of the formatter work from: the options, the text
-/// of the document the printed nodes were loaded from, and what that
-/// document's directives say.  A node that a caller changed after loading
-/// keeps the span of its old text, so the text at a span is the node's written
-/// form only where the node is as loaded.
+/// What the print functions of the formatter work from: the options, the
+/// printed tree and its text, and what the document's directives say.  Every
+/// level of a nested node gets a copy, so it holds references only.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Print<'a> {
     pub(super) options: &'a YamlFormatOptions,
-    pub(super) source: &'a str,
+    pub(super) tree: &'a Tree<'a>,
     pub(super) directives: Directives,
+}
+
+/// What the formatter knows of the tree it prints: the text of the document
+/// its nodes were loaded from, and the collections that hold a comment.  A
+/// node that a caller changed after loading keeps the span of its old text,
+/// so the text at a span is the node's written form only where the node is as
+/// loaded.
+#[derive(Debug)]
+pub(super) struct Tree<'a> {
+    pub(super) source: &'a str,
+    pub(super) comment_holders: CommentHolders,
+}
+
+impl<'a> Tree<'a> {
+    /// The tree under `root`, loaded from `source`.
+    pub(super) fn of(root: &Node<Span>, source: &'a str) -> Self {
+        Self {
+            source,
+            comment_holders: CommentHolders::of(root),
+        }
+    }
 }
 
 impl Print<'_> {

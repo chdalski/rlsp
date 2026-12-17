@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-use std::iter;
+use std::collections::HashSet;
+use std::{iter, ptr};
 
 use rlsp_fmt::{Doc, concat, flat_alt, group, hard_line, indent, join, line, line_suffix, text};
 use rlsp_yaml_parser::CollectionStyle;
@@ -414,13 +415,17 @@ fn flow_entry_item<'a>(
         };
     }
     if key_comment.is_none() && value.leading_comments().is_empty() {
-        // A value that prints nothing would leave the space after the colon
-        // before the closing brace or at the end of the line.
-        let space = if renders_empty(value, print) { "" } else { " " };
         let value_doc = super::node_to_doc::flow_item_to_doc(value, print);
         return FlowItem {
             above,
-            doc: concat(vec![key_doc, text(bare_colon), text(space), value_doc]),
+            doc: flow_entry_on_its_line(
+                key_doc,
+                bare_colon,
+                value,
+                value_doc,
+                value_comment.is_some(),
+                print,
+            ),
             line_end: value_comment,
             comma: Comma::OnLine,
         };
@@ -456,6 +461,30 @@ fn flow_entry_item<'a>(
     }
 }
 
+/// An entry of a flow mapping whose value follows its `:`: `key: value`, or a
+/// flow collection value placed as `placed_after_colon` places it.  Kept out of
+/// `flow_entry_item`, which runs once per level of nesting, so that its
+/// temporaries take no room in that function's frame.
+fn flow_entry_on_its_line(
+    key_doc: Doc,
+    bare_colon: &'static str,
+    value: &Node<Span>,
+    value_doc: Doc,
+    comment_after: bool,
+    print: Print<'_>,
+) -> Doc {
+    let placed = match value {
+        Node::Mapping { .. } | Node::Sequence { .. } => {
+            placed_after_colon(value, value_doc, comment_after, print)
+        }
+        // A value that prints nothing would leave the space after the colon
+        // before the closing brace or at the end of the line.
+        Node::Scalar { .. } | Node::Alias { .. } if renders_empty(value, print) => value_doc,
+        Node::Scalar { .. } | Node::Alias { .. } => concat(vec![text(" "), value_doc]),
+    };
+    concat(vec![key_doc, text(bare_colon), placed])
+}
+
 /// Whether an entry of a flow mapping prints as its key alone (`{ a, b }`): a
 /// key without `:` and value means the same as one with an empty value (YAML
 /// 1.2.2 §7.4.2).  The value prints nothing and has no comment above it, and
@@ -478,25 +507,30 @@ fn flow_line_end_comment(comment: &str) -> Doc {
 
 /// Put the items of a flow collection between its brackets: on one line, with
 /// `pad` inside each bracket, when they fit within `print_width` and none has a
-/// comment; otherwise one item per line, indented, with the closing bracket at
-/// the items' column.  A comment stays at its item: above it, or after the comma
-/// at the end of its line.
+/// comment; otherwise one item per line, one level in, each followed by a
+/// comma, the last one included, and the closing bracket on a line of its own,
+/// as Prettier prints them.  A comment stays at its item: above it, or after
+/// the comma at the end of its line.
+///
+/// The closing bracket stands at the indentation the caller gives the
+/// collection, which must be deeper than the block node holding it: a line of
+/// a flow collection at that node's column does not load.
 pub(super) fn flow_collection_doc(
     open: &'static str,
     close: &'static str,
     pad: &'static str,
     items: Vec<FlowItem<'_>>,
 ) -> Doc {
-    let mut parts = vec![flat_alt(text(pad), line())];
+    let mut inner = vec![flat_alt(text(pad), line())];
+    let mut end = text("");
     let mut items = items.into_iter().peekable();
     while let Some(item) = items.next() {
         let last = items.peek().is_none();
-        parts.push(with_comments_above(
+        inner.push(with_comments_above(
             item.doc,
             item.above.iter().map(String::as_str),
         ));
-        parts.push(match (item.line_end, last, item.comma) {
-            (Some(comment), true, _) => flow_line_end_comment(comment),
+        inner.push(match (item.line_end, last, item.comma) {
             (Some(comment), false, Comma::OnLine) => {
                 concat(vec![text(","), flow_line_end_comment(comment)])
             }
@@ -504,12 +538,115 @@ pub(super) fn flow_collection_doc(
                 concat(vec![flow_line_end_comment(comment), text(","), line()])
             }
             (None, false, _) => concat(vec![text(","), line()]),
-            (None, true, _) => flat_alt(text(pad), line()),
+            (Some(comment), true, Comma::OnLine) => {
+                end = hard_line();
+                concat(vec![text(","), trailing_comment_doc(Some(comment))])
+            }
+            // A comma after the comment would stand alone on its line; the
+            // last entry needs none.
+            (Some(comment), true, Comma::Below) => {
+                end = hard_line();
+                trailing_comment_doc(Some(comment))
+            }
+            (None, true, _) => {
+                end = flat_alt(text(pad), line());
+                flat_alt(text(""), text(","))
+            }
         });
     }
-    parts.push(text(close));
 
-    group(concat(vec![text(open), indent(concat(parts))]))
+    group(concat(vec![
+        text(open),
+        indent(concat(inner)),
+        end,
+        text(close),
+    ]))
+}
+
+/// The flow collection `value`, printed as `value_doc`, after the `:` of its
+/// key, with `comment_after` telling whether a comment follows it on its last
+/// line.  It stays on the key's line when it fits there, or when a comment
+/// stands inside it or after it, which breaks it anyway; otherwise it moves to
+/// the line below, one level in, as Prettier prints it.  Either way its lines
+/// stand deeper than the key.
+fn placed_after_colon(
+    value: &Node<Span>,
+    value_doc: Doc,
+    comment_after: bool,
+    print: Print<'_>,
+) -> Doc {
+    if comment_after || print.tree.comment_holders.hold(value) {
+        concat(vec![text(" "), indent(value_doc)])
+    } else {
+        group(indent(concat(vec![line(), value_doc])))
+    }
+}
+
+/// `node` as it prints after a `- ` or `: ` on the line of its indicator.  The
+/// lines of a flow collection stand one level in, deeper than the indicator;
+/// a block scalar keeps the indentation of its own lines.
+pub(super) fn flow_lines_in(node: &Node<Span>, print: Print<'_>) -> Doc {
+    let doc = super::node_to_doc::node_to_doc(node, print);
+    match node {
+        Node::Mapping { .. } | Node::Sequence { .. } => indent(doc),
+        Node::Scalar { .. } | Node::Alias { .. } => doc,
+    }
+}
+
+/// The collections of a tree that hold a comment below them, on a node at any
+/// depth inside.  Such a flow collection breaks over lines anyway, so it stays
+/// on the line of its key (`placed_after_colon`).  Found in one walk of the
+/// tree, so that asking costs no walk of the collection at each level of a
+/// nested flow structure.
+#[derive(Debug)]
+pub(super) struct CommentHolders(HashSet<*const Node<Span>>);
+
+impl CommentHolders {
+    /// The collections in `root` that hold a comment.  The walk keeps its own
+    /// stack, so a deep tree costs no frames, and it marks each collection
+    /// once: the marking of a comment's collections stops at the first that
+    /// is marked already, since the ones above it are marked too.
+    pub(super) fn of(root: &Node<Span>) -> Self {
+        let mut holders = HashSet::new();
+        // The collections from the root down to the node being visited, each
+        // with whether it is marked.
+        let mut path: Vec<(&Node<Span>, bool)> = Vec::new();
+        let mut pending = vec![(root, 0_usize)];
+        while let Some((node, depth)) = pending.pop() {
+            path.truncate(depth);
+            if !node.leading_comments().is_empty() || node.trailing_comment().is_some() {
+                for (holder, marked) in path.iter_mut().rev() {
+                    if *marked {
+                        break;
+                    }
+                    *marked = true;
+                    holders.insert(ptr::from_ref(*holder));
+                }
+            }
+            match node {
+                Node::Mapping { entries, .. } => {
+                    path.push((node, false));
+                    pending.extend(
+                        entries
+                            .iter()
+                            .flat_map(|(key, value)| [key, value])
+                            .map(|child| (child, depth + 1)),
+                    );
+                }
+                Node::Sequence { items, .. } => {
+                    path.push((node, false));
+                    pending.extend(items.iter().map(|child| (child, depth + 1)));
+                }
+                Node::Scalar { .. } | Node::Alias { .. } => {}
+            }
+        }
+        Self(holders)
+    }
+
+    /// Whether a node inside `collection` has a comment.
+    pub(super) fn hold(&self, collection: &Node<Span>) -> bool {
+        self.0.contains(&ptr::from_ref(collection))
+    }
 }
 
 /// The number of characters an implicit key may have (YAML 1.2.2 §7.4.2,
@@ -813,7 +950,7 @@ fn explicit_value_line(value: &Node<Span>, value_is_empty: bool, print: Print<'_
             | Node::Mapping { .. }
             | Node::Sequence { .. }
             | Node::Alias { .. } => {
-                let value_doc = super::node_to_doc::node_to_doc(value, print);
+                let value_doc = flow_lines_in(value, print);
                 concat(vec![
                     text(": "),
                     value_doc,
@@ -933,7 +1070,7 @@ fn properties_follow_on_the_line(key: &Node<Span>, value: &Node<Span>, print: Pr
         .chain(value.tag_loc())
         .map(|property| property.start)
         .min()
-        .and_then(|start| print.source.get(key_end as usize..start as usize))
+        .and_then(|start| print.tree.source.get(key_end as usize..start as usize))
         .is_some_and(|between| !between.contains(['\n', '\r']))
 }
 
@@ -1039,8 +1176,22 @@ fn entry_to_parts<'a>(
                 concat(vec![key_line, hard_line(), seq_doc])
             }
         }
-        // Flow collections, scalars, empty collections, aliases — all inline.
-        Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => {
+        Node::Mapping { .. } | Node::Sequence { .. } => {
+            let value_doc = value_to_doc(value, print, header_comment);
+            let colon = if key_needs_space_before_colon(key, print) {
+                " :"
+            } else {
+                ":"
+            };
+            concat(vec![
+                key_doc,
+                text(colon),
+                placed_after_colon(value, value_doc, line_end.is_some(), print),
+                trailing_comment_doc(line_end),
+            ])
+        }
+        // Scalars and aliases stay on the key's line.
+        Node::Scalar { .. } | Node::Alias { .. } => {
             let value_doc = value_to_doc(value, print, header_comment);
             // When the key's rendered form ends with a tag, a space before `:` is
             // required to prevent the colon from being parsed as part of the tag URI.
