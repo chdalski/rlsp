@@ -2,4 +2,5 @@
 - >
   Block scalar
 # Block collection
-- foo: bar
+- !!map
+  foo: bar

@@ -1,0 +1,3 @@
+a: !!str hello
+b: !!int 1
+c: !!str 123

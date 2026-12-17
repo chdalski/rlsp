@@ -66,7 +66,20 @@ impl<'a> Lines<'a> {
         let mut holds_comment = vec![false; text.len()];
         for document in documents {
             let index = document.line_index();
-            for span in document.comment_spans() {
+            // The comments before the `---` of a document with directives
+            // print above the directives: the blank line below such a
+            // comment's line no longer stands between it and the node below.
+            let comments_above_directives =
+                if document.version.is_some() || !document.tags.is_empty() {
+                    document.prefix_comments.len()
+                } else {
+                    0
+                };
+            for span in document
+                .comment_spans()
+                .iter()
+                .skip(comments_above_directives)
+            {
                 let (line, _) = line_and_column(index, span.start);
                 if let Some(holds) = holds_comment.get_mut(line) {
                     *holds = true;

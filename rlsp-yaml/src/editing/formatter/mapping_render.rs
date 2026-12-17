@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-use std::borrow::Cow;
 use std::iter;
 
 use rlsp_fmt::{Doc, concat, flat_alt, group, hard_line, indent, join, line, line_suffix, text};
@@ -9,135 +8,16 @@ use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ScalarStyle, Span};
 
 use super::blank_lines::span_of;
-use super::node_to_doc::{
-    empty_scalar_tag_prints, prints_block_header, prints_no_text, renders_empty, value_to_doc,
-};
+use super::node_to_doc::{prints_block_header, prints_no_text, renders_empty, value_to_doc};
 use super::options::{Print, YamlFormatOptions};
-use super::scalar_render::{CORE_TAG_PREFIX, format_tag, is_core_schema_tag};
-
-/// Join a collection's anchor and user-defined tag into `&anchor !tag`, or just
-/// one of them. Core schema tags are dropped. `None` when neither remains.
-pub(super) fn collection_properties(anchor: Option<&str>, tag: Option<&str>) -> Option<String> {
-    let tag_prefix = tag.and_then(|t| {
-        if is_core_schema_tag(t) {
-            None
-        } else {
-            Some(format_tag(t))
-        }
-    });
-
-    match (anchor, tag_prefix.as_deref()) {
-        (Some(name), Some(t)) => Some(format!("&{name} {t}")),
-        (Some(name), None) => Some(format!("&{name}")),
-        (None, Some(t)) => Some(t.to_string()),
-        (None, None) => None,
-    }
-}
-
-/// What the handle `!!` stands for in the text a tag is printed into.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SecondaryHandle {
-    /// The core schema prefix: `!!set` is the core tag `set`.
-    Core,
-    /// Another prefix, set by a `%TAG !!` directive that stays in the text: a
-    /// core tag cannot be written with `!!` there.
-    Redefined,
-}
-
-impl SecondaryHandle {
-    /// The meaning of `!!` in a document with these `%TAG` directives
-    /// (`Document::tags`), for text that stays below them.
-    #[must_use]
-    pub fn below_directives(tags: &[(String, String)]) -> Self {
-        let redefined = tags
-            .iter()
-            .any(|(handle, prefix)| handle == "!!" && prefix != CORE_TAG_PREFIX);
-        if redefined {
-            Self::Redefined
-        } else {
-            Self::Core
-        }
-    }
-}
-
-/// Spell out the tag of a collection that the renderers would drop.
-///
-/// They drop `!!map` on a mapping and `!!seq` on a sequence because
-/// they say nothing the kind does not.  Two tags say something:
-///
-/// - a core tag of another type (`!!set` on a mapping, `!!omap` on a sequence,
-///   `!!str` on either) changes the data;
-/// - the bare `!` is the non-specific tag, which the loader resolves to the kind's
-///   own tag.  Only its text tells it from a collection written without a tag, so
-///   it is kept; the loader leaves `tag_loc` on such a collection, and a `!` is the
-///   one tag whose span is one byte long (`!!seq` is not).
-///
-/// The tag becomes its short form (`!!set`, `!`), which is not a core URI, so
-/// `collection_properties` keeps it.  A core tag becomes its verbatim form
-/// (`!<tag:yaml.org,2002:set>`) where the short form would not load to the same
-/// tag: `secondary` says that `!!` has another meaning in the text, or the part
-/// after the prefix holds a character a shorthand cannot hold unescaped (the
-/// loader decodes `%2C` in `!!a%2Cb` to `,`), or is empty.
-pub fn spell_collection_tags(node: &mut Node<Span>, secondary: SecondaryHandle) {
-    fn spell(
-        tag: &mut Option<Cow<'static, str>>,
-        natural: &str,
-        non_specific: bool,
-        secondary: SecondaryHandle,
-    ) {
-        if non_specific {
-            *tag = Some(Cow::Borrowed("!"));
-        } else if let Some(core) = tag
-            .as_deref()
-            .filter(|t| is_core_schema_tag(t) && *t != natural)
-        {
-            let suffix = core.trim_start_matches(CORE_TAG_PREFIX);
-            let spelled = if secondary == SecondaryHandle::Core && is_plain_tag_suffix(suffix) {
-                format!("!!{suffix}")
-            } else {
-                format!("!<{core}>")
-            };
-            *tag = Some(Cow::Owned(spelled));
-        }
-    }
-    let non_specific = node
-        .tag_loc()
-        .is_some_and(|span| span.end - span.start == 1);
-    match node {
-        Node::Mapping { entries, tag, .. } => {
-            spell(tag, "tag:yaml.org,2002:map", non_specific, secondary);
-            for (key, value) in entries.iter_mut() {
-                spell_collection_tags(key, secondary);
-                spell_collection_tags(value, secondary);
-            }
-        }
-        Node::Sequence { items, tag, .. } => {
-            spell(tag, "tag:yaml.org,2002:seq", non_specific, secondary);
-            for item in items {
-                spell_collection_tags(item, secondary);
-            }
-        }
-        Node::Scalar { .. } | Node::Alias { .. } => {}
-    }
-}
-
-/// Whether a shorthand tag can hold `suffix` as it is: not empty, and only the
-/// characters of a tag (YAML 1.2.2 `ns-tag-char`: a URI character other than `!`
-/// and the flow indicators).  A `%` is left out: the loader has decoded the
-/// escapes of a shorthand, so a `%` in the stored tag would need one.
-fn is_plain_tag_suffix(suffix: &str) -> bool {
-    !suffix.is_empty()
-        && suffix
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-#;/?:@&=+$_.~*'()".contains(&b))
-}
+use super::properties::{collection_properties, empty_scalar_prints_tag, is_set};
 
 /// The colon that ends a key whose value is a block collection, followed by the
 /// collection's properties on the same line: `: &anchor !tag`, or `bare_colon`
 /// (`:` or ` :`) when the collection carries none.  A key that needs the space
 /// before its colon (`*a : &x`) keeps it.
-fn collection_colon(bare_colon: &str, anchor: Option<&str>, tag: Option<&str>) -> Doc {
-    collection_properties(anchor, tag).map_or_else(
+fn collection_colon(bare_colon: &str, node: &Node<Span>, print: Print<'_>) -> Doc {
+    collection_properties(node, print).map_or_else(
         || text(bare_colon),
         |props| text(format!("{bare_colon} {props}")),
     )
@@ -222,15 +102,15 @@ fn place_entry_comments<'a>(
 ///
 /// For **flow** collections the properties stay inline: `&anchor {key: val}`.
 ///
-/// Order: tag first (inner), then anchor (outer) — producing `&anchor !tag content`.
-/// Core schema tags (`tag:yaml.org,2002:*`) are silently dropped for collections.
+/// The properties are the anchor and the tag `collection_properties` prints for
+/// `node`, in the order they were written.
 pub(super) fn prepend_collection_properties(
     doc: Doc,
-    anchor: Option<&str>,
-    tag: Option<&str>,
+    node: &Node<Span>,
+    print: Print<'_>,
     style: CollectionStyle,
 ) -> Doc {
-    let props = collection_properties(anchor, tag);
+    let props = collection_properties(node, print);
 
     let Some(props_str) = props else {
         return doc;
@@ -261,22 +141,13 @@ pub(super) struct Lead {
 }
 
 impl Lead {
-    /// The lead of the block mapping `node`, which has the tag `tag`.
-    pub(super) fn of(node: &Node<Span>, tag: Option<&str>) -> Self {
+    /// The lead of the block mapping `node`.
+    pub(super) fn of(node: &Node<Span>, print: Print<'_>) -> Self {
         Self {
-            properties: collection_properties(node.anchor(), tag).is_some(),
-            set: tag.is_some_and(is_set_tag),
+            properties: collection_properties(node, print).is_some(),
+            set: is_set(node),
         }
     }
-}
-
-/// Whether `tag` is the Core schema tag of a set, as the loader stores it or
-/// as `spell_collection_tags` spells it.
-fn is_set_tag(tag: &str) -> bool {
-    const SET: &str = "tag:yaml.org,2002:set";
-    tag == SET
-        || tag == "!!set"
-        || tag.strip_prefix("!<").and_then(|t| t.strip_suffix('>')) == Some(SET)
 }
 
 /// The form a block mapping entry prints in.
@@ -356,9 +227,9 @@ pub(super) fn block_mapping_parts<'a>(
     join_entries(
         entries.iter().zip(previous_values).zip(next_keys).map(
             |(((key, value), previous), next_key)| {
-                let form = if lead.set && is_set_member(key, value, next_key) {
+                let form = if lead.set && is_set_member(key, value, next_key, print) {
                     KeyForm::SetMember
-                } else if forced_explicit_key(previous, key, lead) {
+                } else if forced_explicit_key(previous, key, lead, print) {
                     KeyForm::Explicit
                 } else {
                     KeyForm::AsNeeded
@@ -377,13 +248,18 @@ pub(super) fn block_mapping_parts<'a>(
 /// the line below a `? key` would be read as that key's.  A key of properties
 /// alone that has a comment keeps the form `&a : # c`: the `?` line of a key
 /// without text has no place for the comment (see `explicit_key_to_doc`).
-fn is_set_member(key: &Node<Span>, value: &Node<Span>, next_key: Option<&Node<Span>>) -> bool {
-    renders_empty(value)
+fn is_set_member(
+    key: &Node<Span>,
+    value: &Node<Span>,
+    next_key: Option<&Node<Span>>,
+    print: Print<'_>,
+) -> bool {
+    renders_empty(value, print)
         && value.leading_comments().is_empty()
         && value.trailing_comment().is_none()
-        && !renders_empty(key)
-        && !(prints_no_text(key) && key.trailing_comment().is_some())
-        && !next_key.is_some_and(renders_empty)
+        && !renders_empty(key, print)
+        && !(prints_no_text(key, print) && key.trailing_comment().is_some())
+        && !next_key.is_some_and(|key| renders_empty(key, print))
 }
 
 /// Whether an entry prints with `? ` although its key does not need it
@@ -394,21 +270,21 @@ fn is_set_member(key: &Node<Span>, value: &Node<Span>, next_key: Option<&Node<Sp
 /// above it is the key's tag, not the mapping's).  After a value with no text, a
 /// collection key with properties keeps `? ` so that its properties stay apart
 /// from the value's; the shorter form reads the same.
-fn forced_explicit_key(previous: Option<&Node<Span>>, key: &Node<Span>, lead: Lead) -> bool {
+fn forced_explicit_key(
+    previous: Option<&Node<Span>>,
+    key: &Node<Span>,
+    lead: Lead,
+    print: Print<'_>,
+) -> bool {
     previous.map_or_else(
         || lead.properties && is_collection(key),
-        |previous| prints_no_text(previous) && is_collection_with_properties(key),
+        |previous| prints_no_text(previous, print) && is_collection_with_properties(key, print),
     )
 }
 
 /// Whether `node` is a collection that prints an anchor or a tag.
-fn is_collection_with_properties(node: &Node<Span>) -> bool {
-    match node {
-        Node::Mapping { tag, .. } | Node::Sequence { tag, .. } => {
-            collection_properties(node.anchor(), tag.as_deref()).is_some()
-        }
-        Node::Scalar { .. } | Node::Alias { .. } => false,
-    }
+fn is_collection_with_properties(node: &Node<Span>, print: Print<'_>) -> bool {
+    is_collection(node) && collection_properties(node, print).is_some()
 }
 
 const fn is_collection(node: &Node<Span>) -> bool {
@@ -520,7 +396,7 @@ fn flow_entry_item<'a>(
     //   - `*a: v` → alias name `a:` (alias consumes the colon)
     //   - `!!str: v` → tag `tag:yaml.org,2002:str:` (`:` is a valid URI char)
     // Use ` : ` (with leading space) for both to produce `*a : v` / `!!str : v`.
-    let bare_colon = if key_needs_space_before_colon(key) {
+    let bare_colon = if key_needs_space_before_colon(key, print) {
         " :"
     } else {
         ":"
@@ -529,7 +405,7 @@ fn flow_entry_item<'a>(
     let value_comment = line_end_comment(value);
     let above = key.leading_comments();
 
-    if key_comment.is_none() && value_comment.is_none() && key_stands_alone(key, value) {
+    if key_comment.is_none() && value_comment.is_none() && key_stands_alone(key, value, print) {
         return FlowItem {
             above,
             doc: key_doc,
@@ -540,7 +416,7 @@ fn flow_entry_item<'a>(
     if key_comment.is_none() && value.leading_comments().is_empty() {
         // A value that prints nothing would leave the space after the colon
         // before the closing brace or at the end of the line.
-        let space = if renders_empty(value) { "" } else { " " };
+        let space = if renders_empty(value, print) { "" } else { " " };
         let value_doc = super::node_to_doc::flow_item_to_doc(value, print);
         return FlowItem {
             above,
@@ -551,7 +427,8 @@ fn flow_entry_item<'a>(
     }
     // A value that prints nothing has no line of its own: the entry ends at
     // the `:`, and its one comment at the end of that line.
-    if renders_empty(value) && value.leading_comments().is_empty() && value_comment.is_none() {
+    if renders_empty(value, print) && value.leading_comments().is_empty() && value_comment.is_none()
+    {
         return FlowItem {
             above,
             doc: concat(vec![key_doc, text(bare_colon)]),
@@ -585,11 +462,11 @@ fn flow_entry_item<'a>(
 /// the key has text of its own: `{ : }` without its colon is the empty
 /// mapping, and properties or an alias alone keep the colon that tells them
 /// from a value.
-fn key_stands_alone(key: &Node<Span>, value: &Node<Span>) -> bool {
-    renders_empty(value)
+fn key_stands_alone(key: &Node<Span>, value: &Node<Span>, print: Print<'_>) -> bool {
+    renders_empty(value, print)
         && value.leading_comments().is_empty()
-        && !prints_no_text(key)
-        && !key_needs_space_before_colon(key)
+        && !prints_no_text(key, print)
+        && !key_needs_space_before_colon(key, print)
 }
 
 /// A comment at the end of a line inside a flow collection, and the line break
@@ -667,12 +544,18 @@ pub(super) fn may_exceed_implicit_key_limit(node: &Node<Span>) -> bool {
             Node::Alias { name, .. } => name.len(),
             Node::Mapping { .. } | Node::Sequence { .. } => 0,
         };
+        // A tag prints as written, which escapes can make longer than the
+        // tag it resolves to (`%21` for `!`), or in its verbatim form.
+        let written_tag = node
+            .tag_loc()
+            .map_or(0, |loc| loc.end.saturating_sub(loc.start));
         let tag = match node {
             Node::Scalar { tag, .. } | Node::Mapping { tag, .. } | Node::Sequence { tag, .. } => {
                 tag.as_deref().map_or(0, |tag| tag.len() + TAG_DELIMITERS)
             }
             Node::Alias { .. } => 0,
-        };
+        }
+        .max(written_tag as usize);
         let anchor = node.anchor().map_or(0, str::len);
         let cost = content
             .saturating_add(tag)
@@ -707,7 +590,7 @@ fn exceeds_implicit_key_limit(key: &Node<Span>, print: Print<'_>) -> bool {
                 use_tabs: false,
             },
         );
-        printed.chars().count() + usize::from(key_needs_space_before_colon(key))
+        printed.chars().count() + usize::from(key_needs_space_before_colon(key, print))
             > IMPLICIT_KEY_LIMIT
     }
 }
@@ -763,20 +646,15 @@ const fn needs_explicit_key(key: &Node<Span>) -> bool {
 /// An empty scalar with a **user-authored** explicit tag (`tag_loc: Some(_)`) is
 /// **not** an empty key — the tag carries semantic meaning and must be emitted, so it
 /// routes through the normal key path.
-pub(super) fn is_empty_key(key: &Node<Span>) -> bool {
+pub(super) fn is_empty_key(key: &Node<Span>, print: Print<'_>) -> bool {
     match key {
         Node::Scalar {
             value,
             style: ScalarStyle::Plain,
-            tag: None,
             ..
-        } if value.is_empty() && key.anchor().is_none() => true,
-        Node::Scalar {
-            value,
-            style: ScalarStyle::Plain,
-            tag: Some(t),
-            ..
-        } if value.is_empty() && key.anchor().is_none() && !empty_scalar_tag_prints(key, t) => true,
+        } if value.is_empty() && key.anchor().is_none() && !empty_scalar_prints_tag(key, print) => {
+            true
+        }
         Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => {
             false
         }
@@ -798,21 +676,15 @@ pub(super) fn is_empty_key(key: &Node<Span>) -> bool {
 ///
 /// 3. **Anchored empty plain scalar** (`&a`) — `&a:` is parsed as the anchor name
 ///    `a:`.
-pub(super) fn key_needs_space_before_colon(key: &Node<Span>) -> bool {
+pub(super) fn key_needs_space_before_colon(key: &Node<Span>, print: Print<'_>) -> bool {
     match key {
         Node::Scalar {
             value,
             style: ScalarStyle::Plain,
             ..
         } if value.is_empty() && key.anchor().is_some() => true,
-        Node::Scalar {
-            value,
-            tag: Some(t),
-            ..
-        } if value.is_empty() => {
-            // Only need a space if the tag will actually be emitted.
-            empty_scalar_tag_prints(key, t)
-        }
+        // Only a tag that is printed needs the space.
+        Node::Scalar { value, .. } if value.is_empty() => empty_scalar_prints_tag(key, print),
         Node::Alias { .. } => true,
         Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } => false,
     }
@@ -839,14 +711,14 @@ fn explicit_key_to_doc<'a>(
         doc: key_doc,
     } = explicit_key_parts(key, print);
     // A value with an anchor or a tag prints it after the `:`.
-    let value_is_empty = renders_empty(value);
+    let value_is_empty = renders_empty(value, print);
 
     // `? key_doc` — the key part.
     // For block scalars/collections as keys, the key_doc spans multiple lines.
     // We render `?` + space + key indented by 2 spaces.
     // A key that prints nothing leaves the space after the `?` at the end of
     // the line, so it is left out.
-    let question = if renders_empty(key) {
+    let question = if renders_empty(key, print) {
         text("?")
     } else if is_block_collection(key, false) {
         // The first entry shares the line with the `?`; the entries after it
@@ -863,7 +735,7 @@ fn explicit_key_to_doc<'a>(
     };
     // A comment on the line of a `?` that has no key text reads back as a comment
     // above the key, so it is printed there.
-    let question_comment = if prints_no_text(key) {
+    let question_comment = if prints_no_text(key, print) {
         above.extend(line_end_comment(key));
         None
     } else {
@@ -906,8 +778,8 @@ fn explicit_value_line(value: &Node<Span>, value_is_empty: bool, print: Print<'_
                 tag,
                 ..
             } if is_block_collection(value, print.options.format_enforce_block_style) => {
-                let colon_prefix = collection_colon(":", value.anchor(), tag.as_deref());
-                let lead = Lead::of(value, tag.as_deref());
+                let colon_prefix = collection_colon(":", value, print);
+                let lead = Lead::of(value, print);
                 let Entry { above, doc } = mapping_to_parts(entries, *style, print, lead);
                 // A comment after the colon reads back as a comment of the first
                 // entry, so it is printed as one.
@@ -923,7 +795,7 @@ fn explicit_value_line(value: &Node<Span>, value_is_empty: bool, print: Print<'_
             Node::Sequence {
                 items, style, tag, ..
             } if is_block_collection(value, print.options.format_enforce_block_style) => {
-                let colon_prefix = collection_colon(":", value.anchor(), tag.as_deref());
+                let colon_prefix = collection_colon(":", value, print);
                 let Entry { above, doc } =
                     super::sequence_render::sequence_to_parts(items, *style, print);
                 let seq_doc = with_comments_above(doc, value_comment.into_iter().chain(above));
@@ -969,16 +841,11 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
             tag,
             ..
         } if is_block_collection(key, false) => {
-            let lead = Lead::of(key, tag.as_deref());
+            let lead = Lead::of(key, print);
             let Entry { above, doc } = block_mapping_parts(entries, print, lead);
             Entry {
                 above,
-                doc: prepend_collection_properties(
-                    doc,
-                    key.anchor(),
-                    tag.as_deref(),
-                    CollectionStyle::Block,
-                ),
+                doc: prepend_collection_properties(doc, key, print, CollectionStyle::Block),
             }
         }
         Node::Sequence {
@@ -987,12 +854,7 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
             let Entry { above, doc } = super::sequence_render::block_sequence_parts(items, print);
             Entry {
                 above,
-                doc: prepend_collection_properties(
-                    doc,
-                    key.anchor(),
-                    tag.as_deref(),
-                    CollectionStyle::Block,
-                ),
+                doc: prepend_collection_properties(doc, key, print, CollectionStyle::Block),
             }
         }
         Node::Scalar { .. } | Node::Alias { .. } => Entry {
@@ -1005,7 +867,7 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
                 key,
                 Print {
                     options: &flow_key_options,
-                    source: print.source,
+                    ..print
                 },
             ),
         },
@@ -1025,14 +887,14 @@ fn key_comment_before_value_below(
     print: Print<'_>,
 ) -> Option<Doc> {
     let key_comment = key.trailing_comment()?;
-    if is_empty_key(key)
-        || prints_no_text(value)
+    if is_empty_key(key, print)
+        || prints_no_text(value, print)
         || prints_block_header(value)
         || is_block_collection(value, print.options.format_enforce_block_style)
     {
         return None;
     }
-    let bare_colon = if key_needs_space_before_colon(key) {
+    let bare_colon = if key_needs_space_before_colon(key, print) {
         " :"
     } else {
         ":"
@@ -1129,13 +991,13 @@ fn entry_to_parts<'a>(
 
     // An empty key (`: value`) has no `?` prefix and no key text; the rest of the
     // entry is the same as with any other key.
-    let empty_key = is_empty_key(key);
+    let empty_key = is_empty_key(key, print);
     let key_doc = if empty_key {
         text(String::new())
     } else {
         super::node_to_doc::node_to_doc(key, print)
     };
-    let bare_colon = if key_needs_space_before_colon(key) {
+    let bare_colon = if key_needs_space_before_colon(key, print) {
         " :"
     } else {
         ":"
@@ -1150,8 +1012,8 @@ fn entry_to_parts<'a>(
             tag,
             ..
         } if is_block_collection(value, print.options.format_enforce_block_style) => {
-            let colon = collection_colon(bare_colon, value.anchor(), tag.as_deref());
-            let lead = Lead::of(value, tag.as_deref());
+            let colon = collection_colon(bare_colon, value, print);
+            let lead = Lead::of(value, print);
             concat(vec![
                 key_doc,
                 colon,
@@ -1168,7 +1030,7 @@ fn entry_to_parts<'a>(
         Node::Sequence {
             items, style, tag, ..
         } if is_block_collection(value, print.options.format_enforce_block_style) => {
-            let colon = collection_colon(bare_colon, value.anchor(), tag.as_deref());
+            let colon = collection_colon(bare_colon, value, print);
             let seq_doc = super::sequence_render::sequence_to_doc(items, *style, print);
             let key_line = concat(vec![key_doc, colon, trailing_comment_doc(line_end)]);
             if print.options.format_indent_sequences {
@@ -1184,7 +1046,10 @@ fn entry_to_parts<'a>(
             // required to prevent the colon from being parsed as part of the tag URI.
             // A value that prints nothing would leave the separator's space at
             // the end of the line, so it is left out.
-            let sep = match (key_needs_space_before_colon(key), renders_empty(value)) {
+            let sep = match (
+                key_needs_space_before_colon(key, print),
+                renders_empty(value, print),
+            ) {
                 (true, true) => text(" :"),
                 (true, false) => text(" : "),
                 (false, true) => text(":"),
@@ -1200,22 +1065,4 @@ fn entry_to_parts<'a>(
     };
 
     Entry { above, doc }
-}
-
-#[cfg(test)]
-mod tests {
-    use rstest::rstest;
-
-    use super::*;
-
-    #[rstest]
-    #[case::as_the_loader_stores_it("tag:yaml.org,2002:set", true)]
-    #[case::short_form("!!set", true)]
-    #[case::verbatim_form("!<tag:yaml.org,2002:set>", true)]
-    #[case::verbatim_tag_of_another_set("!<tag:example.com,2000:set>", false)]
-    #[case::local_tag_named_set("!set", false)]
-    #[case::another_core_tag("tag:yaml.org,2002:map", false)]
-    fn set_tag_is_known_in_every_spelling(#[case] tag: &str, #[case] expected: bool) {
-        assert_eq!(is_set_tag(tag), expected);
-    }
 }

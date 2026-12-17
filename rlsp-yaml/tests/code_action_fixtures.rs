@@ -226,6 +226,9 @@ fn apply_format_option(options: &mut YamlFormatOptions, key: &str, value: &str) 
         "format_remove_unneeded_quotes" => {
             options.format_remove_unneeded_quotes = value == "true";
         }
+        "format_remove_redundant_tags" => {
+            options.format_remove_redundant_tags = value == "true";
+        }
         "bracket_spacing" => {
             options.bracket_spacing = value == "true";
         }
@@ -956,6 +959,13 @@ mod self_tests {
         let fm = "test-name: foo\ncursor: 0:0\napplies-action: X\nformat-options:\n  format_remove_unneeded_quotes: true\n";
         let (_, _, _, _, opts) = parse_frontmatter(fm).unwrap();
         assert!(opts.format_remove_unneeded_quotes);
+    }
+
+    #[test]
+    fn format_options_parses_format_remove_redundant_tags() {
+        let fm = "test-name: foo\ncursor: 0:0\napplies-action: X\nformat-options:\n  format_remove_redundant_tags: true\n";
+        let (_, _, _, _, opts) = parse_frontmatter(fm).unwrap();
+        assert!(opts.format_remove_redundant_tags);
     }
 
     // E5. Frontmatter without format-options block yields default options.

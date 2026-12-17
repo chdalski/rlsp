@@ -459,7 +459,10 @@ Review path: Security-Hybrid
       prints
       `%TAG !e! tag:example.com,2000:\n---\na: 1\nb: ! 123\nc: !e!foo x\n`
       (ours; Prettier has no such setting); the setting is off by
-      default and is named `formatRemoveRedundantTags` for the client
+      default and is named `formatRemoveRedundantTags` for the client;
+      a core tag that a YAML 1.1 reader needs stays under
+      `yaml_version` 1.1 and in a document that declares `%YAML 1.1`
+      (see Decisions)
 - [ ] A code action prints the tags of the text it replaces as
       written, and its result loads to the same data in a document
       with a `%TAG` directive
@@ -630,6 +633,10 @@ Review path: Reviewer-only
   tag on the key's line through `value_to_parts` in
   `rlsp-yaml/src/editing/formatter/node_to_doc.rs`; the order of tag
   and anchor has to change there too
+- **Task 15:** a document with a directive needs `...` at the end of
+  the previous document and `---` after its directives;
+  `render_documents` in `rlsp-yaml/src/editing/formatter.rs` prints
+  both. Security Engineer, Task 11
 - **Task 16:** two forms of an explicit entry still differ from
   Prettier and no task names them: Prettier drops the `:` line of an
   explicit entry without a value (`? - a` alone), and it writes a
@@ -786,6 +793,15 @@ Review path: Reviewer-only
 - **A single pair in a flow sequence keeps the braces it was written
   with or without.** Prettier keeps both forms (rule 3); the span of
   the pair shows which was written.
+- **A tag a YAML 1.1 reader needs stays with
+  `format_remove_redundant_tags`, and a document that declares
+  `%YAML 1.1` is read as YAML 1.1.** Gate demand of the Security
+  Engineer, Task 11: under `yaml_version` 1.1, or in a document whose
+  `%YAML` line names a version below 1.2, a core tag on a plain
+  scalar stays where a YAML 1.1 reader resolves the value without it
+  to another type (`!!str yes`, `!!str 012`), and quotes stay there
+  under `format_remove_unneeded_quotes` too (`"yes"`). The `%YAML`
+  line now prints, so the output tells such a reader to apply 1.1.
 - **The formatter's tests are not consolidated in this plan.** The
   duplicates among them are entries of `.ai/backlog.md`, section
   "Tests", and stay there.

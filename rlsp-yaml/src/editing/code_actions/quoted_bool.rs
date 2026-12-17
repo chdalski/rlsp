@@ -5,7 +5,7 @@ use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Position, Range, TextEdit
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Span};
 
-use crate::editing::formatter::{YamlFormatOptions, format_subtree};
+use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
 
 use super::make_action;
 
@@ -18,7 +18,8 @@ pub(super) fn quoted_bool_to_unquoted(
     options: &YamlFormatOptions,
 ) -> Option<CodeAction> {
     let parser_line = line_idx + 1;
-    let (scalar, idx) = find_quoted_bool_scalar(docs, parser_line, col)?;
+    let (scalar, doc) = find_quoted_bool_scalar(docs, parser_line, col)?;
+    let idx = doc.line_index();
 
     let Node::Scalar { value, loc, .. } = scalar else {
         return None;
@@ -42,7 +43,7 @@ pub(super) fn quoted_bool_to_unquoted(
     }
 
     let base_indent = idx.line_column(loc.start).1 as usize;
-    let new_text = format_subtree(&plain, text, options, base_indent);
+    let new_text = format_subtree(&plain, text, Directives::of(doc), options, base_indent);
 
     let edit_range = Range::new(
         Position::new(
@@ -71,11 +72,11 @@ fn find_quoted_bool_scalar(
     docs: &[Document<Span>],
     parser_line: usize,
     col: usize,
-) -> Option<(&Node<Span>, &LineIndex)> {
+) -> Option<(&Node<Span>, &Document<Span>)> {
     for doc in docs {
         let idx = doc.line_index();
         if let Some(node) = find_quoted_bool_in_node(&doc.root, parser_line, col, idx) {
-            return Some((node, idx));
+            return Some((node, doc));
         }
     }
     None

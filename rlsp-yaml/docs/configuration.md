@@ -22,6 +22,7 @@ Settings are passed as a JSON object via LSP `initializationOptions` at startup 
   "formatSingleQuote": false,
   "formatPreserveQuotes": false,
   "formatRemoveUnneededQuotes": false,
+  "formatRemoveRedundantTags": false,
   "yamlVersion": "1.2",
   "httpProxy": "http://proxy.corp:8080",
   "validate": true,
@@ -221,6 +222,26 @@ A string keeps its quotes where it needs them: it reads as another type without 
 
 The setting is off by default because a YAML reader may treat a quoted and a plain string differently: a quoted scalar is always a string, and a plain one takes its type from the reader's schema (YAML 1.2.2, section 3.3.2).
 
+### `formatRemoveRedundantTags`
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+A tag prints as it was written, in the order of tag and anchor as written: a shorthand such as `!e!foo` keeps its handle, and the `%TAG` line that declares the handle prints with the document. When `true`, a tag that says nothing is removed: a core schema tag that the printed value has without it, and `!!map` and `!!seq` on a mapping and a sequence.
+
+A tag stays where it says something: on a value it gives another type (`!!str 123`, `!!int "5"`), on an empty value (`a: !!str`), as `!` on a value that is no string without it (`! 123`) or on a collection, on `<<` and `=`, which many readers take for a merge key and for the value key of YAML 1.1 (`!!str <<`), on a string that looks like a number (`!!str 012`), which a YAML 1.2 reader may read as one, as `!!set`, `!!omap` or `!!str` on a collection, outside the core schema (`!t`, `!e!foo`), and as `!!int` below a `%TAG !!` line that gives `!!` another prefix. Under [`yamlVersion`](#yamlversion) `1.1`, or in a document that starts with `%YAML 1.1`, a tag also stays where a YAML 1.1 reader reads the value without it as another type (`!!str yes`, `!!str on`).
+
+| Written | Printed with `formatRemoveRedundantTags: true` |
+|---|---|
+| `a: !!str hello` | `a: hello` |
+| `a: !!int 1` | `a: 1` |
+| `a: !!map` above a block mapping | `a:` above it |
+| `a: !!str 123` | `a: !!str 123` |
+| `b: ! 123` | `b: ! 123` |
+| `c: !e!foo x` | `c: !e!foo x` |
+
+The setting is off by default because a tag is content of the document (YAML 1.2.2, section 3.3.2): a tool that reads the YAML may look at the tag as written.
+
 ### `formatEnforceBlockStyle`
 
 - **Type:** `boolean`
@@ -299,7 +320,7 @@ See the [.editorconfig support](#editorconfig-support) section for details on wh
 
 Controls which YAML specification version the server uses for formatting quoting decisions and YAML 1.1 compatibility diagnostics.
 
-**Formatting:** the version decides which quoted strings keep their quotes under [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes): in `"1.1"` mode a value like `enabled: "yes"` keeps them, because YAML 1.1 reads the plain `yes` as a boolean. A plain scalar stays plain in both modes (`on: push`), and without that setting every quoted string keeps its quotes.
+**Formatting:** the version decides which quoted strings keep their quotes under [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes), and which tags stay under [`formatRemoveRedundantTags`](#formatremoveredundanttags): in `"1.1"` mode a value like `enabled: "yes"` keeps its quotes and `enabled: !!str yes` its tag, because YAML 1.1 reads the plain `yes` as a boolean. A document that starts with `%YAML 1.1` is formatted the same way in both modes. A plain scalar stays plain in both modes (`on: push`), and without those settings every quoted string keeps its quotes and every tag stays.
 
 | Version | Keywords that keep their quotes |
 |---------|-------------------------------|
@@ -681,8 +702,8 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 **Behavior:**
 
 - **Indentation** (tab size) is controlled by the editor — the LSP formatting requests carry `tab_size` from the editor's own settings. The formatter always uses spaces; `insertSpaces: false` is silently ignored because YAML 1.2 §6.1 forbids tab indentation.
-- **Style options** (print width, quote style) are controlled via workspace settings (`formatPrintWidth`, `formatSingleQuote`, `formatPreserveQuotes`, `formatRemoveUnneededQuotes`).
-- **Comments** are preserved during formatting. The formatter prints them from the parsed document, not from the input text. A comment on a `---`, `...`, or `%YAML` line moves to its own line next to the marker, so a comment such as a modeline written there starts to act as one. A comment at the end of a line has one space before its `#`, as Prettier prints it.
+- **Style options** (print width, quote style) are controlled via workspace settings (`formatPrintWidth`, `formatSingleQuote`, `formatPreserveQuotes`, `formatRemoveUnneededQuotes`, `formatRemoveRedundantTags`).
+- **Comments** are preserved during formatting. The formatter prints them from the parsed document, not from the input text. A comment on a `---` or `...` line moves to its own line next to the marker, and a comment on a `%YAML` or `%TAG` line or between them moves above the directives, so a comment such as a modeline written there starts to act as one. A comment at the end of a line has one space before its `#`, as Prettier prints it.
 - **Blank lines** of the input are kept where they separate two things, as Prettier keeps them; several in a row print as one. The formatter adds no blank line of its own.
   - A blank line stays above an entry of a mapping, an item of a sequence, or a comment on a line of its own, unless that line is the first of its block: a blank line between a key and the content indented below it is removed (`g:`, blank line, `  h: 1` prints `g:` and `  h: 1`). A blank line between a comment and the first entry or item below it stays.
   - A blank line above a `---` or `...` stays when content or a comment of a document stands above it.
@@ -692,6 +713,7 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 - **A block sequence in a block sequence** starts on the line of the outer dash (`- - x`); with an anchor or tag it starts on the next line.
 - **Block scalars** keep a line that holds only spaces or tabs where it is content, that is, longer than the indentation of the scalar. A scalar whose first line starts with a space gets an indentation indicator (`|2`); one whose first line starts with a tab needs none.
 - **Quotes** stay: a quoted string keeps quotes, with the kind Prettier chooses from its text, and a plain string stays plain. See [`formatSingleQuote`](#formatsinglequote), [`formatPreserveQuotes`](#formatpreservequotes) and [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes).
+- **Tags and directives** stay as written: a tag keeps its spelling (`!!str`, `!e!foo`, `!<tag:x>`) and its place before or after the anchor, and the `%YAML` and `%TAG` lines of a document print before its `---`. A document with directives starts with `---`, and the document before it ends with `...`. See [`formatRemoveRedundantTags`](#formatremoveredundanttags) for removing the tags that say nothing.
 - **A plain scalar that starts with `:`** stays plain, also in a flow collection (`[:x]`).
 - **A comment after a key** stays on the key's line, and the value stays on the line below it, as Prettier prints them (`k: # c` above `  v`). A block scalar keeps its header on the key's line, before the comment (`k: | # c`); when the header has a comment of its own, the key's comment moves to its own line above the entry. An anchor or tag of a value on the line below stays on the line it was written on (`a: &x # c` above `  v`, or `a: # c` above `  &x v`).
 - **Entries written with `?`** print as `key: value` where that reads as the same data, and the comment after the key stays there (`? a # c` above `: 1` prints `a: # c` above `  1`). A key that is a block scalar or a block collection keeps its `?`. The members of a set (`!!set`) print as `? key`, as Prettier prints them.

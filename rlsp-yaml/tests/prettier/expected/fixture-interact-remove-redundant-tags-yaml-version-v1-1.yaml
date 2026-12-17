@@ -1,0 +1,3 @@
+enabled: !!str yes
+mode: !!str 012
+name: !!str web

@@ -1,0 +1,8 @@
+mapping: !!map
+  a: 1
+sequence: !!seq
+  - a
+set: !!set
+  ? a
+plain: !
+  b: 2

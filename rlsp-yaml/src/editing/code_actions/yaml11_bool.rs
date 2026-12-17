@@ -5,7 +5,7 @@ use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, Position, Ran
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Span};
 
-use crate::editing::formatter::{YamlFormatOptions, format_subtree};
+use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
 
 use super::{block_to_flow::node_loc, diagnostic_code, make_action};
 
@@ -16,9 +16,11 @@ pub(super) fn yaml11_bool_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some((scalar, loc, base_indent, idx)) = find_yaml11_bool_scalar(docs, diag) else {
+    let Some((scalar, loc, base_indent, doc)) = find_yaml11_bool_scalar(docs, diag) else {
         return vec![];
     };
+    let idx = doc.line_index();
+    let directives = Directives::of(doc);
     let Node::Scalar { value, .. } = scalar else {
         return vec![];
     };
@@ -64,8 +66,8 @@ pub(super) fn yaml11_bool_actions(
         format_remove_unneeded_quotes: false,
         ..options.clone()
     };
-    let quoted_text = format_subtree(&quoted, text, &quote_opts, base_indent);
-    let plain_text = format_subtree(&plain, text, options, base_indent);
+    let quoted_text = format_subtree(&quoted, text, directives, &quote_opts, base_indent);
+    let plain_text = format_subtree(&plain, text, directives, options, base_indent);
     let edit_range = Range::new(
         Position::new(
             idx.line_column(loc.start).0.saturating_sub(1),
@@ -108,9 +110,11 @@ pub(super) fn schema_yaml11_bool_type_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some((scalar, loc, base_indent, idx)) = find_yaml11_bool_scalar(docs, diag) else {
+    let Some((scalar, loc, base_indent, doc)) = find_yaml11_bool_scalar(docs, diag) else {
         return vec![];
     };
+    let idx = doc.line_index();
+    let directives = Directives::of(doc);
     let Node::Scalar { value, .. } = scalar else {
         return vec![];
     };
@@ -136,7 +140,7 @@ pub(super) fn schema_yaml11_bool_type_actions(
         }
     }
 
-    let plain_text = format_subtree(&plain, text, options, base_indent);
+    let plain_text = format_subtree(&plain, text, directives, options, base_indent);
     let edit_range = Range::new(
         Position::new(
             idx.line_column(loc.start).0.saturating_sub(1),
@@ -164,7 +168,7 @@ pub(super) fn schema_yaml11_bool_type_actions(
 fn find_yaml11_bool_scalar<'a>(
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
-) -> Option<(&'a Node<Span>, &'a Span, usize, &'a LineIndex)> {
+) -> Option<(&'a Node<Span>, &'a Span, usize, &'a Document<Span>)> {
     let col_match = diagnostic_code(diag) == Some("yaml11Boolean");
     let parser_line = diag.range.start.line as usize + 1;
     if !col_match {
@@ -181,7 +185,7 @@ fn find_yaml11_bool_scalar<'a>(
         if let Some((node, loc, col)) =
             find_yaml11_bool_in_node(&doc.root, parser_line, diag, col_match, idx)
         {
-            return Some((node, loc, col, idx));
+            return Some((node, loc, col, doc));
         }
     }
     None

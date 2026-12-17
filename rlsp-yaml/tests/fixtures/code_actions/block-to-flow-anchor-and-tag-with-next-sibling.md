@@ -5,7 +5,7 @@ cursor: 0:0
 applies-action: Convert block to flow style
 ---
 
-# Test: An anchor and a tag before the collection are printed once.
+# Test: An anchor and a tag before the collection are printed once, in the order written.
 
 ## Test-Document
 
@@ -18,6 +18,6 @@ d: 1
 ## Expected-Document
 
 ```yaml
-a: &x !mytag { b: 1 }
+a: !mytag &x { b: 1 }
 d: 1
 ```

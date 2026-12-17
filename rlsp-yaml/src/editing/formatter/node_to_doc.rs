@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 
-use std::borrow::Cow;
-
 use rlsp_fmt::{Doc, concat, text};
 use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, Span};
 
+use crate::server::YamlVersion;
+
 use super::blank_lines::span_of;
 use super::mapping_render::{self, Entry, Lead, with_comments_above};
 use super::options::Print;
+use super::properties::{collection_properties, empty_scalar_prints_tag, properties};
 use super::scalar_render::{
-    CORE_TAG_PREFIX, FlowScalar, format_tag, is_core_schema_tag, plain_core_tag, repr_block_to_doc,
-    scalar_text,
+    FlowScalar, looks_like_number, plain_core_tag, repr_block_to_doc, scalar_text,
+    yaml_1_1_reads_as_another_type,
 };
 use super::sequence_render;
 
@@ -39,36 +40,27 @@ pub(super) fn value_to_doc(
 /// block collection and prints text besides its properties.
 pub(super) fn value_to_parts(node: &Node<Span>, print: Print<'_>) -> (Option<String>, Doc) {
     match node {
-        Node::Scalar {
-            value, style, tag, ..
-        } => {
+        Node::Scalar { value, style, .. } => {
             let site = Site {
                 context: Context::Block,
                 header_comment: None,
             };
-            let (properties, doc) = scalar_to_parts(node, value, *style, tag.as_ref(), print, site);
+            let (properties, doc) = scalar_to_parts(node, value, *style, print, site);
             (Some(properties).filter(|p| !p.is_empty()), doc)
         }
-        Node::Mapping {
-            entries,
-            style,
-            tag,
-            ..
-        } => {
-            let lead = Lead::of(node, tag.as_deref());
+        Node::Mapping { entries, style, .. } => {
+            let lead = Lead::of(node, print);
             let Entry { above, doc } =
                 mapping_render::mapping_to_parts(entries, *style, print, lead);
             (
-                mapping_render::collection_properties(node.anchor(), tag.as_deref()),
+                collection_properties(node, print),
                 with_comments_above(doc, above),
             )
         }
-        Node::Sequence {
-            items, style, tag, ..
-        } => {
+        Node::Sequence { items, style, .. } => {
             let Entry { above, doc } = sequence_render::sequence_to_parts(items, *style, print);
             (
-                mapping_render::collection_properties(node.anchor(), tag.as_deref()),
+                collection_properties(node, print),
                 with_comments_above(doc, above),
             )
         }
@@ -90,44 +82,16 @@ pub(super) const fn prints_block_header(node: &Node<Span>) -> bool {
 
 /// Whether the formatter prints nothing for `node` itself: an empty plain scalar
 /// with no anchor and no tag that is printed.  A comment may still follow it.
-pub(super) fn renders_empty(node: &Node<Span>) -> bool {
+pub(super) fn renders_empty(node: &Node<Span>, print: Print<'_>) -> bool {
     let Node::Scalar {
         value,
         style: ScalarStyle::Plain,
-        tag,
         ..
     } = node
     else {
         return false;
     };
-    let tag_printed = tag
-        .as_ref()
-        .is_some_and(|t| empty_scalar_tag_prints(node, t));
-    value.is_empty() && !tag_printed && node.anchor().is_none()
-}
-
-/// Whether the scalar `node` prints its tag `tag`.  A tag outside the Core
-/// schema always prints.  A Core schema tag prints, in its short form, only
-/// when the source carries it (the resolver adds the others, and printing those
-/// would change the text on every run) and the text does not say the same: the
-/// value is empty, or the printed scalar resolves to another tag (`!!str 123`
-/// prints a plain scalar that is an int, `!!int "5"` a string; `!!str hello`
-/// loses its tag).  `resolved` gives the tag the printed scalar resolves to
-/// without a tag of its own.
-fn scalar_tag_prints(
-    node: &Node<Span>,
-    tag: &str,
-    value: &str,
-    resolved: impl FnOnce() -> &'static str,
-) -> bool {
-    !is_core_schema_tag(tag)
-        || (node.tag_loc().is_some() && (value.is_empty() || resolved() != tag))
-}
-
-/// Whether the scalar `node`, which has no value, prints its tag `tag`: what an
-/// empty scalar resolves to plays no part.
-pub(super) fn empty_scalar_tag_prints(node: &Node<Span>, tag: &str) -> bool {
-    scalar_tag_prints(node, tag, "", || "")
+    value.is_empty() && !empty_scalar_prints_tag(node, print) && node.anchor().is_none()
 }
 
 /// The style `node`, a collection, prints in: a collection without entries
@@ -143,17 +107,12 @@ const fn printed_style(node: &Node<Span>, print: Print<'_>) -> CollectionStyle {
 /// Whether the formatter prints no text for a scalar apart from its properties:
 /// an empty plain scalar, or an empty scalar of any style whose tag is printed
 /// in its place.  An anchor or tag may still be printed.
-pub(super) fn prints_no_text(node: &Node<Span>) -> bool {
-    let Node::Scalar {
-        value, style, tag, ..
-    } = node
-    else {
+pub(super) fn prints_no_text(node: &Node<Span>, print: Print<'_>) -> bool {
+    let Node::Scalar { value, style, .. } = node else {
         return false;
     };
-    let tag_printed = tag
-        .as_ref()
-        .is_some_and(|t| empty_scalar_tag_prints(node, t));
-    value.is_empty() && (matches!(style, ScalarStyle::Plain) || tag_printed)
+    value.is_empty()
+        && (matches!(style, ScalarStyle::Plain) || empty_scalar_prints_tag(node, print))
 }
 
 /// Where a node is printed.
@@ -175,9 +134,27 @@ enum Printed {
 }
 
 impl Printed {
-    /// The tag the printed scalar resolves to without a tag of its own.
-    fn resolved_tag(&self, value: &str) -> &'static str {
+    /// The tag the printed scalar resolves to without a tag of its own, or
+    /// no tag (`""`) where readers do not agree on it: a plain scalar that a
+    /// YAML 1.1 reader takes for another type than the Core schema does
+    /// (`yes`, `012`) under `yaml_version` 1.1; in every version `<<`, which
+    /// many readers take for a merge key, `=`, the value key of YAML 1.1, and
+    /// a string that looks like a number (`012`, `1e3`), which the parser reads
+    /// as a string where the Core schema of YAML 1.2.2 reads a number.  The
+    /// quote decision keeps the quotes of the same strings.
+    fn resolved_tag(&self, value: &str, version: YamlVersion) -> &'static str {
         match self {
+            Self::Plain(_) if matches!(value, "<<" | "=") => None,
+            Self::Plain(_)
+                if plain_core_tag(value) == Some(ResolvedTag::Str) && looks_like_number(value) =>
+            {
+                None
+            }
+            Self::Plain(_)
+                if version == YamlVersion::V1_1 && yaml_1_1_reads_as_another_type(value) =>
+            {
+                None
+            }
             Self::Plain(_) => plain_core_tag(value),
             Self::Quoted(_) => Some(ResolvedTag::Str),
         }
@@ -203,51 +180,32 @@ fn render_node(
     header_comment: Option<&str>,
 ) -> Doc {
     match node {
-        Node::Scalar {
-            value, style, tag, ..
-        } => {
+        Node::Scalar { value, style, .. } => {
             let site = Site {
                 context,
                 header_comment,
             };
-            scalar_to_doc(node, value, *style, tag.as_ref(), print, site)
+            scalar_to_doc(node, value, *style, print, site)
         }
 
-        Node::Mapping {
-            entries,
-            style,
-            tag,
-            ..
-        } => {
-            let lead = Lead::of(node, tag.as_deref());
+        Node::Mapping { entries, style, .. } => {
+            let lead = Lead::of(node, print);
             let Entry { above, doc } =
                 mapping_render::mapping_to_parts(entries, *style, print, lead);
             // An empty mapping prints `{}` on the line of its properties.
             let effective_style = printed_style(node, print);
             with_comments_above(
-                mapping_render::prepend_collection_properties(
-                    doc,
-                    node.anchor(),
-                    tag.as_deref(),
-                    effective_style,
-                ),
+                mapping_render::prepend_collection_properties(doc, node, print, effective_style),
                 above,
             )
         }
 
-        Node::Sequence {
-            items, style, tag, ..
-        } => {
+        Node::Sequence { items, style, .. } => {
             let Entry { above, doc } = sequence_render::sequence_to_parts(items, *style, print);
             // An empty sequence prints `[]` on the line of its properties.
             let effective_style = printed_style(node, print);
             with_comments_above(
-                mapping_render::prepend_collection_properties(
-                    doc,
-                    node.anchor(),
-                    tag.as_deref(),
-                    effective_style,
-                ),
+                mapping_render::prepend_collection_properties(doc, node, print, effective_style),
                 above,
             )
         }
@@ -263,7 +221,7 @@ struct Site<'a> {
     header_comment: Option<&'a str>,
 }
 
-/// Render the scalar `node`, which has `value`, `style` and `tag`.  It is a
+/// Render the scalar `node`, which has `value` and `style`.  It is a
 /// function of its own, apart from `render_node`: its many temporaries would
 /// otherwise grow the frame that every level of nesting in a collection pays
 /// for, and a debug build of the formatter would overflow a 2 MiB stack at a
@@ -272,11 +230,10 @@ fn scalar_to_doc(
     node: &Node<Span>,
     value: &str,
     style: ScalarStyle,
-    tag: Option<&Cow<'static, str>>,
     print: Print<'_>,
     site: Site<'_>,
 ) -> Doc {
-    let (properties, doc) = scalar_to_parts(node, value, style, tag, print, site);
+    let (properties, doc) = scalar_to_parts(node, value, style, print, site);
     if properties.is_empty() {
         doc
     } else {
@@ -290,7 +247,6 @@ fn scalar_to_parts(
     node: &Node<Span>,
     value: &str,
     style: ScalarStyle,
-    tag: Option<&Cow<'static, str>>,
     print: Print<'_>,
     site: Site<'_>,
 ) -> (String, Doc) {
@@ -316,7 +272,7 @@ fn scalar_to_parts(
                 in_flow,
                 flow_seq_item: quote_empty,
             };
-            let printed = scalar_text(scalar, print.options);
+            let printed = scalar_text(scalar, print.options, print.yaml_version());
             if printed.plain {
                 Printed::Plain(text(printed.text))
             } else {
@@ -331,35 +287,16 @@ fn scalar_to_parts(
     // and a quoted one its quotes: a comment after properties alone reads
     // back as a comment above the node.
     let value_absent = value.is_empty() && !quote_empty && matches!(style, ScalarStyle::Plain);
-    // A tag follows `&anchor ` and precedes the value, so it ends in a
-    // space unless the value is absent.
-    let tag_end = if value_absent { "" } else { " " };
-    // `""` in a flow sequence reads as a string, so the null of an empty
-    // plain scalar needs its tag there, also when the resolver added it.
-    let empty_null_item = value.is_empty() && quote_empty && matches!(style, ScalarStyle::Plain);
-    let tag_prefix = tag
-        .filter(|t| {
-            scalar_tag_prints(node, t, value, || scalar_doc.resolved_tag(value)) || empty_null_item
-        })
-        .map(|t| {
-            if is_core_schema_tag(t) {
-                // A Core schema tag prints in its short form.
-                format!("!!{}{tag_end}", t.trim_start_matches(CORE_TAG_PREFIX))
-            } else {
-                format!("{}{tag_end}", format_tag(t))
-            }
-        });
+    let printed = properties(node, print, || {
+        scalar_doc.resolved_tag(value, print.yaml_version())
+    });
     let scalar_doc = scalar_doc.into_doc();
-
-    // With an anchor alone, nothing follows the name.
-    let anchor_alone = value_absent && tag_prefix.is_none() && matches!(style, ScalarStyle::Plain);
-    let anchor = match node.anchor() {
-        Some(name) if anchor_alone => format!("&{name}"),
-        // Anything after the anchor needs a space.
-        Some(name) => format!("&{name} "),
+    // Text after the properties needs a space.
+    let properties = match printed {
+        Some(properties) if value_absent => properties,
+        Some(properties) => properties + " ",
         None => String::new(),
     };
-    let properties = anchor + tag_prefix.as_deref().unwrap_or_default();
     (properties, scalar_doc)
 }
 

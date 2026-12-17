@@ -496,6 +496,7 @@ fn formatter_keeps_every_comment(
         OptionSet::PreserveQuotes,
         OptionSet::SingleQuote,
         OptionSet::RemoveUnneededQuotes,
+        OptionSet::RemoveRedundantTags,
         OptionSet::RemoveDuplicateKeys,
         OptionSet::TabWidthFour,
         OptionSet::Yaml11,

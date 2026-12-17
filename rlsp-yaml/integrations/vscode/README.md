@@ -70,6 +70,7 @@ Key settings (configured under `rlsp-yaml.*` in VS Code settings):
 | `formatSingleQuote` | `false` | Print quoted strings in single quotes where their text allows both kinds; plain strings stay plain |
 | `formatPreserveQuotes` | `false` | Keep the kind of quotes each quoted string was written with |
 | `formatRemoveUnneededQuotes` | `false` | Remove the quotes of a string that reads the same without them |
+| `formatRemoveRedundantTags` | `false` | Remove a tag that says nothing, such as `!!str` on a word |
 | `customTags` | `[]` | Custom YAML tags to recognize. Entries are tag names (`"!include"`) or tag names with a type annotation (`"!include scalar"`, `"!Ref mapping"`, `"!Sub sequence"`). Type annotations emit `tagTypeMismatch` when the node structure doesn't match. |
 | `httpProxy` | `""` | HTTP proxy URL for schema fetching |
 

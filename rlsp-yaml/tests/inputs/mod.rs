@@ -353,6 +353,7 @@ pub enum OptionSet {
     PreserveQuotes,
     SingleQuote,
     RemoveUnneededQuotes,
+    RemoveRedundantTags,
     RemoveDuplicateKeys,
     TabWidthFour,
     Yaml11,
@@ -393,6 +394,10 @@ impl OptionSet {
                 format_remove_unneeded_quotes: true,
                 ..base()
             },
+            Self::RemoveRedundantTags => YamlFormatOptions {
+                format_remove_redundant_tags: true,
+                ..base()
+            },
             Self::RemoveDuplicateKeys => YamlFormatOptions {
                 format_remove_duplicate_keys: true,
                 ..base()
@@ -417,7 +422,7 @@ impl OptionSet {
         }
     }
 
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Default,
         Self::EnforceBlockStyle,
         Self::Narrow,
@@ -426,6 +431,7 @@ impl OptionSet {
         Self::PreserveQuotes,
         Self::SingleQuote,
         Self::RemoveUnneededQuotes,
+        Self::RemoveRedundantTags,
         Self::RemoveDuplicateKeys,
         Self::TabWidthFour,
         Self::Yaml11,

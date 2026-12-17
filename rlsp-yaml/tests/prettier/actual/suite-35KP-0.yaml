@@ -1,6 +1,8 @@
 ---
+!!map
 a: b
 ---
-- c
+!!seq
+- !!str c
 ---
-d e
+!!str d e

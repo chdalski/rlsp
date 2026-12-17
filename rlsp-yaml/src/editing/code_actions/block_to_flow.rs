@@ -5,9 +5,7 @@ use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Range, TextEdit};
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, ScalarStyle, Span};
 
-use crate::editing::formatter::{
-    SecondaryHandle, YamlFormatOptions, format_subtree, spell_collection_tags,
-};
+use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
 use crate::lsp_util::offset_to_lsp;
 
 use super::{BLANKS, disabled_action, make_action};
@@ -98,11 +96,10 @@ pub(super) fn block_to_flow(
         Node::Scalar { .. } | Node::Alias { .. } => return None,
     }
 
-    // The `%TAG` directives of the document stay above the edit.
-    spell_collection_tags(&mut flow_node, SecondaryHandle::below_directives(&doc.tags));
-
     let base_indent = idx.line_column(key_loc.start).1 as usize + 2;
-    let formatted = format_subtree(&flow_node, text, options, base_indent);
+    // The `%TAG` directives of the document stay above the edit.
+    let directives = Directives::of(doc);
+    let formatted = format_subtree(&flow_node, text, directives, options, base_indent);
     let new_text = format!(" {formatted}");
 
     if new_text.trim().is_empty() {

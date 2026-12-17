@@ -92,6 +92,11 @@
           "default": false,
           "description": "Remove the quotes of a string that reads the same without them"
         },
+        "rlsp-yaml.formatRemoveRedundantTags": {
+          "type": "boolean",
+          "default": false,
+          "description": "Remove a tag that says nothing: a core schema tag the value has without it, such as !!str on a word"
+        },
         "rlsp-yaml.formatBracketSpacing": {
           "type": "boolean",
           "default": true,

@@ -5,7 +5,7 @@ use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Position, Range, TextEdit
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Chomp, CollectionStyle, Document, LineIndex, ScalarStyle, Span};
 
-use crate::editing::formatter::{YamlFormatOptions, format_subtree};
+use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
 use crate::lsp_util::offset_to_lsp;
 
 use super::same_data::keeps_data_and_comments;
@@ -37,10 +37,12 @@ pub(super) fn string_to_block_scalar(
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
     let parser_line = line_idx + 1;
-    let Some((scalar, key_col, scalar_loc, idx)) = find_block_scalar_candidate(docs, parser_line)
+    let Some((scalar, key_col, scalar_loc, doc)) = find_block_scalar_candidate(docs, parser_line)
     else {
         return vec![];
     };
+    let idx = doc.line_index();
+    let directives = Directives::of(doc);
 
     let base_indent = key_col;
     let comment_end = trailing_comment_line_end(text, scalar, scalar_loc.end);
@@ -89,7 +91,7 @@ pub(super) fn string_to_block_scalar(
         // scalar it would be part of the value, so the edit replaces it too and
         // the header carries it.
         let edit_end = comment_end.unwrap_or(blanks_end);
-        let new_text = format_subtree(&block_scalar, text, options, base_indent);
+        let new_text = format_subtree(&block_scalar, text, directives, options, base_indent);
         if new_text.trim().is_empty() {
             return None;
         }
@@ -187,11 +189,11 @@ fn trailing_blanks_end(text: &str, scalar_end: u32) -> u32 {
 fn find_block_scalar_candidate(
     docs: &[Document<Span>],
     parser_line: usize,
-) -> Option<(&Node<Span>, usize, &Span, &LineIndex)> {
+) -> Option<(&Node<Span>, usize, &Span, &Document<Span>)> {
     for doc in docs {
         let idx = doc.line_index();
         if let Some((node, col, loc)) = find_block_scalar_in_node(&doc.root, parser_line, idx) {
-            return Some((node, col, loc, idx));
+            return Some((node, col, loc, doc));
         }
     }
     None

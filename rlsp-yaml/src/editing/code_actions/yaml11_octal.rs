@@ -5,7 +5,7 @@ use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, TextEdit};
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Span};
 
-use crate::editing::formatter::{YamlFormatOptions, format_subtree};
+use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
 use crate::lsp_util::span_to_lsp;
 
 use super::{block_to_flow::node_loc, diagnostic_code, make_action};
@@ -17,9 +17,11 @@ pub(super) fn yaml11_octal_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some((scalar, loc, base_indent, idx)) = find_yaml11_octal_scalar(docs, diag) else {
+    let Some((scalar, loc, base_indent, doc)) = find_yaml11_octal_scalar(docs, diag) else {
         return vec![];
     };
+    let idx = doc.line_index();
+    let directives = Directives::of(doc);
     let Node::Scalar { value, .. } = scalar else {
         return vec![];
     };
@@ -65,8 +67,8 @@ pub(super) fn yaml11_octal_actions(
         format_remove_unneeded_quotes: false,
         ..options.clone()
     };
-    let quoted_text = format_subtree(&quoted, text, &quote_opts, base_indent);
-    let converted_text = format_subtree(&converted, text, options, base_indent);
+    let quoted_text = format_subtree(&quoted, text, directives, &quote_opts, base_indent);
+    let converted_text = format_subtree(&converted, text, directives, options, base_indent);
     let edit_range = span_to_lsp(*loc, idx);
 
     vec![
@@ -96,7 +98,7 @@ pub(super) fn yaml11_octal_actions(
 fn find_yaml11_octal_scalar<'a>(
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
-) -> Option<(&'a Node<Span>, &'a Span, usize, &'a LineIndex)> {
+) -> Option<(&'a Node<Span>, &'a Span, usize, &'a Document<Span>)> {
     let col_match = diagnostic_code(diag) == Some("yaml11Octal");
     let parser_line = diag.range.start.line as usize + 1;
     if !col_match {
@@ -113,7 +115,7 @@ fn find_yaml11_octal_scalar<'a>(
         if let Some((node, loc, col)) =
             find_yaml11_octal_in_node(&doc.root, parser_line, diag, col_match, idx)
         {
-            return Some((node, loc, col, idx));
+            return Some((node, loc, col, doc));
         }
     }
     None

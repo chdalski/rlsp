@@ -31,6 +31,25 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Tags and Directives Stay as Written [completed]
+
+**Date:** 2026-12-17
+**Description:** The formatter used to drop the `%YAML` and `%TAG` lines, drop every core tag that changed nothing (`a: !!str hello` became `a: hello`), and rewrite the tags that stayed (`- ! 5` became `- !!str 5`, a shorthand such as `!e!foo` its long form). Prettier keeps them, and so does the formatter now:
+
+- A tag prints as it was written, also its place before or after the anchor (`b: !t &y v` stays as it is).
+- The `%YAML` and `%TAG` lines of a document print before its `---`, so a shorthand such as `!e!foo` keeps the handle its `%TAG` line declares. A document with directives starts with `---`, and the document before it ends with `...`.
+- A comment on a directive line moves above the directives.
+- The new [`formatRemoveRedundantTags`](configuration.md#formatremoveredundanttags) (default `false`) removes a tag that says nothing: a core tag the printed value has without it (`a: !!str hello` becomes `a: hello`), and `!!map` and `!!seq` on a mapping and a sequence. It keeps every other tag. Under `yamlVersion` `1.1`, or in a document that starts with `%YAML 1.1`, it also keeps a tag that a YAML 1.1 reader needs (`!!str yes`).
+
+A document that starts with `%YAML 1.1` now also keeps the quotes a YAML 1.1 reader needs under [`formatRemoveUnneededQuotes`](configuration.md#formatremoveunneededquotes) (`"yes"`).
+
+The style conversions ("Convert … to block style", "Convert block to flow style") print the tags of the text they replace as written too.
+**Complexity:** Medium
+**Comment:** Replaces in part "The Style Conversions Keep the Tags of Collections" (2026-12-13) and "The Formatter Keeps the Data of a File" (2026-10-31) where they show a tag that is dropped or rewritten: that happens only with `formatRemoveRedundantTags`, and no tag is rewritten. Users who want the earlier output set `formatRemoveRedundantTags` to `true`.
+**Tier:** 1
+
+---
+
 ### Quotes Stay; Three Settings Say What Happens to Them [completed]
 
 **Date:** 2026-12-17
@@ -215,7 +234,7 @@ A suppression comment belongs to the line a diagnostic starts on. `# rlsp-yaml-d
 ### The Style Conversions Keep the Tags of Collections [completed]
 
 **Date:** 2026-12-13
-**Description:** The quick fixes "Convert flow mapping to block style", "Convert flow sequence to block style" and "Convert block to flow style" dropped some tags of the collections they printed, and the data changed without a message. They now keep them.
+**Description:** Replaced in part on 2026-12-17: every tag now prints as written, `!!map` and `!!seq` included, and the `%TAG` lines stay above it (see "Tags and Directives Stay as Written"). The quick fixes "Convert flow mapping to block style", "Convert flow sequence to block style" and "Convert block to flow style" dropped some tags of the collections they printed, and the data changed without a message. They now keep them.
 
 - "To block style" dropped the tag of a flow collection inside the converted one: `k: [!!set {a, b}, c]` became `- { a: , b:  }`, a plain mapping. It now gives `- !!set { a: , b:  }`.
 - "To flow style" dropped the tag of the converted collection and of every collection inside it: `b: !!set` with its entries below became `b: { x:  }`. It now gives `b: !!set { x:  }`.
@@ -378,7 +397,7 @@ Two more changes come with it. A collection on the line of the document marker (
 ### The Formatter Keeps the Data of a File [completed]
 
 **Date:** 2026-10-31
-**Description:** Formatting a file that loads gives a file that loads to the same data. Cases that changed it before: an explicit core tag on a scalar the output would read as another type (`a: !!str 123` printed `a: 123`, which is an integer; `- ! 5` and `a: !!int "5"` likewise) keeps its tag as `!!str 123`; a quoted string that reads as a number (`"0x1F"`, `'0o17'`) stays quoted, and a plain `0x1F` stays plain with [`formatSingleQuote`](configuration.md#formatsinglequote); with `formatSingleQuote` a value that holds an apostrophe is double-quoted (`"it's"`), where it printed `'it's'`, which does not load; a string that starts with a comma (`","`) or reads like a document marker (`"... x": 1`) stays quoted; a collection keeps a core tag of another type than its own (`!!set`, `!!omap`; the formatter dropped them); an empty item of a flow sequence (`[!!null "", b]`) prints its empty string; an empty collection with an anchor or tag stays on its line under [`formatEnforceBlockStyle`](configuration.md#formatenforceblockstyle) (`- &a []`); a collection key that holds an entry written with `?` (`? [a]: x`, `? ? [a]`) or that follows the first entry of its mapping (`x: 1`, then `? a: 1`, then `: v`) keeps its block form, and the `:` after it stays the value of that key (a flow key stays flow, also under `formatEnforceBlockStyle`); and with `insert_final_newline` off the file keeps its last line break when it ends in a `|+` or `>+` block scalar whose value ends in it. A `---` line followed by a flow collection or an alias (`--- [a, b]`, `--- *a`) is now read as that collection or alias, so the formatter no longer rewrites it into a different document.
+**Description:** Replaced in part on 2026-12-17: a tag now prints as written, so `- ! 5` stays `- ! 5` and a core tag that changes nothing stays unless `formatRemoveRedundantTags` is on (see "Tags and Directives Stay as Written"). Formatting a file that loads gives a file that loads to the same data. Cases that changed it before: an explicit core tag on a scalar the output would read as another type (`a: !!str 123` printed `a: 123`, which is an integer; `- ! 5` and `a: !!int "5"` likewise) keeps its tag as `!!str 123`; a quoted string that reads as a number (`"0x1F"`, `'0o17'`) stays quoted, and a plain `0x1F` stays plain with [`formatSingleQuote`](configuration.md#formatsinglequote); with `formatSingleQuote` a value that holds an apostrophe is double-quoted (`"it's"`), where it printed `'it's'`, which does not load; a string that starts with a comma (`","`) or reads like a document marker (`"... x": 1`) stays quoted; a collection keeps a core tag of another type than its own (`!!set`, `!!omap`; the formatter dropped them); an empty item of a flow sequence (`[!!null "", b]`) prints its empty string; an empty collection with an anchor or tag stays on its line under [`formatEnforceBlockStyle`](configuration.md#formatenforceblockstyle) (`- &a []`); a collection key that holds an entry written with `?` (`? [a]: x`, `? ? [a]`) or that follows the first entry of its mapping (`x: 1`, then `? a: 1`, then `: v`) keeps its block form, and the `:` after it stays the value of that key (a flow key stays flow, also under `formatEnforceBlockStyle`); and with `insert_final_newline` off the file keeps its last line break when it ends in a `|+` or `>+` block scalar whose value ends in it. A `---` line followed by a flow collection or an alias (`--- [a, b]`, `--- *a`) is now read as that collection or alias, so the formatter no longer rewrites it into a different document.
 **Complexity:** Medium
 **Tier:** 1
 

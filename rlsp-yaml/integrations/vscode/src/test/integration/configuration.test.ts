@@ -46,6 +46,10 @@ suite('configuration defaults', () => {
     assert.strictEqual(cfg().get('formatRemoveUnneededQuotes'), false);
   });
 
+  test('formatRemoveRedundantTags defaults to false', () => {
+    assert.strictEqual(cfg().get('formatRemoveRedundantTags'), false);
+  });
+
   test('httpProxy defaults to empty string', () => {
     assert.strictEqual(cfg().get('httpProxy'), '');
   });

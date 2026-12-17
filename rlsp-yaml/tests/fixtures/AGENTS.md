@@ -29,17 +29,19 @@ these constructs, a fixture with identical Test-Document
 and Expected-Document (testing only idempotency) is the
 correct and only testable behavior.
 
-Common examples: anchor placement on nodes (the parser
-stores anchors as a name field, not a source position),
-tag normalization, and whitespace in block scalar headers.
+Common examples: the order and spacing of `%TAG` lines
+(the parser keeps the directives as data, sorted by handle,
+without their lines) and whitespace in block scalar
+headers. Tags and anchors are not among them: the parser
+keeps the span of each, so the formatter prints them as
+written.
 
 When a fixture tests idempotency because the parser
 normalizes the input, add a note in the fixture prose
-explaining why — e.g., "The parser normalizes anchor
-placement into the AST node's anchor field, so the
-formatter only sees the anchor name, not its original
-position. This fixture verifies the formatter preserves
-the correct output form."
+explaining why — e.g., "The parser keeps the `%TAG` lines
+as data sorted by handle, so the formatter cannot see the
+order they were written in. This fixture verifies the
+formatter preserves the correct output form."
 
 Without this note, a future reviewer may flag the fixture
 as testing nothing useful.

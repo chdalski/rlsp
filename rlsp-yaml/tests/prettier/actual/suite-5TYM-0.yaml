@@ -1,7 +1,9 @@
+%TAG !m! !my-
 ---
 # Bulb here
-!my-light fluorescent
+!m!light fluorescent
 ...
+%TAG !m! !my-
 ---
 # Color here
-!my-light green
+!m!light green

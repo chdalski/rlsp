@@ -39,6 +39,7 @@ vim.lsp.start({
     formatSingleQuote = false,
     formatPreserveQuotes = false,
     formatRemoveUnneededQuotes = false,
+    formatRemoveRedundantTags = false,
     httpProxy = "http://proxy.corp:8080",
   },
 })
@@ -70,6 +71,7 @@ formatPrintWidth = 80
 formatSingleQuote = false
 formatPreserveQuotes = false
 formatRemoveUnneededQuotes = false
+formatRemoveRedundantTags = false
 # httpProxy = "http://proxy.corp:8080"
 
 [language-server.rlsp-yaml.config.schemas]
@@ -121,6 +123,7 @@ If you prefer to point Zed at a locally installed binary, add to Zed settings (`
         "formatSingleQuote": false,
         "formatPreserveQuotes": false,
         "formatRemoveUnneededQuotes": false,
+        "formatRemoveRedundantTags": false,
         "schemas": {
           "https://json.schemastore.org/github-workflow": ".github/workflows/*.yml"
         }

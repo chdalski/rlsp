@@ -129,13 +129,19 @@ fn assert_keeps_tags(input: &str, output: &str, expected: &str) {
 // The tag of the converted collection stays in the text before the edit.
 #[case::set_on_the_converted_mapping("k: !!set {a, b}\n", 0, 9, "k: !!set \n  a:\n  b:\n")]
 #[case::non_specific_tag_on_the_converted_sequence("k: ! [a, b]\n", 0, 5, "k: ! \n  - a\n  - b\n")]
-// A shorthand cannot hold these tags: the loader decodes `%2C` to `,`, which
-// ends a flow entry, and `!!` alone is no tag.  They take the verbatim form.
+// A tag prints as written, escapes included.
 #[case::core_tag_with_an_escaped_comma(
     "k: [!!a%2Cb {x: 1}, c]\n",
     0,
     3,
-    "k: \n  - !<tag:yaml.org,2002:a,b> { x: 1 }\n  - c\n"
+    "k: \n  - !!a%2Cb { x: 1 }\n  - c\n"
+)]
+// A shorthand keeps the handle of the `%TAG` line above the edit.
+#[case::shorthands_below_a_directive(
+    "%TAG !e! tag:x:\n---\nk: [!e!m {a: !e!x v}, !!set {s}]\n",
+    2,
+    3,
+    "%TAG !e! tag:x:\n---\nk: \n  - !e!m { a: !e!x v }\n  - !!set { s }\n"
 )]
 #[case::core_prefix_without_a_suffix(
     "k: [!<tag:yaml.org,2002:> {x: 1}, c]\n",
@@ -184,7 +190,21 @@ fn to_block_style_keeps_the_tags_of_collections(
 #[case::core_tag_with_an_escaped_comma(
     "a:\n  b: !!a%2Cb\n    x: 1\n",
     1,
-    "a:\n  b: !<tag:yaml.org,2002:a,b> { x: 1 }\n"
+    "a:\n  b: !!a%2Cb { x: 1 }\n"
+)]
+// A shorthand keeps the handle of the `%TAG` line above the edit, and the tag
+// of the converted collection prints once.
+#[case::shorthands_below_a_directive(
+    "%TAG !e! tag:x:\n---\na: !e!m\n  x: !e!x v\n  s: !!set\n    y:\n",
+    2,
+    "%TAG !e! tag:x:\n---\na: !e!m { x: !e!x v, s: !!set { y } }\n"
+)]
+// The empty item prints as `""`, so its null takes a tag nobody wrote: the
+// long form, since `!!null` would load as `tag:other:null` here.
+#[case::unwritten_null_below_a_directive_that_redefines_the_handle(
+    "%TAG !! tag:other:\n---\nk:\n  -\n  - b\n",
+    2,
+    "%TAG !! tag:other:\n---\nk: [!<tag:yaml.org,2002:null> \"\", b]\n"
 )]
 #[case::core_prefix_without_a_suffix(
     "a: !<tag:yaml.org,2002:>\n  x: 1\n",

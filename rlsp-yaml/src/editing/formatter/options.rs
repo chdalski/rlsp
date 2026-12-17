@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Loader, LoaderBuilder};
+use rlsp_yaml_parser::node::Document;
+use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Loader, LoaderBuilder, Span};
 
 use crate::editing::editor_config::LineEnding;
 use crate::server::YamlVersion;
+
+use super::scalar_render::CORE_TAG_PREFIX;
 
 /// YAML-specific formatting options.
 #[derive(Debug, Clone)]
@@ -26,6 +29,10 @@ pub struct YamlFormatOptions {
     /// Print a quoted scalar plain where the plain scalar reads as the same
     /// string. Default: false.
     pub format_remove_unneeded_quotes: bool,
+    /// Drop a written tag that says nothing: a Core schema tag the scalar
+    /// resolves to anyway, and `!!map` and `!!seq` on a collection of that
+    /// kind. Default: false (every written tag stays).
+    pub format_remove_redundant_tags: bool,
     /// Add spaces inside flow braces: `{ a: 1 }` vs `{a: 1}`. Default: true.
     pub bracket_spacing: bool,
     /// YAML specification version for quoting decisions. Default: `V1_2`.
@@ -82,14 +89,80 @@ impl YamlFormatOptions {
     }
 }
 
-/// What the print functions of the formatter work from: the options, and the
-/// text of the document the printed nodes were loaded from.  A node that a
-/// caller changed after loading keeps the span of its old text, so the text at
-/// a span is the node's written form only where the node is as loaded.
+/// What the handle `!!` stands for in the text a tag is printed into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SecondaryHandle {
+    /// The core schema prefix: `!!null` is the core tag `null`.
+    Core,
+    /// Another prefix, set by a `%TAG !!` directive that stands above the
+    /// text: a core tag cannot be written with `!!` there.
+    Redefined,
+}
+
+/// What the `%YAML` and `%TAG` lines of a document say for the text printed
+/// below them: what `!!` stands for, and whether the document declares a YAML
+/// version that reads plain scalars as YAML 1.1 does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Directives {
+    secondary: SecondaryHandle,
+    declares_yaml_1_1: bool,
+}
+
+impl Directives {
+    /// The directives of a document that has none.
+    pub const NONE: Self = Self {
+        secondary: SecondaryHandle::Core,
+        declares_yaml_1_1: false,
+    };
+
+    /// The directives of `document`, for text that stays below them.  A
+    /// `%TAG !!` line with another prefix than the Core schema's redefines
+    /// `!!`; a `%YAML` version below 1.2 is read as YAML 1.1.
+    #[must_use]
+    pub fn of(document: &Document<Span>) -> Self {
+        let redefined = document
+            .tags
+            .iter()
+            .any(|(handle, prefix)| handle == "!!" && prefix != CORE_TAG_PREFIX);
+        Self {
+            secondary: if redefined {
+                SecondaryHandle::Redefined
+            } else {
+                SecondaryHandle::Core
+            },
+            declares_yaml_1_1: document.version.is_some_and(|version| version < (1, 2)),
+        }
+    }
+}
+
+/// What the print functions of the formatter work from: the options, the text
+/// of the document the printed nodes were loaded from, and what that
+/// document's directives say.  A node that a caller changed after loading
+/// keeps the span of its old text, so the text at a span is the node's written
+/// form only where the node is as loaded.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Print<'a> {
     pub(super) options: &'a YamlFormatOptions,
     pub(super) source: &'a str,
+    pub(super) directives: Directives,
+}
+
+impl Print<'_> {
+    /// What `!!` stands for in the printed text.
+    pub(super) const fn secondary(&self) -> SecondaryHandle {
+        self.directives.secondary
+    }
+
+    /// The YAML version a reader of the printed text may apply: 1.1 where the
+    /// options say so or the document declares it, else 1.2.  A choice that
+    /// a YAML 1.1 reader would read as another value follows it.
+    pub(super) const fn yaml_version(&self) -> YamlVersion {
+        if self.directives.declares_yaml_1_1 {
+            YamlVersion::V1_1
+        } else {
+            self.options.yaml_version
+        }
+    }
 }
 
 impl Default for YamlFormatOptions {
@@ -100,6 +173,7 @@ impl Default for YamlFormatOptions {
             single_quote: false,
             preserve_quotes: false,
             format_remove_unneeded_quotes: false,
+            format_remove_redundant_tags: false,
             bracket_spacing: true,
             yaml_version: YamlVersion::V1_2,
             format_enforce_block_style: false,

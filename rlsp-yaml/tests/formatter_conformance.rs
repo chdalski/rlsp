@@ -252,6 +252,20 @@ fn formatter_keeps_the_data_of_suite_case(
             yaml_version: YamlVersion::V1_1,
             ..base()
         },
+        YamlFormatOptions {
+            format_remove_redundant_tags: true,
+            ..base()
+        },
+        YamlFormatOptions {
+            format_remove_redundant_tags: true,
+            format_remove_unneeded_quotes: true,
+            ..base()
+        },
+        YamlFormatOptions {
+            format_remove_redundant_tags: true,
+            yaml_version: YamlVersion::V1_1,
+            ..base()
+        },
     ];
     for case in load_cases_from_file(&path).iter().filter(|case| !case.fail) {
         let Some(expected) = loaded_data::data_signature(&case.yaml) else {

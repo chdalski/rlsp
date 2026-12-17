@@ -63,6 +63,10 @@ pub struct Settings {
     /// Print a quoted scalar plain where the plain scalar reads as the same
     /// string. Defaults to false.
     pub format_remove_unneeded_quotes: Option<bool>,
+    /// Drop a written tag that says nothing: a Core schema tag the scalar
+    /// resolves to anyway, and `!!map` and `!!seq` on a collection of that
+    /// kind. Defaults to false.
+    pub format_remove_redundant_tags: Option<bool>,
     /// HTTP proxy URL for schema fetching (e.g. `"http://proxy.corp:8080"`).
     /// When absent, no proxy is used.
     pub http_proxy: Option<String>,
@@ -245,6 +249,7 @@ impl SettingsRead {
             format_single_quote: reader.field("formatSingleQuote", BOOLEAN),
             format_preserve_quotes: reader.field("formatPreserveQuotes", BOOLEAN),
             format_remove_unneeded_quotes: reader.field("formatRemoveUnneededQuotes", BOOLEAN),
+            format_remove_redundant_tags: reader.field("formatRemoveRedundantTags", BOOLEAN),
             http_proxy: reader.field("httpProxy", TEXT),
             color_decorators: reader.field("colorDecorators", BOOLEAN),
             format_validation: reader.field("formatValidation", BOOLEAN),
@@ -450,12 +455,13 @@ mod tests {
 
     use super::*;
 
-    const BOOLEAN_KEYS: [&str; 16] = [
+    const BOOLEAN_KEYS: [&str; 17] = [
         "keyOrdering",
         "schemaStore",
         "formatSingleQuote",
         "formatPreserveQuotes",
         "formatRemoveUnneededQuotes",
+        "formatRemoveRedundantTags",
         "colorDecorators",
         "formatValidation",
         "validate",
@@ -521,6 +527,7 @@ mod tests {
             "formatSingleQuote": true,
             "formatPreserveQuotes": true,
             "formatRemoveUnneededQuotes": true,
+            "formatRemoveRedundantTags": true,
             "httpProxy": "http://proxy.corp:8080",
             "colorDecorators": false,
             "formatValidation": false,
@@ -572,6 +579,7 @@ mod tests {
                 format_single_quote: Some(true),
                 format_preserve_quotes: Some(true),
                 format_remove_unneeded_quotes: Some(true),
+                format_remove_redundant_tags: Some(true),
                 http_proxy: Some("http://proxy.corp:8080".to_string()),
                 color_decorators: Some(false),
                 format_validation: Some(false),
@@ -751,6 +759,33 @@ mod tests {
     ) {
         let settings: Settings = serde_json::from_value(json).unwrap();
         assert_eq!(settings.format_remove_unneeded_quotes, expected);
+    }
+
+    #[rstest]
+    #[case::on(serde_json::json!({ "formatRemoveRedundantTags": true }), Some(true))]
+    #[case::off(serde_json::json!({ "formatRemoveRedundantTags": false }), Some(false))]
+    #[case::absent(serde_json::json!({}), None)]
+    #[case::text_is_no_boolean(serde_json::json!({ "formatRemoveRedundantTags": "yes" }), None)]
+    #[case::number_is_no_boolean(serde_json::json!({ "formatRemoveRedundantTags": 1 }), None)]
+    #[case::null_is_no_boolean(serde_json::json!({ "formatRemoveRedundantTags": null }), None)]
+    fn settings_reads_format_remove_redundant_tags(
+        #[case] json: serde_json::Value,
+        #[case] expected: Option<bool>,
+    ) {
+        let settings: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(settings.format_remove_redundant_tags, expected);
+    }
+
+    // A value of the wrong type for one setting leaves the other settings as read.
+    #[test]
+    fn wrong_type_for_format_remove_redundant_tags_keeps_the_other_settings() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "formatRemoveRedundantTags": "yes",
+            "formatSingleQuote": true,
+        }))
+        .unwrap();
+        assert_eq!(settings.format_remove_redundant_tags, None);
+        assert_eq!(settings.format_single_quote, Some(true));
     }
 
     #[test]

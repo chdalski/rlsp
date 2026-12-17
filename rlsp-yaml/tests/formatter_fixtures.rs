@@ -209,6 +209,9 @@ fn apply_setting(options: &mut YamlFormatOptions, key: &str, value: &str, path_s
         "format_remove_unneeded_quotes" => {
             options.format_remove_unneeded_quotes = value == "true";
         }
+        "format_remove_redundant_tags" => {
+            options.format_remove_redundant_tags = value == "true";
+        }
         "bracket_spacing" => {
             options.bracket_spacing = value == "true";
         }
@@ -431,6 +434,13 @@ mod tests {
         let fm = "test-name: foo\nsettings:\n  format_remove_unneeded_quotes: true\n";
         let (_, _, opts) = parse_frontmatter(fm, "test.md");
         assert!(opts.format_remove_unneeded_quotes);
+    }
+
+    #[test]
+    fn frontmatter_parses_format_remove_redundant_tags_setting() {
+        let fm = "test-name: foo\nsettings:\n  format_remove_redundant_tags: true\n";
+        let (_, _, opts) = parse_frontmatter(fm, "test.md");
+        assert!(opts.format_remove_redundant_tags);
     }
 
     // ---- Section extraction -------------------------------------------------

@@ -6,12 +6,12 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 
 use super::mapping_render::{
-    Comma, Entry, FlowItem, Lead, block_mapping_parts, collection_properties, flow_collection_doc,
-    is_block_collection, join_entries, line_end_comment, with_comments_above,
-    with_line_end_comment,
+    Comma, Entry, FlowItem, Lead, block_mapping_parts, flow_collection_doc, is_block_collection,
+    join_entries, line_end_comment, with_comments_above, with_line_end_comment,
 };
 use super::node_to_doc::renders_empty;
 use super::options::Print;
+use super::properties::collection_properties;
 
 /// Convert a YAML sequence to Doc, branching on block vs flow style.
 pub(super) fn sequence_to_doc(seq: &[Node<Span>], style: CollectionStyle, print: Print<'_>) -> Doc {
@@ -95,11 +95,11 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, print: Print<'_>) -> Entry<'a> 
             ..
         } if is_block_collection(item, print.options.format_enforce_block_style) => {
             above.extend(item.trailing_comment());
-            let prefix = collection_properties(item.anchor(), tag.as_deref()).unwrap_or_default();
+            let prefix = collection_properties(item, print).unwrap_or_default();
             let Entry {
                 above: first_above,
                 doc: inner,
-            } = block_mapping_parts(entries, print, Lead::of(item, tag.as_deref()));
+            } = block_mapping_parts(entries, print, Lead::of(item, print));
             above.extend(first_above);
             let doc = if prefix.is_empty() {
                 // `- key: val\n  key2: val2` — first pair on the dash line, remaining
@@ -131,7 +131,7 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, print: Print<'_>) -> Entry<'a> 
                 doc: inner,
             } = block_sequence_parts(items, print);
             above.extend(first_above);
-            let doc = match collection_properties(item.anchor(), tag.as_deref()) {
+            let doc = match collection_properties(item, print) {
                 // `- - x\n  - y` — the first item on the dash line, the items
                 // after it in its column.
                 None => concat(vec![text(print.options.compact_marker('-')), indent(inner)]),
@@ -149,7 +149,11 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, print: Print<'_>) -> Entry<'a> 
             let comment = line_end_comment(item);
             // An item that prints nothing would leave the dash's space at the
             // end of the line, so it is left out.
-            let dash = if renders_empty(item) { "-" } else { "- " };
+            let dash = if renders_empty(item, print) {
+                "-"
+            } else {
+                "- "
+            };
             (
                 concat(vec![
                     text(dash),

@@ -18,20 +18,6 @@ pub(super) fn is_core_schema_tag(tag: &str) -> bool {
     tag.starts_with(CORE_TAG_PREFIX)
 }
 
-/// Format a tag string for emission in YAML output.
-///
-/// Tags stored in the AST fall into two forms:
-/// - Handle-based: already start with `!` (e.g. `!circle`, `!!str`). Emit as-is.
-/// - URI-based: a bare URI without a `!` prefix (e.g. `tag:example.com:shape`).
-///   These must be wrapped as `!<uri>` — the verbatim tag form in YAML syntax.
-pub(super) fn format_tag(tag: &str) -> String {
-    if tag.starts_with('!') {
-        tag.to_string()
-    } else {
-        format!("!<{tag}>")
-    }
-}
-
 /// A kind of quotes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Quote {
@@ -123,10 +109,18 @@ pub(super) struct FlowScalar<'a> {
 ///    holds `"` prints in single quotes and text that holds `'` in double
 ///    quotes; else `single_quote` chooses.
 ///
+/// `version` is the YAML version a reader of the output may apply: under 1.1
+/// quotes stay where a YAML 1.1 reader would read the plain scalar as another
+/// type.
+///
 /// The text between the quotes is the written one, escapes included, where the
 /// scalar was written on one line (`written_text`).  Any other scalar prints
 /// from its value, with the kind the same order gives for the value.
-pub(super) fn scalar_text(scalar: FlowScalar<'_>, options: &YamlFormatOptions) -> ScalarText {
+pub(super) fn scalar_text(
+    scalar: FlowScalar<'_>,
+    options: &YamlFormatOptions,
+    version: YamlVersion,
+) -> ScalarText {
     let FlowScalar {
         value,
         style,
@@ -166,7 +160,7 @@ pub(super) fn scalar_text(scalar: FlowScalar<'_>, options: &YamlFormatOptions) -
     }
     if options.format_remove_unneeded_quotes
         && !flow_indicator
-        && reads_as_the_same_string_when_plain(value, options.yaml_version)
+        && reads_as_the_same_string_when_plain(value, version)
     {
         return ScalarText::plain(value);
     }
@@ -268,6 +262,30 @@ pub(super) fn needs_flow_quoting(s: &str) -> bool {
     s.contains([',', '[', ']', '{', '}'])
 }
 
+/// Whether a YAML 1.1 reader takes the plain scalar `s` for another type than
+/// a string where the Core schema may not: its boolean words and its number
+/// forms.
+pub(super) fn yaml_1_1_reads_as_another_type(s: &str) -> bool {
+    matches!(
+        s,
+        "y" | "Y"
+            | "n"
+            | "N"
+            | "yes"
+            | "no"
+            | "on"
+            | "off"
+            | "Yes"
+            | "No"
+            | "On"
+            | "Off"
+            | "YES"
+            | "NO"
+            | "ON"
+            | "OFF"
+    ) || reads_as_yaml_1_1_number(s)
+}
+
 /// Returns true if a string value requires quoting to avoid YAML ambiguity.
 ///
 /// The `version` parameter controls whether YAML 1.1-only boolean keywords
@@ -298,25 +316,7 @@ pub(super) fn needs_quoting(s: &str, version: YamlVersion) -> bool {
     );
 
     // Values that are reserved only under YAML 1.1.
-    let v1_1_reserved = version == YamlVersion::V1_1
-        && (matches!(
-            s,
-            "y" | "Y"
-                | "n"
-                | "N"
-                | "yes"
-                | "no"
-                | "on"
-                | "off"
-                | "Yes"
-                | "No"
-                | "On"
-                | "Off"
-                | "YES"
-                | "NO"
-                | "ON"
-                | "OFF"
-        ) || reads_as_yaml_1_1_number(s));
+    let v1_1_reserved = version == YamlVersion::V1_1 && yaml_1_1_reads_as_another_type(s);
 
     // A string with an embedded newline cannot be emitted as a plain scalar.
     // In YAML, plain scalars that span multiple lines fold line breaks to spaces

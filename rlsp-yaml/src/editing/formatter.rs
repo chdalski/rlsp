@@ -15,11 +15,11 @@ mod mapping_render;
 mod node_to_doc;
 /// YAML formatting options and their defaults.
 pub mod options;
+mod properties;
 mod scalar_render;
 mod sequence_render;
 
-pub(crate) use mapping_render::{SecondaryHandle, spell_collection_tags};
-pub use options::YamlFormatOptions;
+pub use options::{Directives, YamlFormatOptions};
 
 use options::Print;
 
@@ -34,18 +34,25 @@ use options::Print;
 /// Empty collections (`{}`, `[]`) are emitted inline regardless of their
 /// `CollectionStyle`, matching `node_to_doc`'s short-circuit behavior.
 ///
-/// `source` is the text of the document `node` was loaded from.
-///
-/// The renderers drop core tags.  A caller that passes a collection runs
-/// [`spell_collection_tags`] on it first, or `!!set`, `!!omap` and `!` are lost.
+/// `source` is the text of the document `node` was loaded from, and
+/// `directives` are that document's (`Directives::of`), which stay above the
+/// text this function returns.
 #[must_use]
 pub fn format_subtree(
     node: &Node<Span>,
     source: &str,
+    directives: Directives,
     options: &YamlFormatOptions,
     base_indent: usize,
 ) -> String {
-    let doc = node_to_doc::node_to_doc(node, Print { options, source });
+    let doc = node_to_doc::node_to_doc(
+        node,
+        Print {
+            options,
+            source,
+            directives,
+        },
+    );
     let fmt_options = FormatOptions {
         print_width: options.print_width,
         tab_width: options.indent_width(),
@@ -81,12 +88,12 @@ pub fn format_subtree(
 /// node it belongs to.  A stream that holds only comments loads as no
 /// document, so its comments come from the parser's event stream.  A comment
 /// on a `---`, `...`, or directive line moves to its own line: below the
-/// `---` or `...` marker, above the `---` that follows the directive.  The
-/// input is consulted only to restore its blank lines.
+/// `---` or `...` marker, above the directives of its document.  The
+/// directives print from what the loader keeps of them (`directive_lines`).
+/// The input is consulted for the text of tags and quoted scalars and to
+/// restore its blank lines.
 #[must_use]
 pub fn format_yaml(text_input: &str, options: &YamlFormatOptions) -> String {
-    // The parser preserves scalar styles (plain, quoted, block) and tags natively.
-    // No special configuration needed — every scalar carries its original style.
     let documents: Vec<Document<Span>> = match options.loader().load(text_input) {
         Ok(docs) => docs,
         Err(_) => return text_input.to_string(),
@@ -105,13 +112,7 @@ pub fn format_yaml(text_input: &str, options: &YamlFormatOptions) -> String {
             None => return text_input.to_string(),
         }
     } else {
-        render_documents(
-            &documents,
-            Print {
-                options,
-                source: text_input,
-            },
-        )
+        render_documents(&documents, text_input, options)
     };
 
     // The rendered lines are joined, not terminated: end the last one.  A block
@@ -178,10 +179,7 @@ fn stream_comments(stream: &str) -> Option<Vec<(u32, &str)>> {
 }
 
 /// The pre-passes over the AST: duplicate-key removal when enabled, then the
-/// tags of the collections that the renderers would drop, then the style of the
-/// collections that cannot print as written (after the removal, which can move a
-/// comment into a flow collection, and after the tags, since a collection with a
-/// printed tag takes an explicit key where one without does not).
+/// style of the scalars that cannot print as written.
 fn settle_documents(
     documents: Vec<Document<Span>>,
     options: &YamlFormatOptions,
@@ -192,8 +190,6 @@ fn settle_documents(
             if options.format_remove_duplicate_keys {
                 dedup::dedup_mapping_keys(&mut doc.root, options.yaml_version);
             }
-            // The output holds no directive, so `!!` is the core handle in it.
-            mapping_render::spell_collection_tags(&mut doc.root, SecondaryHandle::Core);
             quote_block_scalars_with_indent_indicator(
                 &mut doc.root,
                 false,
@@ -257,10 +253,27 @@ fn quote_block_scalar_without_content(root: &mut Node<Span>) {
     }
 }
 
-/// Render loaded documents with `rlsp-fmt`: for each document its comments, the
-/// `---` and `...` markers its position or `explicit_end` calls for, and the root.
-fn render_documents(documents: &[Document<Span>], print: Print<'_>) -> String {
-    let options = print.options;
+/// The `%YAML` and `%TAG` lines of `doc`, from the data the loader keeps of
+/// them: the version first, then the handles in the loader's order.
+fn directive_lines(doc: &Document<Span>) -> Vec<String> {
+    let version = doc
+        .version
+        .map(|(major, minor)| format!("%YAML {major}.{minor}"));
+    let tags = doc
+        .tags
+        .iter()
+        .map(|(handle, prefix)| format!("%TAG {handle} {prefix}"));
+    version.into_iter().chain(tags).collect()
+}
+
+/// Render loaded documents with `rlsp-fmt`: for each document its comments, its
+/// directives, the `---` and `...` markers its position, its directives or
+/// `explicit_end` call for, and the root.
+fn render_documents(
+    documents: &[Document<Span>],
+    source: &str,
+    options: &YamlFormatOptions,
+) -> String {
     let fmt_options = FormatOptions {
         print_width: options.print_width,
         tab_width: options.indent_width(),
@@ -271,17 +284,31 @@ fn render_documents(documents: &[Document<Span>], print: Print<'_>) -> String {
     //
     // Rules:
     // - Emit `---` before a document when it has `explicit_start: true` (first
-    //   doc) or when it is not the first document (separator always required).
-    // - Emit `...` after a document when it has `explicit_end: true`.
+    //   doc), when it is not the first document (separator always required), or
+    //   when it has directives, which end at the marker.
+    // - Emit `...` after a document when it has `explicit_end: true`, or when
+    //   directives follow it: without the marker they would be content.
     let comment_lines =
         |comments: &[String]| -> Vec<Doc> { comments.iter().map(|c| text(c.clone())).collect() };
     let mut lines: Vec<Doc> = Vec::new();
     for (i, doc) in documents.iter().enumerate() {
+        let print = Print {
+            options,
+            source,
+            directives: Directives::of(doc),
+        };
         lines.extend(comment_lines(&doc.prefix_comments));
+        let directives = directive_lines(doc);
+        let has_directives = !directives.is_empty();
+        lines.extend(directives.into_iter().map(text));
         // A document with nothing to print needs its `---`: without it, no
         // document is there (`&x` alone loads as one, and so does the one before
         // a `---`).
-        if i > 0 || doc.explicit_start || node_to_doc::renders_empty(&doc.root) {
+        if i > 0
+            || doc.explicit_start
+            || has_directives
+            || node_to_doc::renders_empty(&doc.root, print)
+        {
             lines.push(text("---"));
         }
         lines.extend(comment_lines(&doc.comments));
@@ -291,7 +318,7 @@ fn render_documents(documents: &[Document<Span>], print: Print<'_>) -> String {
             && doc.after_end_comments.is_empty();
         // An empty root that ends the output is no line at all; the final
         // newline ends the line before it.
-        if !(ends_output && prints_nothing(&doc.root)) {
+        if !(ends_output && prints_nothing(&doc.root, print)) {
             // The comment behind a flow collection that turned block is printed
             // before the comments inside it, which take the end of the lines.
             let root_comment = mapping_render::line_end_comment(&doc.root);
@@ -310,7 +337,10 @@ fn render_documents(documents: &[Document<Span>], print: Print<'_>) -> String {
             ));
         }
         lines.extend(comment_lines(&doc.end_comments));
-        if doc.explicit_end {
+        let directives_follow = documents
+            .get(i + 1)
+            .is_some_and(|next| !directive_lines(next).is_empty());
+        if doc.explicit_end || directives_follow {
             lines.push(text("..."));
         }
         lines.extend(comment_lines(&doc.after_end_comments));
@@ -321,8 +351,8 @@ fn render_documents(documents: &[Document<Span>], print: Print<'_>) -> String {
 
 /// Whether the formatter prints nothing for `node`: an empty plain scalar with
 /// no anchor, no tag that is printed, and no trailing comment that is printed.
-fn prints_nothing(node: &Node<Span>) -> bool {
-    node_to_doc::renders_empty(node) && mapping_render::line_end_comment(node).is_none()
+fn prints_nothing(node: &Node<Span>, print: Print<'_>) -> bool {
+    node_to_doc::renders_empty(node, print) && mapping_render::line_end_comment(node).is_none()
 }
 
 #[cfg(test)]
@@ -968,7 +998,20 @@ mod tests {
         "a: 1\n# d\n...\n# e\n---\nb: 2\n"
     )]
     #[case::marker_line_comment_moves_below_marker("--- # c\na: 1\n", "---\n# c\na: 1\n")]
-    #[case::directive_line_comment_becomes_prefix("%YAML 1.2 # c\n---\na: 1\n", "# c\n---\na: 1\n")]
+    #[case::directive_line_comment_moves_above_the_directives(
+        "%YAML 1.2 # c\n---\na: 1\n",
+        "# c\n%YAML 1.2\n---\na: 1\n"
+    )]
+    // The blank line below the directive line stood below the comment, which
+    // moves above the directives: it stays out, also on a second format.
+    #[case::blank_line_below_a_directive_line_comment(
+        "%YAML 1.2 # c\n\t\n---\n",
+        "# c\n%YAML 1.2\n---\n"
+    )]
+    #[case::blank_line_below_a_comment_between_directive_and_marker(
+        "%YAML 1.2\n# c\n\t\n---\n",
+        "# c\n\n%YAML 1.2\n---\n"
+    )]
     #[case::document_end_line_comment_moves_below("a: 1\n... # c\n", "a: 1\n...\n# c\n")]
     #[case::comment_only_stream("# only\n", "# only\n")]
     #[case::implicit_second_document_keeps_prefix_before_inserted_marker(
@@ -1687,11 +1730,7 @@ mod tests {
                 if documents.is_empty() {
                     continue;
                 }
-                let print = Print {
-                    options: &options,
-                    source: text,
-                };
-                let mut printed = render_documents(&documents, print);
+                let mut printed = render_documents(&documents, text, &options);
                 printed.push('\n');
                 let Ok(printed_documents) = options.loader().load(&printed) else {
                     continue;
@@ -1832,7 +1871,7 @@ mod tests {
     #[test]
     fn format_subtree_scalar_base_indent_zero() {
         let node = parse_root("hello");
-        let result = format_subtree(&node, "hello", &default_opts(), 0);
+        let result = format_subtree(&node, "hello", Directives::NONE, &default_opts(), 0);
         assert_eq!(result, "hello");
     }
 
@@ -1840,7 +1879,7 @@ mod tests {
     #[test]
     fn format_subtree_scalar_base_indent_never_indents_first_line() {
         let node = parse_root("hello");
-        let result = format_subtree(&node, "hello", &default_opts(), 4);
+        let result = format_subtree(&node, "hello", Directives::NONE, &default_opts(), 4);
         assert_eq!(result, "hello");
     }
 
@@ -1848,7 +1887,7 @@ mod tests {
     #[test]
     fn format_subtree_empty_mapping_emits_inline() {
         let node = parse_root("{}");
-        let result = format_subtree(&node, "{}", &default_opts(), 0);
+        let result = format_subtree(&node, "{}", Directives::NONE, &default_opts(), 0);
         assert_eq!(result, "{}");
     }
 
@@ -1856,7 +1895,7 @@ mod tests {
     #[test]
     fn format_subtree_empty_sequence_emits_inline() {
         let node = parse_root("[]");
-        let result = format_subtree(&node, "[]", &default_opts(), 0);
+        let result = format_subtree(&node, "[]", Directives::NONE, &default_opts(), 0);
         assert_eq!(result, "[]");
     }
 
@@ -1871,7 +1910,13 @@ mod tests {
         #[case] expected_line1: &str,
     ) {
         let node = parse_root("a: 1\nb: 2\n");
-        let result = format_subtree(&node, "a: 1\nb: 2\n", &default_opts(), base_indent);
+        let result = format_subtree(
+            &node,
+            "a: 1\nb: 2\n",
+            Directives::NONE,
+            &default_opts(),
+            base_indent,
+        );
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, expected_line0, "line 0 mismatch: {result:?}");
@@ -1885,7 +1930,7 @@ mod tests {
     #[test]
     fn format_subtree_block_sequence_continuation_indented() {
         let node = parse_root("- x\n- y\n");
-        let result = format_subtree(&node, "- x\n- y\n", &default_opts(), 2);
+        let result = format_subtree(&node, "- x\n- y\n", Directives::NONE, &default_opts(), 2);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, "- x", "line 0 mismatch: {result:?}");
@@ -1899,7 +1944,13 @@ mod tests {
     #[test]
     fn format_subtree_nested_mapping_in_sequence_base_indent() {
         let node = parse_root("- a: 1\n  b: 2\n- c: 3\n");
-        let result = format_subtree(&node, "- a: 1\n  b: 2\n- c: 3\n", &default_opts(), 2);
+        let result = format_subtree(
+            &node,
+            "- a: 1\n  b: 2\n- c: 3\n",
+            Directives::NONE,
+            &default_opts(),
+            2,
+        );
         let lines: Vec<&str> = result.lines().collect();
         // First line has no leading spaces regardless of base_indent
         let first = lines.first().expect("output must have at least one line");
@@ -1927,7 +1978,7 @@ mod tests {
             format_enforce_block_style: true,
             ..YamlFormatOptions::default()
         };
-        let result = format_subtree(&node, "{a: 1, b: 2}", &opts, 2);
+        let result = format_subtree(&node, "{a: 1, b: 2}", Directives::NONE, &opts, 2);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, "a: 1", "line 0 mismatch: {result:?}");
@@ -1944,7 +1995,7 @@ mod tests {
         if let Node::Mapping { style, .. } = &mut node {
             *style = CollectionStyle::Block;
         }
-        let result = format_subtree(&node, "{a: 1, b: 2}", &default_opts(), 2);
+        let result = format_subtree(&node, "{a: 1, b: 2}", Directives::NONE, &default_opts(), 2);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, "a: 1", "line 0 mismatch: {result:?}");
@@ -1961,7 +2012,7 @@ mod tests {
         if let Node::Sequence { style, .. } = &mut node {
             *style = CollectionStyle::Block;
         }
-        let result = format_subtree(&node, "[a, b, c]", &default_opts(), 2);
+        let result = format_subtree(&node, "[a, b, c]", Directives::NONE, &default_opts(), 2);
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, line2, ..] => {
                 assert_eq!(*line0, "- a", "line 0 mismatch: {result:?}");
@@ -1985,7 +2036,13 @@ mod tests {
                 }
             }
         }
-        let result = format_subtree(&node, "[{a: 1}, {b: 2}]", &default_opts(), 2);
+        let result = format_subtree(
+            &node,
+            "[{a: 1}, {b: 2}]",
+            Directives::NONE,
+            &default_opts(),
+            2,
+        );
         // Each sequence item becomes a `- key: val` block entry
         assert!(result.contains("a: 1"), "a: 1 missing: {result:?}");
         assert!(result.contains("b: 2"), "b: 2 missing: {result:?}");
@@ -2007,7 +2064,13 @@ mod tests {
         if let Node::Mapping { style, .. } = &mut node {
             *style = CollectionStyle::Block;
         }
-        let result = format_subtree(&node, "{\n  a: 1,\n  b: 2,\n}", &default_opts(), 2);
+        let result = format_subtree(
+            &node,
+            "{\n  a: 1,\n  b: 2,\n}",
+            Directives::NONE,
+            &default_opts(),
+            2,
+        );
         match result.lines().collect::<Vec<_>>().as_slice() {
             [line0, line1, ..] => {
                 assert_eq!(*line0, "a: 1", "line 0 mismatch: {result:?}");
@@ -3845,7 +3908,7 @@ mod tests {
         let source = "k: # c\n  v\nj: 1\n";
         let node = parse_root(source);
 
-        let result = format_subtree(&node, source, &default_opts(), 4);
+        let result = format_subtree(&node, source, Directives::NONE, &default_opts(), 4);
 
         assert_eq!(result, "k: # c\n      v\n    j: 1");
     }
@@ -4010,7 +4073,7 @@ mod tests {
     #[case::value_of_the_empty_key("{ : :c }\n", "{ : :c }\n")]
     #[case::pair_with_the_empty_key("[ : :c ]\n", "[{ : :c }]\n")]
     #[case::explicit_key("{ ? :x }\n", "{ :x }\n")]
-    #[case::with_properties("[ !!str :x, &a :y, *a ]\n", "[:x, &a :y, *a]\n")]
+    #[case::with_properties("[ !!str :x, &a :y, *a ]\n", "[!!str :x, &a :y, *a]\n")]
     #[case::with_a_comment("[ :x # c\n]\n", "[\n  :x # c\n  ]\n")]
     #[case::value_below_a_quoted_key("[\"a\":\n  :b]\n", "[{ \"a\": :b }]\n")]
     #[case::value_below_a_collection_key("[[x]:\n  :b]\n", "[{ [x]: :b }]\n")]

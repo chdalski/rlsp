@@ -79,6 +79,48 @@ fn remove_unneeded_quotes_sets() -> Vec<(&'static str, YamlFormatOptions)> {
 }
 
 /// Every option set the formatter's own tests run with.
+/// The option sets with `format_remove_redundant_tags`: alone, and with each
+/// setting that decides how a scalar without its tag prints.
+fn remove_redundant_tags_sets() -> Vec<(&'static str, YamlFormatOptions)> {
+    let base = || YamlFormatOptions {
+        format_remove_redundant_tags: true,
+        ..YamlFormatOptions::default()
+    };
+    vec![
+        ("remove redundant tags", base()),
+        (
+            "remove redundant tags, remove unneeded quotes",
+            YamlFormatOptions {
+                format_remove_unneeded_quotes: true,
+                ..base()
+            },
+        ),
+        (
+            "remove redundant tags, remove unneeded quotes, yaml 1.1",
+            YamlFormatOptions {
+                format_remove_unneeded_quotes: true,
+                yaml_version: YamlVersion::V1_1,
+                ..base()
+            },
+        ),
+        (
+            "remove redundant tags, yaml 1.1",
+            YamlFormatOptions {
+                yaml_version: YamlVersion::V1_1,
+                ..base()
+            },
+        ),
+        (
+            "remove redundant tags, single quote, preserve quotes",
+            YamlFormatOptions {
+                single_quote: true,
+                preserve_quotes: true,
+                ..base()
+            },
+        ),
+    ]
+}
+
 fn option_sets() -> Vec<(&'static str, YamlFormatOptions)> {
     let base = YamlFormatOptions::default;
     vec![
@@ -158,6 +200,7 @@ fn option_sets() -> Vec<(&'static str, YamlFormatOptions)> {
     ]
     .into_iter()
     .chain(remove_unneeded_quotes_sets())
+    .chain(remove_redundant_tags_sets())
     .collect()
 }
 
@@ -349,16 +392,16 @@ fn final_line_break_goes_when_no_value_ends_in_it() {
 #[case::str_on_an_int("a: !!str 123\n", "a: !!str 123\n")]
 #[case::str_on_a_bool("a: !!str true\n", "a: !!str true\n")]
 #[case::str_on_a_hex_int("a: !!str 0x1F\n", "a: !!str 0x1F\n")]
-#[case::non_specific_on_an_int("- ! 5\n", "- !!str 5\n")]
-#[case::non_specific_on_a_mapping_value("k: ! 5\n", "k: !!str 5\n")]
-#[case::non_specific_on_a_key("! 5: v\n", "!!str 5: v\n")]
+#[case::non_specific_on_an_int("- ! 5\n", "- ! 5\n")]
+#[case::non_specific_on_a_mapping_value("k: ! 5\n", "k: ! 5\n")]
+#[case::non_specific_on_a_key("! 5: v\n", "! 5: v\n")]
 #[case::int_on_a_quoted_string("a: !!int \"5\"\n", "a: !!int \"5\"\n")]
 #[case::int_on_a_word("a: !!int x\n", "a: !!int x\n")]
 #[case::float_on_an_int("a: !!float 1\n", "a: !!float 1\n")]
-#[case::str_on_a_word_is_implied("a: !!str hello\n", "a: hello\n")]
-#[case::str_on_a_quoted_string_is_implied("a: !!str \"hello\"\n", "a: \"hello\"\n")]
-#[case::int_on_an_int_is_implied("a: !!int 5\n", "a: 5\n")]
-#[case::non_specific_on_a_word_is_implied("- ! x\n", "- x\n")]
+#[case::str_on_a_word("a: !!str hello\n", "a: !!str hello\n")]
+#[case::str_on_a_quoted_string("a: !!str \"hello\"\n", "a: !!str \"hello\"\n")]
+#[case::int_on_an_int("a: !!int 5\n", "a: !!int 5\n")]
+#[case::non_specific_on_a_word("- ! x\n", "- ! x\n")]
 #[case::str_in_a_flow_sequence("[!!str 5, b]\n", "[!!str 5, b]\n")]
 #[case::str_on_a_flow_mapping_key("{!!str 5: v}\n", "{ !!str 5: v }\n")]
 #[case::anchor_and_str("a: &x !!str 5\n", "a: &x !!str 5\n")]
@@ -610,7 +653,7 @@ fn alias_key_keeps_the_space_before_its_colon(#[case] input: &str, #[case] expec
 #[case::block_mapping("- !\n  a: 1\n", "- !\n  a: 1\n")]
 #[case::with_an_anchor("&a ! [a]\n", "&a ! [a]\n")]
 #[case::as_a_key("! [a]: v\n", "? ! [a]\n: v\n")]
-#[case::core_tag_of_the_kind_is_implied("- !!seq [a]\n- !!map {a: 1}\n", "- [a]\n- { a: 1 }\n")]
+#[case::core_tag_of_the_kind("- !!seq [a]\n- !!map {a: 1}\n", "- !!seq [a]\n- !!map { a: 1 }\n")]
 fn non_specific_tag_on_a_collection_stays(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);
     assert_data_kept_under_every_option_set(input);
@@ -641,7 +684,7 @@ fn properties_of_an_empty_collection_stay_on_its_line(#[case] input: &str) {
 #[case::str_on_a_sequence("- !!str [a]\n", "- !!str [a]\n")]
 #[case::set_as_a_key("? !!set {a}\n: !!omap [b]\n", "? !!set { a }\n: !!omap [b]\n")]
 #[case::anchor_and_set("o: &x !!set {a}\n", "o: &x !!set { a }\n")]
-#[case::map_on_a_mapping_is_implied("- !!map {a: 1}\n- !!seq [a]\n", "- { a: 1 }\n- [a]\n")]
+#[case::map_on_a_mapping("- !!map {a: 1}\n- !!seq [a]\n", "- !!map { a: 1 }\n- !!seq [a]\n")]
 // A shorthand holds every tag character that is no flow indicator.
 #[case::core_tag_with_a_dot("k: [!!a.b {x: 1}, c]\n", "k: [!!a.b { x: 1 }, c]\n")]
 #[case::core_tag_with_an_underscore("k: !!a_b {x: 1}\n", "k: !!a_b { x: 1 }\n")]
@@ -649,12 +692,8 @@ fn properties_of_an_empty_collection_stay_on_its_line(#[case] input: &str) {
     "k: !!a~*'();/?:@&=+$#b {x: 1}\n",
     "k: !!a~*'();/?:@&=+$#b { x: 1 }\n"
 )]
-// A shorthand cannot hold these tags: the loader decodes `%2C` to `,`, and `!!`
-// alone is no tag.  They take the verbatim form.
-#[case::core_tag_with_an_escaped_comma(
-    "k: [!!a%2Cb {x: 1}, c]\n",
-    "k: [!<tag:yaml.org,2002:a,b> { x: 1 }, c]\n"
-)]
+// A tag prints as written, escapes included.
+#[case::core_tag_with_an_escaped_comma("k: [!!a%2Cb {x: 1}, c]\n", "k: [!!a%2Cb { x: 1 }, c]\n")]
 #[case::core_prefix_without_a_suffix(
     "k: !<tag:yaml.org,2002:> {x: 1}\n",
     "k: !<tag:yaml.org,2002:> { x: 1 }\n"
@@ -663,10 +702,10 @@ fn properties_of_an_empty_collection_stay_on_its_line(#[case] input: &str) {
     "k: !<tag:yaml.org,2002:a%20b> {x: 1}\n",
     "k: !<tag:yaml.org,2002:a%20b> { x: 1 }\n"
 )]
-// The formatter prints no directive, so `!!` is the core handle in its output.
+// The directive stays, and so does the verbatim form `!!` cannot write below it.
 #[case::verbatim_core_tag_below_a_directive_that_redefines_the_handle(
     "%TAG !! tag:other:\n---\nk: !<tag:yaml.org,2002:set> {x: }\n",
-    "---\nk: !!set { x }\n"
+    "%TAG !! tag:other:\n---\nk: !<tag:yaml.org,2002:set> { x }\n"
 )]
 fn core_tag_of_another_type_stays_on_a_collection(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);
@@ -815,9 +854,9 @@ fn flow_collection_key_stays_flow_under_enforce_block_style(
     "&m\n? &k\n  a: 1\n: v\n",
     "&m {&k {'a'=>'1'}=>'v'}"
 )]
-#[case::core_tag_on_a_mapping_key_is_dropped(
+#[case::core_tag_on_a_mapping_key(
     "x: 1\n? !!map\n  a: 1\n: v\n",
-    "x: 1\n? a: 1\n: v\n",
+    "x: 1\n? !!map\n  a: 1\n: v\n",
     "{'x'=>'1', {'a'=>'1'}=>'v'}"
 )]
 #[case::block_scalars_in_a_mapping_key_stay_block_scalars(
@@ -1347,6 +1386,155 @@ fn flow_nodes_on_the_marker_lines_of_several_documents_keep_their_data() {
         format_default(input),
         "---\n[a]\n---\n*a\n...\n---\n{ b: 1 }\n"
     );
+    assert_data_kept_under_every_option_set(input);
+}
+
+// A written tag prints as written, and the `%YAML` and `%TAG` lines print
+// before the `---` of their document: a shorthand loads only below its `%TAG`
+// line.
+#[rstest]
+#[case::core_tags_on_keys_and_values(
+    "!!str a: b\nc: !!int 42\ne: !!str f\n!!str 23: !!bool false\n"
+)]
+#[case::named_handle_with_a_path("%TAG !e! tag:example.com,2000:app/\n---\n!e!foo \"bar\"\n")]
+#[case::yaml_version("%YAML 1.2\n---\na: 1\n")]
+#[case::anchor_and_tag_in_the_order_written("a: &x !t v\nb: !t &y v\nc: *y\n")]
+#[case::anchor_and_tag_on_a_collection_in_the_order_written("a: !t &x\n  b: 1\nc: &y !t [d]\n")]
+#[case::non_specific_tag_alone("a: !\nb: ! x\n")]
+#[case::tag_on_a_block_key("!t k: v\n!!str l: w\n")]
+#[case::core_tag_on_a_block_mapping_key("x: 1\n? !!map\n  a: 1\n: v\n")]
+#[case::primary_handle_redefined("%TAG ! tag:example.com:\n---\n!foo x\n")]
+#[case::secondary_handle_redefined("%TAG !! tag:example.com:\n---\n!!int 1\n")]
+#[case::named_handle("%TAG !e! tag:x.com:\n---\n!e!a b\n")]
+#[case::verbatim_core_tag("!<tag:yaml.org,2002:int> 2\n")]
+#[case::escape_in_a_shorthand("%TAG !e! tag:x.com:\n---\n!e!a%21b c\n")]
+#[case::prefix_with_a_hash_and_an_escape("%TAG !e! tag:x#y%25:\n---\n!e!b c\n")]
+#[case::local_prefix("%TAG !e! !foo-\n---\n!e!bar x\n")]
+#[case::version_and_handles(
+    "%YAML 1.2\n%TAG !a! tag:a.com:\n%TAG !b! tag:b.com:\n---\n- !a!x 1\n- !b!y 2\n"
+)]
+#[case::directives_of_a_later_document("a: 1\n...\n%TAG !e! tag:x.com:\n---\n!e!b c\n---\nd\n")]
+#[case::each_document_with_its_version("%YAML 1.2\n---\na\n...\n%YAML 1.2\n---\nb\n")]
+#[case::empty_document_with_a_version("%YAML 1.2\n---\n")]
+#[case::tag_on_the_value_below_a_key_comment("a: # c\n  &x !t v\nb: *x\n")]
+fn written_tags_and_directives_print_unchanged(#[case] input: &str) {
+    assert_eq!(format_default(input), input);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// The empty item of a flow sequence prints as `""`, which reads as a string,
+// so its null takes a tag nobody wrote, spelled for the `!!` of the document.
+#[rstest]
+#[case::core_handle("[&a , b]\n", "[&a !!null \"\", b]\n")]
+#[case::handle_set_to_the_core_prefix(
+    "%TAG !! tag:yaml.org,2002:\n---\n[&a , b]\n",
+    "%TAG !! tag:yaml.org,2002:\n---\n[&a !!null \"\", b]\n"
+)]
+#[case::handle_redefined(
+    "%TAG !! tag:example.com,2000:\n---\n[&a , b]\n",
+    "%TAG !! tag:example.com,2000:\n---\n[&a !<tag:yaml.org,2002:null> \"\", b]\n"
+)]
+fn unwritten_null_tag_is_spelled_for_the_handle_of_the_document(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// `format_remove_redundant_tags` drops a tag that says nothing: a Core schema
+// tag the printed scalar resolves to anyway, and `!!map` and `!!seq` on a
+// collection of that kind.  Every other tag stays as written.
+#[rstest]
+#[case::plan_example(
+    "%TAG !e! tag:example.com,2000:\n---\na: !!int 1\nb: ! 123\nc: !e!foo x\n",
+    "%TAG !e! tag:example.com,2000:\n---\na: 1\nb: ! 123\nc: !e!foo x\n"
+)]
+#[case::str_on_a_word("a: !!str hello\n", "a: hello\n")]
+#[case::str_on_a_quoted_string("a: !!str \"hello\"\n", "a: \"hello\"\n")]
+#[case::int_on_an_int("a: !!int 5\n", "a: 5\n")]
+#[case::non_specific_on_a_word("- ! x\n", "- x\n")]
+#[case::core_tags_of_the_kind("- !!map { a: 1 }\n- !!seq [a]\n", "- { a: 1 }\n- [a]\n")]
+#[case::core_tag_on_a_block_mapping_key("x: 1\n? !!map\n  a: 1\n: v\n", "x: 1\n? a: 1\n: v\n")]
+#[case::named_handle_for_the_core_prefix(
+    "%TAG !e! tag:yaml.org,2002:\n---\na: !e!int 1\n",
+    "%TAG !e! tag:yaml.org,2002:\n---\na: 1\n"
+)]
+#[case::core_tag_name_under_a_redefined_handle(
+    "%TAG !! tag:example.com:\n---\na: !!int 1\n",
+    "%TAG !! tag:example.com:\n---\na: !!int 1\n"
+)]
+#[case::str_on_an_empty_value("a: !!str\n", "a: !!str\n")]
+#[case::null_on_an_empty_value("a: !!null\n", "a: !!null\n")]
+#[case::str_on_an_int("a: !!str 123\n", "a: !!str 123\n")]
+#[case::int_on_a_quoted_string("a: !!int \"5\"\n", "a: !!int \"5\"\n")]
+#[case::non_specific_on_an_int("a: ! 123\n", "a: ! 123\n")]
+#[case::non_specific_on_a_collection("a: ! [a]\n", "a: ! [a]\n")]
+#[case::set("s: !!set { a }\n", "s: !!set { a }\n")]
+#[case::ordered_map("o: !!omap\n  - a: 1\n", "o: !!omap\n  - a: 1\n")]
+#[case::str_on_a_collection("- !!str [a]\n", "- !!str [a]\n")]
+#[case::local_tag("a: !t 1\n", "a: !t 1\n")]
+// Many readers take a plain `<<` for a merge key, and a YAML 1.1 reader a plain
+// `=` for the value key: the tag that makes either a string stays.
+#[case::str_on_a_merge_key("a:\n  !!str <<: { x: 1 }\n", "a:\n  !!str <<: { x: 1 }\n")]
+#[case::non_specific_on_a_merge_key("a:\n  ! <<: { x: 1 }\n", "a:\n  ! <<: { x: 1 }\n")]
+#[case::str_on_a_merge_key_item("- !!str <<\n", "- !!str <<\n")]
+#[case::str_on_the_value_key("- !!str =\n", "- !!str =\n")]
+// The parser reads `012` as a string; the Core schema of YAML 1.2.2 reads it as
+// the integer 12, so the tag stays, as the quotes of `"012"` do.
+#[case::str_on_a_number_with_a_leading_zero("a: !!str 012\n", "a: !!str 012\n")]
+fn remove_redundant_tags_drops_only_tags_that_say_nothing(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let removing = options(|o| o.format_remove_redundant_tags = true);
+    assert_eq!(format_yaml(input, &removing), expected);
+    assert_eq!(format_yaml(expected, &removing), expected);
+    assert_eq!(format_default(input), input);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// A YAML 1.1 reader takes `yes`, `on`, `012` and `1_000` for other types than
+// strings: where the options or the document say YAML 1.1, the tag and the
+// quotes that keep them strings stay.
+#[rstest]
+#[case::yaml_1_1_option(
+    YamlVersion::V1_1,
+    "a: !!str yes\nb: !!str 012\nc: !!str 1_000\nd: !!str hello\n",
+    "a: !!str yes\nb: !!str 012\nc: !!str 1_000\nd: hello\n"
+)]
+#[case::yaml_1_1_declared(
+    YamlVersion::V1_2,
+    "%YAML 1.1\n---\na: !!str yes\nb: !!str on\nc: !!str 012\nd: !!str 1_000\ne: \"yes\"\nf: !!str hello\n",
+    "%YAML 1.1\n---\na: !!str yes\nb: !!str on\nc: !!str 012\nd: !!str 1_000\ne: \"yes\"\nf: hello\n"
+)]
+#[case::yaml_1_2_declared(
+    YamlVersion::V1_2,
+    "%YAML 1.2\n---\na: !!str yes\nb: \"yes\"\n",
+    "%YAML 1.2\n---\na: yes\nb: yes\n"
+)]
+#[case::merge_and_value_keys_under_yaml_1_1(
+    YamlVersion::V1_1,
+    "a:\n  !!str <<: { x: 1 }\nb: !!str =\n",
+    "a:\n  !!str <<: { x: 1 }\nb: !!str =\n"
+)]
+#[case::version_of_each_document(
+    YamlVersion::V1_2,
+    "%YAML 1.1\n---\na: !!str yes\n...\n%YAML 1.2\n---\nb: !!str yes\n",
+    "%YAML 1.1\n---\na: !!str yes\n...\n%YAML 1.2\n---\nb: yes\n"
+)]
+fn yaml_1_1_keeps_the_tags_and_quotes_its_reader_needs(
+    #[case] yaml_version: YamlVersion,
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let removing = options(|o| {
+        o.yaml_version = yaml_version;
+        o.format_remove_redundant_tags = true;
+        o.format_remove_unneeded_quotes = true;
+    });
+    assert_eq!(format_yaml(input, &removing), expected);
+    assert_eq!(format_yaml(expected, &removing), expected);
     assert_data_kept_under_every_option_set(input);
 }
 
