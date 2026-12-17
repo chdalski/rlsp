@@ -558,11 +558,11 @@ may be empty).
 
 Review path: Security-Hybrid
 
-- [ ] `a: 1\n...\nb: 2\n`, `a: 1\n---\n---\nb: 2\n` and
+- [x] `a: 1\n...\nb: 2\n`, `a: 1\n---\n---\nb: 2\n` and
       `a: |\n  x\n...\n` print unchanged
-- [ ] The output holds as many documents as the input, each with the
+- [x] The output holds as many documents as the input, each with the
       same data
-- [ ] The backlog entry on the blank line of an empty document is
+- [x] The backlog entry on the blank line of an empty document is
       removed
 
 ### Task 16: Every remaining difference has its kind
