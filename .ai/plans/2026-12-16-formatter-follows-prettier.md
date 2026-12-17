@@ -537,13 +537,13 @@ in a flow sequence may stand without braces).
 
 Review path: Security-Hybrid
 
-- [ ] `c: [a: b]\nd: [? a: b, c]\ne: [a: b, x: y]\nf: [a: [p: q]]\n`
+- [x] `c: [a: b]\nd: [? a: b, c]\ne: [a: b, x: y]\nf: [a: [p: q]]\n`
       prints `c: [a: b]\nd: [a: b, c]\ne: [a: b, x: y]\nf: [a: [p: q]]\n`
-- [ ] `d: [{a: b}]\n` prints `d: [{ a: b }]\n`
-- [ ] A pair keeps its braces where the form without them would not
+- [x] `d: [{a: b}]\n` prints `d: [{ a: b }]\n`
+- [x] A pair keeps its braces where the form without them would not
       load to the same data or would move a comment; each such form
       has a test
-- [ ] A pair that a code action built or changed prints with braces,
+- [x] A pair that a code action built or changed prints with braces,
       as today: "Convert block to flow style" on
       `k:\n  - a: 1\n  - b: 2\n` gives `k: [{ a: 1 }, { b: 2 }]`, and
       its result loads to the same data
