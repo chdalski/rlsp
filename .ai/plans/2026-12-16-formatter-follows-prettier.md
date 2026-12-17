@@ -350,18 +350,18 @@ spaces today; inside a block scalar such a line is content.
 
 Review path: Security-Hybrid
 
-- [ ] For each of the three forms, a test loads the form Prettier
+- [x] For each of the three forms, a test loads the form Prettier
       prints with `rlsp-yaml-parser` and compares the data with the
       input's, and passes before the guard is removed
-- [ ] `a: :x\n` prints unchanged
-- [ ] A block scalar with a line of spaces prints as a block scalar
+- [x] `a: :x\n` prints unchanged
+- [x] A block scalar with a line of spaces prints as a block scalar
       with the same value
-- [ ] A block scalar whose first line is only a tab prints without an
+- [x] A block scalar whose first line is only a tab prints without an
       indentation digit and with the same value
-- [ ] The fixture `block-scalar-spaces-only-content-uses-quoted` tests
+- [x] The fixture `block-scalar-spaces-only-content-uses-quoted` tests
       what the formatter now does, under a name that says so, and its
       backlog entry is removed
-- [ ] `rlsp-yaml/docs/feature-log.md` says that "Convert to block
+- [x] `rlsp-yaml/docs/feature-log.md` says that "Convert to block
       scalar" is offered for the values the guards excluded
 
 ### Task 10: Quotes stay; three settings say what happens to them
@@ -614,6 +614,13 @@ Review path: Reviewer-only
   with an empty value as its key alone (`[{ a }]`). When pairs print
   without braces, a pair with an empty value keeps `a:` or `? a`: the
   key alone (`[a]`) would be a scalar. Security Engineer, Task 7
+- **Task 14, pairs with a colon-first value:** the parser rejects a
+  pair in a flow sequence whose key is quoted or a flow collection,
+  also after `?`, when its plain value starts with `:` (`["a": :b]`,
+  `[[x]: :b]`, `[? "a" : :b]`: "missing comma in flow sequence");
+  `[{ "a": :b }]` and `[a: :b]` load. A pair printed without braces
+  keeps its braces, or the quotes of its value, in that case.
+  Security Engineer, Task 9
 - **Task 8 to Task 16:** the test
   `no_line_of_formatter_output_ends_in_a_blank_outside_a_scalar` in
   `rlsp-yaml/tests/formatter_prettier.rs` holds for every later
