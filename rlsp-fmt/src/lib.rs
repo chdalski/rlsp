@@ -39,7 +39,9 @@ pub mod ir;
 /// The Wadler-Lindig line-breaking printer.
 pub mod printer;
 
-pub use ir::{Doc, concat, flat_alt, group, hard_line, indent, join, line, line_suffix, text};
+pub use ir::{
+    Doc, concat, flat_alt, group, hard_line, head_then, indent, join, line, line_suffix, text,
+};
 pub use printer::format;
 
 /// Options that control how a document is rendered.

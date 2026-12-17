@@ -31,6 +31,19 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Flow Collection as a Key Prints Without `?` [completed]
+
+**Date:** 2026-12-17
+**Description:** A flow collection used as a key of a block mapping always printed with `?`: `[a]: v` became `? [a]` above `: v`. Prettier prints it without, and so does the formatter now:
+
+- A key that fits on the line with what follows it there prints as `[a]: v`, also `{ a: b }: v`, in a sequence item (`- [a]: v`) and with an anchor or tag (`&k [a]: v`). A scalar value that does not fit behind the key moves to the line below it, one level in. A comment after the key stays on its line, and the value goes below it (`[a]: # c` above `  v`).
+- A key that does not fit breaks as Prettier breaks it: `?` before it, one element per line, its closing bracket on a line of its own, and the value on the `:` line below.
+- The key keeps `?` below the anchor or tag of its mapping on the line above, where the properties would otherwise be read as the key's; with properties after a value that prints no text, which they would otherwise join; past 1024 characters; with a comment inside it; and with a comment after it when the value prints no text or is a block scalar. Below a blank line or a comment line it keeps `?` too, because Prettier cannot read its own output there (see [Differences from Prettier](configuration.md#blank-or-comment-line-above-a-flow-collection-key)).
+
+The "Convert flow mapping to block style" quick fix keeps `?` on a first key that is a flow collection when the mapping's anchor or tag stays on the line above it, so the data stay the same.
+
+---
+
 ### A Flow Collection on Several Lines Is Laid Out as Prettier Lays It Out [completed]
 
 **Date:** 2026-12-17

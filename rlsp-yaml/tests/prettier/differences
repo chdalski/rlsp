@@ -24,9 +24,7 @@ fixture-comment-directive-line-moves-above-directives open
 fixture-comment-document-all-four-places-multi-document deviation:comment-after-the-last-document-end-marker
 fixture-comment-document-level-with-duplicate-keys-removed deviation:comment-after-the-last-document-end-marker
 fixture-comment-duplicate-key-removed-nested-value-comments-in-source-order open
-fixture-comment-duplicate-key-removed-survivor-is-flow-collection-key open
 fixture-comment-duplicate-key-removed-value-sequence-with-inner-comments open
-fixture-comment-explicit-key-kept-form-has-two-slots open
 fixture-comment-explicit-own-line-before-value-follows-entry open
 fixture-comment-explicit-value-line-comment-follows-entry open
 fixture-comment-flow-collection-with-nested-comment-keeps-siblings-on-one-line deviation:comment-inside-an-inner-flow-sequence open
@@ -136,12 +134,11 @@ suite-KK5P-0 open
 suite-KSS4-0 open
 suite-L9U5-0 open
 suite-LQZ7-0 open
-suite-LX3P-0 open
 suite-M29M-0 deviation:blank-line-above-a-document-marker
 suite-M2N8-0 open
 suite-M2N8-1 open
 suite-M5C3-0 open
-suite-M5DY-0 deviation:explicit-entry-before-a-flow-collection-key open
+suite-M5DY-0 deviation:blank-or-comment-line-above-a-flow-collection-key open
 suite-M7A3-0 open
 suite-MUS6-4 open
 suite-MUS6-5 open
@@ -155,7 +152,6 @@ suite-P2AD-0 open
 suite-P94K-0 open
 suite-PRH3-0 open
 suite-Q8AD-0 open
-suite-Q9WF-0 open
 suite-QF4Y-0 open
 suite-QT73-0 open
 suite-R4YG-0 open

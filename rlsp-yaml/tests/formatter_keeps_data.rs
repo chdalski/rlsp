@@ -652,7 +652,7 @@ fn alias_key_keeps_the_space_before_its_colon(#[case] input: &str, #[case] expec
 #[case::block_sequence("k: !\n  - a\n", "k: !\n  - a\n")]
 #[case::block_mapping("- !\n  a: 1\n", "- !\n  a: 1\n")]
 #[case::with_an_anchor("&a ! [a]\n", "&a ! [a]\n")]
-#[case::as_a_key("! [a]: v\n", "? ! [a]\n: v\n")]
+#[case::as_a_key("! [a]: v\n", "! [a]: v\n")]
 #[case::core_tag_of_the_kind("- !!seq [a]\n- !!map {a: 1}\n", "- !!seq [a]\n- !!map { a: 1 }\n")]
 fn non_specific_tag_on_a_collection_stays(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);
@@ -682,7 +682,7 @@ fn properties_of_an_empty_collection_stay_on_its_line(#[case] input: &str) {
 #[case::omap("o: !!omap\n  - a: 1\n", "o: !!omap\n  - a: 1\n")]
 #[case::flow_set("!!set {a, b}\n", "!!set { a, b }\n")]
 #[case::str_on_a_sequence("- !!str [a]\n", "- !!str [a]\n")]
-#[case::set_as_a_key("? !!set {a}\n: !!omap [b]\n", "? !!set { a }\n: !!omap [b]\n")]
+#[case::set_as_a_key("? !!set {a}\n: !!omap [b]\n", "!!set { a }: !!omap [b]\n")]
 #[case::anchor_and_set("o: &x !!set {a}\n", "o: &x !!set { a }\n")]
 #[case::map_on_a_mapping("- !!map {a: 1}\n- !!seq [a]\n", "- !!map { a: 1 }\n- !!seq [a]\n")]
 // A shorthand holds every tag character that is no flow indicator.
@@ -750,7 +750,7 @@ fn mapping_key_that_holds_an_explicit_entry_prints_in_block_form(
     #[case] options: YamlFormatOptions,
 ) {
     let input = "? [a]: x\n";
-    let expected = "? ? [a]\n  : x\n:\n";
+    let expected = "? [a]: x\n:\n";
     assert_eq!(format_yaml(input, &options), expected);
     assert_eq!(shape_of(expected), "{{['a']=>'x'}=>''}");
     assert_data_kept(input, &options, "key");
@@ -758,11 +758,11 @@ fn mapping_key_that_holds_an_explicit_entry_prints_in_block_form(
 }
 
 #[rstest]
-#[case::flow_mapping_after_the_first_entry("x: 1\n{a: 1}: v\n", "x: 1\n? { a: 1 }\n: v\n")]
-#[case::flow_sequence_after_the_first_entry("x: 1\n[a, b]: v\n", "x: 1\n? [a, b]\n: v\n")]
-#[case::flow_mapping_as_the_first_entry("{a: 1}: v\n", "? { a: 1 }\n: v\n")]
-#[case::flow_sequence_as_the_first_entry("[a]: v\n", "? [a]\n: v\n")]
-#[case::in_a_sequence_item("- {a: 1}: v\n", "- ? { a: 1 }\n  : v\n")]
+#[case::flow_mapping_after_the_first_entry("x: 1\n{a: 1}: v\n", "x: 1\n{ a: 1 }: v\n")]
+#[case::flow_sequence_after_the_first_entry("x: 1\n[a, b]: v\n", "x: 1\n[a, b]: v\n")]
+#[case::flow_mapping_as_the_first_entry("{a: 1}: v\n", "{ a: 1 }: v\n")]
+#[case::flow_sequence_as_the_first_entry("[a]: v\n", "[a]: v\n")]
+#[case::in_a_sequence_item("- {a: 1}: v\n", "- { a: 1 }: v\n")]
 fn flow_collection_key_stays_flow_under_enforce_block_style(
     #[case] input: &str,
     #[case] expected: &str,
@@ -811,17 +811,17 @@ fn flow_collection_key_stays_flow_under_enforce_block_style(
 )]
 #[case::sequence_key_that_holds_an_explicit_entry(
     "? - [b]: c\n: d\n",
-    "? - ? [b]\n    : c\n: d\n",
+    "? - [b]: c\n: d\n",
     "{[{['b']=>'c'}]=>'d'}"
 )]
 #[case::two_explicit_entries_in_a_key_after_the_first_entry(
     "x: 1\n? [a]: x\n  [b]: y\n: v\n",
-    "x: 1\n? ? [a]\n  : x\n  ? [b]\n  : y\n: v\n",
+    "x: 1\n? [a]: x\n  [b]: y\n: v\n",
     "{'x'=>'1', {['a']=>'x', ['b']=>'y'}=>'v'}"
 )]
 #[case::key_that_holds_an_explicit_entry_below_the_anchor_of_the_root(
     "&m\nx: 1\n? [a]: 1\n: v\n",
-    "&m\nx: 1\n? ? [a]\n  : 1\n: v\n",
+    "&m\nx: 1\n? [a]: 1\n: v\n",
     "&m {'x'=>'1', {['a']=>'1'}=>'v'}"
 )]
 #[case::nested_explicit_key_with_a_scalar_key_prints_compact(
@@ -829,9 +829,9 @@ fn flow_collection_key_stays_flow_under_enforce_block_style(
     "? a: b\n: v\n",
     "{{'a'=>'b'}=>'v'}"
 )]
-#[case::nested_explicit_key_with_a_flow_key_is_a_fixed_point(
+#[case::nested_explicit_key_with_a_flow_key_prints_compact(
     "? ? [a]\n  : x\n:\n",
-    "? ? [a]\n  : x\n:\n",
+    "? [a]: x\n:\n",
     "{{['a']=>'x'}=>''}"
 )]
 #[case::anchor_on_a_mapping_key(
@@ -913,13 +913,13 @@ fn flow_items_of_a_sequence_key_keep_their_data_under_every_option_set() {
 }
 
 #[rstest]
-#[case::flow_mapping_after_the_first_entry("x: 1\n{a: 1}: v\n", "x: 1\n? { a: 1 }\n: v\n")]
-#[case::flow_mapping_with_a_question_mark("x: 1\n? {a: 1}\n: v\n", "x: 1\n? { a: 1 }\n: v\n")]
-#[case::flow_sequence_after_the_first_entry("x: 1\n[a, b]: v\n", "x: 1\n? [a, b]\n: v\n")]
-#[case::flow_mapping_as_the_first_entry("{a: 1}: v\n", "? { a: 1 }\n: v\n")]
+#[case::flow_mapping_after_the_first_entry("x: 1\n{a: 1}: v\n", "x: 1\n{ a: 1 }: v\n")]
+#[case::flow_mapping_with_a_question_mark("x: 1\n? {a: 1}\n: v\n", "x: 1\n{ a: 1 }: v\n")]
+#[case::flow_sequence_after_the_first_entry("x: 1\n[a, b]: v\n", "x: 1\n[a, b]: v\n")]
+#[case::flow_mapping_as_the_first_entry("{a: 1}: v\n", "{ a: 1 }: v\n")]
 #[case::flow_key_inside_a_block_key(
     "x: 1\n? a: 1\n  ? [b]\n  : y\n: v\n",
-    "x: 1\n? a: 1\n  ? [b]\n  : y\n: v\n"
+    "x: 1\n? a: 1\n  [b]: y\n: v\n"
 )]
 fn flow_collection_key_keeps_its_flow_style(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);
@@ -928,6 +928,237 @@ fn flow_collection_key_keeps_its_flow_style(#[case] input: &str, #[case] expecte
         expected
     );
     assert_data_kept_under_every_option_set(input);
+}
+
+// ---- flow collection keys without `?` ---------------------------------------
+
+// A flow collection key prints as an implicit key while it fits on its line,
+// as Prettier prints it.  The expected outputs are Prettier's.
+#[rstest]
+#[case::sequence_at_the_root("? [a]\n: v\n", "[a]: v\n")]
+#[case::mapping_at_the_root("? {a: b}\n: v\n", "{ a: b }: v\n")]
+#[case::in_a_nested_block_mapping("x:\n  ? [a]\n  : v\n", "x:\n  [a]: v\n")]
+#[case::in_a_sequence_item("- ? [a]\n  : v\n", "- [a]: v\n")]
+#[case::in_a_nested_sequence_item("- - ? [a]\n    : v\n", "- - [a]: v\n")]
+#[case::as_the_value_of_an_explicit_entry("? x\n: ? [a]\n  : v\n", "x:\n  [a]: v\n")]
+#[case::in_a_mapping_that_is_an_explicit_key("? ? [a]\n  : v\n: w\n", "? [a]: v\n: w\n")]
+#[case::anchor_on_the_key("&k [a]: v\nr: *k\n", "&k [a]: v\nr: *k\n")]
+#[case::tag_on_the_key("!t [a]: v\n", "!t [a]: v\n")]
+#[case::anchor_and_tag_on_the_key("&k !t {a: b}: v\n", "&k !t { a: b }: v\n")]
+#[case::literal_block_scalar_value("? [a]\n: |\n  x\n", "[a]: |\n  x\n")]
+#[case::folded_block_scalar_value_with_an_indentation_digit(
+    "? [a]\n: >2\n   x\n",
+    "[a]: >2\n   x\n"
+)]
+#[case::block_mapping_value("? [a]\n: k: v\n", "[a]:\n  k: v\n")]
+#[case::block_sequence_value("? [a]\n: - x\n  - y\n", "[a]:\n  - x\n  - y\n")]
+#[case::indentless_block_sequence_value("? [a]\n:\n- x\n- y\n", "[a]:\n  - x\n  - y\n")]
+#[case::alias_value("x: &x 1\n? [a]\n: *x\n", "x: &x 1\n[a]: *x\n")]
+#[case::value_of_properties_only("? [a]\n: !t\n", "[a]: !t\n")]
+#[case::scalar_with_a_line_break_in_the_key("? [\"a\\nb\"]\n: v\n", "[\"a\\nb\"]: v\n")]
+#[case::comment_after_the_key_before_a_scalar_value("? [a] # c\n: v\n", "[a]: # c\n  v\n")]
+#[case::comments_after_the_key_and_the_value("? [a] # c\n: v # d\n", "[a]: # c\n  v # d\n")]
+#[case::comment_after_the_key_before_a_block_value("? [a] # c\n:\n  - x\n", "[a]: # c\n  - x\n")]
+#[case::after_a_value_without_text("a:\n? [x]\n: v\n", "a:\n[x]: v\n")]
+#[case::after_a_tag_without_a_value("a: !t\n? [x]\n: v\n", "a: !t\n[x]: v\n")]
+#[case::after_an_anchor_without_a_value("a: &x\n? [x]\n: v\n", "a: &x\n[x]: v\n")]
+fn flow_collection_key_prints_without_a_question_mark_while_it_fits(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// Cases where the key keeps `?`.  Without it, the property on the line above
+// the mapping would be read as the key's (Decisions of the formatter plan); a
+// comment in the key has no place on its line; properties after a value
+// without text would join that value's; below a blank line or a comment line
+// Prettier cannot read the form without `?`.
+#[rstest]
+#[case::tag_above_the_root_mapping("--- !t\n? [a]\n: v\n", "---\n!t\n? [a]\n: v\n")]
+#[case::anchor_above_a_nested_mapping("k: &m\n  ? [a]\n  : v\n", "k: &m\n  ? [a]\n  : v\n")]
+#[case::tag_above_a_mapping_in_a_sequence_item("- !t\n  ? [a]\n  : v\n", "- !t\n  ? [a]\n  : v\n")]
+#[case::anchor_on_a_key_after_a_value_without_text("a: &x\n&k [x]: v\n", "a: &x\n? &k [x]\n: v\n")]
+#[case::tag_on_a_key_after_a_value_without_text("a:\n!t [x]: v\n", "a:\n? !t [x]\n: v\n")]
+#[case::comment_after_an_element("? [a, # c\n  b]\n: v\n", "? [\n    a, # c\n    b,\n  ]\n: v\n")]
+#[case::comment_above_an_element(
+    "? [a,\n  # c\n  b]\n: v\n",
+    "? [\n    a,\n    # c\n    b,\n  ]\n: v\n"
+)]
+#[case::comment_after_the_last_element(
+    "? [a, b # c\n  ]\n: v\n",
+    "? [\n    a,\n    b, # c\n  ]\n: v\n"
+)]
+#[case::comment_after_the_opening_bracket(
+    "? [ # c\n  a]\n: v\n",
+    "? [\n    # c\n    a,\n  ]\n: v\n"
+)]
+#[case::below_a_blank_line("x: 1\n\n? [a]\n: v\n", "x: 1\n\n? [a]\n: v\n")]
+#[case::below_a_comment_line("x: 1\n# c\n[a]: v\n", "x: 1\n# c\n? [a]\n: v\n")]
+#[case::anchor_on_the_key_below_a_blank_line("x: 1\n\n&k [a]: v\n", "x: 1\n\n? &k [a]\n: v\n")]
+#[case::anchor_on_a_key_written_with_a_question_mark_below_a_blank_line(
+    "x: 1\n\n? &k [a]\n: v\n",
+    "x: 1\n\n? &k [a]\n: v\n"
+)]
+#[case::tag_on_the_key_below_a_blank_line(
+    "x: 1\n\n? !t {a: b}\n: v\n",
+    "x: 1\n\n? !t { a: b }\n: v\n"
+)]
+#[case::below_a_blank_line_in_a_sequence_item("- x: 1\n\n  [a]: v\n", "- x: 1\n\n  ? [a]\n  : v\n")]
+#[case::spec_example_2_11(
+    "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
+    "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n? [New York Yankees, Atlanta Braves]\n: [2001-07-02, 2001-08-12, 2001-08-14]\n"
+)]
+fn flow_collection_key_keeps_its_question_mark(#[case] input: &str, #[case] expected: &str) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+}
+
+#[test]
+fn flow_collection_key_after_the_first_entry_prints_without_a_question_mark() {
+    let input = "x: 1\n? [a]\n: v\n";
+    assert_eq!(format_default(input), "x: 1\n[a]: v\n");
+    assert_data_kept_under_every_option_set(input);
+}
+
+#[test]
+fn comment_moved_above_a_flow_collection_key_keeps_its_question_mark() {
+    // Removing the first `a` moves its comment above the key, where Prettier
+    // could not read the form without `?`.
+    let input = "z: 0\na: 1 # x\n? [b, c]\n: v\na: 2\n";
+    let options = options(|o| o.format_remove_duplicate_keys = true);
+    let output = format_yaml(input, &options);
+    assert_eq!(output, "z: 0\n# x\n? [b, c]\n: v\na: 2\n");
+    assert_eq!(format_yaml(&output, &options), output);
+}
+
+// A flow collection key wider than the line breaks as Prettier breaks it: `?`
+// before the key, its closing bracket on a line of its own, and the value on
+// the `:` line.  The expected outputs are Prettier's at each width.
+#[rstest]
+#[case::wide_key(
+    "[aaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc, ddddd]: v\n",
+    80,
+    "? [\n    aaaaaaaaaaaaaaaaaaaaaaaaa,\n    bbbbbbbbbbbbbbbbbbbbbbbbbbbbb,\n    cccccccccccccccccccccccc,\n    ddddd,\n  ]\n: v\n"
+)]
+#[case::key_and_value_fit("? [aaaa, bbbb]\n: x\n", 15, "[aaaa, bbbb]: x\n")]
+#[case::value_moves_below_the_key("? [aaaa, bbbb]\n: x\n", 14, "[aaaa, bbbb]:\n  x\n")]
+#[case::long_value_moves_below_the_key(
+    "? [a]\n: a long plain scalar that does not fit\n",
+    30,
+    "[a]:\n  a long plain scalar that does not fit\n"
+)]
+#[case::key_with_a_comment_breaks(
+    "? [aaaa, bbbb] # c\n: v\n",
+    12,
+    "? [\n    aaaa,\n    bbbb,\n  ] # c\n: v\n"
+)]
+#[case::key_breaks_with_a_flow_value(
+    "? [aaaa, bbbb]\n: [cccccccc, dddddddd]\n",
+    12,
+    "? [\n    aaaa,\n    bbbb,\n  ]\n: [\n    cccccccc,\n    dddddddd,\n  ]\n"
+)]
+fn flow_collection_key_breaks_where_prettier_breaks(
+    #[case] input: &str,
+    #[case] print_width: usize,
+    #[case] expected: &str,
+) {
+    let options = options(|o| o.print_width = print_width);
+    assert_eq!(format_yaml(input, &options), expected);
+    assert_data_kept(input, &options, "width");
+}
+
+/// `key: v` for a key that prints `printed_length` characters, built by
+/// `build` from the number of filler characters it holds.
+fn key_of_length(printed_length: usize, overhead: usize, build: fn(usize) -> String) -> String {
+    build(printed_length - overhead)
+}
+
+// The parser reads an implicit key only when its `:` stands at most 1024
+// characters after its start (YAML 1.2.2, 7.4.2).  A key that prints exactly
+// 1024 characters prints without `?`; one more keeps it, whatever the width.
+#[rstest]
+#[case::sequence(2, |n| format!("[{}]", "x".repeat(n)), "", "", None)]
+#[case::sequence_in_a_sequence_item(2, |n| format!("[{}]", "x".repeat(n)), "- ", "  ", None)]
+#[case::properties_on_the_key(8, |n| format!("&k !t [{}]", "x".repeat(n)), "", "", None)]
+#[case::characters_of_two_bytes(2, |n| format!("[{}]", "ä".repeat(n)), "", "", None)]
+#[case::flow_mapping_in_enforced_block_style(
+    7,
+    |n| format!("{{ a: {} }}", "x".repeat(n)),
+    "",
+    "",
+    Some(Style::EnforceBlock)
+)]
+#[case::flow_mapping_without_bracket_spacing(
+    5,
+    |n| format!("{{a: {}}}", "x".repeat(n)),
+    "",
+    "",
+    Some(Style::NoBracketSpacing)
+)]
+#[case::nested_sequence(4, |n| format!("[[{}]]", "x".repeat(n)), "k:\n  ", "  ", None)]
+fn flow_collection_key_keeps_its_question_mark_past_1024_characters(
+    #[case] overhead: usize,
+    #[case] build: fn(usize) -> String,
+    #[case] prefix: &str,
+    #[case] value_indent: &str,
+    #[case] style: Option<Style>,
+) {
+    let options = options(|o| {
+        o.print_width = usize::MAX;
+        match style {
+            Some(Style::EnforceBlock) => o.format_enforce_block_style = true,
+            Some(Style::NoBracketSpacing) => o.bracket_spacing = false,
+            None => {}
+        }
+    });
+    for (length, implicit) in [(1023, true), (1024, true), (1025, false)] {
+        let key = key_of_length(length, overhead, build);
+        assert_eq!(key.chars().count(), length);
+        let input = format!("{prefix}? {key}\n{value_indent}: v\n");
+        let output = format_yaml(&input, &options);
+        let expected = if implicit {
+            format!("{prefix}{key}: v\n")
+        } else {
+            format!("{prefix}? {key}\n{value_indent}: v\n")
+        };
+        assert_eq!(output, expected, "{length} characters");
+        assert_data_kept(&input, &options, &format!("{length} characters"));
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Style {
+    EnforceBlock,
+    NoBracketSpacing,
+}
+
+#[test]
+fn flow_collection_keys_of_block_mappings_nested_as_deep_as_the_parser_accepts_keep_their_data() {
+    on_large_stack(|| {
+        let levels = rlsp_yaml_parser::MAX_COLLECTION_DEPTH - 1;
+        let input: String = (0..levels)
+            .map(|depth| format!("{0}? [k]\n{0}:\n", "  ".repeat(depth)))
+            .chain([format!("{}v: 1\n", "  ".repeat(levels))])
+            .collect();
+        assert_deep_input_is_formatted_under_every_option_set(
+            &input,
+            rlsp_yaml_parser::MAX_COLLECTION_DEPTH,
+        );
+    });
+}
+
+#[test]
+fn deeply_nested_flow_collection_key_keeps_its_data() {
+    on_large_stack(|| {
+        let levels = rlsp_yaml_parser::MAX_COLLECTION_DEPTH - 1;
+        let input = format!("? {}x{}\n: v\n", "[".repeat(levels), "]".repeat(levels));
+        assert_deep_input_is_formatted_under_every_option_set(
+            &input,
+            rlsp_yaml_parser::MAX_COLLECTION_DEPTH,
+        );
+    });
 }
 
 #[rstest]
@@ -957,11 +1188,11 @@ fn flow_collection_key_keeps_its_flow_style(#[case] input: &str, #[case] expecte
 )]
 #[case::comments_in_a_nested_explicit_entry(
     "? # c0\n  ? [a] # c1\n  : x # c2\n: v # c3\n",
-    "# c0\n? ? [a] # c1\n  : x # c2\n: v # c3\n"
+    "# c0\n? [a]: # c1\n    x # c2\n: v # c3\n"
 )]
 #[case::comments_in_a_nested_explicit_entry_in_a_sequence_key(
     "x: 1\n? # c0\n  - ? [a] # c1\n    : x # c2\n: v # c3\n",
-    "x: 1\n# c0\n? - ? [a] # c1\n    : x # c2\n: v # c3\n"
+    "x: 1\n# c0\n? - [a]: # c1\n      x # c2\n: v # c3\n"
 )]
 #[case::comment_in_a_flow_key_inside_the_key(
     "x: 1\n? a: 1\n  ? [b, # c\n     d]\n  : x\n: v\n",

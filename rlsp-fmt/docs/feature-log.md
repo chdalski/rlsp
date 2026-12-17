@@ -12,6 +12,26 @@ with existing infrastructure.
 
 ---
 
+### A Head Chooses Its Continuation [completed]
+
+**Date:** 2026-12-17
+**Description:** A new kind of `Doc`, `HeadThen { head, flat, broken }`,
+prints a head and then one of two continuations, chosen by whether
+the head breaks. The printer prints the head flat, followed by
+`flat`, when the two fit with what follows up to the next possible
+line break; otherwise it prints the head in break mode, followed by
+`broken`. A flat head holds no line break, since a `HardLine` never
+fits. The choice costs one lookahead, as a `Group` does, and neither
+continuation is measured or printed twice. `head_then` builds it.
+**Complexity:** Low
+**Comment:** A caller can now write a key that, once it breaks, needs
+a marker before it and its value on a line of its own. A general group
+identifier, which a later `Doc` could test, would cover this too; the
+narrower kind covers the one use without the bookkeeping of
+identifiers. `Doc` gains a variant, so a caller that matches on
+`Doc` exhaustively no longer compiles: this is a breaking change.
+**Tier:** 1
+
 ### An Empty Line Gets No Indentation [completed]
 
 **Date:** 2026-12-17

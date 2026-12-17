@@ -45,12 +45,50 @@ pub fn format_subtree(
     options: &YamlFormatOptions,
     base_indent: usize,
 ) -> String {
-    let tree = Tree::of(node, source);
+    format_tree(
+        node,
+        directives,
+        options,
+        base_indent,
+        &Tree::of(node, source),
+    )
+}
+
+/// [`format_subtree`] for a collection whose properties stay in the text.
+///
+/// The anchor and tag of `node` stand in the text before the returned text,
+/// and `node` no longer carries them.  A mapping prints as one below its
+/// properties: a first key that is a collection keeps `?`, which the
+/// properties on the line above it would otherwise belong to.
+#[must_use]
+pub fn format_subtree_below_properties(
+    node: &Node<Span>,
+    source: &str,
+    directives: Directives,
+    options: &YamlFormatOptions,
+) -> String {
+    format_tree(
+        node,
+        directives,
+        options,
+        0,
+        &Tree::below_properties(node, source),
+    )
+}
+
+/// The text of `node` in the tree `tree`, as [`format_subtree`] describes it.
+fn format_tree(
+    node: &Node<Span>,
+    directives: Directives,
+    options: &YamlFormatOptions,
+    base_indent: usize,
+    tree: &Tree<'_>,
+) -> String {
     let doc = node_to_doc::node_to_doc(
         node,
         Print {
             options,
-            tree: &tree,
+            tree,
             directives,
         },
     );
@@ -2706,19 +2744,18 @@ mod tests {
     }
 
     // With the enforce-block-style option, the comment after the closing bracket
-    // has no line of its own: it moves to the line of the key, or above the
-    // first entry when the key is written with `? `, where a comment after the
-    // colon reads as one of the first entry.  It comes before the comments
+    // has no line of its own: it moves to the line of the key, also of a key in
+    // brackets, which prints without `? ` here.  It comes before the comments
     // inside the collection, which differs from the order of the input, so only
     // the comments, the data and the stability of the output are compared.
     #[rstest]
-    #[case::sequence_value_of_an_explicit_key(
+    #[case::sequence_value_of_a_flow_sequence_key(
         "{ [ a ]: [ x #c\n ] #d\n }\n",
-        "? [a]\n:\n  #d\n  - x #c\n"
+        "[a]: #d\n  - x #c\n"
     )]
-    #[case::mapping_value_of_an_explicit_key(
+    #[case::mapping_value_of_a_flow_sequence_key(
         "{ [ a ]: { # c\n b: 1 } #d\n }\n",
-        "? [a]\n:\n  #d\n  # c\n  b: 1\n"
+        "[a]: #d\n  # c\n  b: 1\n"
     )]
     #[case::sequence_value_of_an_implicit_key("k: [ x #c\n ] #d\n", "k: #d\n  - x #c\n")]
     fn comment_after_the_bracket_moves_before_the_comments_inside_in_enforced_block_style(

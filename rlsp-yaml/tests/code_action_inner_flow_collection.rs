@@ -174,3 +174,28 @@ fn assert_disabled_without_an_edit(action: &CodeAction, diagnostic: &Diagnostic)
     assert!(action.data.is_none(), "{action:?}");
     assert!(action.is_preferred.is_none(), "{action:?}");
 }
+
+// A flow mapping with properties whose first key is a flow collection: as
+// block style the properties stand on the line above the mapping, where
+// without `?` they would be read as the key's.  The key keeps `?`.
+#[rstest]
+#[case::tag("k: !t {[a]: v}\n", "k: !t")]
+#[case::anchor("k: &m {[a]: v}\n", "k: &m")]
+fn to_block_style_keeps_the_question_mark_of_a_flow_key_below_the_properties(
+    #[case] input: &str,
+    #[case] properties_line: &str,
+) {
+    let actions = to_block_style_actions(input);
+    let (_, outer) = actions.first().expect("a warning for the flow mapping");
+    assert_eq!(outer.title, "Convert flow mapping to block style");
+    let output = converted(input, outer).expect("the outermost collection converts");
+    let lines: Vec<&str> = output.lines().map(str::trim_end).collect();
+    assert_eq!(lines, [properties_line, "  ? [a]", "  : v"], "{output:?}");
+    let before = data_signature(input);
+    assert!(before.is_some(), "{input:?} loads");
+    assert_eq!(
+        data_signature(&output),
+        before,
+        "{input:?} became {output:?}"
+    );
+}

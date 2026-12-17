@@ -5,7 +5,7 @@ use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, Position, Ran
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{CollectionStyle, Document, LineIndex, ScalarStyle, Span};
 
-use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
+use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree_below_properties};
 
 use crate::validation::validators::flow_style::{Holder, flow_collection_range};
 
@@ -133,7 +133,8 @@ pub(super) fn flow_to_block(
     let block_node = block_form_of(node);
     // The `%TAG` directives of the document stay above the edit.
     let directives = Directives::of(doc);
-    let rendered = format_subtree(&block_node, text, directives, options, 0);
+    // The collection's properties stay in the text before the block.
+    let rendered = format_subtree_below_properties(&block_node, text, directives, options);
     if rendered.trim().is_empty() {
         return None;
     }
@@ -188,7 +189,7 @@ fn block_form_of(node: &Node<Span>) -> Node<Span> {
     // The edit range starts at loc.start (the '{' or '['), or at the blanks before it
     // when a comment moves to the key's line, so any preceding &anchor/!tag prefix is
     // outside the replaced range. Clear properties from the clone so
-    // format_subtree does not re-emit them in new_text and double the single source
+    // the formatter does not re-emit them in new_text and double the single source
     // occurrence. The collection's own comments are outside the brackets too, and
     // the comment after the closing bracket is placed by the edit itself.
     if let Node::Mapping {

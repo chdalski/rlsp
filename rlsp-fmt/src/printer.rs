@@ -107,7 +107,7 @@ pub fn format(doc: &Doc, options: &FormatOptions) -> String {
             Doc::Group(inner) => {
                 // Try flat mode first; fall back to break if it doesn't fit.
                 let effective_mode = if mode == Mode::Flat
-                    || fits(inner, &stack, options.print_width.saturating_sub(col))
+                    || fits(inner, None, &stack, options.print_width.saturating_sub(col))
                 {
                     Mode::Flat
                 } else {
@@ -130,12 +130,57 @@ pub fn format(doc: &Doc, options: &FormatOptions) -> String {
                     doc: chosen,
                 });
             }
+            Doc::HeadThen { head, flat, broken } => {
+                let remaining = options.print_width.saturating_sub(col);
+                let works = head_then_works(indent, mode, (head, flat, broken), &stack, remaining);
+                stack.extend(works);
+            }
         }
     }
 
     output.extend(suffixes);
     end_line(&mut output, &own_indent);
     output
+}
+
+/// The work items of a `HeadThen` met at `indent` in `mode`, in the order to
+/// push them: the continuation, then the head, which prints first.  The head
+/// is flat in a flat line, and when it fits with its flat continuation as the
+/// next document and `stack` after it, in `remaining` columns; otherwise it
+/// breaks and the broken continuation follows it.
+fn head_then_works<'a>(
+    indent: usize,
+    mode: Mode,
+    (head, flat, broken): (&'a Doc, &'a Doc, &'a Doc),
+    stack: &[Work<'a>],
+    remaining: usize,
+) -> [Work<'a>; 2] {
+    let after_flat_head = Work {
+        indent,
+        mode,
+        doc: flat,
+    };
+    let head_mode = if mode == Mode::Flat || fits(head, Some(&after_flat_head), stack, remaining) {
+        Mode::Flat
+    } else {
+        Mode::Break
+    };
+    let continuation = match head_mode {
+        Mode::Flat => after_flat_head,
+        Mode::Break => Work {
+            indent,
+            mode,
+            doc: broken,
+        },
+    };
+    [
+        continuation,
+        Work {
+            indent,
+            mode: head_mode,
+            doc: head,
+        },
+    ]
 }
 
 /// End the current line of `out`: a line that holds nothing but the indentation
@@ -150,15 +195,17 @@ fn end_line(out: &mut String, own_indent: &Range<usize>) {
 /// Returns `true` if `doc`, rendered flat, and what follows it on its line fit
 /// within `remaining` columns.
 ///
-/// `rest` is the work stack: the documents that follow `doc`, the next one
-/// last, each in the mode it will be printed in.  The lookahead reads them
-/// without changing the stack, up to the first place where the line can end: a
-/// `HardLine`, or a `Line` in break mode.  It returns `false` as soon as the
-/// content would exceed `remaining`, or when `doc` itself holds a `HardLine`
-/// (which forces a break regardless of mode).  A `LineSuffix` has no width.
-fn fits(doc: &Doc, rest: &[Work<'_>], remaining: usize) -> bool {
+/// `next`, when given, is the document that directly follows `doc`, in the
+/// mode it will be printed in; `rest` is the work stack: the documents that
+/// follow after it, the next one last, each in the mode it will be printed in.
+/// The lookahead reads them without changing the stack, up to the first place
+/// where the line can end: a `HardLine`, or a `Line` in break mode.  It returns
+/// `false` as soon as the content would exceed `remaining`, or when `doc`
+/// itself holds a `HardLine` (which forces a break regardless of mode).  A
+/// `LineSuffix` has no width.
+fn fits(doc: &Doc, next: Option<&Work<'_>>, rest: &[Work<'_>], remaining: usize) -> bool {
     let mut remaining = remaining;
-    let mut rest = rest.iter().rev();
+    let mut rest = next.into_iter().chain(rest.iter().rev());
     // The documents still to measure, the next one last.  `doc` is measured
     // first; each document of `rest` joins once those before it are measured.
     let mut pending: Vec<(Mode, &Doc)> = vec![(Mode::Flat, doc)];
@@ -199,6 +246,13 @@ fn fits(doc: &Doc, rest: &[Work<'_>], remaining: usize) -> bool {
                 pending.push((mode, chosen));
                 0
             }
+            // The head and the continuation that follows a flat head, each in
+            // the mode of the measurement.
+            Doc::HeadThen { head, flat, .. } => {
+                pending.push((mode, flat));
+                pending.push((mode, head));
+                0
+            }
         };
         let Some(left) = remaining.checked_sub(width) else {
             return false;
@@ -235,7 +289,9 @@ const fn indent_width(indent: usize, options: &FormatOptions) -> usize {
 mod tests {
     use super::*;
     use crate::FormatOptions;
-    use crate::ir::{concat, flat_alt, group, hard_line, indent, join, line, line_suffix, text};
+    use crate::ir::{
+        concat, flat_alt, group, hard_line, head_then, indent, join, line, line_suffix, text,
+    };
 
     fn opts(print_width: usize) -> FormatOptions {
         FormatOptions {
@@ -724,5 +780,101 @@ mod tests {
             group(concat(vec![line(), text("cc")])),
         ]);
         assert_eq!(format(&doc, &opts(usize::MAX)), "aa bb, cc");
+    }
+
+    /// `(a b)` with a `> ` before it when it breaks, followed by ` = x` after a
+    /// flat head and by `= x` on a line of its own after a broken one.
+    fn marked_head_then(tail: Doc) -> Doc {
+        let head = concat(vec![
+            flat_alt(text(""), text("> ")),
+            text("("),
+            indent(concat(vec![line(), text("a"), line(), text("b")])),
+            line(),
+            text(")"),
+        ]);
+        head_then(head, tail, concat(vec![hard_line(), text("= x")]))
+    }
+
+    #[test]
+    fn head_that_fits_with_its_flat_continuation_prints_flat() {
+        let doc = marked_head_then(text(" = x"));
+        assert_eq!(format(&doc, &opts(11)), "( a b ) = x");
+    }
+
+    #[test]
+    fn head_that_does_not_fit_breaks_and_takes_the_broken_continuation() {
+        let doc = marked_head_then(text(" = x"));
+        assert_eq!(format(&doc, &opts(10)), "> (\n  a\n  b\n)\n= x");
+    }
+
+    #[test]
+    fn flat_continuation_counts_up_to_its_first_possible_line_end() {
+        // ` = x` counts, the text after the line break of the continuation
+        // does not.
+        let tail = concat(vec![
+            text(" = x"),
+            indent(concat(vec![line(), text("a text longer than the width")])),
+        ]);
+        assert_eq!(
+            format(&marked_head_then(tail.clone()), &opts(11)),
+            "( a b ) = x\n  a text longer than the width"
+        );
+        assert_eq!(
+            format(&marked_head_then(tail), &opts(10)),
+            "> (\n  a\n  b\n)\n= x"
+        );
+    }
+
+    #[test]
+    fn head_with_a_hard_line_breaks_at_any_width() {
+        let doc = head_then(
+            concat(vec![text("a"), hard_line(), text("b")]),
+            text(" flat"),
+            text(" broken"),
+        );
+        assert_eq!(format(&doc, &opts(usize::MAX)), "a\nb broken");
+    }
+
+    #[test]
+    fn head_then_inside_a_flat_group_prints_its_head_and_flat_continuation() {
+        let doc = group(concat(vec![
+            text("["),
+            marked_head_then(text(" = x")),
+            text("]"),
+        ]));
+        assert_eq!(format(&doc, &opts(80)), "[( a b ) = x]");
+    }
+
+    #[test]
+    fn head_then_after_a_group_counts_toward_the_groups_line() {
+        // The group before it is measured with the head, in the mode of the
+        // rest: the head's lines can end the line, so `a ,` and `> (` fit in
+        // six columns and not in five.
+        let doc = concat(vec![
+            group(concat(vec![text("a"), line(), text(",")])),
+            marked_head_then(text(" = x")),
+        ]);
+        assert_eq!(format(&doc, &opts(6)), "a ,> (\n  a\n  b\n)\n= x");
+        assert_eq!(format(&doc, &opts(5)), "a\n,> (\n  a\n  b\n)\n= x");
+        // In the widest line the group and the head both stay flat.
+        assert_eq!(format(&doc, &opts(80)), "a ,( a b ) = x");
+    }
+
+    #[test]
+    fn head_then_past_the_width_breaks() {
+        let doc = concat(vec![text("0123456789"), marked_head_then(text(" = x"))]);
+        assert_eq!(format(&doc, &opts(5)), "0123456789> (\n  a\n  b\n)\n= x");
+    }
+
+    #[test]
+    fn documents_after_a_head_then_print_once_and_in_order() {
+        let doc = concat(vec![
+            marked_head_then(text(" = x")),
+            text(";"),
+            hard_line(),
+            text("next"),
+        ]);
+        assert_eq!(format(&doc, &opts(12)), "( a b ) = x;\nnext");
+        assert_eq!(format(&doc, &opts(11)), "> (\n  a\n  b\n)\n= x;\nnext");
     }
 }

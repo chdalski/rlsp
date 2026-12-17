@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+use std::ptr;
+
 use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Loader, LoaderBuilder, Span};
 
@@ -147,7 +149,8 @@ pub(super) struct Print<'a> {
 }
 
 /// What the formatter knows of the tree it prints: the text of the document
-/// its nodes were loaded from, and the collections that hold a comment.  A
+/// its nodes were loaded from, the collections that hold a comment, and the
+/// root whose properties stay in the text before it.  A
 /// node that a caller changed after loading keeps the span of its old text,
 /// so the text at a span is the node's written form only where the node is as
 /// loaded.
@@ -155,6 +158,9 @@ pub(super) struct Print<'a> {
 pub(super) struct Tree<'a> {
     pub(super) source: &'a str,
     pub(super) comment_holders: CommentHolders,
+    /// The root, when the caller prints it without its properties and keeps
+    /// them in the text before it.
+    root_below_properties: Option<*const Node<Span>>,
 }
 
 impl<'a> Tree<'a> {
@@ -163,7 +169,23 @@ impl<'a> Tree<'a> {
         Self {
             source,
             comment_holders: CommentHolders::of(root),
+            root_below_properties: None,
         }
+    }
+
+    /// The tree under `root`, whose properties the caller keeps in the text
+    /// before the printed root.
+    pub(super) fn below_properties(root: &Node<Span>, source: &'a str) -> Self {
+        Self {
+            root_below_properties: Some(ptr::from_ref(root)),
+            ..Self::of(root, source)
+        }
+    }
+
+    /// Whether properties stand in the text before `node`, which the printed
+    /// node does not show.
+    pub(super) fn stands_below_properties(&self, node: &Node<Span>) -> bool {
+        self.root_below_properties == Some(ptr::from_ref(node))
     }
 }
 

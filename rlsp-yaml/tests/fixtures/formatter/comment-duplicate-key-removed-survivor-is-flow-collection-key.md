@@ -7,7 +7,8 @@ settings:
 
 # Test: A flow collection key that stays gets the moved comment above its entry
 
-A flow collection key that stays gets the moved comment above its entry.
+A flow collection key that stays gets the moved comment above its entry. As
+the first entry it prints without `? `, as Prettier prints it.
 
 ## Test-Document
 
@@ -22,7 +23,6 @@ a: 2
 
 ```yaml
 # x
-? [b, c]
-: v
+[b, c]: v
 a: 2
 ```

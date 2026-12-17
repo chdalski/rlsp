@@ -613,7 +613,7 @@ Review path: Reviewer-only
 - **Task 13:** `suite-M5DY-0` shows the Decisions case in which
   Prettier prints a key in brackets after an explicit entry and
   cannot read its own output; the entry keeps `?` there, as the docs
-  section "Explicit entry before a flow-collection key" says
+  section "Blank or comment line above a flow-collection key" says
 - **Task 14:** a pair in a flow sequence prints in braces today, and
   with an empty value as its key alone (`[{ a }]`). When pairs print
   without braces, a pair with an empty value keeps `a:` or `? a`: the
@@ -643,6 +643,17 @@ Review path: Reviewer-only
   block sequence value on the `:` line (`: - b`). `suite-KK5P-0`,
   `suite-5WE3-0` and `fixture-explicit-key-null-value` show them.
   Reviewer, Task 8
+- **Task 16, differences from Task 13:** no comparison input shows
+  these, and no task names them. The anchor or tag of a block
+  collection value and the header of a block scalar stay on the line
+  of the `:` after any key; Prettier moves them to the next line, one
+  level in, when they do not fit (`k:` above `  !tag` above `  a: b`).
+  After a flow-collection key that fits only without them, the key
+  then keeps `?`. A flow-collection key with a comment after it keeps
+  `?` when the value prints no text or is a block scalar; Prettier
+  prints `[a]: # c` above `  !t`, and `[a]: | # c`. For a plain key
+  with a comment, a value of properties alone prints `k: !t # c`;
+  Prettier prints `k: # c` above `  !t`. Reviewer, Task 13
 
 ## Decisions
 
@@ -824,6 +835,39 @@ Review path: Reviewer-only
   "Convert flow mapping to block style" comes disabled; the client
   that hid disabled actions received none. The size limit is
   unchanged. Task 12
+- **A flow-collection key with entries keeps `?` below a blank line
+  or a comment line.** Follows from the Decisions entry "Where
+  Prettier's output is wrong, ours stays": Prettier cannot read a
+  flow-collection key without `?` that follows another entry and
+  stands below such a line, not only after an explicit entry, as
+  first assumed. The docs section is now "Blank or comment line above
+  a flow-collection key". An empty `[]` or `{}` key prints without `?`
+  there as before this plan; it is an entry of `.ai/backlog.md`.
+  Task 13
+- **The 1024-character check of a flow-collection key measures the
+  key as it prints, with its properties and flow style, never the
+  line width; only an entry the mapping does not force to `?` prints
+  without it; a block scalar value keeps its header on the key's
+  line; the printer measures and prints each continuation once.**
+  Gate demands of the Security Engineer, Task 13, with the tests it
+  asked for: the forms the output newly takes, the properties and
+  comments of the key, the 1024 boundary in each position, and the
+  deepest nesting of flow keys.
+- **The block collection value of a flow-collection key is built once
+  for both forms of the key, in the frame of the entry.** Building it
+  for each form doubled the work at every level of nesting, and an
+  extra frame per level cut the depth a 2 MiB stack holds. Task 13
+- **A comment after a flow-collection key stays on the key's line,
+  and a scalar value goes below it (`[a]: # c` above `  v`).** Follows
+  the pattern for any other key at `key_comment_before_value_below`
+  in `rlsp-yaml/src/editing/formatter/mapping_render.rs`; Prettier
+  prints the same. A key that breaks keeps the comment after its
+  closing bracket. Task 13
+- **"Convert flow mapping to block style" tells the formatter that
+  the mapping's properties stay above it.** The conversion prints the
+  mapping without its properties, which stay in the text; without
+  this, a first key in brackets lost its `?` and the properties were
+  read as the key's. Task 13
 - **The formatter's tests are not consolidated in this plan.** The
   duplicates among them are entries of `.ai/backlog.md`, section
   "Tests", and stay there.

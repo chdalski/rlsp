@@ -35,6 +35,21 @@ pub enum Doc {
     /// end of the output, after everything else on the line. It has no width:
     /// it does not count when the printer decides whether a group fits.
     LineSuffix(String),
+    /// A head followed by one of two continuations, chosen by whether the head
+    /// breaks.  The printer prints `head` flat, followed by `flat`, when the
+    /// head together with `flat` and what follows up to the next possible line
+    /// break fits within `print_width`; a flat head then holds no line break,
+    /// since a `HardLine` never fits.  Otherwise it prints `head` in break
+    /// mode, followed by `broken`.  Inside a group printed flat it is `head`
+    /// followed by `flat`.
+    HeadThen {
+        /// The document whose fit decides the continuation.
+        head: Box<Self>,
+        /// The continuation after a head printed flat.
+        flat: Box<Self>,
+        /// The continuation after a head printed in break mode.
+        broken: Box<Self>,
+    },
 }
 
 /// Construct a `Doc::Text` node.
@@ -176,6 +191,37 @@ pub fn flat_alt(flat: Doc, break_: Doc) -> Doc {
 #[must_use]
 pub fn line_suffix(s: impl Into<String>) -> Doc {
     Doc::LineSuffix(s.into())
+}
+
+/// Construct a `Doc::HeadThen` node: `head`, then `flat` when the head fits
+/// flat and `broken` when it breaks.
+///
+/// # Examples
+///
+/// ```
+/// use rlsp_fmt::{concat, flat_alt, hard_line, head_then, indent, line, text, format, FormatOptions};
+///
+/// // A head that breaks gets a marker before it and its tail on a line of its own.
+/// let head = concat(vec![
+///     flat_alt(text(""), text("> ")),
+///     text("("),
+///     indent(concat(vec![line(), text("alpha"), line(), text("beta")])),
+///     line(),
+///     text(")"),
+/// ]);
+/// let doc = head_then(head, text(" = x"), concat(vec![hard_line(), text("= x")]));
+///
+/// assert_eq!(format(&doc, &FormatOptions::default()), "( alpha beta ) = x");
+/// let narrow = FormatOptions { print_width: 10, ..Default::default() };
+/// assert_eq!(format(&doc, &narrow), "> (\n  alpha\n  beta\n)\n= x");
+/// ```
+#[must_use]
+pub fn head_then(head: Doc, flat: Doc, broken: Doc) -> Doc {
+    Doc::HeadThen {
+        head: Box::new(head),
+        flat: Box::new(flat),
+        broken: Box::new(broken),
+    }
 }
 
 /// Intersperse `separator` between each element of `docs`.

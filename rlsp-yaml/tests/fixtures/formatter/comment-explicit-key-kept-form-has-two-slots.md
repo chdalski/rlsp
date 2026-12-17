@@ -3,9 +3,11 @@ test-name: comment-explicit-key-kept-form-has-two-slots
 category: comments
 ---
 
-# Test: A Comment On An Explicit Key's Line Stays When The Key Keeps The Explicit Form
+# Test: The Comments After a Flow Collection Key and After Its Value Both Stay
 
-A flow collection key keeps the `?` form, so the key line and the value line each have a slot.
+A flow collection key prints without `?`, as Prettier prints it. The comment
+after the key stays on the key's line, and the value goes to the line below
+with its own comment.
 
 ## Test-Document
 
@@ -17,6 +19,6 @@ A flow collection key keeps the `?` form, so the key line and the value line eac
 ## Expected-Document
 
 ```yaml
-? [a, b] # c
-: v # d
+[a, b]: # c
+  v # d
 ```

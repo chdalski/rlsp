@@ -38,6 +38,7 @@ assert_eq!(format(&doc, &narrow), "[\n  a,\n  b\n]");
 | `Concat(Vec<Doc>)` | Sequential composition of documents |
 | `FlatAlt { flat, break_ }` | Different content depending on flat/break mode |
 | `LineSuffix(String)` | Text for the end of the current line (must not contain newlines); has no width |
+| `HeadThen { head, flat, broken }` | `head` printed flat and followed by `flat` when the two fit, with what follows up to the next possible line break; otherwise `head` printed in break mode and followed by `broken`. A flat head holds no line break |
 
 ## Builder Functions
 
@@ -49,6 +50,7 @@ assert_eq!(format(&doc, &narrow), "[\n  a,\n  b\n]");
 - `concat(docs)` — combine into `Concat`
 - `flat_alt(flat, break_)` — mode-dependent content
 - `line_suffix(s)` — create a `LineSuffix` node
+- `head_then(head, flat, broken)` — a head and the continuation its mode chooses
 - `join(separator, docs)` — intersperse a separator between documents
 
 ## FormatOptions

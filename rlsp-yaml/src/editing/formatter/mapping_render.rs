@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 use std::{iter, ptr};
 
-use rlsp_fmt::{Doc, concat, flat_alt, group, hard_line, indent, join, line, line_suffix, text};
+use rlsp_fmt::{
+    Doc, concat, flat_alt, group, hard_line, head_then, indent, join, line, line_suffix, text,
+};
 use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ScalarStyle, Span};
@@ -142,10 +144,12 @@ pub(super) struct Lead {
 }
 
 impl Lead {
-    /// The lead of the block mapping `node`.
+    /// The lead of the block mapping `node`.  Its properties lead it also
+    /// when the caller keeps them in the text before it.
     pub(super) fn of(node: &Node<Span>, print: Print<'_>) -> Self {
         Self {
-            properties: collection_properties(node, print).is_some(),
+            properties: collection_properties(node, print).is_some()
+                || print.tree.stands_below_properties(node),
             set: is_set(node),
         }
     }
@@ -270,7 +274,11 @@ fn is_set_member(
 /// parser attaches the properties on the line above `[b]: 1` to the key (`!m`
 /// above it is the key's tag, not the mapping's).  After a value with no text, a
 /// collection key with properties keeps `? ` so that its properties stay apart
-/// from the value's; the shorter form reads the same.
+/// from the value's; the shorter form reads the same.  A collection key with
+/// entries below a blank line or a comment line keeps `? ` too: Prettier
+/// prints it without, and then cannot read its own output.  The comments above
+/// the key are its leading comments, also those that the removal of a
+/// duplicate key moved there.
 fn forced_explicit_key(
     previous: Option<&Node<Span>>,
     key: &Node<Span>,
@@ -279,8 +287,49 @@ fn forced_explicit_key(
 ) -> bool {
     previous.map_or_else(
         || lead.properties && is_collection(key),
-        |previous| prints_no_text(previous, print) && is_collection_with_properties(key, print),
+        |previous| {
+            (prints_no_text(previous, print) && is_collection_with_properties(key, print))
+                || prettier_cannot_read_without_question_mark(key, print)
+        },
     )
+}
+
+/// Whether `key`, an entry after the first, is a collection with entries that
+/// Prettier could not read back without `?`: one with a blank line or a
+/// comment line above it.
+fn prettier_cannot_read_without_question_mark(key: &Node<Span>, print: Print<'_>) -> bool {
+    is_collection(key)
+        && needs_explicit_key(key)
+        && (!key.leading_comments().is_empty() || stands_below_a_blank_or_comment_line(key, print))
+}
+
+/// Whether `node`, with its anchor and tag, starts its source line, after
+/// nothing but blanks and a `?`, and the source line above it is blank or
+/// holds only a comment.  The blank lines and the comments of the output come
+/// from the source, so the output has such a line above the node only then.
+fn stands_below_a_blank_or_comment_line(node: &Node<Span>, print: Print<'_>) -> bool {
+    // The span of a node starts after its properties.
+    let start = [node.anchor_loc(), node.tag_loc()]
+        .into_iter()
+        .flatten()
+        .fold(span_of(node).start, |start, span| start.min(span.start));
+    let Some(before) = print.tree.source.get(..start as usize) else {
+        return false;
+    };
+    let mut lines = before.rsplit('\n');
+    let starts_its_line = lines.next().is_some_and(|start| {
+        start
+            .trim_start()
+            .strip_prefix('?')
+            .unwrap_or(start)
+            .trim()
+            .is_empty()
+    });
+    starts_its_line
+        && lines.next().is_some_and(|line_above| {
+            let line_above = line_above.trim();
+            line_above.is_empty() || line_above.starts_with('#')
+        })
 }
 
 /// Whether `node` is a collection that prints an anchor or a tag.
@@ -714,22 +763,63 @@ pub(super) fn may_exceed_implicit_key_limit(node: &Node<Span>) -> bool {
     spend(node, &mut budget)
 }
 
+/// A flow collection key as the head of its entry: with `? ` before it once it
+/// breaks.
+fn flow_key_head(key_doc: Doc) -> Doc {
+    concat(vec![flat_alt(text(""), text("? ")), indent(key_doc)])
+}
+
+/// The Doc of `key` when it is a flow collection that may print as an implicit
+/// key of a block mapping: not empty (an empty one prints as one anyway), with
+/// no comment above its value, and a comment at the end of the key's line only
+/// where the entry has a place for it on that line: before a block collection
+/// value, which starts below the key, or before a value that prints text and
+/// goes to the line below (`key_comment_before_value_below_applies`).  Once
+/// the key breaks, the comment follows its closing bracket.  The form with `?`
+/// has a place for the other comments.  It is no longer than an implicit key
+/// may be when printed on one line.  The length is measured on this Doc, the one the entry prints, so the
+/// width of the line never decides it.  `None` for any other key.
+fn implicit_flow_key(key: &Node<Span>, value: &Node<Span>, print: Print<'_>) -> Option<Doc> {
+    let is_flow_collection = match key {
+        Node::Mapping { entries, .. } => !entries.is_empty(),
+        Node::Sequence { items, .. } => !items.is_empty(),
+        Node::Scalar { .. } | Node::Alias { .. } => false,
+    } && !is_block_collection(key, false);
+    let comment_has_a_place = line_end_comment(key).is_none()
+        || is_block_collection(value, print.options.format_enforce_block_style)
+        || key_comment_before_value_below_applies(key, value, print);
+    if !is_flow_collection || !comment_has_a_place || !value.leading_comments().is_empty() {
+        return None;
+    }
+    let key_doc = explicit_key_parts(key, print).doc;
+    let too_long = may_exceed_implicit_key_limit(key)
+        && printed_length(&key_doc, print) + usize::from(key_needs_space_before_colon(key, print))
+            > IMPLICIT_KEY_LIMIT;
+    (!too_long).then_some(key_doc)
+}
+
+/// The characters of `doc` printed on lines without a width limit.
+fn printed_length(doc: &Doc, print: Print<'_>) -> usize {
+    rlsp_fmt::format(
+        doc,
+        &rlsp_fmt::FormatOptions {
+            print_width: usize::MAX,
+            tab_width: print.options.indent_width(),
+            use_tabs: false,
+        },
+    )
+    .chars()
+    .count()
+}
+
 /// Whether the printed form of `key`, with its properties and the space before
 /// its colon, is longer than an implicit key may be.  Escaping makes a scalar
 /// longer than its value (`\L` for each U+2028), so the value does not tell.
 fn exceeds_implicit_key_limit(key: &Node<Span>, print: Print<'_>) -> bool {
-    may_exceed_implicit_key_limit(key) && {
-        let printed = rlsp_fmt::format(
-            &super::node_to_doc::node_to_doc(key, print),
-            &rlsp_fmt::FormatOptions {
-                print_width: usize::MAX,
-                tab_width: print.options.indent_width(),
-                use_tabs: false,
-            },
-        );
-        printed.chars().count() + usize::from(key_needs_space_before_colon(key, print))
+    may_exceed_implicit_key_limit(key)
+        && printed_length(&super::node_to_doc::node_to_doc(key, print), print)
+            + usize::from(key_needs_space_before_colon(key, print))
             > IMPLICIT_KEY_LIMIT
-    }
 }
 
 /// Returns `true` when a mapping key requires the explicit `? key` form.
@@ -1011,24 +1101,21 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
     }
 }
 
-/// The entry of a block mapping whose key has a comment on its line and whose
-/// value stands on the line below it: a comment ends its line, so the value was
-/// written there.  The comment stays on the key's line and the value on the
-/// next, as Prettier prints them; on the value's line the comment would read
-/// as the value's.  `None` for any other entry: a value that prints nothing or
-/// only its properties stays on the key's line, a block scalar keeps its header
-/// there, with the comment, and a block collection starts below the key anyway.
+/// What follows the key of a block mapping entry whose key has a comment on
+/// its line and whose value stands on the line below it: a comment ends its
+/// line, so the value was written there.  The comment stays on the key's line
+/// and the value on the next, as Prettier prints them; on the value's line the
+/// comment would read as the value's.  `None` for any other entry: a value that
+/// prints nothing or only its properties stays on the key's line, a block
+/// scalar keeps its header there, with the comment, and a block collection
+/// starts below the key anyway.
 fn key_comment_before_value_below(
     key: &Node<Span>,
     value: &Node<Span>,
     print: Print<'_>,
 ) -> Option<Doc> {
     let key_comment = key.trailing_comment()?;
-    if is_empty_key(key, print)
-        || prints_no_text(value, print)
-        || prints_block_header(value)
-        || is_block_collection(value, print.options.format_enforce_block_style)
-    {
+    if !key_comment_before_value_below_applies(key, value, print) {
         return None;
     }
     let bare_colon = if key_needs_space_before_colon(key, print) {
@@ -1044,7 +1131,6 @@ fn key_comment_before_value_below(
         (None, value_to_doc(value, print, None))
     };
     Some(concat(vec![
-        super::node_to_doc::node_to_doc(key, print),
         text(bare_colon),
         key_line_properties.map_or_else(
             || text(""),
@@ -1057,6 +1143,21 @@ fn key_comment_before_value_below(
             trailing_comment_doc(line_end_comment(value)),
         ])),
     ]))
+}
+
+/// Whether `key_comment_before_value_below` prints the entry of `key` and
+/// `value`: the key has a comment on its line and prints text, and the value
+/// prints text and is neither a block scalar nor a block collection.
+fn key_comment_before_value_below_applies(
+    key: &Node<Span>,
+    value: &Node<Span>,
+    print: Print<'_>,
+) -> bool {
+    key.trailing_comment().is_some()
+        && !is_empty_key(key, print)
+        && !prints_no_text(value, print)
+        && !prints_block_header(value)
+        && !is_block_collection(value, print.options.format_enforce_block_style)
 }
 
 /// Whether the first of `value`'s properties, its anchor or its tag, is written
@@ -1099,10 +1200,17 @@ fn entry_to_parts<'a>(
 ) -> Entry<'a> {
     let mut above: Vec<&str> = key.leading_comments().iter().map(String::as_str).collect();
 
+    // A flow collection key prints as an implicit key while it fits on the
+    // line, as Prettier prints it, and with `?` once it breaks.
+    let flow_key = (form == KeyForm::AsNeeded)
+        .then(|| implicit_flow_key(key, value, print))
+        .flatten();
+
     // Dispatch to explicit key form when the key type requires it.
-    if needs_explicit_key(key)
-        || form != KeyForm::AsNeeded
-        || exceeds_implicit_key_limit(key, print)
+    if flow_key.is_none()
+        && (needs_explicit_key(key)
+            || form != KeyForm::AsNeeded
+            || exceeds_implicit_key_limit(key, print))
     {
         let explicit = explicit_key_to_doc(key, value, print, form);
         above.extend(explicit.above);
@@ -1112,7 +1220,20 @@ fn entry_to_parts<'a>(
         };
     }
 
-    if let Some(doc) = key_comment_before_value_below(key, value, print) {
+    if let Some(rest) = key_comment_before_value_below(key, value, print) {
+        let doc = match flow_key {
+            // A key that breaks keeps its comment after its closing bracket.
+            Some(key_doc) => head_then(
+                flow_key_head(key_doc),
+                rest,
+                concat(vec![
+                    trailing_comment_doc(key.trailing_comment()),
+                    hard_line(),
+                    explicit_value_line(value, false, print),
+                ]),
+            ),
+            None => concat(vec![super::node_to_doc::node_to_doc(key, print), rest]),
+        };
         return Entry { above, doc };
     }
 
@@ -1128,18 +1249,118 @@ fn entry_to_parts<'a>(
 
     // An empty key (`: value`) has no `?` prefix and no key text; the rest of the
     // entry is the same as with any other key.
-    let empty_key = is_empty_key(key, print);
-    let key_doc = if empty_key {
-        text(String::new())
-    } else {
-        super::node_to_doc::node_to_doc(key, print)
+    let tail = implicit_entry_tail(
+        key,
+        value,
+        header_comment,
+        line_end,
+        flow_key.is_some(),
+        print,
+    );
+    let Tail {
+        on_the_key_line,
+        below,
+    } = tail;
+    let below = match below {
+        Below::Nothing => concat(Vec::new()),
+        Below::Mapping(entries, style, lead) => indent(concat(vec![
+            hard_line(),
+            mapping_to_doc(entries, style, print, lead),
+        ])),
+        Below::Sequence(items, style) => {
+            let below = concat(vec![
+                hard_line(),
+                super::sequence_render::sequence_to_doc(items, style, print),
+            ]);
+            if print.options.format_indent_sequences {
+                indent(below)
+            } else {
+                below
+            }
+        }
     };
+    let doc = match flow_key {
+        // The key and what follows it on its line print when they fit on the
+        // line; a key that breaks gets the `?` before it and its value on a `:`
+        // line below it.  A comment of the key that is not above the entry
+        // stays on the line the key ends on, as in the form with `?`.  The
+        // lines of a block collection value follow either form: the value
+        // is built once, which keeps nested keys from building their values
+        // twice at every level.
+        Some(key_doc) => {
+            let head = flow_key_head(key_doc);
+            let broken = if is_block_collection(value, print.options.format_enforce_block_style) {
+                concat(vec![
+                    trailing_comment_doc(line_end),
+                    hard_line(),
+                    collection_colon(":", value, print),
+                ])
+            } else {
+                concat(vec![
+                    trailing_comment_doc(line_end_comment(value).map_or(line_end, |_| None)),
+                    hard_line(),
+                    explicit_value_line(value, renders_empty(value, print), print),
+                ])
+            };
+            concat(vec![head_then(head, on_the_key_line, broken), below])
+        }
+        None if is_empty_key(key, print) => concat(vec![on_the_key_line, below]),
+        None => concat(vec![
+            super::node_to_doc::node_to_doc(key, print),
+            on_the_key_line,
+            below,
+        ]),
+    };
+
+    Entry { above, doc }
+}
+
+/// What follows the key of an implicit entry, in two parts: the text on the
+/// key's line, and the block collection value below it.  The part below
+/// follows both forms of a flow collection key (see `entry_to_parts`), so the
+/// value is built once.
+struct Tail<'a> {
+    on_the_key_line: Doc,
+    below: Below<'a>,
+}
+
+impl Tail<'_> {
+    const fn on_the_key_line(doc: Doc) -> Self {
+        Self {
+            on_the_key_line: doc,
+            below: Below::Nothing,
+        }
+    }
+}
+
+/// The block collection value below the key's line, not yet built:
+/// `entry_to_parts` builds it in its own frame, so that a level of nesting
+/// costs the stack of one frame and not two.
+enum Below<'a> {
+    Nothing,
+    Mapping(&'a [(Node<Span>, Node<Span>)], CollectionStyle, Lead),
+    Sequence(&'a [Node<Span>], CollectionStyle),
+}
+
+/// What follows the key of an implicit entry: the `:`, the value and the
+/// comment at the end of the entry's line.  After a flow collection key a
+/// scalar value moves to the line below the key when it does not fit behind
+/// it, as Prettier prints it; a block scalar keeps its header on the key's
+/// line.
+fn implicit_entry_tail<'a>(
+    key: &Node<Span>,
+    value: &'a Node<Span>,
+    header_comment: Option<&str>,
+    line_end: Option<&str>,
+    after_flow_key: bool,
+    print: Print<'_>,
+) -> Tail<'a> {
     let bare_colon = if key_needs_space_before_colon(key, print) {
         " :"
     } else {
         ":"
     };
-    let doc = match value {
+    match value {
         // Block mappings: `key:\n  child: val` — hard_line inside indent.
         // With anchor: `key: &anchor\n  child: val`.
         // With tag: `key: !tag\n  child: val` (anchor before tag per formatter convention).
@@ -1150,16 +1371,10 @@ fn entry_to_parts<'a>(
             ..
         } if is_block_collection(value, print.options.format_enforce_block_style) => {
             let colon = collection_colon(bare_colon, value, print);
-            let lead = Lead::of(value, print);
-            concat(vec![
-                key_doc,
-                colon,
-                trailing_comment_doc(line_end),
-                indent(concat(vec![
-                    hard_line(),
-                    mapping_to_doc(entries, *style, print, lead),
-                ])),
-            ])
+            Tail {
+                on_the_key_line: concat(vec![colon, trailing_comment_doc(line_end)]),
+                below: Below::Mapping(entries, *style, Lead::of(value, print)),
+            }
         }
         // Block sequences: block items under key, indented or indentless.
         // With anchor: `key: &anchor\n  - item` (or `key: &anchor\n- item`).
@@ -1168,27 +1383,30 @@ fn entry_to_parts<'a>(
             items, style, tag, ..
         } if is_block_collection(value, print.options.format_enforce_block_style) => {
             let colon = collection_colon(bare_colon, value, print);
-            let seq_doc = super::sequence_render::sequence_to_doc(items, *style, print);
-            let key_line = concat(vec![key_doc, colon, trailing_comment_doc(line_end)]);
-            if print.options.format_indent_sequences {
-                concat(vec![key_line, indent(concat(vec![hard_line(), seq_doc]))])
-            } else {
-                concat(vec![key_line, hard_line(), seq_doc])
+            Tail {
+                on_the_key_line: concat(vec![colon, trailing_comment_doc(line_end)]),
+                below: Below::Sequence(items, *style),
             }
         }
         Node::Mapping { .. } | Node::Sequence { .. } => {
             let value_doc = value_to_doc(value, print, header_comment);
-            let colon = if key_needs_space_before_colon(key, print) {
-                " :"
-            } else {
-                ":"
-            };
-            concat(vec![
-                key_doc,
-                text(colon),
+            Tail::on_the_key_line(concat(vec![
+                text(bare_colon),
                 placed_after_colon(value, value_doc, line_end.is_some(), print),
                 trailing_comment_doc(line_end),
-            ])
+            ]))
+        }
+        // After a flow collection key, a value with text moves below the key
+        // when it does not fit behind it.
+        Node::Scalar { .. } | Node::Alias { .. }
+            if after_flow_key && !renders_empty(value, print) && !prints_block_header(value) =>
+        {
+            let value_doc = value_to_doc(value, print, header_comment);
+            Tail::on_the_key_line(concat(vec![
+                text(bare_colon),
+                group(indent(concat(vec![line(), value_doc]))),
+                trailing_comment_doc(line_end),
+            ]))
         }
         // Scalars and aliases stay on the key's line.
         Node::Scalar { .. } | Node::Alias { .. } => {
@@ -1206,14 +1424,7 @@ fn entry_to_parts<'a>(
                 (false, true) => text(":"),
                 (false, false) => text(": "),
             };
-            concat(vec![
-                key_doc,
-                sep,
-                value_doc,
-                trailing_comment_doc(line_end),
-            ])
+            Tail::on_the_key_line(concat(vec![sep, value_doc, trailing_comment_doc(line_end)]))
         }
-    };
-
-    Entry { above, doc }
+    }
 }

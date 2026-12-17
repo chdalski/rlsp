@@ -253,7 +253,7 @@ When `false` (the default), the formatter preserves the original style — block
 
 When `true`, the comments inside a converted flow collection go where block style has a place for them: above an entry, or at the end of its line.
 
-Keys are the exception. A flow collection used as a key (`{a: 1}: v`, `[a]: v`) stays flow with either value of the setting, and the comments inside it stay at their elements. A block collection used as a key keeps its block form, also when it holds an entry written with `?` (`? [a]: x` is printed as `? ? [a]`, then `: x`, then `:`), and the comments inside it stay on their nodes.
+Keys are the exception. A flow collection used as a key (`{a: 1}: v`, `[a]: v`) stays flow with either value of the setting, and the comments inside it stay at their elements. A block collection used as a key keeps its block form, also when it holds an entry written with `?` (`? [a]: x` is printed as `? [a]: x`, then `:`), and the comments inside it stay on their nodes.
 
 When enabled, the "Convert block to flow style" code action is suppressed — the formatter would revert the conversion on save.
 
@@ -718,6 +718,12 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 - **A plain scalar that starts with `:`** stays plain, also in a flow collection (`[:x]`).
 - **A comment after a key** stays on the key's line, and the value stays on the line below it, as Prettier prints them (`k: # c` above `  v`). A block scalar keeps its header on the key's line, before the comment (`k: | # c`); when the header has a comment of its own, the key's comment moves to its own line above the entry. An anchor or tag of a value on the line below stays on the line it was written on (`a: &x # c` above `  v`, or `a: # c` above `  &x v`).
 - **Entries written with `?`** print as `key: value` where that reads as the same data, and the comment after the key stays there (`? a # c` above `: 1` prints `a: # c` above `  1`). A key that is a block scalar or a block collection keeps its `?`. The members of a set (`!!set`) print as `? key`, as Prettier prints them.
+- **A flow collection as a key** prints without `?` while the key fits on the line with what follows it there (`? [a]` above `: v` prints `[a]: v`), as Prettier prints it. What follows it there is its `:`, and the anchor or tag of a block collection value or the header of a block scalar, which stay on the line of the `:` as after any key. A scalar value that does not fit behind the key moves to the line below it, one level in (`[a]:` above `  v`). A comment after the key stays on its line, and the value goes below it (`[a]: # c` above `  v`). A key that does not fit breaks: `?` before it, one element per line, its closing bracket on a line of its own, and the value on the `:` line below. The key keeps `?`:
+  - below the anchor or tag of its mapping, on the line above the mapping: without `?` the properties would be read as the key's;
+  - with properties of its own after a value that prints no text (`a: &x` above `? &k [x]`): without `?` they would join the value's;
+  - when it prints more than 1024 characters, the limit for a key without `?`;
+  - with a comment inside it, or with a comment after it when the value prints no text or is a block scalar;
+  - below a blank line or a comment line, see [Differences from Prettier](#blank-or-comment-line-above-a-flow-collection-key).
 - **Syntax errors** — if the document cannot be parsed, the original text is returned unchanged so no content is lost.
 
 **Range formatting** uses the same settings and formatter as full-document formatting. The full document is formatted internally, which ensures consistent line-breaking decisions — the printer needs surrounding context to make correct choices. The edit replaces the whole region the formatter changes: everything between the leading and the trailing lines that formatting leaves as they are, line breaks included. A range that touches that region therefore gets an edit that may reach beyond the selected lines, and a range outside it gets no edit. Applying the edit gives the same text as full-document formatting, and the edit writes the line breaks of the formatter's output: LF unless `.editorconfig` sets `end_of_line`. A document whose line breaks differ from those, such as a CRLF document without `end_of_line`, shares no line with the output, so any range inside the document formats the whole text.
@@ -796,7 +802,7 @@ A double-quoted scalar may hold an escaped tab directly before a line break:
 
 Prettier prints `"3 trailing\` and `tab"` on two lines, which loads as `3 trailingtab`: the tab and the space of the line fold are gone. The server prints `"3 trailing\t tab"`, which loads to the value of the input.
 
-#### Explicit entry before a flow-collection key
+#### Blank or comment line above a flow-collection key
 
 ```yaml
 ? - a
@@ -806,7 +812,7 @@ Prettier prints `"3 trailing\` and `tab"` on two lines, which loads as `3 traili
 : [e]
 ```
 
-Prettier prints the second entry as `[c, d]: [e]` after the explicit first entry, and it reports a syntax error when it reads that output again. The server keeps `? [c, d]` and `: [e]` here, so its output stays readable for Prettier.
+Prettier prints the second entry as `[c, d]: [e]`, and it reports a syntax error when it reads that output again: it cannot read a flow-collection key without `?` that follows another entry and stands below a blank line or a comment line. The server keeps `? [c, d]` and `: [e]` there, so its output stays readable for Prettier.
 
 #### Comment after the last document end marker
 
