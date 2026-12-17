@@ -1,5 +1,7 @@
 ? { first: Sammy, last: Sosa }
 :
   # Statistics:
-  hr: 65 # Home runs
-  avg: 0.278 # Average
+  hr: # Home runs
+    65
+  avg: # Average
+    0.278

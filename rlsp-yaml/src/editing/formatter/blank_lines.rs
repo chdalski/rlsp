@@ -502,7 +502,7 @@ fn record_scalars(node: &Node<Span>, output: &mut Output<'_>) {
 }
 
 /// The span of `node` without its anchor and tag.
-const fn span_of(node: &Node<Span>) -> Span {
+pub(super) const fn span_of(node: &Node<Span>) -> Span {
     let (Node::Scalar { loc, .. }
     | Node::Mapping { loc, .. }
     | Node::Sequence { loc, .. }

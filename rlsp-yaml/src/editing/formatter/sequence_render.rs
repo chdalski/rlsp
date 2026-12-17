@@ -99,13 +99,7 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, print: Print<'_>) -> Entry<'a> 
             let Entry {
                 above: first_above,
                 doc: inner,
-            } = block_mapping_parts(
-                entries,
-                print,
-                Lead {
-                    properties: !prefix.is_empty(),
-                },
-            );
+            } = block_mapping_parts(entries, print, Lead::of(item, tag.as_deref()));
             above.extend(first_above);
             let doc = if prefix.is_empty() {
                 // `- key: val\n  key2: val2` — first pair on the dash line, remaining

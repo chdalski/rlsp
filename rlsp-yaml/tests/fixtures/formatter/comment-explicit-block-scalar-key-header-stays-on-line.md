@@ -19,6 +19,6 @@ The block scalar key keeps the `?` form, and its header line keeps the comment.
 
 ```yaml
 ? | # c
-    k
+  k
 : v
 ```

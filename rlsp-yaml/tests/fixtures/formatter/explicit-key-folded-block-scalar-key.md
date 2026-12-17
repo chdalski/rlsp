@@ -19,6 +19,6 @@ When the key is a folded block scalar (`>`), the entry must use `? key\n: value`
 
 ```yaml
 ? >
-    folded key
+  folded key
 : value
 ```

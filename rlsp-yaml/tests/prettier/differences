@@ -24,26 +24,19 @@ fixture-comment-below-last-bare-dash-is-kept open
 fixture-comment-directive-line-moves-to-prefix open
 fixture-comment-document-all-four-places-multi-document deviation:comment-after-the-last-document-end-marker
 fixture-comment-document-level-with-duplicate-keys-removed deviation:comment-after-the-last-document-end-marker
-fixture-comment-duplicate-key-removed-alias-key-survivor-takes-comments open
 fixture-comment-duplicate-key-removed-comment-in-flow-mapping-keeps-it-flow open
 fixture-comment-duplicate-key-removed-comment-in-root-flow-mapping-keeps-it-flow open
-fixture-comment-duplicate-key-removed-explicit-key-and-value-comments open
 fixture-comment-duplicate-key-removed-flow-sequence-value-comment open
 fixture-comment-duplicate-key-removed-nested-value-comments-in-source-order open
 fixture-comment-duplicate-key-removed-survivor-flow-key-holds-comment open
 fixture-comment-duplicate-key-removed-survivor-is-flow-collection-key open
 fixture-comment-duplicate-key-removed-value-sequence-with-inner-comments open
-fixture-comment-explicit-block-scalar-key-header-stays-on-line open
-fixture-comment-explicit-key-and-value-key-comment-moves-above open
-fixture-comment-explicit-key-joins-value-line open
 fixture-comment-explicit-key-kept-form-has-two-slots open
 fixture-comment-explicit-own-line-before-value-follows-entry open
 fixture-comment-explicit-value-line-comment-follows-entry open
 fixture-comment-flow-collection-with-nested-comment-keeps-siblings-on-one-line deviation:comment-inside-an-inner-flow-sequence open
 fixture-comment-flow-mapping-stays-flow open
 fixture-comment-flow-sequence-stays-flow open
-fixture-comment-key-and-value-key-comment-moves-above open
-fixture-comment-key-line-single-value-joins-line open
 fixture-comment-line-after-multiline-plain-value-indented open
 fixture-comment-line-after-plain-mapping-value-at-eof open
 fixture-comment-line-after-plain-mapping-value-indented open
@@ -54,15 +47,12 @@ fixture-comment-marker-line-moves-below-marker open
 fixture-comment-multiline-plain-value-stays-on-last-line open
 fixture-comment-multiline-plain-value-with-blank-line-quoted open
 fixture-comment-sequence-item-collection-moves-above open
-fixture-comment-sequence-item-first-key-comment-moves-above-dash open
 fixture-comment-value-quoted-stays-on-line open
 fixture-ecosystem-k8s-annotations open
 fixture-ecosystem-k8s-deployment-flow-command open
 fixture-explicit-key-block-sequence-as-key open
 fixture-explicit-key-enforce-block-with-sequence-key open
 fixture-explicit-key-flow-sequence-as-key open
-fixture-explicit-key-folded-block-scalar-key open
-fixture-explicit-key-idempotent-block-scalar-key open
 fixture-explicit-key-idempotent-sequence-as-key open
 fixture-explicit-key-literal-block-scalar-key open
 fixture-explicit-key-mapping-as-key open
@@ -117,7 +107,6 @@ suite-2EBW-0 open
 suite-2G84-2 open
 suite-2G84-3 deviation:final-newline-after-a-keep-block-scalar open
 suite-2LFX-0 open
-suite-2XXW-0 open
 suite-33X3-0 open
 suite-35KP-0 open
 suite-36F6-0 open
@@ -148,7 +137,6 @@ suite-58MP-0 open
 suite-5BVJ-0 open
 suite-5GBF-0 open
 suite-5MUD-0 open
-suite-5NYZ-0 open
 suite-5T43-0 open
 suite-5TYM-0 open
 suite-5WE3-0 open

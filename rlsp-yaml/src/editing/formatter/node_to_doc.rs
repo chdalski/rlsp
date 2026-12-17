@@ -38,6 +38,49 @@ pub(super) fn value_to_doc(
     render_node(node, print, false, Context::Block, header_comment)
 }
 
+/// The properties of a mapping value as they print, and the value without
+/// them, for an entry that prints the two on different lines.  The value is no
+/// block collection and prints text besides its properties.
+pub(super) fn value_to_parts(node: &Node<Span>, print: Print<'_>) -> (Option<String>, Doc) {
+    match node {
+        Node::Scalar {
+            value, style, tag, ..
+        } => {
+            let site = Site {
+                in_key: false,
+                context: Context::Block,
+                header_comment: None,
+            };
+            let (properties, doc) = scalar_to_parts(node, value, *style, tag.as_ref(), print, site);
+            (Some(properties).filter(|p| !p.is_empty()), doc)
+        }
+        Node::Mapping {
+            entries,
+            style,
+            tag,
+            ..
+        } => {
+            let lead = Lead::of(node, tag.as_deref());
+            let Entry { above, doc } =
+                mapping_render::mapping_to_parts(entries, *style, print, lead);
+            (
+                mapping_render::collection_properties(node.anchor(), tag.as_deref()),
+                with_comments_above(doc, above),
+            )
+        }
+        Node::Sequence {
+            items, style, tag, ..
+        } => {
+            let Entry { above, doc } = sequence_render::sequence_to_parts(items, *style, print);
+            (
+                mapping_render::collection_properties(node.anchor(), tag.as_deref()),
+                with_comments_above(doc, above),
+            )
+        }
+        Node::Alias { .. } => (None, value_to_doc(node, print, None)),
+    }
+}
+
 /// Whether the formatter prints `node` as a block scalar, so that its header
 /// line is a slot for a comment.  A block scalar whose value cannot be printed
 /// as one (see `block_value_needs_quoting`) comes out double-quoted and has no
@@ -197,10 +240,7 @@ fn render_node(
             tag,
             ..
         } => {
-            let lead = Lead {
-                properties: mapping_render::collection_properties(node.anchor(), tag.as_deref())
-                    .is_some(),
-            };
+            let lead = Lead::of(node, tag.as_deref());
             let Entry { above, doc } =
                 mapping_render::mapping_to_parts(entries, *style, print, lead);
             // An empty mapping prints `{}` on the line of its properties.
@@ -258,6 +298,24 @@ fn scalar_to_doc(
     print: Print<'_>,
     site: Site<'_>,
 ) -> Doc {
+    let (properties, doc) = scalar_to_parts(node, value, style, tag, print, site);
+    if properties.is_empty() {
+        doc
+    } else {
+        concat(vec![text(properties), doc])
+    }
+}
+
+/// The properties of the scalar `node` as they print before its text, ending in
+/// a space where text follows them, and that text.
+fn scalar_to_parts(
+    node: &Node<Span>,
+    value: &str,
+    style: ScalarStyle,
+    tag: Option<&Cow<'static, str>>,
+    print: Print<'_>,
+    site: Site<'_>,
+) -> (String, Doc) {
     let Site {
         in_key,
         context,
@@ -366,19 +424,14 @@ fn scalar_to_doc(
 
     // With an anchor alone, nothing follows the name.
     let anchor_alone = value_absent && tag_prefix.is_none() && matches!(style, ScalarStyle::Plain);
-    let doc = match tag_prefix {
-        // The prefix is all there is to print for an absent value.
-        Some(prefix) if value_absent => text(prefix),
-        Some(prefix) => concat(vec![text(prefix), scalar_doc]),
-        None => scalar_doc,
-    };
-
-    match node.anchor() {
+    let anchor = match node.anchor() {
+        Some(name) if anchor_alone => format!("&{name}"),
         // Anything after the anchor needs a space.
-        Some(name) if anchor_alone => concat(vec![text(format!("&{name}")), doc]),
-        Some(name) => concat(vec![text(format!("&{name} ")), doc]),
-        None => doc,
-    }
+        Some(name) => format!("&{name} "),
+        None => String::new(),
+    };
+    let properties = anchor + tag_prefix.as_deref().unwrap_or_default();
+    (properties, scalar_doc)
 }
 
 /// Emit a node for use inside a flow collection (flow sequence or flow mapping).

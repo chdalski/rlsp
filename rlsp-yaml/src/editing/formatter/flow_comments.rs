@@ -3,23 +3,6 @@
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::{Node, NodeMeta};
 
-/// Whether a node inside `node` carries a comment.  The comments of `node`
-/// itself do not count.
-pub(super) fn holds_comment(node: &Node<Span>) -> bool {
-    fn carries(node: &Node<Span>) -> bool {
-        !node.leading_comments().is_empty()
-            || node.trailing_comment().is_some()
-            || holds_comment(node)
-    }
-    match node {
-        Node::Mapping { entries, .. } => entries
-            .iter()
-            .any(|(key, value)| carries(key) || carries(value)),
-        Node::Sequence { items, .. } => items.iter().any(carries),
-        Node::Scalar { .. } | Node::Alias { .. } => false,
-    }
-}
-
 /// The leading comments of `node`, created empty when it has none.
 pub(super) fn leading_comments_mut(node: &mut Node<Span>) -> &mut Vec<String> {
     match node {

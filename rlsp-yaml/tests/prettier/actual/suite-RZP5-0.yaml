@@ -1,6 +1,7 @@
 a: double quotes # lala
 b: plain value # lala
-c: d #lala
+c: #lala
+  d
 # lala
 ? - seq1
 :

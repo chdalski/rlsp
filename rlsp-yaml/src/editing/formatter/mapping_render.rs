@@ -8,6 +8,7 @@ use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ScalarStyle, Span};
 
+use super::blank_lines::span_of;
 use super::node_to_doc::{
     empty_scalar_tag_prints, prints_block_header, prints_no_text, renders_empty, value_to_doc,
 };
@@ -191,8 +192,11 @@ struct EntryComments<'a> {
 
 /// Place the comment on the key's line and the comment on the value's line.
 /// Each stays on its line when the output has that line and a slot on it: the
-/// value line of the entry.  A key comment shares that line with the value; when
-/// the value has a comment of its own, the key comment moves above the entry.
+/// value line of the entry.  A key comment shares that line with a value that
+/// prints on the key's line, such as a block scalar's header; when that value
+/// has a comment of its own, the key comment moves above the entry.  A value
+/// that stays below the key's comment does not come here (see
+/// `key_comment_before_value_below`).
 fn place_entry_comments<'a>(
     key_comment: Option<&'a str>,
     value_comment: Option<&'a str>,
@@ -244,12 +248,46 @@ pub(super) fn prepend_collection_properties(
     }
 }
 
-/// What the first entry of a block mapping follows on the line above it.  A key
-/// can read as something else there (see `forced_explicit_key`).
+/// What decides the form of the entries of a block mapping besides the entries
+/// themselves: what the first entry follows on the line above it, where a key
+/// can read as something else (see `forced_explicit_key`), and whether the
+/// mapping is a set.
 #[derive(Clone, Copy)]
 pub(super) struct Lead {
     /// The mapping's anchor or tag is printed there.
     pub(super) properties: bool,
+    /// The mapping is a set (`!!set`): its members print as `? key`.
+    pub(super) set: bool,
+}
+
+impl Lead {
+    /// The lead of the block mapping `node`, which has the tag `tag`.
+    pub(super) fn of(node: &Node<Span>, tag: Option<&str>) -> Self {
+        Self {
+            properties: collection_properties(node.anchor(), tag).is_some(),
+            set: tag.is_some_and(is_set_tag),
+        }
+    }
+}
+
+/// Whether `tag` is the Core schema tag of a set, as the loader stores it or
+/// as `spell_collection_tags` spells it.
+fn is_set_tag(tag: &str) -> bool {
+    const SET: &str = "tag:yaml.org,2002:set";
+    tag == SET
+        || tag == "!!set"
+        || tag.strip_prefix("!<").and_then(|t| t.strip_suffix('>')) == Some(SET)
+}
+
+/// The form a block mapping entry prints in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyForm {
+    /// `key: value`, or `? key` and `: value` where the key needs it.
+    AsNeeded,
+    /// `? key` and `: value` (see `forced_explicit_key`).
+    Explicit,
+    /// `? key` alone: a member of a set, which has no value.
+    SetMember,
 }
 
 /// Convert a YAML mapping to Doc, branching on block vs flow style.
@@ -310,16 +348,42 @@ pub(super) fn block_mapping_parts<'a>(
     lead: Lead,
 ) -> Entry<'a> {
     let previous_values = iter::once(None).chain(entries.iter().map(|(_, value)| Some(value)));
+    let next_keys = entries
+        .iter()
+        .skip(1)
+        .map(|(key, _)| Some(key))
+        .chain(iter::once(None));
     join_entries(
-        entries
-            .iter()
-            .zip(previous_values)
-            .map(|((key, value), previous)| {
-                let explicit_key = forced_explicit_key(previous, key, lead);
-                entry_to_parts(key, value, print, explicit_key)
-            }),
+        entries.iter().zip(previous_values).zip(next_keys).map(
+            |(((key, value), previous), next_key)| {
+                let form = if lead.set && is_set_member(key, value, next_key) {
+                    KeyForm::SetMember
+                } else if forced_explicit_key(previous, key, lead) {
+                    KeyForm::Explicit
+                } else {
+                    KeyForm::AsNeeded
+                };
+                entry_to_parts(key, value, print, form)
+            },
+        ),
         "{}",
     )
+}
+
+/// Whether an entry of a set prints as `? key` with no `:` line, as Prettier
+/// prints the members of a set.  The value prints nothing and has no comment,
+/// which would need the `:` line.  The key prints something, and so does the
+/// next key: an entry whose key prints nothing starts with its `:`, which on
+/// the line below a `? key` would be read as that key's.  A key of properties
+/// alone that has a comment keeps the form `&a : # c`: the `?` line of a key
+/// without text has no place for the comment (see `explicit_key_to_doc`).
+fn is_set_member(key: &Node<Span>, value: &Node<Span>, next_key: Option<&Node<Span>>) -> bool {
+    renders_empty(value)
+        && value.leading_comments().is_empty()
+        && value.trailing_comment().is_none()
+        && !renders_empty(key)
+        && !(prints_no_text(key) && key.trailing_comment().is_some())
+        && !next_key.is_some_and(renders_empty)
 }
 
 /// Whether an entry prints with `? ` although its key does not need it
@@ -364,19 +428,6 @@ pub(super) const fn is_block_collection(node: &Node<Span>, enforce_block: bool) 
         }
         Node::Scalar { .. } | Node::Alias { .. } => false,
     }
-}
-
-const fn is_flow_collection(node: &Node<Span>) -> bool {
-    matches!(
-        node,
-        Node::Mapping {
-            style: CollectionStyle::Flow,
-            ..
-        } | Node::Sequence {
-            style: CollectionStyle::Flow,
-            ..
-        }
-    )
 }
 
 /// Join the Docs of the entries of a block collection, one per line, and take
@@ -761,7 +812,8 @@ pub(super) fn key_needs_space_before_colon(key: &Node<Span>) -> bool {
     }
 }
 
-/// Render a mapping entry that uses explicit key form: `? key\n: value`.
+/// Render a mapping entry that uses explicit key form: `? key\n: value`, or
+/// the `? key` line alone when `form` is `KeyForm::SetMember`.
 ///
 /// This form is required when the key is a block scalar, block sequence, or
 /// block mapping — types that cannot appear inline before `: `.  The comment on
@@ -770,10 +822,11 @@ pub(super) fn key_needs_space_before_colon(key: &Node<Span>) -> bool {
 ///
 /// The comments above the key's first entry, when the key is a block collection,
 /// are returned with the entry's Doc to print above the `?`.
-pub(super) fn explicit_key_to_doc<'a>(
+fn explicit_key_to_doc<'a>(
     key: &'a Node<Span>,
     value: &Node<Span>,
     print: Print<'_>,
+    form: KeyForm,
 ) -> Entry<'a> {
     let Entry {
         mut above,
@@ -796,6 +849,9 @@ pub(super) fn explicit_key_to_doc<'a>(
             text(print.options.compact_marker('?')),
             indent(key_doc),
         ])
+    } else if prints_block_header(key) {
+        // The lines of a block scalar are indented in its own Doc.
+        concat(vec![text("? "), key_doc])
     } else {
         concat(vec![text("? "), indent(key_doc)])
     };
@@ -808,6 +864,12 @@ pub(super) fn explicit_key_to_doc<'a>(
         line_end_comment(key)
     };
     let question_line = with_line_end_comment(question, question_comment);
+    if form == KeyForm::SetMember {
+        return Entry {
+            above,
+            doc: question_line,
+        };
+    }
 
     Entry {
         above,
@@ -839,9 +901,7 @@ fn explicit_value_line(value: &Node<Span>, value_is_empty: bool, print: Print<'_
                 ..
             } if is_block_collection(value, print.options.format_enforce_block_style) => {
                 let colon_prefix = collection_colon(":", value.anchor(), tag.as_deref());
-                let lead = Lead {
-                    properties: collection_properties(value.anchor(), tag.as_deref()).is_some(),
-                };
+                let lead = Lead::of(value, tag.as_deref());
                 let Entry { above, doc } = mapping_to_parts(entries, *style, print, lead);
                 // A comment after the colon reads back as a comment of the first
                 // entry, so it is printed as one.
@@ -903,9 +963,7 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
             tag,
             ..
         } if is_block_collection(key, false) => {
-            let lead = Lead {
-                properties: collection_properties(key.anchor(), tag.as_deref()).is_some(),
-            };
+            let lead = Lead::of(key, tag.as_deref());
             let Entry { above, doc } = block_mapping_parts(entries, print, lead);
             Entry {
                 above,
@@ -950,20 +1008,22 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
 }
 
 /// The entry of a block mapping whose key has a comment on its line and whose
-/// value is a flow collection that holds a comment, so that it prints on several
-/// lines.  The comment stays on the key's line, and the collection starts on the
-/// next line: after the collection's last line, the comment would read as the
-/// collection's.  `None` for any other entry.
-fn key_comment_before_flow_value(
+/// value stands on the line below it: a comment ends its line, so the value was
+/// written there.  The comment stays on the key's line and the value on the
+/// next, as Prettier prints them; on the value's line the comment would read
+/// as the value's.  `None` for any other entry: a value that prints nothing or
+/// only its properties stays on the key's line, a block scalar keeps its header
+/// there, with the comment, and a block collection starts below the key anyway.
+fn key_comment_before_value_below(
     key: &Node<Span>,
     value: &Node<Span>,
     print: Print<'_>,
 ) -> Option<Doc> {
     let key_comment = key.trailing_comment()?;
-    if print.options.format_enforce_block_style
-        || is_empty_key(key)
-        || !is_flow_collection(value)
-        || !super::flow_comments::holds_comment(value)
+    if is_empty_key(key)
+        || prints_no_text(value)
+        || prints_block_header(value)
+        || is_block_collection(value, print.options.format_enforce_block_style)
     {
         return None;
     }
@@ -972,16 +1032,42 @@ fn key_comment_before_flow_value(
     } else {
         ":"
     };
+    // The value's anchor and tag stay on the line they were written on, the
+    // key's or the value's, as Prettier prints them.
+    let (key_line_properties, value_doc) = if properties_follow_on_the_line(key, value, print) {
+        super::node_to_doc::value_to_parts(value, print)
+    } else {
+        (None, value_to_doc(value, print, None))
+    };
     Some(concat(vec![
         super::node_to_doc::node_to_doc(key, print, true),
         text(bare_colon),
+        key_line_properties.map_or_else(
+            || text(""),
+            |properties| text(format!(" {}", properties.trim_end())),
+        ),
         trailing_comment_doc(Some(key_comment)),
         indent(concat(vec![
             hard_line(),
-            value_to_doc(value, print, None),
+            value_doc,
             trailing_comment_doc(line_end_comment(value)),
         ])),
     ]))
+}
+
+/// Whether the first of `value`'s properties, its anchor or its tag, is written
+/// on the line `key` ends on.  `false` without a property that has a place in
+/// the source.
+fn properties_follow_on_the_line(key: &Node<Span>, value: &Node<Span>, print: Print<'_>) -> bool {
+    let key_end = span_of(key).end;
+    value
+        .anchor_loc()
+        .into_iter()
+        .chain(value.tag_loc())
+        .map(|property| property.start)
+        .min()
+        .and_then(|start| print.source.get(key_end as usize..start as usize))
+        .is_some_and(|between| !between.contains(['\n', '\r']))
 }
 
 /// A mapping entry's Doc and the comments that print on their own lines above it.
@@ -991,25 +1077,30 @@ pub(super) struct Entry<'a> {
 }
 
 /// Convert a single key-value pair to its Doc and the comments above it: the
-/// key's leading comments, then the key's own-line comment when the value's
-/// line has a comment of its own.  A caller that puts text before the entry
-/// (the `- ` of a sequence item) prints these above that text.
+/// key's leading comments, then the comment on the key's line when the value is
+/// a block scalar whose header has a comment of its own.  A caller that puts
+/// text before the entry (the `- ` of a sequence item) prints these above that
+/// text.
 ///
-/// `explicit_key` forces the explicit form `? key` where `forced_explicit_key`
-/// says so: a collection key below the properties of its mapping (`[]: v` is
-/// taken for the key's properties), and a collection key with properties after a
-/// value with no text.
-pub(super) fn entry_to_parts<'a>(
+/// `form` says how the entry prints.  `KeyForm::Explicit` forces `? key` where
+/// `forced_explicit_key` says so: a collection key below the properties of its
+/// mapping (`[]: v` is taken for the key's properties), and a collection key
+/// with properties after a value with no text.  `KeyForm::SetMember` prints a
+/// member of a set (see `is_set_member`).
+fn entry_to_parts<'a>(
     key: &'a Node<Span>,
     value: &'a Node<Span>,
     print: Print<'_>,
-    explicit_key: bool,
+    form: KeyForm,
 ) -> Entry<'a> {
     let mut above: Vec<&str> = key.leading_comments().iter().map(String::as_str).collect();
 
     // Dispatch to explicit key form when the key type requires it.
-    if needs_explicit_key(key) || explicit_key || exceeds_implicit_key_limit(key, print) {
-        let explicit = explicit_key_to_doc(key, value, print);
+    if needs_explicit_key(key)
+        || form != KeyForm::AsNeeded
+        || exceeds_implicit_key_limit(key, print)
+    {
+        let explicit = explicit_key_to_doc(key, value, print, form);
         above.extend(explicit.above);
         return Entry {
             above,
@@ -1017,7 +1108,7 @@ pub(super) fn entry_to_parts<'a>(
         };
     }
 
-    if let Some(doc) = key_comment_before_flow_value(key, value, print) {
+    if let Some(doc) = key_comment_before_value_below(key, value, print) {
         return Entry { above, doc };
     }
 
@@ -1055,9 +1146,7 @@ pub(super) fn entry_to_parts<'a>(
             ..
         } if is_block_collection(value, print.options.format_enforce_block_style) => {
             let colon = collection_colon(bare_colon, value.anchor(), tag.as_deref());
-            let lead = Lead {
-                properties: collection_properties(value.anchor(), tag.as_deref()).is_some(),
-            };
+            let lead = Lead::of(value, tag.as_deref());
             concat(vec![
                 key_doc,
                 colon,
@@ -1106,4 +1195,22 @@ pub(super) fn entry_to_parts<'a>(
     };
 
     Entry { above, doc }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::as_the_loader_stores_it("tag:yaml.org,2002:set", true)]
+    #[case::short_form("!!set", true)]
+    #[case::verbatim_form("!<tag:yaml.org,2002:set>", true)]
+    #[case::verbatim_tag_of_another_set("!<tag:example.com,2000:set>", false)]
+    #[case::local_tag_named_set("!set", false)]
+    #[case::another_core_tag("tag:yaml.org,2002:map", false)]
+    fn set_tag_is_known_in_every_spelling(#[case] tag: &str, #[case] expected: bool) {
+        assert_eq!(is_set_tag(tag), expected);
+    }
 }

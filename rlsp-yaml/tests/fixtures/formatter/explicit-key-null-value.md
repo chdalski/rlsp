@@ -21,6 +21,6 @@ space. Exercises the `value_is_empty` branch in `explicit_key_to_doc`.
 
 ```yaml
 ? |
-    lit key
+  lit key
 :
 ```

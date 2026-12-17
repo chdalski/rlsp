@@ -10,7 +10,7 @@ complex3:
     b
 complex4:
   ? >
-      a
+    a
   :
 complex5:
   ? - a

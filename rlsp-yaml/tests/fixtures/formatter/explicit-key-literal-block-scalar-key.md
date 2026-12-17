@@ -21,7 +21,7 @@ Corresponds to conformance case 5WE3.
 
 ```yaml
 ? |
-    block key
+  block key
 :
   - one
   - two

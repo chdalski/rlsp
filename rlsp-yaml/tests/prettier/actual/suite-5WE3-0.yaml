@@ -1,6 +1,6 @@
 explicit key: # Empty value
 ? |
-    block key
+  block key
 :
   - one # Explicit compact
   - two # block value

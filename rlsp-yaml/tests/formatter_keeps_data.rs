@@ -592,7 +592,7 @@ fn properties_of_an_empty_collection_stay_on_its_line(#[case] input: &str) {
 }
 
 #[rstest]
-#[case::set("s: !!set\n  ? a\n  ? b\n", "s: !!set\n  a:\n  b:\n")]
+#[case::set("s: !!set\n  ? a\n  ? b\n", "s: !!set\n  ? a\n  ? b\n")]
 #[case::omap("o: !!omap\n  - a: 1\n", "o: !!omap\n  - a: 1\n")]
 #[case::flow_set("!!set {a, b}\n", "!!set { a, b }\n")]
 #[case::str_on_a_sequence("- !!str [a]\n", "- !!str [a]\n")]

@@ -208,11 +208,10 @@ fn settle_documents(
         .collect()
 }
 
-/// Print a block scalar that needs an indentation indicator double-quoted where
-/// the indicator cannot say how far its content is indented: a key is printed
-/// one level in from its `?`, so its content sits a level deeper than the
-/// indicator counts, and the indicator is one digit, which an indent width above
-/// 9 does not fit.
+/// Print a block scalar that needs an indentation indicator double-quoted in
+/// two places: where it is a key, since no test shows that the digit printed
+/// for a value also counts right below a `?`, and where the indent width is
+/// above 9, since the indicator is one digit.
 fn quote_block_scalars_with_indent_indicator(
     node: &mut Node<Span>,
     is_key: bool,
@@ -2993,28 +2992,34 @@ mod tests {
     }
 
     #[rstest]
-    #[case::leading_comment_stays_above_hoisted_key_comment(
+    #[case::leading_comment_stays_above_an_entry_with_key_and_value_comments(
         "x:\n  # lead\n  k: # c\n    v # d\n",
-        "x:\n  # lead\n  # c\n  k: v # d\n"
+        "x:\n  # lead\n  k: # c\n    v # d\n"
     )]
-    #[case::hoisted_key_comment_in_second_entry_of_item(
+    #[case::key_and_value_comments_in_second_entry_of_item(
         "- a: 1\n  k: # c\n    v # d\n",
-        "- a: 1\n  # c\n  k: v # d\n"
+        "- a: 1\n  k: # c\n    v # d\n"
     )]
-    #[case::hoisted_key_comment_above_first_entry_of_item_stays_above_the_dash(
+    #[case::key_and_value_comments_in_first_entry_of_item(
         "a:\n  - k: # c\n      v # d\n",
-        "a:\n  # c\n  - k: v # d\n"
+        "a:\n  - k: # c\n      v # d\n"
     )]
-    #[case::hoisted_key_comment_follows_leading_comment_of_item(
+    #[case::key_and_value_comments_below_leading_comment_of_item(
         "# lead\n- k: # c\n    v # d\n",
-        "# lead\n# c\n- k: v # d\n"
+        "# lead\n- k: # c\n    v # d\n"
     )]
-    #[case::hoisted_key_comment_of_item_in_item("- - k: # c\n      v # d\n", "# c\n- - k: v # d\n")]
-    #[case::hoisted_key_comment_of_explicit_mapping_key_goes_above_the_question_mark(
+    #[case::key_and_value_comments_of_item_in_item(
+        "- - k: # c\n      v # d\n",
+        "- - k: # c\n      v # d\n"
+    )]
+    #[case::key_and_value_comments_in_explicit_mapping_key(
         "? a: # c\n    v # d\n  b: 1\n: x\n",
-        "# c\n? a: v # d\n  b: 1\n: x\n"
+        "? a: # c\n    v # d\n  b: 1\n: x\n"
     )]
-    #[case::key_comment_of_item_entry_joins_the_value("- k: # c\n    v\n", "- k: v # c\n")]
+    #[case::key_comment_of_item_entry_stays_on_the_key_line(
+        "- k: # c\n    v\n",
+        "- k: # c\n    v\n"
+    )]
     #[case::alias_key_without_value_keeps_the_space_before_the_colon(
         "&a x: 1\n*a : # c\n",
         "&a x: 1\n*a : # c\n"
@@ -3083,7 +3088,7 @@ mod tests {
     #[case::dash_of_both_items("- # c\n  a: 1\n- # d\n  b: 2\n", "# c\n- a: 1\n# d\n- b: 2\n")]
     #[case::dash_of_items_with_key_and_value_comments(
         "- # c\n  k: # e\n    v # f\n- # g\n  l: 1\n",
-        "# c\n# e\n- k: v # f\n# g\n- l: 1\n"
+        "# c\n- k: # e\n    v # f\n# g\n- l: 1\n"
     )]
     #[case::question_mark_after_nested_mapping(
         "a:\n  y: 1\n? # d\n  z\n: 1\n",
@@ -3119,10 +3124,13 @@ mod tests {
     #[case::tab_before_comment_becomes_two_spaces("a: v\t# c\n", "a: v # c\n")]
     #[case::hash_without_space_is_no_comment("a: v#c\n", "a: v#c\n")]
     #[case::comment_with_nel_stays_one_comment("a: v # x\u{85}y\n", "a: v # x\u{85}y\n")]
-    #[case::key_comment_hoisted_with_nel("k: # x\u{85}y\n  v # d\n", "# x\u{85}y\nk: v # d\n")]
+    #[case::key_comment_with_nel_and_value_comment(
+        "k: # x\u{85}y\n  v # d\n",
+        "k: # x\u{85}y\n  v # d\n"
+    )]
     #[case::comment_with_trailing_spaces_keeps_them("a: v # c  \n", "a: v # c  \n")]
     #[case::empty_comment("a: v #\n", "a: v #\n")]
-    #[case::hoisted_empty_comment("k: #\n  v # d\n", "#\nk: v # d\n")]
+    #[case::empty_key_comment_and_value_comment("k: #\n  v # d\n", "k: #\n  v # d\n")]
     #[case::flow_sequence_with_comment_stays_flow(
         "a: [\n  # c\n  1\n  ]\n",
         "a: [\n  # c\n  1\n  ]\n"
@@ -3329,10 +3337,10 @@ mod tests {
         "a: [1, # c\n 2]\n",
         "a:\n  - 1 # c\n  - 2\n"
     )]
-    #[case::enforce_block_flow_mapping_comment_on_key_joins_the_value(
+    #[case::enforce_block_flow_mapping_comment_on_key_stays_on_the_key_line(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
         "a: {b: # c\n 1}\n",
-        "a:\n  b: 1 # c\n"
+        "a:\n  b: # c\n    1\n"
     )]
     #[case::enforce_block_root_flow_mapping_comment_before_key(
         YamlFormatOptions { format_enforce_block_style: true, ..default_opts() },
@@ -3441,7 +3449,7 @@ mod tests {
         };
         let input = "a: 1\nb: # c\n  v # d\na: 2\n";
         let output = format_yaml(input, &opts);
-        assert_eq!(output, "# c\nb: v # d\na: 2\n");
+        assert_eq!(output, "b: # c\n  v # d\na: 2\n");
         assert_eq!(format_yaml(&output, &opts), output);
     }
 
@@ -3457,13 +3465,17 @@ mod tests {
         "a: 1\n\nk: # c\n  sub: 1\n\nb: 1\n",
         "a: 1\n\nk: # c\n  sub: 1\n\nb: 1\n"
     )]
-    #[case::moved_comment_stays_glued_to_its_entry_below_the_blank_line(
+    #[case::key_and_value_comments_keep_blank_lines(
         "a: 1\n\nk: # c\n  v # d\n\nb: 1\n",
-        "a: 1\n\n# c\nk: v # d\n\nb: 1\n"
+        "a: 1\n\nk: # c\n  v # d\n\nb: 1\n"
+    )]
+    #[case::moved_comment_stays_glued_to_its_entry_below_the_blank_line(
+        "a: 1\n\nk: # c\n  | # d\n  t\n\nb: 1\n",
+        "a: 1\n\n# c\nk: | # d\n  t\n\nb: 1\n"
     )]
     #[case::leading_comment_line_keeps_its_blank_line_after_a_moved_comment(
-        "k: # c\n  v # d\n\n# e\nb: 1\n",
-        "# c\nk: v # d\n\n# e\nb: 1\n"
+        "k: # c\n  | # d\n  t\n\n# e\nb: 1\n",
+        "# c\nk: | # d\n  t\n\n# e\nb: 1\n"
     )]
     fn moved_comment_does_not_disturb_blank_lines(#[case] input: &str, #[case] expected: &str) {
         let output = format_yaml(input, &default_opts());
@@ -3474,15 +3486,17 @@ mod tests {
 
     // Moving a comment to its own line can make it a line the server reads: a
     // suppression comment that was inactive at the end of a key's line becomes
-    // active above the entry.  Pinned so the behavior change stays visible.
+    // active above the entry.  A key's comment moves there when the value is a
+    // block scalar whose header has a comment of its own.  Pinned so the
+    // behavior change stays visible.
     #[test]
     fn key_comment_that_moves_above_its_entry_becomes_a_suppression_comment() {
-        let input = "k: # rlsp-yaml-disable-next-line\n  v # d\n";
+        let input = "k: # rlsp-yaml-disable-next-line\n  | # d\n  v\n";
         assert!(
             !crate::validation::suppression::build_suppression_map(input).is_suppressed(1, "any")
         );
         let output = format_yaml(input, &default_opts());
-        assert_eq!(output, "# rlsp-yaml-disable-next-line\nk: v # d\n");
+        assert_eq!(output, "# rlsp-yaml-disable-next-line\nk: | # d\n  v\n");
         let suppression = crate::validation::suppression::build_suppression_map(&output);
         assert!(suppression.is_suppressed(1, "any"));
         assert!(!suppression.is_suppressed(0, "any"));
@@ -3493,7 +3507,7 @@ mod tests {
     fn key_comment_that_stays_on_its_line_stays_inactive() {
         let input = "k: # rlsp-yaml-disable-next-line\n  v\n";
         let output = format_yaml(input, &default_opts());
-        assert_eq!(output, "k: v # rlsp-yaml-disable-next-line\n");
+        assert_eq!(output, "k: # rlsp-yaml-disable-next-line\n  v\n");
         let suppression = crate::validation::suppression::build_suppression_map(&output);
         assert!(!suppression.is_suppressed(1, "any"));
         assert!(!suppression.is_suppressed(0, "any"));
@@ -3740,11 +3754,248 @@ mod tests {
         assert_eq!(format_yaml(&output, &opts), output);
     }
 
+    // A comment after a key stays on the key's line, and the value stays on
+    // the line below it, as Prettier prints them.  A value that prints nothing
+    // or only its properties stays on the key's line, and a block scalar keeps
+    // its header there.
+    #[rstest]
+    #[case::scalar_below("k: # c\n  v\n", "k: # c\n  v\n")]
+    #[case::scalar_below_with_its_own_comment("k: # c\n  v # e\n", "k: # c\n  v # e\n")]
+    #[case::no_value("k: # c\n", "k: # c\n")]
+    #[case::no_value_before_another_entry("k: # c\nj: 1\n", "k: # c\nj: 1\n")]
+    #[case::alias_key("b: &a 1\n*a : # c\n  v\n", "b: &a 1\n*a : # c\n  v\n")]
+    #[case::anchor_alone_as_the_value("a: &x # c\n", "a: &x # c\n")]
+    #[case::tag_alone_as_the_value("a: !!str # c\nb: 1\n", "a: !!str # c\nb: 1\n")]
+    #[case::alias_below("b: &a 1\nk: # c\n  *a\n", "b: &a 1\nk: # c\n  *a\n")]
+    #[case::block_sequence_below("k: # c\n  - x\n", "k: # c\n  - x\n")]
+    #[case::block_mapping_below("k: # c\n  x: 1\n", "k: # c\n  x: 1\n")]
+    #[case::flow_sequence_below("k: # c\n  [a, b]\n", "k: # c\n  [a, b]\n")]
+    #[case::flow_sequence_below_with_its_own_comment(
+        "k: # c\n  [a, b] # e\n",
+        "k: # c\n  [a, b] # e\n"
+    )]
+    #[case::in_a_sequence_item("- k: # c\n    v\n", "- k: # c\n    v\n")]
+    #[case::in_a_nested_mapping("x:\n  y: # c\n    z\n", "x:\n  y: # c\n    z\n")]
+    #[case::in_a_block_mapping_key("? k: # c\n    v\n: x\n", "? k: # c\n    v\n: x\n")]
+    #[case::in_the_value_of_an_explicit_entry(
+        "? - a\n: k: # c\n    v\n",
+        "? - a\n:\n  k: # c\n    v\n"
+    )]
+    #[case::anchor_on_the_key_line("a: &x # c\n  v\n", "a: &x # c\n  v\n")]
+    #[case::tag_on_the_key_line("a: !t # c\n  v\n", "a: !t # c\n  v\n")]
+    #[case::anchor_and_tag_on_the_key_line("a: &x !t # c\n  v # e\n", "a: &x !t # c\n  v # e\n")]
+    #[case::tag_on_the_key_line_of_a_quoted_value("k: !t # c\n  \"q\"\n", "k: !t # c\n  q\n")]
+    #[case::anchor_on_the_value_line("k: # c\n  &x v\n", "k: # c\n  &x v\n")]
+    #[case::tag_on_the_value_line("k: # c\n  !t v\n", "k: # c\n  !t v\n")]
+    #[case::anchor_on_the_key_line_of_a_flow_sequence(
+        "k: &x # c\n  [a, b]\n",
+        "k: &x # c\n  [a, b]\n"
+    )]
+    #[case::anchor_and_tag_on_the_key_line_of_a_flow_mapping(
+        "k: &x !t # c\n  { a: 1 } # e\n",
+        "k: &x !t # c\n  { a: 1 } # e\n"
+    )]
+    #[case::anchor_on_the_value_line_of_a_flow_sequence("k: # c\n  &x [a]\n", "k: # c\n  &x [a]\n")]
+    #[case::anchor_on_the_key_line_in_an_item("- k: &x # c\n    v\n", "- k: &x # c\n    v\n")]
+    #[case::explicit_entry_with_an_anchored_value("? a # c\n: &x 1\n", "a: # c\n  &x 1\n")]
+    #[case::explicit_entry("? a # c\n: 1\n", "a: # c\n  1\n")]
+    #[case::explicit_entry_with_a_value_comment("? a # c\n: 1 # d\n", "a: # c\n  1 # d\n")]
+    fn comment_after_a_key_stays_there_and_the_value_stays_below(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_formats_to(input, expected);
+        assert_comments_stay_at_their_elements(input, &default_opts(), "default");
+        assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    // The same entries where the comment keeps its entry but the text around it
+    // changes: a second property joins the first on the key's line, a block scalar keeps
+    // its header on the key's line, and a header with a comment of its own
+    // sends the key's comment above the entry.
+    #[rstest]
+    #[case::second_property_on_the_value_line("k: &x # c\n  !t v\n", "k: &x !t # c\n  v\n")]
+    #[case::literal_below("k: # c\n  |\n  x\n", "k: | # c\n  x\n")]
+    #[case::keep_literal_below("k: # c\n  |+\n  x\n\n", "k: |+ # c\n  x\n\n")]
+    #[case::literal_with_a_header_comment("k: # c\n  | # e\n  x\n", "# c\nk: | # e\n  x\n")]
+    #[case::empty_key(": # c\n  v\n", ": v # c\n")]
+    fn comment_after_a_key_is_kept_with_its_data(#[case] input: &str, #[case] expected: &str) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_comments_kept(input, &default_opts(), "default");
+        assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    #[rstest]
+    #[case::tab_width_four_in_an_item(4, true, "- k: # c\n    v\n", "-   k: # c\n        v\n")]
+    #[case::tab_width_one_in_an_item(1, true, "- k: # c\n    v\n", "- k: # c\n    v\n")]
+    #[case::tab_width_four_in_a_key(
+        4,
+        true,
+        "? k: # c\n    v\n: x\n",
+        "?   k: # c\n        v\n: x\n"
+    )]
+    #[case::indentless_sequence(2, false, "j:\n  - k: # c\n      v\n", "j:\n- k: # c\n    v\n")]
+    #[case::indentless_sequence_at_tab_width_four(
+        4,
+        false,
+        "j:\n  - k: # c\n      v\n",
+        "j:\n-   k: # c\n        v\n"
+    )]
+    fn value_below_a_key_comment_is_indented_below_its_key(
+        #[case] tab_width: usize,
+        #[case] format_indent_sequences: bool,
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        let opts = YamlFormatOptions {
+            tab_width,
+            format_indent_sequences,
+            ..default_opts()
+        };
+        assert_eq!(format_yaml(input, &opts), expected);
+        assert_comments_stay_at_their_elements(input, &opts, "indentation");
+        assert_eq!(format_yaml(expected, &opts), expected);
+    }
+
+    // A code action prints a subtree at the indentation of its place in the
+    // document: the value below a key's comment stays right of its key there.
+    #[test]
+    fn format_subtree_keeps_the_value_below_a_key_comment_right_of_its_key() {
+        let source = "k: # c\n  v\nj: 1\n";
+        let node = parse_root(source);
+
+        let result = format_subtree(&node, source, &default_opts(), 4);
+
+        assert_eq!(result, "k: # c\n      v\n    j: 1");
+    }
+
+    #[test]
+    fn flow_value_below_a_key_comment_becomes_a_block_collection_below_it() {
+        let opts = YamlFormatOptions {
+            format_enforce_block_style: true,
+            ..default_opts()
+        };
+        let input = "k: # c\n  [a, b]\n";
+        assert_eq!(format_yaml(input, &opts), "k: # c\n  - a\n  - b\n");
+        assert_comments_kept(input, &opts, "enforce block style");
+    }
+
+    // An entry written with `?` prints as `key: value` where that loads to the
+    // same data; a key that is a block scalar or a block collection keeps its
+    // `?`, and so does a key longer than an implicit key may be.
+    #[rstest]
+    #[case::scalar_keys("? a\n: 1\n? b\n", "a: 1\nb:\n")]
+    #[case::block_sequence_value("? a\n:\n  - x\n", "a:\n  - x\n")]
+    #[case::literal_key("? |\n  x\n: v\n", "? |\n  x\n: v\n")]
+    #[case::folded_key("? >-\n  x\n   y\n: v\n", "? >-\n  x\n   y\n: v\n")]
+    #[case::literal_key_in_an_item("- ? |\n    x\n  : v\n", "- ? |\n    x\n  : v\n")]
+    #[case::block_sequence_key("? - a\n: 1\n", "? - a\n: 1\n")]
+    #[case::block_mapping_key("? a: 1\n: 2\n", "? a: 1\n: 2\n")]
+    #[case::single_quoted_key_over_lines("? 'a\n\n  b'\n: 1\n", "\"a\\nb\": 1\n")]
+    #[case::double_quoted_key_over_lines("? \"a\n\n  b\"\n: 1\n", "\"a\\nb\": 1\n")]
+    #[case::plain_key_over_lines("? a\n  b\n: 1\n", "a b: 1\n")]
+    fn explicit_entry_prints_implicit_where_the_key_allows_it(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_formats_to(input, expected);
+        assert_comments_kept(input, &default_opts(), "default");
+        assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    #[rstest]
+    #[case::at_the_limit(1024, false)]
+    #[case::over_the_limit(1025, true)]
+    fn explicit_entry_keeps_its_question_mark_for_a_key_longer_than_an_implicit_key(
+        #[case] key_len: usize,
+        #[case] explicit: bool,
+    ) {
+        let input = format!("? {}\n: 1\n", "a".repeat(key_len));
+
+        let output = format_yaml(&input, &default_opts());
+
+        assert_eq!(output.starts_with("? "), explicit, "{output}");
+        assert_comments_kept(&input, &default_opts(), "long key");
+    }
+
+    #[test]
+    fn literal_key_is_indented_one_level_at_tab_width_four() {
+        let opts = YamlFormatOptions {
+            tab_width: 4,
+            ..default_opts()
+        };
+        let input = "? |\n  x\n: v\n";
+        assert_eq!(format_yaml(input, &opts), "? |\n    x\n: v\n");
+        assert_comments_kept(input, &opts, "tab width four");
+    }
+
+    // The members of a set print as `? key`, as Prettier prints them.  An entry
+    // keeps the form `key:` when it has a value, and before the empty key, whose
+    // `:` the line above would take.
+    #[rstest]
+    #[case::set("!!set\n? a\n? b\n", "!!set\n? a\n? b\n")]
+    #[case::set_written_with_colons("!!set\na:\nb:\n", "!!set\n? a\n? b\n")]
+    #[case::set_with_colon_lines("!!set\n? a\n:\n? b\n", "!!set\n? a\n? b\n")]
+    #[case::set_as_a_value("k: !!set\n  ? a\n  ? b\n", "k: !!set\n  ? a\n  ? b\n")]
+    #[case::set_as_an_item("- !!set\n  ? a\n  ? b\n", "- !!set\n  ? a\n  ? b\n")]
+    #[case::member_with_a_comment("!!set\n? a # c\n? b\n", "!!set\n? a # c\n? b\n")]
+    #[case::flow_sequence_member("!!set\n? [x]\n? b\n", "!!set\n? [x]\n? b\n")]
+    #[case::member_with_an_anchor_alone("!!set\n? &a\n? b\n", "!!set\n? &a\n? b\n")]
+    #[case::member_with_a_tag_alone("!!set\n? a\n? !t\n", "!!set\n? a\n? !t\n")]
+    #[case::member_before_the_empty_key("!!set\n? a\n?\n", "!!set\na:\n:\n")]
+    #[case::empty_key_before_a_member("!!set\n?\n? b\n", "!!set\n:\n? b\n")]
+    #[case::member_with_a_value("!!set\n? a\n: 1\n? b\n", "!!set\na: 1\n? b\n")]
+    #[case::mapping_with_another_tag("!t\n? a\n? b\n", "!t\na:\nb:\n")]
+    #[case::mapping_without_a_tag("? a\n? b\n", "a:\nb:\n")]
+    fn set_member_keeps_its_question_mark(#[case] input: &str, #[case] expected: &str) {
+        assert_formats_to(input, expected);
+        assert_comments_kept(input, &default_opts(), "default");
+        assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    // A member whose key is an anchor or tag alone keeps the form `&a :` when
+    // it has a comment: on a `?` line the comment would leave the entry.
+    #[rstest]
+    #[case::anchor_alone("!!set\n&a : # c\n? b\n", "!!set\n&a : # c\n? b\n")]
+    #[case::tag_alone_as_the_last_member("!!set\n? a\n!t : # c\n", "!!set\n? a\n!t : # c\n")]
+    #[case::in_a_set_that_is_a_value(
+        "k: !!set\n  &a : # c\n  b:\n",
+        "k: !!set\n  &a : # c\n  ? b\n"
+    )]
+    fn set_member_without_key_text_keeps_its_comment_on_its_line(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_comments_stay_at_their_elements(input, &default_opts(), "default");
+        assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    #[test]
+    fn comment_of_a_set_member_without_key_text_stays_inactive() {
+        let input = "!!set\n&a : # rlsp-yaml-disable-next-line\nb:\n";
+        let output = format_yaml(input, &default_opts());
+        assert_eq!(output, "!!set\n&a : # rlsp-yaml-disable-next-line\n? b\n");
+        let suppression = crate::validation::suppression::build_suppression_map(&output);
+        assert!((0..3).all(|line| !suppression.is_suppressed(line, "any")));
+    }
+
+    #[test]
+    fn flow_set_printed_in_block_style_has_question_mark_members() {
+        let opts = YamlFormatOptions {
+            format_enforce_block_style: true,
+            ..default_opts()
+        };
+        let input = "!!set {a, b}\n";
+        assert_eq!(format_yaml(input, &opts), "!!set\n? a\n? b\n");
+        assert_comments_kept(input, &opts, "enforce block style");
+    }
+
     #[test]
     fn many_key_comments_format_without_blowup() {
         let input = "k: # c\n  v # d\n".repeat(5_000);
         let output = format_yaml(&input, &default_opts());
-        assert_eq!(output.lines().filter(|l| *l == "# c").count(), 5_000);
+        assert_eq!(output.lines().filter(|l| *l == "k: # c").count(), 5_000);
         assert_eq!(format_yaml(&output, &default_opts()), output);
     }
 }
