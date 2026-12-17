@@ -492,13 +492,13 @@ optional).
 
 Review path: Security-Hybrid
 
-- [ ] `k: [aaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccc, dddddddddddddddddddd]\n`
+- [x] `k: [aaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccc, dddddddddddddddddddd]\n`
       prints `k:`, then `[` one level in, one element per line two
       levels in, each with a comma after it, the last included, and
       `]` one level in
-- [ ] A flow mapping that does not fit is laid out the same way, with
+- [x] A flow mapping that does not fit is laid out the same way, with
       and without `bracket_spacing`
-- [ ] A comment inside a broken flow collection stays at its element
+- [x] A comment inside a broken flow collection stays at its element
 
 ### Task 13: A flow collection as a key prints without `?`
 
