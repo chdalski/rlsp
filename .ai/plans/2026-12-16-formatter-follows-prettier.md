@@ -330,11 +330,11 @@ flow collections follow in Task 13.
 
 Review path: Security-Hybrid
 
-- [ ] `? a\n: 1\n? b\n` prints `a: 1\nb:\n`
-- [ ] `? a\n:\n  - x\n` prints `a:\n  - x\n`
-- [ ] `!!set\n? a\n? b\n` and `? |\n  x\n: v\n` print unchanged
-- [ ] `k: # c\n  v\n` prints unchanged
-- [ ] An entry keeps `?` where the implicit form would not load to
+- [x] `? a\n: 1\n? b\n` prints `a: 1\nb:\n`
+- [x] `? a\n:\n  - x\n` prints `a:\n  - x\n`
+- [x] `!!set\n? a\n? b\n` and `? |\n  x\n: v\n` print unchanged
+- [x] `k: # c\n  v\n` prints unchanged
+- [x] An entry keeps `?` where the implicit form would not load to
       the same data or would move a comment; each such form has a test
 
 ### Task 9: Three guards whose reason is gone
@@ -618,6 +618,16 @@ Review path: Reviewer-only
   `no_line_of_formatter_output_ends_in_a_blank_outside_a_scalar` in
   `rlsp-yaml/tests/formatter_prettier.rs` holds for every later
   layout change
+- **Task 11:** a value below a key's comment prints its anchor and
+  tag on the key's line through `value_to_parts` in
+  `rlsp-yaml/src/editing/formatter/node_to_doc.rs`; the order of tag
+  and anchor has to change there too
+- **Task 16:** two forms of an explicit entry still differ from
+  Prettier and no task names them: Prettier drops the `:` line of an
+  explicit entry without a value (`? - a` alone), and it writes a
+  block sequence value on the `:` line (`: - b`). `suite-KK5P-0`,
+  `suite-5WE3-0` and `fixture-explicit-key-null-value` show them.
+  Reviewer, Task 8
 
 ## Decisions
 
