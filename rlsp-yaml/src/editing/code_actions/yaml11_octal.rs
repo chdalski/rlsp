@@ -59,8 +59,10 @@ pub(super) fn yaml11_octal_actions(
         }
     }
 
+    // The action puts the value in quotes whatever the settings do to quotes.
     let quote_opts = YamlFormatOptions {
         preserve_quotes: true,
+        format_remove_unneeded_quotes: false,
         ..options.clone()
     };
     let quoted_text = format_subtree(&quoted, text, &quote_opts, base_indent);
@@ -238,8 +240,8 @@ mod tests {
 
     use super::super::code_actions;
     use super::super::test_helpers::{
-        apply_yaml11_octal_convert_edit, apply_yaml11_octal_quote_edit, docs_for, line_range,
-        make_diagnostic,
+        apply_yaml11_octal_convert_edit, apply_yaml11_octal_quote_edit, docs_for,
+        every_quote_setting, line_range, make_diagnostic,
     };
     use crate::editing::formatter::YamlFormatOptions;
     use crate::test_utils::test_uri;
@@ -258,6 +260,34 @@ mod tests {
     // The fix clears properties from both cloned nodes before formatting, so new_text
     // contains zero occurrences — the source buffer preserves the single occurrence.
     // The final document therefore contains exactly one occurrence.
+
+    #[test]
+    fn yaml11_octal_actions_do_what_their_titles_say_with_every_quote_setting() {
+        let text = "mode: 0755\n";
+        for options in every_quote_setting() {
+            let diag = make_diagnostic(0, 6, 10, "yaml11Octal");
+            let actions = code_actions(
+                &docs_for(text),
+                text,
+                line_range(0),
+                &[diag],
+                &test_uri(),
+                &options,
+            );
+            let new_text = |title: &str| {
+                let action = actions.iter().find(|a| a.title == title).unwrap();
+                let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
+                edits[0].new_text.clone()
+            };
+
+            assert_eq!(new_text("Quote as string"), "\"0755\"", "{options:?}");
+            assert_eq!(
+                new_text("Convert to YAML 1.2 octal"),
+                "0o755",
+                "{options:?}"
+            );
+        }
+    }
 
     #[test]
     fn yaml11_octal_quote_action_new_text_does_not_duplicate_anchor() {

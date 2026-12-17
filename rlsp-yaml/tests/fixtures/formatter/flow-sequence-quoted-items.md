@@ -5,9 +5,8 @@ category: flow-style
 
 # Test: Flow Sequence With Quoted Items
 
-Items that require quoting (e.g., strings starting with `-`) stay quoted in a
-flow sequence. Safe strings like "python" and "http.server" have their quotes
-stripped by the formatter.
+Quoted items keep their quotes in a flow sequence: those that need them (a
+string starting with `-`) and those that do not ("python", "http.server").
 
 ## Test-Document
 
@@ -18,5 +17,5 @@ cmd: ["python", "-m", "http.server"]
 ## Expected-Document
 
 ```yaml
-cmd: [python, "-m", http.server]
+cmd: ["python", "-m", "http.server"]
 ```

@@ -7,9 +7,8 @@ settings:
 
 # Test: Needs-Quoting Single-Quoted Scalar Stays Single-Quoted
 
-A single-quoted scalar that `needs_quoting` flags (here: `-m` has a leading dash
-that is a reserved character) is preserved as single-quoted. Regression guard for
-the `needs_quoting=true` branch.
+A single-quoted scalar whose value needs quotes (here: `-m` starts with a dash)
+stays single-quoted.
 
 ## Test-Document
 

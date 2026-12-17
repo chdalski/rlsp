@@ -204,6 +204,18 @@ mod test_helpers {
 
     use super::code_actions;
 
+    /// Every combination of the three quote settings of the formatter.
+    pub(super) fn every_quote_setting() -> Vec<YamlFormatOptions> {
+        (0..8)
+            .map(|bits| YamlFormatOptions {
+                single_quote: bits & 1 != 0,
+                preserve_quotes: bits & 2 != 0,
+                format_remove_unneeded_quotes: bits & 4 != 0,
+                ..YamlFormatOptions::default()
+            })
+            .collect()
+    }
+
     pub(super) fn cursor_range(line: u32, col: u32) -> Range {
         Range::new(Position::new(line, col), Position::new(line, col))
     }

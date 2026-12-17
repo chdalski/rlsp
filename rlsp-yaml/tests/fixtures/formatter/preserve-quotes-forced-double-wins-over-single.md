@@ -8,13 +8,12 @@ settings:
 
 # Test: Spec-Forced Double Quoting Overrides preserve_quotes and singleQuote
 
-A scalar whose decoded value requires double quoting (control characters, backslash
-sequences) is always emitted as double-quoted, regardless of `preserve_quotes: true`
-or `single_quote: true`. The spec overrides both user preferences.
+A scalar whose value only an escape can write (a line break, a control character)
+always prints double-quoted, with its escapes as written, whatever
+`preserve_quotes: true` or `single_quote: true` say.
 
-The value `"value\nline2"` is a double-quoted YAML scalar containing a literal
-newline — `requires_double_quoting` returns true for it. With `single_quote: true`
-and `preserve_quotes: true`, the output must still be double-quoted.
+The value of `"value\nline2"` holds a line break. With `single_quote: true` and
+`preserve_quotes: true` the output is still double-quoted.
 
 ## Test-Document
 

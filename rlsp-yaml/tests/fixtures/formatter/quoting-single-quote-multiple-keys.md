@@ -5,18 +5,17 @@ settings:
   single_quote: true
 ---
 
-# Test: Multiple Keys Stay Plain, Values Are Single-Quoted
+# Test: Multiple Keys Stay Plain, Quoted Values Are Single-Quoted
 
-When `single_quote: true` is set, all plain-safe mapping keys remain unquoted
-across a multi-key document, while all plain-safe values are wrapped in single
-quotes.
+When `single_quote: true` is set, all plain mapping keys remain unquoted across
+a multi-key document, while the quoted values print in single quotes.
 
 ## Test-Document
 
 ```yaml
-name: alice
-role: admin
-city: paris
+name: "alice"
+role: "admin"
+city: "paris"
 ```
 
 ## Expected-Document

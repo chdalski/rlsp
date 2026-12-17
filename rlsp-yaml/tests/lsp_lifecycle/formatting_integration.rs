@@ -565,14 +565,19 @@ async fn preserve_quotes_idempotent_on_second_format() {
 }
 
 #[tokio::test]
-async fn preserve_quotes_off_by_default_strips_safe_plain_scalars() {
+async fn remove_unneeded_quotes_strips_the_quotes_a_string_does_not_need() {
     let (mut service, socket) = LspService::new(Backend::new);
     tokio::spawn(socket.for_each(|_| async {}));
 
     send(&mut service, initialize_request(1)).await;
     send(&mut service, initialized_notification()).await;
 
-    // No formatPreserveQuotes — defaults to false
+    send(
+        &mut service,
+        did_change_configuration_notification(&json!({ "formatRemoveUnneededQuotes": true })),
+    )
+    .await;
+
     let uri = "file:///test/k8s-default-strip.yaml";
     send(&mut service, did_open_notification(uri, KUBERNETES_YAML)).await;
 
@@ -582,12 +587,12 @@ async fn preserve_quotes_off_by_default_strips_safe_plain_scalars() {
 
     assert!(
         !result.is_null(),
-        "default formatting should produce edits for the flow command array; got null"
+        "formatting should produce edits for the flow command array; got null"
     );
     let edits = result.as_array().expect("result should be array");
     assert!(
         !edits.is_empty(),
-        "default formatting should produce at least one edit"
+        "formatting should produce at least one edit"
     );
 
     let new_text = edits[0]["newText"]
@@ -597,21 +602,21 @@ async fn preserve_quotes_off_by_default_strips_safe_plain_scalars() {
     // Safe-plain scalars must have quotes stripped
     assert!(
         !new_text.contains("\"python\""),
-        "default mode must strip quotes from safe-plain 'python'; got: {new_text:?}"
+        "the quotes of 'python' are not needed; got: {new_text:?}"
     );
     assert!(
         !new_text.contains("\"http.server\""),
-        "default mode must strip quotes from safe-plain 'http.server'; got: {new_text:?}"
+        "the quotes of 'http.server' are not needed; got: {new_text:?}"
     );
 
     // Scalars that require quoting must stay quoted
     assert!(
         new_text.contains("\"-m\""),
-        "default mode must keep quotes on '-m' (reserved leading dash); got: {new_text:?}"
+        "'-m' keeps its quotes (leading dash); got: {new_text:?}"
     );
     assert!(
         new_text.contains("\"5000\""),
-        "default mode must keep quotes on '5000' (looks like integer); got: {new_text:?}"
+        "'5000' keeps its quotes (reads as an integer); got: {new_text:?}"
     );
 }
 

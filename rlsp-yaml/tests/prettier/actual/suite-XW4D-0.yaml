@@ -1,4 +1,4 @@
-a: double quotes # lala
+a: "double quotes" # lala
 b: plain value # lala
 c: #lala
   d

@@ -495,6 +495,7 @@ fn formatter_keeps_every_comment(
         OptionSet::IndentlessSequences,
         OptionSet::PreserveQuotes,
         OptionSet::SingleQuote,
+        OptionSet::RemoveUnneededQuotes,
         OptionSet::RemoveDuplicateKeys,
         OptionSet::TabWidthFour,
         OptionSet::Yaml11,
@@ -805,14 +806,18 @@ fn every_pinned_input_admits_a_variant() {
 #[case::quoted_bool_words_in_yaml_1_1(
     OptionSet::Yaml11,
     "a: \"y\"\nb: \"1_000\"\nc: \"0b101\"\nd: \"1:30\"\ne: \"2001-12-14\"\nf: \"x\"\n",
-    "a: \"y\"\nb: \"1_000\"\nc: \"0b101\"\nd: \"1:30\"\ne: \"2001-12-14\"\nf: x\n"
+    "a: \"y\"\nb: \"1_000\"\nc: \"0b101\"\nd: \"1:30\"\ne: \"2001-12-14\"\nf: \"x\"\n"
 )]
 #[case::plain_bool_word_in_yaml_1_1_stays_plain(OptionSet::Yaml11, "a: y\n", "a: y\n")]
-#[case::quoted_bool_word_in_yaml_1_2_loses_its_quotes(OptionSet::Default, "a: \"y\"\n", "a: y\n")]
+#[case::quoted_bool_word_in_yaml_1_2_keeps_its_quotes(
+    OptionSet::Default,
+    "a: \"y\"\n",
+    "a: \"y\"\n"
+)]
 #[case::flow_collection_with_a_comment_stays_flow(
     OptionSet::Default,
     "{\"foo\" # t0\n: \"bar\"} # t1\n",
-    "{\n  foo: # t0\n    bar\n  } # t1\n"
+    "{\n  \"foo\": # t0\n    \"bar\"\n  } # t1\n"
 )]
 #[case::block_scalar_without_content_below_a_comment(
     OptionSet::Default,
@@ -955,16 +960,16 @@ fn the_loader_keeps_the_pair_of_a_flow_sequence_entry(#[case] input: &str, #[cas
     assert!(signature.contains(&expected), "{input:?}: {signature}");
 }
 
-/// A scalar key that escaping makes longer than an implicit key may be prints in
-/// the explicit form, whose key has no limit.
+/// A scalar key whose escapes make it longer than an implicit key may be prints
+/// in the explicit form, whose key has no limit.
 #[test]
 fn escaped_key_over_the_implicit_key_limit_prints_explicit() {
     let key = "\u{2028}".repeat(1000);
     for input in [
-        format!("\"{key}\": v\n"),
-        format!("\"{key}\": v # c\n"),
-        format!("# c\n\"{key}\": v\n"),
-        format!("a:\n  \"{key}\": v\n"),
+        format!("'{key}': v\n"),
+        format!("'{key}': v # c\n"),
+        format!("# c\n'{key}': v\n"),
+        format!("a:\n  '{key}': v\n"),
     ] {
         let (output, problem) = check(&input, &YamlFormatOptions::default());
         assert!(problem.is_none(), "{}", head(&input));
@@ -972,16 +977,35 @@ fn escaped_key_over_the_implicit_key_limit_prints_explicit() {
     }
 }
 
-/// The keys at the implicit key limit: counted in characters after escaping.
+/// The keys at the implicit key limit: counted in characters as printed, with
+/// their escapes.
 #[rstest]
 #[case::at_the_limit(1022, false)]
 #[case::one_over(1023, true)]
 fn key_length_decides_between_implicit_and_explicit(#[case] chars: usize, #[case] explicit: bool) {
-    // `\L` is two characters, and the quotes two more.
+    // `\L` is two characters, and the quotes two more.  Single quotes cannot
+    // hold the escape, so the key prints double-quoted from its value.
     let key = "\u{2028}".repeat(chars / 2) + &"a".repeat(chars % 2);
-    let input = format!("\"{key}\": v\n");
+    let input = format!("'{key}': v\n");
     let (output, problem) = check(&input, &YamlFormatOptions::default());
     assert!(problem.is_none(), "{chars}");
+    assert_eq!(output.starts_with("? "), explicit, "{}", head(&output));
+}
+
+/// A key written with escapes is longer than its value tells: it keeps its
+/// written text, and with it the explicit form it needs.
+#[rstest]
+#[case::at_the_limit(102, false)]
+#[case::one_over(103, true)]
+fn written_escapes_count_toward_the_implicit_key_limit(
+    #[case] escapes: usize,
+    #[case] explicit: bool,
+) {
+    // Each escape is ten characters; the quotes and `aa` make 1024 with 102.
+    let key = "\\U00000041".repeat(escapes);
+    let input = format!("? \"aa{key}\"\n: v\n");
+    let (output, problem) = check(&input, &YamlFormatOptions::default());
+    assert!(problem.is_none(), "{escapes}: {}", head(&output));
     assert_eq!(output.starts_with("? "), explicit, "{}", head(&output));
 }
 

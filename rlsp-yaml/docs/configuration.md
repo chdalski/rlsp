@@ -20,6 +20,8 @@ Settings are passed as a JSON object via LSP `initializationOptions` at startup 
   "formatValidation": true,
   "formatPrintWidth": 80,
   "formatSingleQuote": false,
+  "formatPreserveQuotes": false,
+  "formatRemoveUnneededQuotes": false,
   "yamlVersion": "1.2",
   "httpProxy": "http://proxy.corp:8080",
   "validate": true,
@@ -175,25 +177,49 @@ Maximum line width for the full-document formatter. The formatter tries to fit c
 - **Type:** `boolean`
 - **Default:** `false`
 
-When `true`, string scalars are wrapped in single quotes instead of double quotes. Strings that contain single quotes are always double-quoted regardless of this setting.
+Chooses the kind of quotes for a quoted string whose text allows both: double quotes when `false`, single quotes when `true`. It applies to keys as well as values, and it means what Prettier's `singleQuote` means. A string written without quotes stays without quotes.
+
+By default a quoted string keeps quotes, and the formatter chooses their kind from the text between them, as Prettier does:
+
+| Written | Printed (default) | Printed with `formatSingleQuote: true` | Why |
+|---|---|---|---|
+| `"web"` | `"web"` | `'web'` | The text allows both kinds; the setting chooses |
+| `'web'` | `"web"` | `'web'` | The same |
+| `web` | `web` | `web` | A plain string stays plain |
+| `"it's"` | `"it's"` | `"it's"` | Text with `'` prints in double quotes |
+| `'it''s'` | `"it's"` | `"it's"` | The same; the doubled `''` becomes `'` |
+| `"say \"hi\""` | `'say "hi"'` | `'say "hi"'` | Text with `"` prints in single quotes |
+| `'C:\p'` | `'C:\p'` | `'C:\p'` | A `\` in single quotes keeps kind and text |
+| `"\u00e9"`, `"a\tb"` | unchanged | unchanged | An escape other than `\"` keeps kind and text; escapes stay as written |
+
+A quoted string that spans several lines is printed on one line from its value, in the kind of quotes the same order gives for the value; its escapes are then written by the formatter.
 
 ### `formatPreserveQuotes`
 
 - **Type:** `boolean`
 - **Default:** `false`
 
-When `true`, each scalar's source quoting style is reproduced verbatim in the formatted output — double-quoted stays double-quoted, single-quoted stays single-quoted, plain stays plain. The formatter no longer strips quotes it considers unnecessary.
+When `true`, each quoted string keeps the kind of quotes it was written with: `'web'` stays `'web'` and `"web"` stays `"web"`, whatever [`formatSingleQuote`](#formatsinglequote) says. A plain string stays plain.
 
-Spec-forced cases still emit as double-quoted regardless of this setting: values that contain control characters, backslash escapes, or NEL/LS/PS characters require double quotes per YAML 1.2 §7.3 and cannot be expressed any other way. The `formatSingleQuote` setting is a quote-character preference for cases where the formatter has to *choose* a style; under `formatPreserveQuotes: true` the formatter reproduces the source rather than choosing, so `formatSingleQuote` rarely applies.
+One case prints in double quotes regardless: a single-quoted string that holds a character only an escape can write, such as a line break of YAML 1.1 (NEL, LS, PS).
 
-| Source scalar | Style | Output under `formatPreserveQuotes: false` (default) | Output under `formatPreserveQuotes: true` |
-|---|---|---|---|
-| `"python"` | DoubleQuoted | `python` | `"python"` |
-| `'python'` | SingleQuoted | `python` | `'python'` |
-| `python` | Plain | `python` | `python` |
-| `"5000"` | DoubleQuoted | `"5000"` (forced) | `"5000"` (preserved, same) |
-| `'5000'` | SingleQuoted | `'5000'` (forced) | `'5000'` (preserved, same) |
-| `"foo\nbar"` | DoubleQuoted | `"foo\nbar"` (spec) | `"foo\nbar"` (spec overrides) |
+### `formatRemoveUnneededQuotes`
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+When `true`, a quoted string prints without quotes where the plain string reads the same. This setting goes first: [`formatPreserveQuotes`](#formatpreservequotes) and [`formatSingleQuote`](#formatsinglequote) apply to the strings that keep their quotes.
+
+A string keeps its quotes where it needs them: it reads as another type without them (`"5000"`, `"true"`, `"null"`, and `"yes"` under [`yamlVersion`](#yamlversion) `1.1`), it is empty, it starts or ends with a space, it starts with or holds text that is YAML syntax (`"- a"`, `"a: b"`, `"a #b"`, `"*x"`), it holds a `,` or a bracket inside a flow collection, or it holds a `\`, a tab or a character a plain string cannot hold.
+
+| Written | Printed with `formatRemoveUnneededQuotes: true` |
+|---|---|
+| `"python"` | `python` |
+| `'python'` | `python` |
+| `"5000"` | `"5000"` |
+| `"-m"` | `"-m"` |
+
+The setting is off by default because a YAML reader may treat a quoted and a plain string differently: a quoted scalar is always a string, and a plain one takes its type from the reader's schema (YAML 1.2.2, section 3.3.2).
 
 ### `formatEnforceBlockStyle`
 
@@ -273,9 +299,9 @@ See the [.editorconfig support](#editorconfig-support) section for details on wh
 
 Controls which YAML specification version the server uses for formatting quoting decisions and YAML 1.1 compatibility diagnostics.
 
-**Formatting:** in `"1.1"` mode the formatter quotes YAML 1.1 boolean keywords to prevent ambiguity — for example, `on: push` stays plain (it is a key), but a value like `enabled: "yes"` will have its quotes preserved rather than stripped.
+**Formatting:** the version decides which quoted strings keep their quotes under [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes): in `"1.1"` mode a value like `enabled: "yes"` keeps them, because YAML 1.1 reads the plain `yes` as a boolean. A plain scalar stays plain in both modes (`on: push`), and without that setting every quoted string keeps its quotes.
 
-| Version | Keywords that require quoting |
+| Version | Keywords that keep their quotes |
 |---------|-------------------------------|
 | `"1.2"` | `true`, `false`, `null` (and case variants) |
 | `"1.1"` | All of the above, plus `on`, `off`, `yes`, `no` (and case variants) |
@@ -655,7 +681,7 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 **Behavior:**
 
 - **Indentation** (tab size) is controlled by the editor — the LSP formatting requests carry `tab_size` from the editor's own settings. The formatter always uses spaces; `insertSpaces: false` is silently ignored because YAML 1.2 §6.1 forbids tab indentation.
-- **Style options** (print width, quote style) are controlled via workspace settings (`formatPrintWidth`, `formatSingleQuote`, `formatPreserveQuotes`).
+- **Style options** (print width, quote style) are controlled via workspace settings (`formatPrintWidth`, `formatSingleQuote`, `formatPreserveQuotes`, `formatRemoveUnneededQuotes`).
 - **Comments** are preserved during formatting. The formatter prints them from the parsed document, not from the input text. A comment on a `---`, `...`, or `%YAML` line moves to its own line next to the marker, so a comment such as a modeline written there starts to act as one. A comment at the end of a line has one space before its `#`, as Prettier prints it.
 - **Blank lines** of the input are kept where they separate two things, as Prettier keeps them; several in a row print as one. The formatter adds no blank line of its own.
   - A blank line stays above an entry of a mapping, an item of a sequence, or a comment on a line of its own, unless that line is the first of its block: a blank line between a key and the content indented below it is removed (`g:`, blank line, `  h: 1` prints `g:` and `  h: 1`). A blank line between a comment and the first entry or item below it stays.
@@ -665,6 +691,7 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 - **Entries without a value** end at their indicator, as Prettier prints them: `a:` and `-` have no space after them. In a flow mapping such an entry prints as its key alone (`{ a, b }`); a key with no text of its own keeps its colon (`{ : }`). No line of the output ends in a space or tab outside a scalar.
 - **A block sequence in a block sequence** starts on the line of the outer dash (`- - x`); with an anchor or tag it starts on the next line.
 - **Block scalars** keep a line that holds only spaces or tabs where it is content, that is, longer than the indentation of the scalar. A scalar whose first line starts with a space gets an indentation indicator (`|2`); one whose first line starts with a tab needs none.
+- **Quotes** stay: a quoted string keeps quotes, with the kind Prettier chooses from its text, and a plain string stays plain. See [`formatSingleQuote`](#formatsinglequote), [`formatPreserveQuotes`](#formatpreservequotes) and [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes).
 - **A plain scalar that starts with `:`** stays plain, also in a flow collection (`[:x]`).
 - **A comment after a key** stays on the key's line, and the value stays on the line below it, as Prettier prints them (`k: # c` above `  v`). A block scalar keeps its header on the key's line, before the comment (`k: | # c`); when the header has a comment of its own, the key's comment moves to its own line above the entry. An anchor or tag of a value on the line below stays on the line it was written on (`a: &x # c` above `  v`, or `a: # c` above `  &x v`).
 - **Entries written with `?`** print as `key: value` where that reads as the same data, and the comment after the key stays there (`? a # c` above `: 1` prints `a: # c` above `  1`). A key that is a block scalar or a block collection keeps its `?`. The members of a set (`!!set`) print as `? key`, as Prettier prints them.
@@ -727,7 +754,7 @@ Equivalent Prettier settings to keep in sync with rlsp-yaml:
 | rlsp-yaml setting | Prettier equivalent | Notes |
 |---|---|---|
 | `formatPrintWidth` | `printWidth` | Both default to `80` |
-| `formatSingleQuote` | `singleQuote` | Both default to `false` (double quotes) |
+| `formatSingleQuote` | `singleQuote` | Both default to `false` (double quotes) and choose the kind of quotes for quoted strings only |
 
 **Not in scope.** rlsp-yaml does not read `.prettierrc` or `.dprint.json`. Settings must be configured directly in rlsp-yaml's workspace settings. For `.editorconfig` interop, see the [.editorconfig support](#editorconfig-support) section above.
 

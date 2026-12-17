@@ -18,10 +18,14 @@ pub struct YamlFormatOptions {
     pub print_width: usize,
     /// Spaces per indent level. Default: 2.
     pub tab_width: usize,
-    /// Prefer single-quoted strings. Default: false (double quotes).
+    /// The kind of quotes for a quoted scalar whose text allows both: single
+    /// when `true`. Default: false (double quotes).
     pub single_quote: bool,
-    /// Preserve the source quote style of scalars. Default: false.
+    /// Keep the kind of quotes each quoted scalar was written with. Default: false.
     pub preserve_quotes: bool,
+    /// Print a quoted scalar plain where the plain scalar reads as the same
+    /// string. Default: false.
+    pub format_remove_unneeded_quotes: bool,
     /// Add spaces inside flow braces: `{ a: 1 }` vs `{a: 1}`. Default: true.
     pub bracket_spacing: bool,
     /// YAML specification version for quoting decisions. Default: `V1_2`.
@@ -95,6 +99,7 @@ impl Default for YamlFormatOptions {
             tab_width: 2,
             single_quote: false,
             preserve_quotes: false,
+            format_remove_unneeded_quotes: false,
             bracket_spacing: true,
             yaml_version: YamlVersion::V1_2,
             format_enforce_block_style: false,

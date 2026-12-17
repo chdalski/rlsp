@@ -75,7 +75,7 @@ suite('settings sync (binary present)', () => {
 
     const doc = await workspace.openTextDocument({ language: 'yaml', content: 'key: "v"\n' });
 
-    assert.strictEqual(await formatDocument(doc), 'key: v\n', 'default settings drop the quotes');
+    assert.strictEqual(await formatDocument(doc), 'key: "v"\n', 'default settings keep the quotes');
     await enableSingleQuoteAndExpectItToStick(doc);
   });
 

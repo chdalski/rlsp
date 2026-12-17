@@ -6,12 +6,12 @@ settings:
   single_quote: true
 ---
 
-# Test: preserve_quotes and singleQuote Interaction
+# Test: preserve_quotes and single_quote Interaction
 
-`singleQuote` applies only where the formatter has to choose a style — plain scalars
-with no source quoting. Already-styled scalars are reproduced verbatim by
-`preserve_quotes`. So `"double"` stays double, `'single'` stays single, and `plain`
-gets wrapped to `'plain'` by `singleQuote`.
+`single_quote` chooses the kind of quotes where the formatter has a choice, and
+`preserve_quotes` leaves it none: every quoted scalar keeps the kind it was
+written with. So `"double"` stays double, `'single'` stays single, and `plain`
+stays plain.
 
 ## Test-Document
 
@@ -26,5 +26,5 @@ c: plain
 ```yaml
 a: "double"
 b: 'single'
-c: 'plain'
+c: plain
 ```

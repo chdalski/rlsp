@@ -39,6 +39,45 @@ fn loads_within(yaml: &str, max_nesting_depth: usize) -> bool {
     loaded_data::data_signature_within(yaml, max_nesting_depth).is_some()
 }
 
+/// The option sets that remove unneeded quotes: alone, and with each setting
+/// the removal depends on.
+fn remove_unneeded_quotes_sets() -> Vec<(&'static str, YamlFormatOptions)> {
+    let base = YamlFormatOptions::default;
+    vec![
+        (
+            "remove unneeded quotes",
+            YamlFormatOptions {
+                format_remove_unneeded_quotes: true,
+                ..base()
+            },
+        ),
+        (
+            "remove unneeded quotes, single quote",
+            YamlFormatOptions {
+                format_remove_unneeded_quotes: true,
+                single_quote: true,
+                ..base()
+            },
+        ),
+        (
+            "remove unneeded quotes, preserve quotes",
+            YamlFormatOptions {
+                format_remove_unneeded_quotes: true,
+                preserve_quotes: true,
+                ..base()
+            },
+        ),
+        (
+            "remove unneeded quotes, yaml 1.1",
+            YamlFormatOptions {
+                format_remove_unneeded_quotes: true,
+                yaml_version: YamlVersion::V1_1,
+                ..base()
+            },
+        ),
+    ]
+}
+
 /// Every option set the formatter's own tests run with.
 fn option_sets() -> Vec<(&'static str, YamlFormatOptions)> {
     let base = YamlFormatOptions::default;
@@ -117,6 +156,9 @@ fn option_sets() -> Vec<(&'static str, YamlFormatOptions)> {
             },
         ),
     ]
+    .into_iter()
+    .chain(remove_unneeded_quotes_sets())
+    .collect()
 }
 
 fn options(f: impl FnOnce(&mut YamlFormatOptions)) -> YamlFormatOptions {
@@ -314,7 +356,7 @@ fn final_line_break_goes_when_no_value_ends_in_it() {
 #[case::int_on_a_word("a: !!int x\n", "a: !!int x\n")]
 #[case::float_on_an_int("a: !!float 1\n", "a: !!float 1\n")]
 #[case::str_on_a_word_is_implied("a: !!str hello\n", "a: hello\n")]
-#[case::str_on_a_quoted_string_is_implied("a: !!str \"hello\"\n", "a: hello\n")]
+#[case::str_on_a_quoted_string_is_implied("a: !!str \"hello\"\n", "a: \"hello\"\n")]
 #[case::int_on_an_int_is_implied("a: !!int 5\n", "a: 5\n")]
 #[case::non_specific_on_a_word_is_implied("- ! x\n", "- x\n")]
 #[case::str_in_a_flow_sequence("[!!str 5, b]\n", "[!!str 5, b]\n")]
@@ -332,10 +374,10 @@ fn explicit_scalar_tag_stays_when_the_value_would_read_as_another_type(
 
 #[rstest]
 #[case::hex("a: \"0x1F\"\n", "a: \"0x1F\"\n")]
-#[case::octal("a: '0o17'\n", "a: '0o17'\n")]
+#[case::octal("a: '0o17'\n", "a: \"0o17\"\n")]
 #[case::signed_infinity("a: \"-.INF\"\n", "a: \"-.INF\"\n")]
 #[case::decimal("a: \"123\"\n", "a: \"123\"\n")]
-#[case::float("a: '1.5e3'\n", "a: '1.5e3'\n")]
+#[case::float("a: '1.5e3'\n", "a: \"1.5e3\"\n")]
 fn quoted_string_that_reads_as_a_number_stays_quoted(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);
     assert_data_kept_under_every_option_set(input);
@@ -370,10 +412,11 @@ fn single_quote_option_does_not_break_a_value_with_an_apostrophe() {
 }
 
 #[rstest]
-#[case::mapping_value("k: it's\n", "k: \"it's\"\n")]
-#[case::sequence_item("- it's\n", "- \"it's\"\n")]
-#[case::flow_item("[it's, b]\n", "[\"it's\", 'b']\n")]
-#[case::plain_without_apostrophe("k: v\n", "k: 'v'\n")]
+#[case::mapping_value("k: 'it''s'\n", "k: \"it's\"\n")]
+#[case::sequence_item("- \"it's\"\n", "- \"it's\"\n")]
+#[case::flow_item("['it''s', \"b\"]\n", "[\"it's\", 'b']\n")]
+#[case::without_apostrophe("k: \"v\"\n", "k: 'v'\n")]
+#[case::plain_stays_plain("k: it's\nv: w\n", "k: it's\nv: w\n")]
 fn single_quote_prefers_double_quotes_for_a_value_with_an_apostrophe(
     #[case] input: &str,
     #[case] expected: &str,
@@ -384,7 +427,7 @@ fn single_quote_prefers_double_quotes_for_a_value_with_an_apostrophe(
 
 #[rstest]
 #[case::double_quoted("\"\": v\n", "\"\": v\n")]
-#[case::single_quoted("'': v\n", "'': v\n")]
+#[case::single_quoted("'': v\n", "\"\": v\n")]
 #[case::as_a_key_with_an_empty_value("\"\":\n", "\"\":\n")]
 #[case::in_a_flow_mapping("{\"\": v}\n", "{ \"\": v }\n")]
 fn empty_string_key_stays_an_empty_string(#[case] input: &str, #[case] expected: &str) {
@@ -1239,7 +1282,10 @@ fn duplicate_key_removal_keeps_keys_of_another_type(#[case] input: &str) {
 #[test]
 fn duplicate_key_removal_still_removes_the_same_key_in_another_style() {
     let options = options(|o| o.format_remove_duplicate_keys = true);
-    assert_eq!(format_yaml("a: 1\n\"a\": 2\n'a': 3\n", &options), "a: 3\n");
+    assert_eq!(
+        format_yaml("a: 1\n\"a\": 2\n'a': 3\n", &options),
+        "\"a\": 3\n"
+    );
 }
 
 // ---- values that single quotes would change ----------------------------------

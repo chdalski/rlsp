@@ -1,1 +1,2 @@
-key: hello
+key: "hello"
+name: plain

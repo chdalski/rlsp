@@ -18,5 +18,5 @@ labels:
 ## Expected-Document
 
 ```yaml
-labels: { foo:bar: value, safe: ok }
+labels: { "foo:bar": value, safe: ok }
 ```

@@ -1,5 +1,5 @@
 plain: text lines
-quoted: text lines
+quoted: "text lines"
 block: |
   text
    	lines

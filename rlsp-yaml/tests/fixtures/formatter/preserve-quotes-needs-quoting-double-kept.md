@@ -7,9 +7,8 @@ settings:
 
 # Test: Needs-Quoting Double-Quoted Scalar Stays Double-Quoted
 
-A double-quoted scalar that `needs_quoting` flags (here: `5000` is numeric-ambiguous)
-is preserved as double-quoted. The `needs_quoting=true` branch is untouched — the
-already-quoted-stays-original-style behavior that existed before this task is unchanged.
+A double-quoted scalar whose value would read as another type without quotes
+(here: `5000` would be a number) stays double-quoted.
 
 ## Test-Document
 

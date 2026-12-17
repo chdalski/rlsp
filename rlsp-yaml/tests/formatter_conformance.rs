@@ -30,6 +30,7 @@ use std::time::Duration;
 
 use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_yaml};
 use rlsp_yaml::parser::parse_yaml;
+use rlsp_yaml::server::YamlVersion;
 use rlsp_yaml_parser::Event;
 use rstest::rstest;
 use suite_cases::load_cases_from_file;
@@ -230,6 +231,25 @@ fn formatter_keeps_the_data_of_suite_case(
         },
         YamlFormatOptions {
             preserve_quotes: true,
+            ..base()
+        },
+        YamlFormatOptions {
+            format_remove_unneeded_quotes: true,
+            ..base()
+        },
+        YamlFormatOptions {
+            format_remove_unneeded_quotes: true,
+            single_quote: true,
+            ..base()
+        },
+        YamlFormatOptions {
+            format_remove_unneeded_quotes: true,
+            preserve_quotes: true,
+            ..base()
+        },
+        YamlFormatOptions {
+            format_remove_unneeded_quotes: true,
+            yaml_version: YamlVersion::V1_1,
             ..base()
         },
     ];

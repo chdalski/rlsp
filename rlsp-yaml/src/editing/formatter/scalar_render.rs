@@ -8,7 +8,7 @@ use rlsp_yaml_parser::{Chomp, ResolvedTag, ScalarStyle, Schema};
 
 use crate::server::YamlVersion;
 
-use super::options::Print;
+use super::options::YamlFormatOptions;
 
 /// The URI prefix of the YAML Core Schema tags (`!!str` is `tag:yaml.org,2002:str`).
 pub(super) const CORE_TAG_PREFIX: &str = "tag:yaml.org,2002:";
@@ -32,34 +32,233 @@ pub(super) fn format_tag(tag: &str) -> String {
     }
 }
 
-/// Convert a string scalar to a Doc, quoting as necessary.
-///
-/// When `in_key` is `true`, the `single_quote` option is ignored — keys are
-/// never wrapped in single quotes by style preference alone.
-pub(super) fn string_to_doc(s: &str, print: Print<'_>, in_key: bool) -> Doc {
-    let quoted =
-        needs_quoting(s, print.options.yaml_version) || (print.options.single_quote && !in_key);
-    if !quoted {
-        text(s.to_string())
-    } else if print.options.single_quote && !s.contains('\'') {
-        text(format!("'{s}'"))
-    } else {
-        // A single-quoted scalar escapes `'` as `''`; a value that holds one is
-        // double-quoted instead, as `flow_quoted_to_doc` does.
-        text(format!("\"{}\"", escape_double_quoted(s)))
+/// A kind of quotes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Quote {
+    Single,
+    Double,
+}
+
+impl Quote {
+    const fn of(style: ScalarStyle) -> Option<Self> {
+        match style {
+            ScalarStyle::SingleQuoted => Some(Self::Single),
+            ScalarStyle::DoubleQuoted => Some(Self::Double),
+            ScalarStyle::Plain | ScalarStyle::Literal(_) | ScalarStyle::Folded(_) => None,
+        }
+    }
+
+    const fn mark(self) -> char {
+        match self {
+            Self::Single => '\'',
+            Self::Double => '"',
+        }
+    }
+
+    /// `text` between the quotes; the caller has made it valid for the kind.
+    fn around(self, text: &str) -> String {
+        let mark = self.mark();
+        format!("{mark}{text}{mark}")
+    }
+
+    /// `value` in quotes of this kind, with the escapes the kind needs.  Single
+    /// quotes cannot write a value that `needs_escape`.
+    fn write(self, value: &str) -> String {
+        match self {
+            Self::Single => self.around(&value.replace('\'', "''")),
+            Self::Double => self.around(&escape_double_quoted(value)),
+        }
     }
 }
 
-/// Quote a flow-context scalar that holds a flow indicator (`needs_flow_quoting`).
-///
-/// Honours the `single_quote` preference like `string_to_doc`, except for keys
-/// and for values containing `'`, which are double-quoted.
-pub(super) fn flow_quoted_to_doc(s: &str, print: Print<'_>, in_key: bool) -> Doc {
-    if print.options.single_quote && !in_key && !s.contains('\'') {
-        text(format!("'{s}'"))
-    } else {
-        text(format!("\"{}\"", escape_double_quoted(s)))
+/// A scalar that is no block scalar, as the formatter prints it.
+pub(super) struct ScalarText {
+    /// The text, with its quotes.
+    pub(super) text: String,
+    /// Whether the text is a plain scalar, which takes its type from the schema;
+    /// in quotes it is a string.
+    pub(super) plain: bool,
+}
+
+impl ScalarText {
+    fn plain(value: &str) -> Self {
+        Self {
+            text: value.to_owned(),
+            plain: true,
+        }
     }
+
+    const fn quoted(text: String) -> Self {
+        Self { text, plain: false }
+    }
+}
+
+/// A scalar that is no block scalar, and where it prints.
+#[derive(Clone, Copy)]
+pub(super) struct FlowScalar<'a> {
+    pub(super) value: &'a str,
+    pub(super) style: ScalarStyle,
+    /// The text of the document at the node's span.  It is the scalar as it was
+    /// written only for a node that is as loaded (see `Print`).
+    pub(super) span_text: Option<&'a str>,
+    /// In a flow collection.
+    pub(super) in_flow: bool,
+    /// An item of a flow sequence, where an empty plain scalar prints `""`.
+    pub(super) flow_seq_item: bool,
+}
+
+/// Decide how `scalar` prints: plain, in single quotes or in double quotes, and
+/// with which text.  Every quote kind of the output is decided here.
+///
+/// A scalar written plain stays plain, except where it would not read back as
+/// the same scalar.  For a scalar written in quotes, in this order:
+///
+/// 1. A value only double quotes can write prints in double quotes.
+/// 2. With `format_remove_unneeded_quotes` it prints plain where the plain
+///    scalar reads as the same string.
+/// 3. With `preserve_quotes` it keeps its kind of quotes.
+/// 4. Otherwise the kind follows the text between the written quotes, by the
+///    rule of Prettier's YAML printer: a `\` in single quotes, or an escape
+///    other than `\"` in double quotes, keeps kind and text; else text that
+///    holds `"` prints in single quotes and text that holds `'` in double
+///    quotes; else `single_quote` chooses.
+///
+/// The text between the quotes is the written one, escapes included, where the
+/// scalar was written on one line (`written_text`).  Any other scalar prints
+/// from its value, with the kind the same order gives for the value.
+pub(super) fn scalar_text(scalar: FlowScalar<'_>, options: &YamlFormatOptions) -> ScalarText {
+    let FlowScalar {
+        value,
+        style,
+        span_text,
+        in_flow,
+        flow_seq_item,
+    } = scalar;
+    let preferred = if options.single_quote {
+        Quote::Single
+    } else {
+        Quote::Double
+    };
+    let flow_indicator = in_flow && needs_flow_quoting(value);
+    let Some(written) = Quote::of(style) else {
+        // Quotes where the plain scalar would not read back as this scalar: no
+        // text between two commas, a character only an escape writes, a block
+        // entry or document marker at the start of a line (`- a`, `... x`), a
+        // flow indicator, and `v:`, a key on a line of its own.
+        let reads_differently = (flow_seq_item && value.is_empty())
+            || reads_as_another_node_on_its_own_line(value)
+            || flow_indicator
+            || value.ends_with(':');
+        return if needs_escape(value) {
+            ScalarText::quoted(Quote::Double.write(value))
+        } else if reads_differently {
+            ScalarText::quoted(quote_for_value(value, Quote::Double, preferred).write(value))
+        } else {
+            ScalarText::plain(value)
+        };
+    };
+    let raw = written_text(span_text, written, value);
+    if needs_escape(value) {
+        return ScalarText::quoted(match raw {
+            Some(raw) if written == Quote::Double => written.around(raw),
+            _ => Quote::Double.write(value),
+        });
+    }
+    if options.format_remove_unneeded_quotes
+        && !flow_indicator
+        && reads_as_the_same_string_when_plain(value, options.yaml_version)
+    {
+        return ScalarText::plain(value);
+    }
+    ScalarText::quoted(match raw {
+        Some(raw) if options.preserve_quotes => written.around(raw),
+        Some(raw) => quoted_as_prettier(raw, written, preferred),
+        None if options.preserve_quotes => written.write(value),
+        None => quote_for_value(value, written, preferred).write(value),
+    })
+}
+
+/// The text between the quotes of a scalar written in `quote` quotes on one
+/// line, from the text at its span; `None` where that text is not the written
+/// form of `value`.
+///
+/// A node that a code action or the formatter changed keeps the span of its
+/// old text (see `Print`).  Each of them gives the node a style its old text
+/// does not have, so the quotes at both ends tell the two apart; none keeps a
+/// quoted style and changes the value.  Where the text holds no escape, it is
+/// also compared with the value.  A scalar that spans lines prints from its
+/// value: a line break, also a lone carriage return, is folded.
+fn written_text<'a>(span_text: Option<&'a str>, quote: Quote, value: &str) -> Option<&'a str> {
+    let mark = quote.mark();
+    let raw = span_text?
+        .strip_prefix(mark)
+        .and_then(|rest| rest.strip_suffix(mark))?;
+    let is_the_value = match quote {
+        Quote::Single => raw.replace("''", "'") == value,
+        Quote::Double => raw.contains('\\') || raw == value,
+    };
+    (is_the_value && !raw.contains(['\n', '\r'])).then_some(raw)
+}
+
+/// The scalar with the written text `raw` between `written` quotes, in the
+/// quotes Prettier's YAML printer gives it (`scalar_text`, step 4).
+fn quoted_as_prettier(raw: &str, written: Quote, preferred: Quote) -> String {
+    let keeps_its_text = match written {
+        Quote::Single => raw.contains('\\'),
+        // An escape other than `\"`: some `\` that no `"` follows.
+        Quote::Double => raw.split('\\').skip(1).any(|rest| !rest.starts_with('"')),
+    };
+    if keeps_its_text {
+        written.around(raw)
+    } else if raw.contains('"') {
+        match written {
+            Quote::Single => Quote::Single.around(raw),
+            Quote::Double => Quote::Single.around(&raw.replace("\\\"", "\"").replace('\'', "''")),
+        }
+    } else if raw.contains('\'') {
+        match written {
+            Quote::Single => Quote::Double.around(&raw.replace("''", "'")),
+            Quote::Double => Quote::Double.around(raw),
+        }
+    } else {
+        preferred.around(raw)
+    }
+}
+
+/// The kind of quotes for a scalar that prints from `value`, which no
+/// `needs_escape` holds for: the order of `quoted_as_prettier`, applied to the
+/// value.  `written` is the kind a value with a `\` keeps.
+fn quote_for_value(value: &str, written: Quote, preferred: Quote) -> Quote {
+    if value.contains('\\') {
+        written
+    } else if value.contains('"') {
+        Quote::Single
+    } else if value.contains('\'') {
+        Quote::Double
+    } else {
+        preferred
+    }
+}
+
+/// Whether `value` holds a character only an escape can write, so that only
+/// double quotes can hold it: a C0 control character other than a tab, or one
+/// of the line breaks of YAML 1.1 (NEL, LS, PS).
+fn needs_escape(value: &str) -> bool {
+    value.chars().any(|c| {
+        (c.is_ascii_control() && c != '\t' && c != '\u{7F}')
+            || matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}')
+    })
+}
+
+/// Whether the quoted string `value` reads as the same string without its
+/// quotes.  A plain scalar cannot hold a character outside `nb-char` (YAML
+/// 1.2.2 [27], with `c-printable` [1]), and the formatter prints no plain
+/// scalar with a `\` or a tab.
+fn reads_as_the_same_string_when_plain(value: &str, version: YamlVersion) -> bool {
+    let not_printable = |c: char| matches!(c, '\u{7F}'..='\u{84}' | '\u{86}'..='\u{9F}' | '\u{FEFF}' | '\u{FFFE}' | '\u{FFFF}');
+    !requires_double_quoting(value)
+        && !needs_quoting(value, version)
+        && !value.contains(not_printable)
 }
 
 /// Returns true if a plain scalar value would be ambiguous in a flow collection
@@ -239,10 +438,9 @@ pub(super) fn plain_core_tag(value: &str) -> Option<ResolvedTag> {
 /// double-quoting to represent in YAML — control characters, backslash, or any
 /// other C0 character (U+0000–U+001F).
 ///
-/// This check must happen *before* `needs_quoting` in the `DoubleQuoted` branch
-/// so that decoded values with raw control bytes are never emitted as plain
-/// scalars (which would produce unparseable YAML).
-pub(super) fn requires_double_quoting(s: &str) -> bool {
+/// A quoted scalar with such a value keeps its quotes
+/// (`reads_as_the_same_string_when_plain`).
+fn requires_double_quoting(s: &str) -> bool {
     s.chars().any(|c| {
         matches!(c, '\\')
             || (c as u32) <= 0x1F

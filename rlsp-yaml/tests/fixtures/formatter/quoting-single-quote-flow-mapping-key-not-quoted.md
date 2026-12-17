@@ -7,9 +7,9 @@ settings:
 
 # Test: `single_quote: true` Does Not Quote Flow-Mapping Keys
 
-When `single_quote: true` is set, plain-safe keys in flow-style mappings remain
-unquoted. The `single_quote` option applies to values only, for both block and
-flow mappings.
+When `single_quote: true` is set, plain keys and plain values in flow-style
+mappings stay plain. The `single_quote` option chooses the kind of quotes for
+quoted scalars only.
 
 ## Test-Document
 
@@ -20,5 +20,5 @@ flow mappings.
 ## Expected-Document
 
 ```yaml
-{ key: 'value' }
+{ key: value }
 ```

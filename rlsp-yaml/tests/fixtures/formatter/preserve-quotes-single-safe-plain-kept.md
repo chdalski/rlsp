@@ -8,7 +8,7 @@ settings:
 # Test: Single-Quoted Safe-Plain Scalar Is Kept Quoted
 
 When `preserve_quotes: true`, a single-quoted scalar whose value is safe as plain
-is kept single-quoted rather than stripped to a plain scalar.
+is kept single-quoted rather than printed in double quotes.
 
 ## Test-Document
 

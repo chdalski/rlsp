@@ -536,7 +536,7 @@ fn failure_report(failures: &[Failure]) -> String {
 /// The option sets the sweep formats with.  `RemoveDuplicateKeys` and
 /// `Combined` are left out on purpose: `format_remove_duplicate_keys` deletes
 /// entries, and the comment sweep checks its data against `expected_data`.
-const SWEPT: [OptionSet; 9] = [
+const SWEPT: [OptionSet; 10] = [
     OptionSet::Default,
     OptionSet::EnforceBlockStyle,
     OptionSet::Narrow,
@@ -544,6 +544,7 @@ const SWEPT: [OptionSet; 9] = [
     OptionSet::IndentlessSequences,
     OptionSet::PreserveQuotes,
     OptionSet::SingleQuote,
+    OptionSet::RemoveUnneededQuotes,
     OptionSet::TabWidthFour,
     OptionSet::Yaml11,
 ];
@@ -556,6 +557,7 @@ const SWEPT: [OptionSet; 9] = [
 #[case::indentless_sequences(OptionSet::IndentlessSequences)]
 #[case::preserve_quotes(OptionSet::PreserveQuotes)]
 #[case::single_quote(OptionSet::SingleQuote)]
+#[case::remove_unneeded_quotes(OptionSet::RemoveUnneededQuotes)]
 #[case::tab_width_four(OptionSet::TabWidthFour)]
 #[case::yaml_1_1(OptionSet::Yaml11)]
 fn formatter_keeps_every_inserted_token(#[case] option_set: OptionSet) {

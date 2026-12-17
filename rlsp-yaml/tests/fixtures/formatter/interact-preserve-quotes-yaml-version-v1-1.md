@@ -8,10 +8,9 @@ settings:
 
 # Test: preserve_quotes With YAML 1.1 Reserved Keywords
 
-Under YAML 1.1, `yes` and `no` are reserved boolean keywords that `needs_quoting`
-flags — they already stay quoted via the `needs_quoting=true` branch. With
-`preserve_quotes: true`, single-quoting is preserved as well (not flipped to
-double). Guards against the new preserve branch interfering with the 1.1 path.
+Under YAML 1.1, `yes` and `no` read as booleans without quotes, so they need
+theirs. With `preserve_quotes: true` they also keep the kind they were written
+with: single quotes stay single.
 
 ## Test-Document
 

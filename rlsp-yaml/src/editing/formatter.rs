@@ -45,7 +45,7 @@ pub fn format_subtree(
     options: &YamlFormatOptions,
     base_indent: usize,
 ) -> String {
-    let doc = node_to_doc::node_to_doc(node, Print { options, source }, false);
+    let doc = node_to_doc::node_to_doc(node, Print { options, source });
     let fmt_options = FormatOptions {
         print_width: options.print_width,
         tab_width: options.indent_width(),
@@ -305,7 +305,7 @@ fn render_documents(documents: &[Document<Span>], print: Print<'_>) -> String {
             };
             lines.extend(above.map(|comment| text(comment.to_string())));
             lines.push(mapping_render::with_line_end_comment(
-                node_to_doc::node_to_doc(&doc.root, print, false),
+                node_to_doc::node_to_doc(&doc.root, print),
                 line_end,
             ));
         }
@@ -606,13 +606,13 @@ mod tests {
         );
     }
 
-    // `single_quote` decides the quote style of a flow item that needs quotes,
-    // except for keys and for values holding `'`, which stay double-quoted.
+    // `single_quote` decides the quote style of a quoted flow item, keys
+    // included, except for values holding `'`, which stay double-quoted.
     #[rstest]
     #[case::single_quoted_source("k: ['x, y']\n", "k: ['x, y']\n")]
     #[case::double_quoted_source("k: [\"x, y\"]\n", "k: ['x, y']\n")]
     #[case::value_with_apostrophe("k: [\"it's, ok\"]\n", "k: [\"it's, ok\"]\n")]
-    #[case::flow_key("{\"x,y\": 1}\n", "{ \"x,y\": 1 }\n")]
+    #[case::flow_key("{\"x,y\": 1}\n", "{ 'x,y': 1 }\n")]
     fn flow_item_with_indicator_honours_single_quote(#[case] input: &str, #[case] expected: &str) {
         let opts = YamlFormatOptions {
             single_quote: true,
@@ -1098,8 +1098,8 @@ mod tests {
         "a: 1\n\n# rlsp-yaml-disable-next-line\nb: 2\n"
     )]
     #[case::after_changed_line(
-        "a: \"q\"\n# rlsp-yaml-disable-next-line\nb: 2\n",
-        "a: q\n# rlsp-yaml-disable-next-line\nb: 2\n"
+        "a: 'q'\n# rlsp-yaml-disable-next-line\nb: 2\n",
+        "a: \"q\"\n# rlsp-yaml-disable-next-line\nb: 2\n"
     )]
     fn suppression_comment_stays_directly_above_its_line(
         #[case] input: &str,
@@ -1127,7 +1127,7 @@ mod tests {
     // comment stays at its entry and the data stays the same.
     #[rstest]
     #[case::after_a_plain_scalar("a: b   # c\n", "a: b # c\n")]
-    #[case::after_a_single_quoted_scalar("a: 'x y'  # c\n", "a: x y # c\n")]
+    #[case::after_a_single_quoted_scalar("a: 'x y'  # c\n", "a: \"x y\" # c\n")]
     #[case::after_a_double_quoted_scalar("a: \"x: y\"  # c\n", "a: \"x: y\" # c\n")]
     #[case::after_a_tab("a: 1\t# c\n", "a: 1 # c\n")]
     #[case::after_a_key_with_a_block_value("a:   # c\n  b: 1\n", "a: # c\n  b: 1\n")]
@@ -1150,7 +1150,7 @@ mod tests {
 
     #[rstest]
     #[case::apostrophe_in_plain_scalar("a: don't # c\n", "a: don't # c\n")]
-    #[case::single_quoted_with_escaped_quote("k: 'it''s' # c\n", "k: it's # c\n")]
+    #[case::single_quoted_with_escaped_quote("k: 'it''s' # c\n", "k: \"it's\" # c\n")]
     #[case::hash_inside_double_quotes("a: \"x # y\" # c\n", "a: \"x # y\" # c\n")]
     #[case::blank_lines_and_hash_line_in_literal(
         "a: |\n  x\n\n  # y\n\n  z\n# e\n",
@@ -1180,8 +1180,8 @@ mod tests {
     #[test]
     fn comment_above_each_key_is_kept() {
         assert_formats_to(
+            "# first\nname: 'P'\n# second\non: x\n",
             "# first\nname: \"P\"\n# second\non: x\n",
-            "# first\nname: P\n# second\non: x\n",
         );
     }
 
@@ -1242,7 +1242,6 @@ mod tests {
     #[case::anchored_empty_root("--- &a\n", "---\n&a\n")]
     #[case::tagged_empty_root("--- !t\n", "---\n!t\n")]
     #[case::core_tagged_empty_root("--- !!null\n", "---\n!!null\n")]
-    #[case::quoted_empty_root("--- \"\"\n", "---\n\"\"\n")]
     #[case::anchored_and_tagged_empty_root("--- &a !t\n", "---\n&a !t\n")]
     fn last_document_prints_its_root_unless_it_prints_nothing(
         #[case] input: &str,
@@ -1255,6 +1254,17 @@ mod tests {
             };
             assert_eq!(format_yaml(input, &opts), expected);
         }
+    }
+
+    #[test]
+    fn last_document_prints_a_quoted_empty_root() {
+        let single_quote = YamlFormatOptions {
+            single_quote: true,
+            ..default_opts()
+        };
+
+        assert_eq!(format_yaml("--- \"\"\n", &default_opts()), "---\n\"\"\n");
+        assert_eq!(format_yaml("--- \"\"\n", &single_quote), "---\n''\n");
     }
 
     #[test]
@@ -1385,24 +1395,24 @@ mod tests {
 
     #[rstest]
     #[case::literal_line_equals_changed_line(
-        "a: 1\n\nb: \"y\"\nc: |\n  b: \"y\"\n  z\n",
-        "a: 1\n\nb: y\nc: |\n  b: \"y\"\n  z\n"
+        "a: 1\n\nb: 'y'\nc: |\n  b: \"y\"\n  z\n",
+        "a: 1\n\nb: \"y\"\nc: |\n  b: \"y\"\n  z\n"
     )]
     #[case::folded_line_equals_changed_line(
-        "a: 1\n\nb: \"y\"\nc: >\n  b: \"y\"\n",
-        "a: 1\n\nb: y\nc: >\n  b: \"y\"\n"
+        "a: 1\n\nb: 'y'\nc: >\n  b: \"y\"\n",
+        "a: 1\n\nb: \"y\"\nc: >\n  b: \"y\"\n"
     )]
     #[case::literal_line_equals_changed_sequence_item(
-        "- 1\n\n- \"x\"\n- |\n  - \"x\"\n  z\n",
-        "- 1\n\n- x\n- |\n  - \"x\"\n  z\n"
+        "- 1\n\n- 'x'\n- |\n  - \"x\"\n  z\n",
+        "- 1\n\n- \"x\"\n- |\n  - \"x\"\n  z\n"
     )]
     #[case::literal_in_second_literal(
         "a: |\n  p: \"y\"\n  q\n\nb: |\n  r\n  p: \"y\"\n",
         "a: |\n  p: \"y\"\n  q\n\nb: |\n  r\n  p: \"y\"\n"
     )]
     #[case::multiline_double_quoted_line_equals_changed_line(
-        "a: 1\n\nb: \"y\"\nc: \"p\n\n  b: \\\"y\\\"\"\n",
-        "a: 1\n\nb: y\nc: \"p\\nb: \\\"y\\\"\"\n"
+        "a: 1\n\nb: 'y'\nc: \"p\n\n  b: \\\"y\\\"\"\n",
+        "a: 1\n\nb: \"y\"\nc: \"p\\nb: \\\"y\\\"\"\n"
     )]
     #[case::empty_keep_literal_after_space_only_line(
         "c: |+\n  x\n      \nc: |+\nc: |+\n",
@@ -1502,20 +1512,6 @@ mod tests {
     }
 
     // ---- Group: blank lines come back from node and comment positions ----
-
-    fn quote_settings() -> [YamlFormatOptions; 3] {
-        [
-            default_opts(),
-            YamlFormatOptions {
-                single_quote: true,
-                ..default_opts()
-            },
-            YamlFormatOptions {
-                preserve_quotes: true,
-                ..default_opts()
-            },
-        ]
-    }
 
     /// The lines of `text` that have a blank line above them.
     fn lines_below_a_blank_line(output: &str) -> Vec<&str> {
@@ -3090,7 +3086,7 @@ mod tests {
     #[case::two_empty_items_with_dash_comments("- # c\n- # d\n", "# c\n-\n# d\n-\n")]
     #[case::multi_line_double_quoted_value_keeps_its_comment(
         "a: \"x\n  y\" # c\nb: 1\n",
-        "a: x y # c\nb: 1\n"
+        "a: \"x y\" # c\nb: 1\n"
     )]
     #[case::properties_line_comment_and_dash_comment_of_next_item(
         "- !!str # c\n- # d\n- x\n",
@@ -3181,7 +3177,7 @@ mod tests {
         "a: &x [\n  # c\n  1\n  ]\n"
     )]
     #[case::quoted_empty_key_is_not_the_empty_key("\"\": 1\n", "\"\": 1\n")]
-    #[case::single_quoted_empty_key_is_not_the_empty_key("'': 1\n", "'': 1\n")]
+    #[case::single_quoted_empty_key_is_not_the_empty_key("'': 1\n", "\"\": 1\n")]
     #[case::anchored_quoted_empty_key_keeps_its_anchor(
         "&a \"\": x\nb: *a\n",
         "&a \"\": x\nb: *a\n"
@@ -3769,7 +3765,7 @@ mod tests {
     #[case::anchor_on_the_key_line("a: &x # c\n  v\n", "a: &x # c\n  v\n")]
     #[case::tag_on_the_key_line("a: !t # c\n  v\n", "a: !t # c\n  v\n")]
     #[case::anchor_and_tag_on_the_key_line("a: &x !t # c\n  v # e\n", "a: &x !t # c\n  v # e\n")]
-    #[case::tag_on_the_key_line_of_a_quoted_value("k: !t # c\n  \"q\"\n", "k: !t # c\n  q\n")]
+    #[case::tag_on_the_key_line_of_a_quoted_value("k: !t # c\n  \"q\"\n", "k: !t # c\n  \"q\"\n")]
     #[case::anchor_on_the_value_line("k: # c\n  &x v\n", "k: # c\n  &x v\n")]
     #[case::tag_on_the_value_line("k: # c\n  !t v\n", "k: # c\n  !t v\n")]
     #[case::anchor_on_the_key_line_of_a_flow_sequence(
@@ -4016,7 +4012,7 @@ mod tests {
     #[case::explicit_key("{ ? :x }\n", "{ :x }\n")]
     #[case::with_properties("[ !!str :x, &a :y, *a ]\n", "[:x, &a :y, *a]\n")]
     #[case::with_a_comment("[ :x # c\n]\n", "[\n  :x # c\n  ]\n")]
-    #[case::value_below_a_quoted_key("[\"a\":\n  :b]\n", "[{ a: :b }]\n")]
+    #[case::value_below_a_quoted_key("[\"a\":\n  :b]\n", "[{ \"a\": :b }]\n")]
     #[case::value_below_a_collection_key("[[x]:\n  :b]\n", "[{ [x]: :b }]\n")]
     #[case::block_value("a: :x\n", "a: :x\n")]
     fn plain_scalar_that_starts_with_a_colon_stays_plain(
@@ -4158,6 +4154,299 @@ mod tests {
         );
         assert_comments_kept("a: |2\n    \n  x\n", &opts, "wide indent");
         assert_comments_kept("a: |\n  \t\n  x\n", &opts, "wide indent");
+    }
+
+    /// Every combination of the three quote settings.
+    fn quote_settings() -> Vec<YamlFormatOptions> {
+        let on_and_off = [false, true];
+        on_and_off
+            .into_iter()
+            .flat_map(|single_quote| {
+                on_and_off.into_iter().flat_map(move |preserve_quotes| {
+                    on_and_off
+                        .into_iter()
+                        .map(move |format_remove_unneeded_quotes| YamlFormatOptions {
+                            single_quote,
+                            preserve_quotes,
+                            format_remove_unneeded_quotes,
+                            ..default_opts()
+                        })
+                })
+            })
+            .collect()
+    }
+
+    fn assert_data_kept_with_every_quote_setting(yaml: &str) {
+        for base in quote_settings() {
+            for yaml_version in [YamlVersion::V1_2, YamlVersion::V1_1] {
+                let opts = YamlFormatOptions {
+                    yaml_version,
+                    ..base.clone()
+                };
+                let label = format!(
+                    "single_quote {}, preserve_quotes {}, remove {}, {yaml_version:?}",
+                    opts.single_quote, opts.preserve_quotes, opts.format_remove_unneeded_quotes
+                );
+                assert_comments_kept(yaml, &opts, &label);
+            }
+        }
+    }
+
+    // The kind of quotes follows the text between the written quotes, as in
+    // Prettier's YAML printer; escapes stay as written.
+    #[rstest]
+    #[case::double_stays("a: \"double\"\n", "a: \"double\"\n", "a: 'double'\n")]
+    #[case::single_becomes_the_preferred_kind("a: 'single'\n", "a: \"single\"\n", "a: 'single'\n")]
+    #[case::backslash_in_single_quotes_keeps_them("a: 'C:\\p'\n", "a: 'C:\\p'\n", "a: 'C:\\p'\n")]
+    #[case::escaped_double_quotes_print_in_single_quotes(
+        "a: \"say \\\"hi\\\"\"\n",
+        "a: 'say \"hi\"'\n",
+        "a: 'say \"hi\"'\n"
+    )]
+    #[case::apostrophe_is_doubled_in_single_quotes(
+        "a: \"it's \\\"x\\\"\"\n",
+        "a: 'it''s \"x\"'\n",
+        "a: 'it''s \"x\"'\n"
+    )]
+    #[case::apostrophe_stays_in_double_quotes("a: \"it's\"\n", "a: \"it's\"\n", "a: \"it's\"\n")]
+    #[case::doubled_apostrophe_prints_in_double_quotes(
+        "a: 'it''s'\n",
+        "a: \"it's\"\n",
+        "a: \"it's\"\n"
+    )]
+    #[case::double_quote_in_single_quotes_keeps_them(
+        "a: 'a\"b''c'\n",
+        "a: 'a\"b''c'\n",
+        "a: 'a\"b''c'\n"
+    )]
+    #[case::escaped_backslash_keeps_its_text("a: \"a\\\\\"\n", "a: \"a\\\\\"\n", "a: \"a\\\\\"\n")]
+    #[case::escaped_backslash_before_an_escaped_quote(
+        "a: \"\\\\\\\"\"\n",
+        "a: \"\\\\\\\"\"\n",
+        "a: \"\\\\\\\"\"\n"
+    )]
+    #[case::unicode_escape_keeps_its_text(
+        "a: \"\\u00e9 \\\"x\\\"\"\n",
+        "a: \"\\u00e9 \\\"x\\\"\"\n",
+        "a: \"\\u00e9 \\\"x\\\"\"\n"
+    )]
+    #[case::hex_escape_keeps_its_text("a: \"\\x41\"\n", "a: \"\\x41\"\n", "a: \"\\x41\"\n")]
+    #[case::tab_escape_keeps_its_text("a: \"\\t\"\n", "a: \"\\t\"\n", "a: \"\\t\"\n")]
+    #[case::written_tab_stays_a_tab("a: \"x\ty\"\n", "a: \"x\ty\"\n", "a: 'x\ty'\n")]
+    #[case::empty_double("a: \"\"\n", "a: \"\"\n", "a: ''\n")]
+    #[case::empty_single("a: ''\n", "a: \"\"\n", "a: ''\n")]
+    #[case::one_apostrophe("a: ''''\n", "a: \"'\"\n", "a: \"'\"\n")]
+    #[case::key_and_value("\"k\": 'v'\n", "\"k\": \"v\"\n", "'k': 'v'\n")]
+    #[case::in_a_flow_mapping("{\"a\": 'b'}\n", "{ \"a\": \"b\" }\n", "{ 'a': 'b' }\n")]
+    #[case::in_a_flow_sequence("[\"a\", 'b']\n", "[\"a\", \"b\"]\n", "['a', 'b']\n")]
+    #[case::plain_stays_plain("name: web\n", "name: web\n", "name: web\n")]
+    #[case::plain_with_a_backslash_stays_plain("a: C:\\p\n", "a: C:\\p\n", "a: C:\\p\n")]
+    #[case::plain_with_a_tab_stays_plain("a: x\ty\n", "a: x\ty\n", "a: x\ty\n")]
+    #[case::multi_byte_text("ä: \"é\"\nö: 'ü'\n", "ä: \"é\"\nö: \"ü\"\n", "ä: 'é'\nö: 'ü'\n")]
+    #[case::second_document(
+        "a: 'x'\n---\nb: 'y'\n",
+        "a: \"x\"\n---\nb: \"y\"\n",
+        "a: 'x'\n---\nb: 'y'\n"
+    )]
+    fn quotes_follow_the_written_text(
+        #[case] input: &str,
+        #[case] expected: &str,
+        #[case] expected_with_single_quote: &str,
+    ) {
+        let single_quote = YamlFormatOptions {
+            single_quote: true,
+            ..default_opts()
+        };
+
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_eq!(
+            format_yaml(input, &single_quote),
+            expected_with_single_quote
+        );
+        assert_data_kept_with_every_quote_setting(input);
+    }
+
+    #[rstest]
+    #[case::double("a: \"x\"\n")]
+    #[case::single("a: 'x'\n")]
+    #[case::plain("a: x\n")]
+    #[case::single_with_text_prettier_would_print_double("a: 'it''s'\n")]
+    #[case::double_with_text_prettier_would_print_single("a: \"say \\\"hi\\\"\"\n")]
+    #[case::keys("'k': \"v\"\n\"l\": 'w'\n")]
+    fn preserve_quotes_keeps_the_written_kind(#[case] input: &str) {
+        for single_quote in [false, true] {
+            let opts = YamlFormatOptions {
+                preserve_quotes: true,
+                single_quote,
+                ..default_opts()
+            };
+            assert_eq!(format_yaml(input, &opts), input);
+        }
+    }
+
+    // `format_remove_unneeded_quotes` prints a quoted scalar plain where the
+    // formatter did so by default before the setting existed.
+    #[rstest]
+    #[case::word("a: \"x\"\nb: 'y'\n", "a: x\nb: y\n")]
+    #[case::words("a: \"hello world\"\n", "a: hello world\n")]
+    #[case::key("\"k\": v\n", "k: v\n")]
+    #[case::apostrophe_inside("a: \"it's\"\n", "a: it's\n")]
+    #[case::number_keeps_its_quotes("a: \"5000\"\nb: '1.5'\n", "a: \"5000\"\nb: \"1.5\"\n")]
+    #[case::bool_and_null_keep_their_quotes(
+        "a: \"true\"\nb: \"null\"\nc: \"~\"\n",
+        "a: \"true\"\nb: \"null\"\nc: \"~\"\n"
+    )]
+    #[case::empty_keeps_its_quotes("a: \"\"\n", "a: \"\"\n")]
+    #[case::outer_spaces_keep_their_quotes("a: \" x\"\nb: \"x \"\n", "a: \" x\"\nb: \"x \"\n")]
+    #[case::syntax_keeps_its_quotes(
+        "a: \"- x\"\nb: \"k: v\"\nc: \"x #y\"\nd: \"*x\"\ne: \"x:\"\n",
+        "a: \"- x\"\nb: \"k: v\"\nc: \"x #y\"\nd: \"*x\"\ne: \"x:\"\n"
+    )]
+    #[case::backslash_keeps_its_quotes(
+        "a: \"C:\\\\p\"\nb: 'C:\\p'\n",
+        "a: \"C:\\\\p\"\nb: 'C:\\p'\n"
+    )]
+    #[case::tab_keeps_its_quotes("a: \"x\\ty\"\n", "a: \"x\\ty\"\n")]
+    #[case::flow_indicator_keeps_its_quotes_in_a_flow_collection(
+        "a: [\"x,y\", \"z\"]\nb: \"x,y\"\n",
+        "a: [\"x,y\", z]\nb: x,y\n"
+    )]
+    #[case::document_marker_keeps_its_quotes("\"--- x\": 1\n", "\"--- x\": 1\n")]
+    fn remove_unneeded_quotes_removes_only_quotes_the_string_does_not_need(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        let opts = YamlFormatOptions {
+            format_remove_unneeded_quotes: true,
+            ..default_opts()
+        };
+
+        assert_eq!(format_yaml(input, &opts), expected);
+        assert_data_kept_with_every_quote_setting(input);
+    }
+
+    #[test]
+    fn remove_unneeded_quotes_keeps_the_quotes_of_a_word_yaml_1_1_reads_as_another_type() {
+        let opts = YamlFormatOptions {
+            format_remove_unneeded_quotes: true,
+            yaml_version: YamlVersion::V1_1,
+            ..default_opts()
+        };
+        let input =
+            "a: \"y\"\nb: \"1_000\"\nc: \"0b101\"\nd: \"1:30\"\ne: \"2001-12-14\"\nf: \"x\"\n";
+
+        assert_eq!(
+            format_yaml(input, &opts),
+            "a: \"y\"\nb: \"1_000\"\nc: \"0b101\"\nd: \"1:30\"\ne: \"2001-12-14\"\nf: x\n"
+        );
+    }
+
+    #[test]
+    fn remove_unneeded_quotes_keeps_the_quotes_of_a_yaml_1_1_bool_word() {
+        let with_version = |yaml_version| YamlFormatOptions {
+            format_remove_unneeded_quotes: true,
+            yaml_version,
+            ..default_opts()
+        };
+        let input = "a: \"yes\"\nb: \"x\"\n";
+
+        assert_eq!(
+            format_yaml(input, &with_version(YamlVersion::V1_1)),
+            "a: \"yes\"\nb: x\n"
+        );
+        assert_eq!(
+            format_yaml(input, &with_version(YamlVersion::V1_2)),
+            "a: yes\nb: x\n"
+        );
+    }
+
+    // A character a plain scalar cannot hold keeps the scalar in quotes; the
+    // plain form would not load.
+    #[rstest]
+    #[case::delete("a: \"\u{7F}\"\n")]
+    #[case::c1_control("a: '\u{80}'\n")]
+    #[case::byte_order_mark("a: \"\u{FEFF}x\"\n")]
+    fn character_no_plain_scalar_can_hold_keeps_its_quotes(#[case] input: &str) {
+        let opts = YamlFormatOptions {
+            format_remove_unneeded_quotes: true,
+            ..default_opts()
+        };
+
+        let output = format_yaml(input, &opts);
+
+        assert!(output.contains(['"', '\'']), "{output:?}");
+        assert_data_kept_with_every_quote_setting(input);
+    }
+
+    // A quoted scalar that spans lines has no written text on one line: it
+    // prints from its value, and a line break in it is folded.
+    #[rstest]
+    #[case::double_over_two_lines("a: \"l1\n  l2\"\n", "a: \"l1 l2\"\n")]
+    #[case::single_over_two_lines("a: 'l1\n  l2'\n", "a: \"l1 l2\"\n")]
+    #[case::escaped_line_break("a: \"x\\\n  y\"\n", "a: \"xy\"\n")]
+    #[case::lone_carriage_return_in_single_quotes("a: 'x\ry'\n", "a: \"x y\"\n")]
+    #[case::lone_carriage_return_in_double_quotes("a: \"x\r  y\"\nb: 1\n", "a: \"x y\"\nb: 1\n")]
+    #[case::nested("k:\n  a: \"l1\n    l2\"\n", "k:\n  a: \"l1 l2\"\n")]
+    #[case::value_with_a_backslash_keeps_its_kind("a: 'C:\\p\n  q'\n", "a: 'C:\\p q'\n")]
+    #[case::value_with_a_double_quote_prints_single(
+        "a: \"say \\\"hi\\\"\n  x\"\n",
+        "a: 'say \"hi\" x'\n"
+    )]
+    #[case::value_with_an_apostrophe_prints_double("a: 'it''s\n  x'\n", "a: \"it's x\"\n")]
+    fn quoted_scalar_over_lines_prints_from_its_value(#[case] input: &str, #[case] expected: &str) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_data_kept_with_every_quote_setting(input);
+    }
+
+    // A value only an escape can write prints in double quotes, whatever the
+    // settings say.
+    #[rstest]
+    #[case::next_line_character_in_single_quotes("a: 'x\u{85}y'\n", "a: \"x\\Ny\"\n")]
+    #[case::line_separator_in_single_quotes("a: 'x\u{2028}y'\n", "a: \"x\\Ly\"\n")]
+    #[case::escape_written_in_double_quotes("a: \"x\\ny\"\n", "a: \"x\\ny\"\n")]
+    #[case::bell_written_as_an_escape("a: \"\\a\"\n", "a: \"\\a\"\n")]
+    fn value_only_an_escape_can_write_prints_in_double_quotes(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        for opts in quote_settings() {
+            assert_eq!(format_yaml(input, &opts), expected);
+        }
+        assert_data_kept_with_every_quote_setting(input);
+    }
+
+    // The formatter itself turns two block scalars into double-quoted ones and
+    // keeps their spans; their old text is not their written form.
+    #[rstest]
+    #[case::block_scalar_key_with_an_indentation_indicator("? |2\n   x\n: v\n")]
+    #[case::block_scalar_without_content_before_a_comment("--- |1-\n# c\n")]
+    fn scalar_the_formatter_turned_into_a_quoted_one_prints_from_its_value(#[case] input: &str) {
+        assert_data_kept_with_every_quote_setting(input);
+    }
+
+    #[rstest]
+    #[case::tagged_double("a: !t \"x\"\n")]
+    #[case::anchored_single("a: &q 'x'\nb: *q\n")]
+    #[case::int_tag_on_a_quoted_number("a: !!int \"5\"\n")]
+    #[case::str_tag_on_a_quoted_number("a: !!str \"5\"\n")]
+    #[case::float_tag_on_a_quoted_number("a: !!float \"1\"\n")]
+    #[case::str_tag_on_a_quoted_word("a: !!str \"x\"\n")]
+    fn quoted_scalar_with_properties_keeps_its_data_with_every_quote_setting(#[case] input: &str) {
+        assert_data_kept_with_every_quote_setting(input);
+    }
+
+    #[rstest]
+    // Only the written text holds the escape: printed from its value, the
+    // scalar would be `"A"`.
+    #[case::byte_order_mark_before_the_document("\u{FEFF}a: \"\\x41\"\n")]
+    #[case::crlf_line_ends("a: 'x'\r\nb: \"\\x41\"\r\n")]
+    #[case::multi_byte_text_before_the_scalar("ключ: 'значение'\n日本: \"\\x41\"\n")]
+    #[case::second_document("a: 'x'\n---\nb: \"\\x41\"\n")]
+    fn written_text_is_read_at_the_right_place(#[case] input: &str) {
+        let output = format_yaml(input, &default_opts());
+
+        assert!(output.contains("\"\\x41\""), "{output:?}");
+        assert_data_kept_with_every_quote_setting(input);
     }
 
     #[test]

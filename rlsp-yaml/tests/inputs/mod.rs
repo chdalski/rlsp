@@ -352,6 +352,7 @@ pub enum OptionSet {
     IndentlessSequences,
     PreserveQuotes,
     SingleQuote,
+    RemoveUnneededQuotes,
     RemoveDuplicateKeys,
     TabWidthFour,
     Yaml11,
@@ -388,6 +389,10 @@ impl OptionSet {
                 single_quote: true,
                 ..base()
             },
+            Self::RemoveUnneededQuotes => YamlFormatOptions {
+                format_remove_unneeded_quotes: true,
+                ..base()
+            },
             Self::RemoveDuplicateKeys => YamlFormatOptions {
                 format_remove_duplicate_keys: true,
                 ..base()
@@ -412,7 +417,7 @@ impl OptionSet {
         }
     }
 
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Default,
         Self::EnforceBlockStyle,
         Self::Narrow,
@@ -420,6 +425,7 @@ impl OptionSet {
         Self::IndentlessSequences,
         Self::PreserveQuotes,
         Self::SingleQuote,
+        Self::RemoveUnneededQuotes,
         Self::RemoveDuplicateKeys,
         Self::TabWidthFour,
         Self::Yaml11,

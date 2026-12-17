@@ -55,10 +55,14 @@ pub struct Settings {
     pub schema_store: Option<bool>,
     /// Maximum line width for the full-document formatter. Defaults to 80.
     pub format_print_width: Option<usize>,
-    /// Prefer single-quoted strings. Defaults to false.
+    /// The kind of quotes for a quoted scalar whose text allows both: single
+    /// when `true`. Defaults to false.
     pub format_single_quote: Option<bool>,
-    /// Preserve the source quote style of scalars. Defaults to false.
+    /// Keep the kind of quotes each quoted scalar was written with. Defaults to false.
     pub format_preserve_quotes: Option<bool>,
+    /// Print a quoted scalar plain where the plain scalar reads as the same
+    /// string. Defaults to false.
+    pub format_remove_unneeded_quotes: Option<bool>,
     /// HTTP proxy URL for schema fetching (e.g. `"http://proxy.corp:8080"`).
     /// When absent, no proxy is used.
     pub http_proxy: Option<String>,
@@ -240,6 +244,7 @@ impl SettingsRead {
             format_print_width: reader.field("formatPrintWidth", COUNT),
             format_single_quote: reader.field("formatSingleQuote", BOOLEAN),
             format_preserve_quotes: reader.field("formatPreserveQuotes", BOOLEAN),
+            format_remove_unneeded_quotes: reader.field("formatRemoveUnneededQuotes", BOOLEAN),
             http_proxy: reader.field("httpProxy", TEXT),
             color_decorators: reader.field("colorDecorators", BOOLEAN),
             format_validation: reader.field("formatValidation", BOOLEAN),
@@ -445,11 +450,12 @@ mod tests {
 
     use super::*;
 
-    const BOOLEAN_KEYS: [&str; 15] = [
+    const BOOLEAN_KEYS: [&str; 16] = [
         "keyOrdering",
         "schemaStore",
         "formatSingleQuote",
         "formatPreserveQuotes",
+        "formatRemoveUnneededQuotes",
         "colorDecorators",
         "formatValidation",
         "validate",
@@ -514,6 +520,7 @@ mod tests {
             "formatPrintWidth": 100,
             "formatSingleQuote": true,
             "formatPreserveQuotes": true,
+            "formatRemoveUnneededQuotes": true,
             "httpProxy": "http://proxy.corp:8080",
             "colorDecorators": false,
             "formatValidation": false,
@@ -564,6 +571,7 @@ mod tests {
                 format_print_width: Some(100),
                 format_single_quote: Some(true),
                 format_preserve_quotes: Some(true),
+                format_remove_unneeded_quotes: Some(true),
                 http_proxy: Some("http://proxy.corp:8080".to_string()),
                 color_decorators: Some(false),
                 format_validation: Some(false),
@@ -729,6 +737,20 @@ mod tests {
         let json = serde_json::json!({ "formatPreserveQuotes": true });
         let settings: Settings = serde_json::from_value(json).unwrap();
         assert_eq!(settings.format_preserve_quotes, Some(true));
+    }
+
+    #[rstest]
+    #[case::on(serde_json::json!({ "formatRemoveUnneededQuotes": true }), Some(true))]
+    #[case::off(serde_json::json!({ "formatRemoveUnneededQuotes": false }), Some(false))]
+    #[case::absent(serde_json::json!({}), None)]
+    #[case::text_is_no_boolean(serde_json::json!({ "formatRemoveUnneededQuotes": "yes" }), None)]
+    #[case::number_is_no_boolean(serde_json::json!({ "formatRemoveUnneededQuotes": 1 }), None)]
+    fn settings_reads_format_remove_unneeded_quotes(
+        #[case] json: serde_json::Value,
+        #[case] expected: Option<bool>,
+    ) {
+        let settings: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(settings.format_remove_unneeded_quotes, expected);
     }
 
     #[test]

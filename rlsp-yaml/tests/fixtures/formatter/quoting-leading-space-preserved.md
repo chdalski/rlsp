@@ -10,6 +10,8 @@ formatting. Plain scalars have leading whitespace stripped on re-parse (YAML
 trims plain scalar content), so emitting the value unquoted would drop the
 leading space and break idempotency.
 
+The quotes are of the kind the formatter prefers: double quotes.
+
 ## Test-Document
 
 ```yaml
@@ -21,5 +23,5 @@ leading space and break idempotency.
 
 ```yaml
 ---
-' value with leading space'
+" value with leading space"
 ```

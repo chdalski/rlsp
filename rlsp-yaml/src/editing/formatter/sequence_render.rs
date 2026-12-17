@@ -153,7 +153,7 @@ fn sequence_item_parts<'a>(item: &'a Node<Span>, print: Print<'_>) -> Entry<'a> 
             (
                 concat(vec![
                     text(dash),
-                    super::node_to_doc::node_to_doc(item, print, false),
+                    super::node_to_doc::node_to_doc(item, print),
                 ]),
                 comment,
             )

@@ -1,2 +1,2 @@
-&a1 foo: bar
+&a1 "foo": bar
 &a2 baz: *a1

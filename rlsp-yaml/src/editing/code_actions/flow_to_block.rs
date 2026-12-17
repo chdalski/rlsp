@@ -1055,15 +1055,9 @@ mod tests {
         let edit = action.edit.as_ref().unwrap();
         let changes = edit.changes.as_ref().unwrap();
         let edits = &changes[&test_uri()];
-        assert!(
-            edits[0].new_text.contains("hello") && edits[0].new_text.contains("world"),
-            "single-quoted items must appear in flow output: {:?}",
-            edits[0].new_text
-        );
-        assert!(
-            !edits[0].new_text.contains("\"hello\"") && !edits[0].new_text.contains("\"world\""),
-            "safe items must not be double-quoted: {:?}",
-            edits[0].new_text
+        assert_eq!(
+            edits[0].new_text, " [\"hello\", \"world\"]",
+            "the items keep quotes, of the kind the formatter prefers"
         );
     }
 

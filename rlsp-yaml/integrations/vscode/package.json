@@ -80,12 +80,17 @@
         "rlsp-yaml.formatSingleQuote": {
           "type": "boolean",
           "default": false,
-          "description": "Use single quotes in formatted output"
+          "description": "Print quoted strings in single quotes where their text allows both kinds. Plain strings stay plain."
         },
         "rlsp-yaml.formatPreserveQuotes": {
           "type": "boolean",
           "default": false,
-          "description": "Preserve the source quote style of scalar values during formatting"
+          "description": "Keep the kind of quotes each quoted string was written with"
+        },
+        "rlsp-yaml.formatRemoveUnneededQuotes": {
+          "type": "boolean",
+          "default": false,
+          "description": "Remove the quotes of a string that reads the same without them"
         },
         "rlsp-yaml.formatBracketSpacing": {
           "type": "boolean",

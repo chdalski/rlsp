@@ -124,6 +124,7 @@ describe('getConfig — other fields unaffected', () => {
         formatValidation: true,
         formatSingleQuote: false,
         formatPreserveQuotes: false,
+        formatRemoveUnneededQuotes: false,
         formatBracketSpacing: true,
         httpProxy: '',
         colorDecorators: true,

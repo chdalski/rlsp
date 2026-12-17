@@ -9,6 +9,8 @@ A single-quoted scalar whose value ends with a space must remain quoted after
 formatting. Plain scalars have trailing whitespace stripped on re-parse, so
 emitting unquoted would drop the trailing space and break idempotency.
 
+The quotes are of the kind the formatter prefers: double quotes.
+
 ## Test-Document
 
 ```yaml
@@ -20,5 +22,5 @@ emitting unquoted would drop the trailing space and break idempotency.
 
 ```yaml
 ---
-'value with trailing space '
+"value with trailing space "
 ```

@@ -1,0 +1,9 @@
+a: "double"
+b: "single"
+c: 'C:\p'
+d: 'say "hi"'
+"k": "it's"
+e: "it's"
+f: "\u00e9 \"x\""
+g: "\x41"
+h: plain

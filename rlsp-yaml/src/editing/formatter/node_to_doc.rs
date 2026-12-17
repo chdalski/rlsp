@@ -7,23 +7,20 @@ use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, Span};
 
+use super::blank_lines::span_of;
 use super::mapping_render::{self, Entry, Lead, with_comments_above};
 use super::options::Print;
 use super::scalar_render::{
-    CORE_TAG_PREFIX, escape_double_quoted, flow_quoted_to_doc, format_tag, is_core_schema_tag,
-    needs_flow_quoting, needs_quoting, plain_core_tag, reads_as_another_node_on_its_own_line,
-    repr_block_to_doc, requires_double_quoting, string_to_doc,
+    CORE_TAG_PREFIX, FlowScalar, format_tag, is_core_schema_tag, plain_core_tag, repr_block_to_doc,
+    scalar_text,
 };
 use super::sequence_render;
 
 /// Convert a `Node<Span>` to a `Doc` IR node.
 ///
-/// When `in_key` is `true`, the `single_quote` style option is suppressed for
-/// scalar strings — keys are never single-quoted by style preference alone.
-///
 /// A block scalar prints its own trailing comment on its header line.
-pub(super) fn node_to_doc(node: &Node<Span>, print: Print<'_>, in_key: bool) -> Doc {
-    render_node(node, print, in_key, Context::Block, node.trailing_comment())
+pub(super) fn node_to_doc(node: &Node<Span>, print: Print<'_>) -> Doc {
+    render_node(node, print, Context::Block, node.trailing_comment())
 }
 
 /// Convert a mapping value to a `Doc`.  A block scalar value prints
@@ -34,7 +31,7 @@ pub(super) fn value_to_doc(
     print: Print<'_>,
     header_comment: Option<&str>,
 ) -> Doc {
-    render_node(node, print, false, Context::Block, header_comment)
+    render_node(node, print, Context::Block, header_comment)
 }
 
 /// The properties of a mapping value as they print, and the value without
@@ -46,7 +43,6 @@ pub(super) fn value_to_parts(node: &Node<Span>, print: Print<'_>) -> (Option<Str
             value, style, tag, ..
         } => {
             let site = Site {
-                in_key: false,
                 context: Context::Block,
                 header_comment: None,
             };
@@ -179,17 +175,6 @@ enum Printed {
 }
 
 impl Printed {
-    /// A string value printed by `string_to_doc`: plain unless `single_quote`
-    /// quotes it (a key is never quoted by that preference alone).
-    fn of_string(value: &str, print: Print<'_>, in_key: bool) -> Self {
-        let doc = string_to_doc(value, print, in_key);
-        if print.options.single_quote && !in_key {
-            Self::Quoted(doc)
-        } else {
-            Self::Plain(doc)
-        }
-    }
-
     /// The tag the printed scalar resolves to without a tag of its own.
     fn resolved_tag(&self, value: &str) -> &'static str {
         match self {
@@ -214,7 +199,6 @@ impl Printed {
 fn render_node(
     node: &Node<Span>,
     print: Print<'_>,
-    in_key: bool,
     context: Context,
     header_comment: Option<&str>,
 ) -> Doc {
@@ -223,7 +207,6 @@ fn render_node(
             value, style, tag, ..
         } => {
             let site = Site {
-                in_key,
                 context,
                 header_comment,
             };
@@ -276,7 +259,6 @@ fn render_node(
 /// Where a scalar is printed and what its line holds.
 #[derive(Clone, Copy)]
 struct Site<'a> {
-    in_key: bool,
     context: Context,
     header_comment: Option<&'a str>,
 }
@@ -313,7 +295,6 @@ fn scalar_to_parts(
     site: Site<'_>,
 ) -> (String, Doc) {
     let Site {
-        in_key,
         context,
         header_comment,
     } = site;
@@ -326,58 +307,20 @@ fn scalar_to_parts(
             print.options.indent_width(),
             header_comment,
         )),
-        ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted => {
-            if requires_double_quoting(value) {
-                // Decoded value contains chars that cannot appear unquoted
-                // or in single-quoted scalars (control chars, backslash,
-                // etc.) — always re-emit as double-quoted with proper
-                // escaping regardless of original style.
-                Printed::Quoted(text(format!("\"{}\"", escape_double_quoted(value))))
-            } else if needs_quoting(value, print.options.yaml_version) {
-                if matches!(style, ScalarStyle::DoubleQuoted) {
-                    Printed::Quoted(text(format!("\"{}\"", escape_double_quoted(value))))
-                } else {
-                    // Single-quoted: escape embedded single quotes as ''.
-                    Printed::Quoted(text(format!("'{}'", value.replace('\'', "''"))))
-                }
-            } else if print.options.preserve_quotes {
-                // Safe-plain scalar: reproduce the source quote style
-                // instead of stripping to plain.
-                if matches!(style, ScalarStyle::DoubleQuoted) {
-                    Printed::Quoted(text(format!("\"{}\"", escape_double_quoted(value))))
-                } else {
-                    Printed::Quoted(text(format!("'{}'", value.replace('\'', "''"))))
-                }
-            } else if in_flow && needs_flow_quoting(value) {
-                // Stripping the quotes would leave a flow indicator in a plain scalar.
-                Printed::Quoted(flow_quoted_to_doc(value, print, in_key))
+        ScalarStyle::Plain | ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted => {
+            let span = span_of(node);
+            let scalar = FlowScalar {
+                value,
+                style,
+                span_text: print.source.get(span.start as usize..span.end as usize),
+                in_flow,
+                flow_seq_item: quote_empty,
+            };
+            let printed = scalar_text(scalar, print.options);
+            if printed.plain {
+                Printed::Plain(text(printed.text))
             } else {
-                Printed::of_string(value, print, in_key)
-            }
-        }
-        ScalarStyle::Plain => {
-            // Values that contain characters which cannot appear in a plain scalar
-            // at all — control characters, backslashes, or embedded newlines —
-            // must be emitted as double-quoted with proper escaping.  So
-            // must a scalar that reads as something else on a line of its
-            // own (`... x`, `- a`).
-            if quote_empty && value.is_empty() {
-                Printed::Quoted(text("\"\""))
-            } else if requires_double_quoting(value) || reads_as_another_node_on_its_own_line(value)
-            {
-                Printed::Quoted(text(format!("\"{}\"", escape_double_quoted(value))))
-            } else if in_flow && needs_flow_quoting(value) {
-                Printed::Quoted(flow_quoted_to_doc(value, print, in_key))
-            } else if value.ends_with(':') {
-                // A flow collection may hold `v:`; on a line of its own it is
-                // a key (`? v:` reads as the key `v`).
-                Printed::Quoted(string_to_doc(value, print, in_key))
-            } else if needs_quoting(value, print.options.yaml_version) {
-                // Value needs quoting (reserved keyword, special char, etc.) but
-                // was originally plain — preserve plain style so round-trip matches.
-                Printed::Plain(text(value.to_owned()))
-            } else {
-                Printed::of_string(value, print, in_key)
+                Printed::Quoted(text(printed.text))
             }
         }
     };
@@ -424,8 +367,8 @@ fn scalar_to_parts(
 ///
 /// A scalar that contains flow indicators is quoted whatever its source
 /// style, so it is not misread as a separator or delimiter by a YAML parser.
-pub(super) fn flow_item_to_doc(node: &Node<Span>, print: Print<'_>, in_key: bool) -> Doc {
-    render_node(node, print, in_key, Context::Flow, None)
+pub(super) fn flow_item_to_doc(node: &Node<Span>, print: Print<'_>) -> Doc {
+    render_node(node, print, Context::Flow, None)
 }
 
 /// Emit a node for use as an item of a flow sequence.  An item that has no text
@@ -436,5 +379,5 @@ pub(super) fn flow_item_to_doc(node: &Node<Span>, print: Print<'_>, in_key: bool
 /// load to the same data; the longer form is kept so that the output does not
 /// depend on how a parser reads properties alone.
 pub(super) fn flow_seq_item_to_doc(node: &Node<Span>, print: Print<'_>) -> Doc {
-    render_node(node, print, false, Context::FlowSeqItem, None)
+    render_node(node, print, Context::FlowSeqItem, None)
 }

@@ -128,7 +128,9 @@ mod tests {
     use tower_lsp::lsp_types::CodeActionKind;
 
     use super::super::code_actions;
-    use super::super::test_helpers::{apply_quoted_bool_edit, cursor_range, docs_for};
+    use super::super::test_helpers::{
+        apply_quoted_bool_edit, cursor_range, docs_for, every_quote_setting,
+    };
     use crate::editing::formatter::YamlFormatOptions;
     use crate::test_utils::test_uri;
 
@@ -146,6 +148,33 @@ mod tests {
     // The fix clears properties from the cloned node before formatting, so new_text
     // contains zero occurrences — the source buffer preserves the single occurrence.
     // The final document therefore contains exactly one occurrence.
+
+    #[test]
+    fn quoted_bool_prints_plain_with_every_quote_setting() {
+        for text in ["enabled: \"true\"\n", "enabled: 'false'\n"] {
+            for options in every_quote_setting() {
+                let actions = code_actions(
+                    &docs_for(text),
+                    text,
+                    cursor_range(0, 10),
+                    &[],
+                    &test_uri(),
+                    &options,
+                );
+                let action = actions
+                    .iter()
+                    .find(|a| a.title.contains("Convert quoted"))
+                    .unwrap();
+                let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
+
+                assert!(
+                    ["true", "false"].contains(&edits[0].new_text.as_str()),
+                    "{options:?}: {:?}",
+                    edits[0].new_text
+                );
+            }
+        }
+    }
 
     #[test]
     fn quoted_bool_new_text_does_not_duplicate_anchor() {

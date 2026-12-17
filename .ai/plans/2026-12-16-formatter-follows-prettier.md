@@ -402,7 +402,8 @@ Review path: Security-Hybrid
       kind, and a plain scalar stays plain
 - [ ] With `format_remove_unneeded_quotes`, a quoted scalar prints
       plain exactly where the default options print it plain before
-      this task; the setting is off by default and is named
+      this task, except where the plain form would not load (see
+      Decisions); the setting is off by default and is named
       `formatRemoveUnneededQuotes` for the client
 - [ ] No plain scalar gains quotes and no quoted scalar loses them
       with default options, except where the output would not load to
@@ -655,6 +656,15 @@ Review path: Reviewer-only
 - **Escapes stay as written.** Follows from rule 3 and from Prettier's
   rule above; the specification calls the escape sequence a
   presentation detail (5.7).
+- **A value with a character no plain scalar can hold keeps its
+  quotes, also with `format_remove_unneeded_quotes`.** Demand of the
+  Security Engineer's pre-implementation gate for Task 10; it tightens
+  the task's criterion on that setting. Before the task the formatter
+  printed such a value plain (`a: "\u{7F}"` with the character itself
+  between the quotes), and the output did not load, against rule 1.
+  The characters are U+007F to U+0084, U+0086 to U+009F, U+FEFF,
+  U+FFFE and U+FFFF (specification, "Character Set" and "Line Break
+  Characters").
 - **A quoted scalar that spans lines prints from its value, as
   today.** Prettier keeps its line breaks; printing them as written is
   the same work as for plain scalars and stays with it in the second

@@ -7,8 +7,9 @@ settings:
 
 # Test: Double-Quoted Safe-Plain Scalar Is Kept Quoted
 
-When `preserve_quotes: true`, a double-quoted scalar whose value is safe as plain
-is kept double-quoted rather than stripped to a plain scalar.
+With `preserve_quotes: true`, a double-quoted scalar whose value would also read
+as a plain scalar stays double-quoted. The default options print the same; the
+fixture pins that the setting changes nothing here.
 
 ## Test-Document
 

@@ -499,7 +499,7 @@ fn flow_entry_item<'a>(
     value: &'a Node<Span>,
     print: Print<'_>,
 ) -> FlowItem<'a> {
-    let key_doc = super::node_to_doc::flow_item_to_doc(key, print, true);
+    let key_doc = super::node_to_doc::flow_item_to_doc(key, print);
     // An implicit key is one line of at most 1024 characters (YAML
     // 1.2.2 §7.4.2), and a collection key can be longer than that, or
     // break over lines, whose indentation counts; an explicit key has no
@@ -541,7 +541,7 @@ fn flow_entry_item<'a>(
         // A value that prints nothing would leave the space after the colon
         // before the closing brace or at the end of the line.
         let space = if renders_empty(value) { "" } else { " " };
-        let value_doc = super::node_to_doc::flow_item_to_doc(value, print, false);
+        let value_doc = super::node_to_doc::flow_item_to_doc(value, print);
         return FlowItem {
             above,
             doc: concat(vec![key_doc, text(bare_colon), text(space), value_doc]),
@@ -559,7 +559,7 @@ fn flow_entry_item<'a>(
             comma: Comma::Below,
         };
     }
-    let value_doc = super::node_to_doc::flow_item_to_doc(value, print, false);
+    let value_doc = super::node_to_doc::flow_item_to_doc(value, print);
     FlowItem {
         above,
         doc: concat(vec![
@@ -657,7 +657,13 @@ const TAG_DELIMITERS: usize = 4;
 pub(super) fn may_exceed_implicit_key_limit(node: &Node<Span>) -> bool {
     fn spend(node: &Node<Span>, budget: &mut usize) -> bool {
         let content = match node {
-            Node::Scalar { value, .. } => value.len().saturating_mul(MAX_ESCAPED_WIDTH),
+            // A quoted scalar prints its written text, which escapes can
+            // make longer than any form of its value (`\U00000041` for `A`),
+            // or it prints from its value.
+            Node::Scalar { value, loc, .. } => value
+                .len()
+                .saturating_mul(MAX_ESCAPED_WIDTH)
+                .max((loc.end.saturating_sub(loc.start)) as usize),
             Node::Alias { name, .. } => name.len(),
             Node::Mapping { .. } | Node::Sequence { .. } => 0,
         };
@@ -694,7 +700,7 @@ pub(super) fn may_exceed_implicit_key_limit(node: &Node<Span>) -> bool {
 fn exceeds_implicit_key_limit(key: &Node<Span>, print: Print<'_>) -> bool {
     may_exceed_implicit_key_limit(key) && {
         let printed = rlsp_fmt::format(
-            &super::node_to_doc::node_to_doc(key, print, true),
+            &super::node_to_doc::node_to_doc(key, print),
             &rlsp_fmt::FormatOptions {
                 print_width: usize::MAX,
                 tab_width: print.options.indent_width(),
@@ -935,7 +941,7 @@ fn explicit_value_line(value: &Node<Span>, value_is_empty: bool, print: Print<'_
             | Node::Mapping { .. }
             | Node::Sequence { .. }
             | Node::Alias { .. } => {
-                let value_doc = super::node_to_doc::node_to_doc(value, print, false);
+                let value_doc = super::node_to_doc::node_to_doc(value, print);
                 concat(vec![
                     text(": "),
                     value_doc,
@@ -991,7 +997,7 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
         }
         Node::Scalar { .. } | Node::Alias { .. } => Entry {
             above: Vec::new(),
-            doc: super::node_to_doc::node_to_doc(key, print, true),
+            doc: super::node_to_doc::node_to_doc(key, print),
         },
         Node::Mapping { .. } | Node::Sequence { .. } => Entry {
             above: Vec::new(),
@@ -1001,7 +1007,6 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
                     options: &flow_key_options,
                     source: print.source,
                 },
-                true,
             ),
         },
     }
@@ -1040,7 +1045,7 @@ fn key_comment_before_value_below(
         (None, value_to_doc(value, print, None))
     };
     Some(concat(vec![
-        super::node_to_doc::node_to_doc(key, print, true),
+        super::node_to_doc::node_to_doc(key, print),
         text(bare_colon),
         key_line_properties.map_or_else(
             || text(""),
@@ -1128,7 +1133,7 @@ fn entry_to_parts<'a>(
     let key_doc = if empty_key {
         text(String::new())
     } else {
-        super::node_to_doc::node_to_doc(key, print, true)
+        super::node_to_doc::node_to_doc(key, print)
     };
     let bare_colon = if key_needs_space_before_colon(key) {
         " :"

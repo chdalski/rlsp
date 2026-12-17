@@ -25,5 +25,5 @@ spec:
 spec:
   containers:
     - name: test
-      command: [python, "-m", http.server, "5000"]
+      command: ["python", "-m", "http.server", "5000"]
 ```

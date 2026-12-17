@@ -6,9 +6,9 @@ category: ecosystem
 # Test: K8s Deployment with Annotations
 
 A Kubernetes Deployment with long annotation values (some quoted), labels with
-`app.kubernetes.io/` keys. Tests quoting behavior: quoted strings that don't
-need quoting are stripped; strings like `"true"` and `"8080"` (which parse as
-YAML boolean/integer without quotes) keep their quotes.
+`app.kubernetes.io/` keys. Tests quoting behavior: every quoted string keeps
+its quotes, the one that does not need them and strings like `"true"` and
+`"8080"` (which parse as YAML boolean/integer without quotes).
 
 Ref: Kubernetes API — Deployment v1, standard label keys
 
@@ -56,7 +56,7 @@ metadata:
   name: my-app
   namespace: production
   annotations:
-    kubernetes.io/change-cause: Deploy v2.3.1 — fix memory leak in request handler
+    kubernetes.io/change-cause: "Deploy v2.3.1 — fix memory leak in request handler"
     app.kubernetes.io/version: 2.3.1
     prometheus.io/scrape: "true"
     prometheus.io/port: "8080"

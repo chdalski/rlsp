@@ -9,6 +9,7 @@ export interface ServerSettings {
   formatPrintWidth?: number;
   formatSingleQuote: boolean;
   formatPreserveQuotes: boolean;
+  formatRemoveUnneededQuotes: boolean;
   formatBracketSpacing: boolean;
   httpProxy: string;
   colorDecorators: boolean;
@@ -44,6 +45,7 @@ export function getConfig(): ServerSettings {
     ...(printWidthValue !== undefined && { formatPrintWidth: printWidthValue }),
     formatSingleQuote: cfg.get('formatSingleQuote', false),
     formatPreserveQuotes: cfg.get('formatPreserveQuotes', false),
+    formatRemoveUnneededQuotes: cfg.get('formatRemoveUnneededQuotes', false),
     formatBracketSpacing: cfg.get('formatBracketSpacing', true),
     httpProxy: cfg.get('httpProxy', ''),
     colorDecorators: cfg.get('colorDecorators', true),

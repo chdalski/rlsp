@@ -42,7 +42,7 @@
 // Optional frontmatter block:
 //   format-options — indented key-value pairs that override YamlFormatOptions
 //                    fields; unspecified fields remain at their default value;
-//                    unknown keys are silently ignored
+//                    an unknown key is an error
 
 #![expect(missing_docs, reason = "test code")]
 
@@ -199,7 +199,8 @@ fn parse_frontmatter(
 /// Apply a single `format-options` key-value pair to `options`.
 ///
 /// Panics on invalid numeric values (mirrors `formatter_fixtures.rs` behavior).
-/// Unknown keys are silently ignored — forward-compatible with future options.
+/// An unknown key is an error: a misspelled option would otherwise leave the
+/// fixture testing the default.
 #[expect(
     clippy::panic,
     reason = "test harness reports fixture errors via panic"
@@ -222,6 +223,9 @@ fn apply_format_option(options: &mut YamlFormatOptions, key: &str, value: &str) 
         "preserve_quotes" => {
             options.preserve_quotes = value == "true";
         }
+        "format_remove_unneeded_quotes" => {
+            options.format_remove_unneeded_quotes = value == "true";
+        }
         "bracket_spacing" => {
             options.bracket_spacing = value == "true";
         }
@@ -239,7 +243,7 @@ fn apply_format_option(options: &mut YamlFormatOptions, key: &str, value: &str) 
         "insert_final_newline" => {
             options.insert_final_newline = value == "true";
         }
-        _ => {}
+        other => panic!("fixture format-options: unknown key: {other:?}"),
     }
 }
 
@@ -939,12 +943,19 @@ mod self_tests {
         assert_eq!(opts.single_quote, defaults.single_quote);
     }
 
-    // E4. Unknown key in format-options block is silently ignored.
+    // E4. Unknown key in format-options block is an error.
     #[test]
-    fn format_options_unknown_key_silently_ignored() {
+    #[should_panic(expected = "unknown key: \"unknown_setting\"")]
+    fn format_options_unknown_key_is_rejected() {
         let fm = "test-name: foo\ncursor: 0:0\napplies-action: X\nformat-options:\n  print_width: 50\n  unknown_setting: xyz\n";
+        let _ = parse_frontmatter(fm);
+    }
+
+    #[test]
+    fn format_options_parses_format_remove_unneeded_quotes() {
+        let fm = "test-name: foo\ncursor: 0:0\napplies-action: X\nformat-options:\n  format_remove_unneeded_quotes: true\n";
         let (_, _, _, _, opts) = parse_frontmatter(fm).unwrap();
-        assert_eq!(opts.print_width, 50);
+        assert!(opts.format_remove_unneeded_quotes);
     }
 
     // E5. Frontmatter without format-options block yields default options.

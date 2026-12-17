@@ -5,7 +5,8 @@ category: explicit-key
 
 # Test: Double-Quoted Scalar Key Stays Implicit
 
-A double-quoted scalar key must not trigger explicit key form.
+A double-quoted scalar key must not trigger explicit key form. The key keeps
+its quotes.
 
 ## Test-Document
 
@@ -16,5 +17,5 @@ A double-quoted scalar key must not trigger explicit key form.
 ## Expected-Document
 
 ```yaml
-quoted key: value
+"quoted key": value
 ```

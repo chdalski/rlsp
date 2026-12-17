@@ -7,9 +7,8 @@ settings:
 
 # Test: Quoted Mapping Keys Are Preserved
 
-`preserve_quotes` applies to keys as well as values — a quoted key stays quoted.
-Unlike `singleQuote`, which has an `in_key` suppression, `preserve_quotes` reproduces
-the source style without choosing a new style, so the suppression does not apply.
+`preserve_quotes` applies to keys as well as values: a quoted key keeps the kind
+of quotes it was written with, whatever `single_quote` says.
 
 ## Test-Document
 

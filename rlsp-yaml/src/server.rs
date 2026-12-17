@@ -1051,6 +1051,10 @@ impl Backend {
                 .as_ref()
                 .and_then(|s| s.format_preserve_quotes)
                 .unwrap_or(false),
+            format_remove_unneeded_quotes: settings
+                .as_ref()
+                .and_then(|s| s.format_remove_unneeded_quotes)
+                .unwrap_or(false),
             bracket_spacing: settings
                 .as_ref()
                 .and_then(|s| s.format_bracket_spacing)

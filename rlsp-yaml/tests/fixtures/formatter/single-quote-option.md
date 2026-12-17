@@ -7,18 +7,19 @@ settings:
 
 # Test: Single Quote Option
 
-When `single_quote: true`, safe string values are wrapped in single quotes instead
-of being emitted as plain scalars. Keys are not affected — the `single_quote`
-option is a value-only preference.
+When `single_quote: true`, a quoted string whose text allows both kinds of
+quotes prints in single quotes. A plain scalar stays plain.
 
 ## Test-Document
 
 ```yaml
-key: hello
+key: "hello"
+name: plain
 ```
 
 ## Expected-Document
 
 ```yaml
 key: 'hello'
+name: plain
 ```

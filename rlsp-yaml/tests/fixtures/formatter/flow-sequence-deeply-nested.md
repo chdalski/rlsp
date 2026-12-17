@@ -25,5 +25,5 @@ jobs:
   build:
     steps:
       - name: run
-        run: [bash, "-c", echo hi]
+        run: ["bash", "-c", "echo hi"]
 ```

@@ -67,8 +67,9 @@ Key settings (configured under `rlsp-yaml.*` in VS Code settings):
 | `kubernetesVersion` | `"master"` | Kubernetes schema version |
 | `keyOrdering` | `false` | Enforce alphabetical key ordering |
 | `formatPrintWidth` | `80` | Line width for formatting |
-| `formatSingleQuote` | `false` | Use single quotes in formatted output |
-| `formatPreserveQuotes` | `false` | Reproduce source scalar quoting style verbatim (spec-forced double quoting still applies) |
+| `formatSingleQuote` | `false` | Print quoted strings in single quotes where their text allows both kinds; plain strings stay plain |
+| `formatPreserveQuotes` | `false` | Keep the kind of quotes each quoted string was written with |
+| `formatRemoveUnneededQuotes` | `false` | Remove the quotes of a string that reads the same without them |
 | `customTags` | `[]` | Custom YAML tags to recognize. Entries are tag names (`"!include"`) or tag names with a type annotation (`"!include scalar"`, `"!Ref mapping"`, `"!Sub sequence"`). Type annotations emit `tagTypeMismatch` when the node structure doesn't match. |
 | `httpProxy` | `""` | HTTP proxy URL for schema fetching |
 

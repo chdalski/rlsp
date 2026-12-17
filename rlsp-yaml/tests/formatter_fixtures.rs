@@ -137,7 +137,7 @@ fn panic_with_message(msg: &str) -> ! {
 /// - `idempotent: true|false`
 /// - `settings:` block with indented key-value pairs
 ///
-/// Unknown keys and unknown settings keys are silently ignored.
+/// Unknown top-level keys are ignored; an unknown settings key is an error.
 fn parse_frontmatter(frontmatter: &str, path_str: &str) -> (String, bool, YamlFormatOptions) {
     let mut test_name = String::new();
     let mut idempotent = false;
@@ -184,8 +184,8 @@ fn parse_frontmatter(frontmatter: &str, path_str: &str) -> (String, bool, YamlFo
 
 /// Apply a single setting key-value pair to `options`.
 ///
-/// Unknown keys are silently ignored — forward-compatible with future options
-/// that do not yet exist in `YamlFormatOptions`.
+/// An unknown key is an error: a misspelled setting would otherwise leave the
+/// fixture testing the default.
 fn apply_setting(options: &mut YamlFormatOptions, key: &str, value: &str, path_str: &str) {
     match key {
         "print_width" => {
@@ -205,6 +205,9 @@ fn apply_setting(options: &mut YamlFormatOptions, key: &str, value: &str, path_s
         }
         "preserve_quotes" => {
             options.preserve_quotes = value == "true";
+        }
+        "format_remove_unneeded_quotes" => {
+            options.format_remove_unneeded_quotes = value == "true";
         }
         "bracket_spacing" => {
             options.bracket_spacing = value == "true";
@@ -240,8 +243,9 @@ fn apply_setting(options: &mut YamlFormatOptions, key: &str, value: &str, path_s
         "insert_final_newline" => {
             options.insert_final_newline = value == "true";
         }
-        // Unknown settings keys are silently ignored.
-        _ => {}
+        other => panic_with_message(&format!(
+            "fixture {path_str}: unknown settings key: {other:?}"
+        )),
     }
 }
 
@@ -414,15 +418,19 @@ mod tests {
         assert!(!idempotent);
     }
 
-    // 10. Unknown settings key is silently ignored.
+    // 10. Unknown settings key is an error.
     #[test]
-    fn frontmatter_unknown_setting_key_is_ignored() {
+    #[should_panic(expected = "unknown settings key: \"nonexistent_field\"")]
+    fn frontmatter_unknown_setting_key_is_rejected() {
         let fm = "test-name: foo\nsettings:\n  nonexistent_field: 999\n";
+        let _ = parse_frontmatter(fm, "test.md");
+    }
+
+    #[test]
+    fn frontmatter_parses_format_remove_unneeded_quotes_setting() {
+        let fm = "test-name: foo\nsettings:\n  format_remove_unneeded_quotes: true\n";
         let (_, _, opts) = parse_frontmatter(fm, "test.md");
-        // Must not panic, and options must equal defaults.
-        let default = YamlFormatOptions::default();
-        assert_eq!(opts.print_width, default.print_width);
-        assert_eq!(opts.single_quote, default.single_quote);
+        assert!(opts.format_remove_unneeded_quotes);
     }
 
     // ---- Section extraction -------------------------------------------------

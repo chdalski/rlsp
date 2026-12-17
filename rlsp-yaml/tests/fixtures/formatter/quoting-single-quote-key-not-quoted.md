@@ -7,8 +7,9 @@ settings:
 
 # Test: `single_quote: true` Does Not Quote Plain-Safe Keys
 
-When `single_quote: true` is set, mapping keys that are plain-safe remain
-unquoted. The `single_quote` option applies to values only.
+When `single_quote: true` is set, a plain mapping key and a plain value stay
+plain. The `single_quote` option chooses the kind of quotes for quoted scalars
+only.
 
 ## Test-Document
 
@@ -19,5 +20,5 @@ key: hello
 ## Expected-Document
 
 ```yaml
-key: 'hello'
+key: hello
 ```
