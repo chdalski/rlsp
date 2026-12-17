@@ -447,14 +447,14 @@ content), 6.8 "Directives" and 6.9 "Node Properties".
 
 Review path: Security-Hybrid
 
-- [ ] With default options,
+- [x] With default options,
       `!!str a: b\nc: !!int 42\ne: !!str f\n!!str 23: !!bool false\n`
       prints unchanged
-- [ ] `%TAG !e! tag:example.com,2000:app/\n---\n!e!foo "bar"\n` and
+- [x] `%TAG !e! tag:example.com,2000:app/\n---\n!e!foo "bar"\n` and
       `%YAML 1.2\n---\na: 1\n` print unchanged
-- [ ] `a: &x !t v\nb: !t &y v\n` prints unchanged
-- [ ] A lone `!` and a tag on a block key, `!!map` included, stay
-- [ ] With `format_remove_redundant_tags`,
+- [x] `a: &x !t v\nb: !t &y v\n` prints unchanged
+- [x] A lone `!` and a tag on a block key, `!!map` included, stay
+- [x] With `format_remove_redundant_tags`,
       `%TAG !e! tag:example.com,2000:\n---\na: !!int 1\nb: ! 123\nc: !e!foo x\n`
       prints
       `%TAG !e! tag:example.com,2000:\n---\na: 1\nb: ! 123\nc: !e!foo x\n`
@@ -463,24 +463,24 @@ Review path: Security-Hybrid
       a core tag that a YAML 1.1 reader needs stays under
       `yaml_version` 1.1 and in a document that declares `%YAML 1.1`
       (see Decisions)
-- [ ] A code action prints the tags of the text it replaces as
+- [x] A code action prints the tags of the text it replaces as
       written, and its result loads to the same data in a document
       with a `%TAG` directive
-- [ ] No code outside one function decides whether a node's tag prints
+- [x] No code outside one function decides whether a node's tag prints
       or how it is spelled, and no code rewrites a tag to another
       spelling
-- [ ] The setting is in every place "Settings Sync" names, and both
+- [x] The setting is in every place "Settings Sync" names, and both
       fixture harnesses read it, with fixtures for it alone and for
       each setting it interacts with
-- [ ] A reader of `rlsp-yaml/docs/configuration.md` finds the new
+- [x] A reader of `rlsp-yaml/docs/configuration.md` finds the new
       setting, what it does and its default, and each README file
       that lists the format settings lists it
-- [ ] `rlsp-yaml/tests/fixtures/AGENTS.md` no longer names tags and
+- [x] `rlsp-yaml/tests/fixtures/AGENTS.md` no longer names tags and
       the order of tag and anchor as spellings the formatter cannot
       see
-- [ ] `rlsp-yaml/docs/feature-log.md` names the kept tags and
+- [x] `rlsp-yaml/docs/feature-log.md` names the kept tags and
       directives and the new setting
-- [ ] The backlog entries on the dropped `!!map` and on the dropped
+- [x] The backlog entries on the dropped `!!map` and on the dropped
       directives are removed
 
 ### Task 12: A broken flow collection is laid out as Prettier lays it out
