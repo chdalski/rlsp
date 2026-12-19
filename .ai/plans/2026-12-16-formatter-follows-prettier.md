@@ -146,7 +146,7 @@ kind, and each deviation that stays is documented with its reason. The
       leaves them no room
 - [x] Keep the comment of a key before properties or a block scalar
       as Prettier does
-- [ ] Keep a plain key that is an indicator alone plain
+- [x] Keep a plain key that is an indicator alone plain
 - [ ] Give every remaining difference its kind
 
 ## Tasks
@@ -819,34 +819,34 @@ whether a `:` follows, as Task 19's check did. Specification sections
 
 Review path: Security-Hybrid
 
-- [ ] `-: 1\n`, `?: 1\n`, `:: 1\n`, `::\n`, `-:\n`, `- -: 1\n`,
+- [x] `-: 1\n`, `?: 1\n`, `:: 1\n`, `::\n`, `-:\n`, `- -: 1\n`,
       `&a -: 1\n`, `!t -: 1\n`, `-: 1 # c\n`,
       `{ -: 1, ?: 2, :: 3 }\n`, `[-: 1]\n`, `---: 1\n` and
       `...: 1\n` print unchanged, and `[-: :b]\n` prints unchanged
       instead of `[{ "-": :b }]`
-- [ ] The key keeps its quotes where no `:` follows it directly:
+- [x] The key keeps its quotes where no `:` follows it directly:
       `{-: }\n`, `{-:, b}\n`, `[-:]\n`, `{::}\n`, `[::]\n` and
       `!!set\n-:\n` print as today; Prettier's output for each loads
       to other data or does not load. A value and an explicit key stay
       quoted: `a: "-"\n` and `? "-"\n: 1\n`
       print as today
-- [ ] With `format_remove_unneeded_quotes`, `"-": 1\n` keeps its
+- [x] With `format_remove_unneeded_quotes`, `"-": 1\n` keeps its
       quotes, as today
-- [ ] For each form in the first three criteria, a test loads the
+- [x] For each form in the first three criteria, a test loads the
       output and compares data and comments with the input's under
       every option set; the case that pins `::\n` as `":":\n` is
       gone, and a unit test checks the predicate for an indicator
       alone, with and without a `:` after it, and that `--- a` and
       `- a` still read as another node with a `:` after them
-- [ ] The docs section "Key that ends in `:` without a `:` after it"
+- [x] The docs section "Key that ends in `:` without a `:` after it"
       in `rlsp-yaml/docs/configuration.md` also covers a key that is
       an indicator alone, with the first six forms of the second
       criterion and what Prettier prints for them; a section there
       names the plain scalar that starts with `---` or `...` and a
       blank, which keeps its quotes (Decisions); the feature log names
       the change
-- [ ] `suite-UKK6-1` leaves the differences list
-- [ ] The handoff carries the Cause and Same cause lines
+- [x] `suite-UKK6-1` leaves the differences list
+- [x] The handoff carries the Cause and Same cause lines
 
 ### Task 25: Every remaining difference has its kind
 

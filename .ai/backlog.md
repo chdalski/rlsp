@@ -122,6 +122,8 @@ share a parent line with one sub-item each.
 
 - `k: # c\n  !t # d\n` prints `# d` on a line of its own (`k: # c\n  !t\n# d\n`): the loader puts a comment after a value of properties alone on the line below the key into the document's `end_comments`, not on the value (`rlsp_yaml_parser::load`); Low, pre-existing: a `format_yaml` probe built at `458885f0` printed `k: !t # c\n# d\n` (reviewer's check); belongs to the comment positions of the second formatter plan; plan `2026-12-16-formatter-follows-prettier` Task 23 review.
 
+- A plain scalar that starts with `---` or `...` and a blank prints in quotes also where it does not start a line (`a: --- b` prints `a: "--- b"`, `{... d: 1}` prints `{ "... d": 1 }`), where Prettier keeps it plain and the plain form loads the same: the quote decision in `scalar_text` (`rlsp-yaml/src/editing/formatter/scalar_render.rs`) does not know the column a scalar prints at; documented deviation, pre-existing (`reads_as_another_node_on_its_own_line` quoted it before the plan); for the second formatter plan; plan `2026-12-16-formatter-follows-prettier` Task 24 Decisions.
+
 ## Tests
 
 - The test name `single_pair_whose_key_loses_its_tag_prints_as_its_key_does` in `rlsp-yaml/tests/formatter_keeps_data.rs` says the key loses its tag, but `format_remove_redundant_tags` keeps the tag on an empty key; a name like `..._keeps_a_null_tag_under_remove_redundant_tags` says what it checks; and the single-pair cases of that file test `[&x : ]` only under `a:`, not at the root; no defect; formatter plan `2026-12-16-formatter-follows-prettier` Task 18 review.
