@@ -151,7 +151,7 @@ kind, and each deviation that stays is documented with its reason. The
       as Prettier does
 - [x] Keep a plain key that is an indicator alone plain
 - [x] Give every remaining difference its kind
-- [ ] Print a flow-collection key with properties of its own without
+- [x] Print a flow-collection key with properties of its own without
       `?` below properties of its mapping
 - [ ] Keep a plain scalar that starts with `---` or `...` plain where
       it cannot start a line
@@ -931,22 +931,22 @@ sections 6.9 "Node Properties" and 8.2.2 "Block Mappings".
 
 Review path: Security-Hybrid
 
-- [ ] `&mapping\n? &key [a, b]\n: value\n` prints
+- [x] `&mapping\n? &key [a, b]\n: value\n` prints
       `&mapping\n&key [a, b]: value\n`; the same holds for a tag on the
       key (`&m\n? !t [a]\n: v\n`), for a tag above the mapping
       (`!m\n? &k [a]\n: v\n`), and for a `{ }` key
-- [ ] `&m\n? [a]\n: v\n` and `!m\n? [a]\n: v\n` print as today, and
+- [x] `&m\n? [a]\n: v\n` and `!m\n? [a]\n: v\n` print as today, and
       with `format_remove_redundant_tags` a key whose only tag the
       setting removes (`&m\n? !!seq [a]\n: v\n`) keeps `?` (ours, by
       the Decisions entry narrowed by this task; Prettier prints the
       key without `?`)
-- [ ] For each form of the first two criteria, a test loads the output
+- [x] For each form of the first two criteria, a test loads the output
       and compares data and comments with the input's under every
       option set
-- [ ] The docs section "Flow-collection key below properties of its
+- [x] The docs section "Flow-collection key below properties of its
       mapping" in `rlsp-yaml/docs/configuration.md` covers only a key
       without properties of its own; the feature log names the change
-- [ ] `suite-6BFJ-0` leaves the differences list
+- [x] `suite-6BFJ-0` leaves the differences list
 
 ### Task 27: A plain scalar that starts with `---` or `...` stays plain where it cannot start a line
 
