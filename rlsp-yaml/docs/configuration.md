@@ -840,6 +840,28 @@ f: !!set
 
 A plain key that ends in `:` keeps that `:` only where the key's own `:` follows it directly (`b:: 1` is the key `b:`). Prettier prints the key without quotes where no `:` follows it too: `{ b:, c: 1 }`, `[? e:]` and `? g:`. That output loads other data: `b:` before the comma is the key `b`, and `e:` and `g:` start a mapping. The server prints these keys in quotes: `{ "b:", c: 1 }`, `[? "e:"]` and `? "g:"`.
 
+The same holds for a plain key that is only `-`, `?`, `:`, `---` or `...`. Before its own `:` it stays plain (`-: 1`, `{ -: 1 }`), as Prettier prints it. Where no `:` follows it, the server prints it in quotes:
+
+```yaml
+a: {-: , c: 1}
+b: [-:]
+d: {::}
+e: [::]
+f: !!set
+  -:
+```
+
+Prettier prints `{ -, c: 1 }` and `[? -]`, which do not load, and `{ : }`, `[? :]` and `? -`, which load other data: an empty key, and a sequence as the key. The server prints `{ "-", c: 1 }`, `[? "-"]`, `{ ":" }`, `[? ":"]` and `? "-"`.
+
+#### Plain scalar that starts with `---` or `...` and a blank
+
+```yaml
+a: --- b
+c: {... d: 1}
+```
+
+Prettier prints such a scalar plain wherever it does not start a line: `a: --- b`, `{ ... d: 1 }`. At the start of a line the plain form reads as a document marker. The server prints the scalar in quotes wherever it stands (`a: "--- b"`, `{ "... d": 1 }`): it decides the quotes of a scalar without knowing the column the scalar prints at. The data stay the same.
+
 #### Blank after properties that end a node
 
 ```yaml

@@ -94,7 +94,11 @@ pub(super) struct FlowScalar<'a> {
     /// A key that a `:` follows directly.  A `:` at the end of a plain scalar
     /// is part of it only where a character that may continue a plain scalar
     /// follows it (YAML 1.2.2 [130] `ns-plain-char`), as the `:` after a key
-    /// does: `a::` is the key `a:`.
+    /// does: `a::` is the key `a:`.  An indicator alone starts a plain scalar
+    /// before that `:` too: `-: 1` is the key `-` (see
+    /// `reads_as_another_node_on_its_own_line`).  Set it only where the printer
+    /// writes the `:` directly after the scalar: elsewhere both print plain and
+    /// read back as other nodes.
     pub(super) colon_follows: bool,
 }
 
@@ -147,7 +151,7 @@ pub(super) fn scalar_text(
         // flow indicator, and `v:` without a `:` after it, which reads as a
         // key.
         let reads_differently = (flow_seq_item && value.is_empty())
-            || reads_as_another_node_on_its_own_line(value)
+            || reads_as_another_node_on_its_own_line(value, colon_follows)
             || flow_indicator
             || (value.ends_with(':') && !colon_follows);
         return if needs_escape(value) {
@@ -402,8 +406,16 @@ fn starts_with_document_marker(s: &str) -> bool {
 /// Whether a plain scalar with the value `s`, printed on a line of its own, is
 /// read as something else than a scalar: a block entry (`- a`), or a document
 /// marker (`... x`).
-pub(super) fn reads_as_another_node_on_its_own_line(s: &str) -> bool {
-    starts_with_document_marker(s) || starts_with_entry_indicator(s)
+///
+/// An indicator alone (`-`, `?`, `:`, `---`, `...`) is a plain scalar where a
+/// `:` follows it directly (`colon_follows`): that `:` is the plain-safe
+/// character after it (YAML 1.2.2 [126] `ns-plain-first`), and a marker is
+/// one only before a blank or a line break ([206] `c-forbidden`).  So `-: 1`
+/// is the key `-`.
+pub(super) fn reads_as_another_node_on_its_own_line(s: &str, colon_follows: bool) -> bool {
+    let indicator_alone = matches!(s, "-" | "?" | ":" | "---" | "...");
+    (starts_with_document_marker(s) || starts_with_entry_indicator(s))
+        && !(colon_follows && indicator_alone)
 }
 
 /// Whether YAML 1.1 reads the plain scalar `s` as a number or a timestamp, which
@@ -764,6 +776,40 @@ mod tests {
         assert!(
             !needs_quoting(word, version),
             "{word:?} should not require quoting in {version:?}"
+        );
+    }
+
+    // An indicator alone reads as a plain scalar only before a `:`; with
+    // more text after it, it still reads as another node at the start of a
+    // line, `:` or not.
+    #[rstest]
+    #[case::dash_before_a_colon("-", true, false)]
+    #[case::question_mark_before_a_colon("?", true, false)]
+    #[case::colon_before_a_colon(":", true, false)]
+    #[case::document_start_before_a_colon("---", true, false)]
+    #[case::document_end_before_a_colon("...", true, false)]
+    #[case::dash_elsewhere("-", false, true)]
+    #[case::question_mark_elsewhere("?", false, true)]
+    #[case::colon_elsewhere(":", false, true)]
+    #[case::document_start_elsewhere("---", false, true)]
+    #[case::document_end_elsewhere("...", false, true)]
+    #[case::block_entry_before_a_colon("- a", true, true)]
+    #[case::explicit_key_before_a_colon("? a", true, true)]
+    #[case::value_indicator_before_a_colon(": a", true, true)]
+    #[case::dash_and_tab_before_a_colon("-\tb", true, true)]
+    #[case::document_start_and_text_before_a_colon("--- a", true, true)]
+    #[case::document_end_and_text_before_a_colon("... a", true, true)]
+    #[case::four_dashes_before_a_colon("----", true, false)]
+    #[case::four_dashes_elsewhere("----", false, false)]
+    #[case::dash_and_text("-x", false, false)]
+    fn indicator_alone_reads_as_a_scalar_only_before_a_colon(
+        #[case] value: &str,
+        #[case] colon_follows: bool,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(
+            reads_as_another_node_on_its_own_line(value, colon_follows),
+            expected
         );
     }
 

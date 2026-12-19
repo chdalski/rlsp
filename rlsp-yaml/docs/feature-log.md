@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Key That Is Only an Indicator Stays Plain [completed]
+
+**Date:** 2026-12-19
+**Description:** The formatter quoted a plain key that is only `-`, `?`, `:`, `---` or `...`: `-: 1` printed `"-": 1`, and `::` printed `":":`. Such a key now stays plain where its `:` follows it directly, as Prettier prints it: `-: 1`, `{ -: 1, ?: 2, :: 3 }`, `[-: 1]`, `---: 1`. The `:` after the key lets the indicator start a plain scalar, so the data stay the same. Where no `:` follows it, the key keeps its quotes; see [Key that ends in `:` without a `:` after it](configuration.md#key-that-ends-in--without-a--after-it).
+**Complexity:** Low
+
+---
+
 ### The Comment of a Key Before Properties or a Block Scalar [completed]
 
 **Date:** 2026-12-19

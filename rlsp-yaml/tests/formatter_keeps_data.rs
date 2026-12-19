@@ -239,6 +239,19 @@ fn assert_data_kept_under_every_option_set(input: &str) {
     }
 }
 
+/// Formatting `input` under every option set keeps its comments.
+fn assert_comments_kept_under_every_option_set(input: &str) {
+    for (label, options) in option_sets() {
+        let input = in_line_ending(input, &options);
+        let output = format_yaml(&input, &options);
+        assert_eq!(
+            comments_of(&output),
+            comments_of(&input),
+            "{label}: input {input:?}, output {output:?}"
+        );
+    }
+}
+
 /// `input` with the line ends the option set's input has: `option_sets` runs
 /// the CRLF set on a CRLF text.
 fn in_line_ending(input: &str, options: &YamlFormatOptions) -> String {
@@ -1500,7 +1513,7 @@ fn plain_key_that_ends_in_a_colon_stays_plain(#[case] input: &str, #[case] expec
 // Where no `:` follows the key, Prettier's plain form loads to other data
 // (`{ a: }` is the key `a`, `[? a:]` and `? a:` a mapping), so the key keeps
 // its quotes (Decisions of the formatter plan).  A value that ends in `:`
-// prints quoted as before, and the key `:` alone keeps its quotes.
+// prints quoted as before.
 #[rstest]
 #[case::key_alone_in_a_flow_mapping("{a:: }\n", "{ \"a:\" }\n")]
 #[case::key_alone_before_another_entry("k: {a:: , b: 1}\n", "k: { \"a:\", b: 1 }\n")]
@@ -1508,13 +1521,96 @@ fn plain_key_that_ends_in_a_colon_stays_plain(#[case] input: &str, #[case] expec
 #[case::member_of_a_set("!!set\na::\n", "!!set\n? \"a:\"\n")]
 #[case::value("x: \"a:\"\n", "x: \"a:\"\n")]
 #[case::item_of_a_flow_sequence("[\"a:\"]\n", "[\"a:\"]\n")]
-#[case::colon_alone("::\n", "\":\":\n")]
 fn key_that_ends_in_a_colon_keeps_its_quotes_where_no_colon_follows(
     #[case] input: &str,
     #[case] expected: &str,
 ) {
     assert_eq!(format_default(input), expected);
     assert_data_kept_under_every_option_set(input);
+}
+
+// An indicator alone starts a plain scalar where a `:` follows it directly
+// (YAML 1.2.2 [126] `ns-plain-first`), and `---` or `...` is a document marker
+// only before a blank or a line break ([206] `c-forbidden`): such a key stays
+// plain, as Prettier prints it.
+#[rstest]
+#[case::dash("-: 1\n", "-: 1\n")]
+#[case::question_mark("?: 1\n", "?: 1\n")]
+#[case::colon(":: 1\n", ":: 1\n")]
+#[case::colon_without_a_value("::\n", "::\n")]
+#[case::dash_without_a_value("-:\n", "-:\n")]
+#[case::after_a_dash("- -: 1\n", "- -: 1\n")]
+#[case::with_an_anchor("&a -: 1\n", "&a -: 1\n")]
+#[case::with_an_anchor_on_a_question_mark("&a ?: 1\n", "&a ?: 1\n")]
+#[case::with_a_tag("!t -: 1\n", "!t -: 1\n")]
+#[case::before_a_comment("-: 1 # c\n", "-: 1 # c\n")]
+#[case::comment_and_no_value("-: # c\n", "-: # c\n")]
+#[case::before_a_block_sequence("-:\n  - a\n", "-:\n  - a\n")]
+#[case::before_a_block_mapping("?:\n  b: 1\n", "?:\n  b: 1\n")]
+#[case::before_an_indentless_sequence("::\n- a\n", "::\n  - a\n")]
+#[case::in_a_flow_mapping("{ -: 1, ?: 2, :: 3 }\n", "{ -: 1, ?: 2, :: 3 }\n")]
+#[case::with_an_anchor_in_a_flow_mapping("{ &a ?: 1 }\n", "{ &a ?: 1 }\n")]
+#[case::before_a_comment_in_a_flow_mapping("{ -: # c\n}\n", "{\n  -: # c\n}\n")]
+#[case::single_pair("[-: 1]\n", "[-: 1]\n")]
+#[case::single_pair_with_a_tag("[!t :: 1]\n", "[!t :: 1]\n")]
+#[case::single_pair_before_a_value_that_starts_with_a_colon("[-: :b]\n", "[-: :b]\n")]
+#[case::document_start("---: 1\n", "---: 1\n")]
+#[case::document_end("...: 1\n", "...: 1\n")]
+#[case::document_start_after_a_dash("- ---: 1\n", "- ---: 1\n")]
+#[case::document_end_in_a_nested_mapping("k:\n  ...: 1\n", "k:\n  ...: 1\n")]
+#[case::document_start_in_a_flow_mapping("{ ---: 1 }\n", "{ ---: 1 }\n")]
+fn plain_key_that_is_an_indicator_alone_stays_plain(#[case] input: &str, #[case] expected: &str) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+    assert_comments_kept_under_every_option_set(input);
+}
+
+// Where no `:` follows the key directly, Prettier's plain form does not load
+// (`{ - }`, `[? -]`) or loads to other data (`{ : }`, `[? :]` and `? -` read
+// as an empty key or a sequence), so the key keeps its quotes; a value and an
+// explicit key are no such key.
+#[rstest]
+#[case::key_alone_in_a_flow_mapping("{-: }\n", "{ \"-\" }\n")]
+#[case::key_alone_before_another_entry("{-:, b}\n", "{ \"-\", b }\n")]
+#[case::single_pair_without_a_value("[-:]\n", "[? \"-\"]\n")]
+#[case::colon_alone_in_a_flow_mapping("{::}\n", "{ \":\" }\n")]
+#[case::colon_as_a_single_pair_without_a_value("[::]\n", "[? \":\"]\n")]
+#[case::member_of_a_set("!!set\n-:\n", "!!set\n? \"-\"\n")]
+#[case::value("a: \"-\"\n", "a: \"-\"\n")]
+#[case::explicit_key("? \"-\"\n: 1\n", "\"-\": 1\n")]
+fn key_that_is_an_indicator_alone_keeps_its_quotes_where_no_colon_follows(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+    assert_comments_kept_under_every_option_set(input);
+}
+
+// An explicit key written plain loads the same as before.
+#[test]
+fn explicit_key_that_is_an_indicator_alone_keeps_its_data() {
+    assert_data_kept_under_every_option_set("? -\n: 1\n");
+    assert_comments_kept_under_every_option_set("? -\n: 1\n");
+}
+
+// The setting that removes unneeded quotes leaves a quoted key that is an
+// indicator alone in quotes, as Prettier does.
+#[rstest]
+#[case::dash("\"-\": 1\n", "\"-\": 1\n")]
+#[case::question_mark("\"?\": 1\n", "\"?\": 1\n")]
+#[case::colon("\":\": 1\n", "\":\": 1\n")]
+#[case::document_start("\"---\": 1\n", "\"---\": 1\n")]
+#[case::document_end("\"...\": 1\n", "\"...\": 1\n")]
+#[case::in_a_flow_mapping("{ \"?\": 1 }\n", "{ \"?\": 1 }\n")]
+fn removing_unneeded_quotes_leaves_a_key_that_is_an_indicator_alone_quoted(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let options = options(|o| o.format_remove_unneeded_quotes = true);
+    assert_eq!(format_yaml(input, &options), expected);
+    assert_data_kept_under_every_option_set(input);
+    assert_comments_kept_under_every_option_set(input);
 }
 
 // With the setting that removes unneeded quotes, a quoted key that ends in
