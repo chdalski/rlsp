@@ -155,7 +155,7 @@ kind, and each deviation that stays is documented with its reason. The
       `?` below properties of its mapping
 - [x] Keep a plain scalar that starts with `---` or `...` plain where
       it cannot start a line
-- [ ] Print the first comment above the block collection value of an
+- [x] Print the first comment above the block collection value of an
       explicit entry on the `:` line
 - [ ] Give the comment on the `:` line of an empty value to that value
 
@@ -1004,13 +1004,13 @@ section 8.2.2 "Block Mappings".
 
 Review path: Security-Hybrid
 
-- [ ] `? - a\n: # c\n  - b\n`, `? - a\n:\n  # c\n  # d\n  - b\n`
+- [x] `? - a\n: # c\n  - b\n`, `? - a\n:\n  # c\n  # d\n  - b\n`
       (which prints `? - a\n: # c\n  # d\n  - b\n`),
       `? - a\n: # c\n  x: 1\n`, `? - a\n: &x # c\n  - b\n` and
       `- ? - a\n  : # c\n    - b\n` print as Prettier prints them; a
       blank line between the comment and the first entry stays
-- [ ] `a:\n  # c\n  - b\n` prints unchanged
-- [ ] For each form of the first two criteria, a test loads the output
+- [x] `a:\n  # c\n  - b\n` prints unchanged
+- [x] For each form of the first two criteria, a test loads the output
       and compares data and comments with the input's under every
       option set, also with an indentation of 4 and with
       `format_indent_sequences` off
