@@ -142,7 +142,7 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Print an explicit entry without a value as `? key` alone
 - [x] Start the block collection value of an explicit entry on the
       `:` line
-- [ ] Move properties and a block scalar header below a key that
+- [x] Move properties and a block scalar header below a key that
       leaves them no room
 - [ ] Keep the comment of a key before properties or a block scalar
       as Prettier does
@@ -749,26 +749,26 @@ scalar stays at its column, so an indentation digit keeps its meaning
 
 Review path: Security-Hybrid
 
-- [ ] `description_of_the_service_for_the_operations_team_and_for_the_end_users_xyz: !long_tag\n  a: b\n`
+- [x] `description_of_the_service_for_the_operations_team_and_for_the_end_users_xyz: !long_tag\n  a: b\n`
       prints the key with `:`, then `  !long_tag`, then `  a: b`, and
       `description_of_the_service_for_the_operations_team_and_for_the_end_users_of_it: |\n  text\n`
       prints the key with `:`, then `  |`, then `  text`
-- [ ] `[alpha_service_name, beta_service_name, gamma_service_name, delta_servic_xy]: !long_tag\n  a: b\n`
+- [x] `[alpha_service_name, beta_service_name, gamma_service_name, delta_servic_xy]: !long_tag\n  a: b\n`
       prints the key with `:` and no `?`, then `  !long_tag`, then
       `  a: b`
-- [ ] With the long key of the first criterion,
+- [x] With the long key of the first criterion,
       `…_xyz: !long_tag # c\n  a: b\n` prints the key with `: # c`,
       then `  !long_tag`, then `  a: b` (ours; Prettier prints the
       comment after `!long_tag`, where this parser attaches it to `a`);
       the deviation has a docs section and a test
-- [ ] For each form (tag, anchor, both, block sequence, indentless
+- [x] For each form (tag, anchor, both, block sequence, indentless
       sequence, block mapping whose first key is a flow collection,
       `|`, `|2`, `>-`, `|+`, a tagged block scalar, nested under a key
       and under `-`, after a flow-collection key), a test loads the
       output and compares data and comments with the input's, at the
       width one below, at and one above the point where the line no
       longer fits
-- [ ] The new parts are built outside the recursive frames of
+- [x] The new parts are built outside the recursive frames of
       `entry_to_parts`, and
       `flow_collections_nested_as_deep_as_the_parser_accepts_break_and_keep_their_comments`
       and
