@@ -108,6 +108,13 @@ const FLOW_TO_BLOCK_MAP_ANCHOR_AND_TAG: &str = "config: &a !mytag {a: 1, b: 2}\n
 const FLOW_TO_BLOCK_MAP_ANCHOR_AND_ANCHORED_FLOW_KEY: &str = "config: &m {&k [a]: 1, b: 2}\n";
 const FLOW_TO_BLOCK_MAP_ANCHOR_AND_BARE_FLOW_KEY: &str = "config: &m {[a]: 1, b: 2}\n";
 
+// A plain key or item that starts like a document marker: the printed root
+// counts as the start of a line, so a key there gets quotes; an item follows
+// `- ` and stays plain.  The data stay.
+const FLOW_TO_BLOCK_ROOT_MAP_DOCUMENT_MARKER_KEY: &str = "{--- a: 1, &k b: 2}\n";
+const FLOW_TO_BLOCK_VALUE_MAP_DOCUMENT_MARKER_KEY: &str = "x: &m {--- a: 1, b: 2}\n";
+const FLOW_TO_BLOCK_ROOT_SEQ_DOCUMENT_MARKER_ITEM: &str = "&s [--- a, ... b]\n";
+
 // flow_to_block (flow sequence): same shape as flow mapping.
 const FLOW_TO_BLOCK_SEQ_ANCHOR: &str = "items: &anchor [a, b, c]\n";
 const FLOW_TO_BLOCK_SEQ_TAG: &str = "items: !mytag [a, b, c]\n";
@@ -231,6 +238,36 @@ const YAML11_OCTAL_ANCHOR_AND_TAG: &str = "mode: &a !mytag 0755\n";
     },
     "flow mapping",
     vec!["&m"]
+)]
+#[case::flow_to_block_root_map_document_marker_key(
+    FLOW_TO_BLOCK_ROOT_MAP_DOCUMENT_MARKER_KEY,
+    Range::new(Position::new(0, 0), Position::new(999, 0)),
+    {
+        let docs = docs_for(FLOW_TO_BLOCK_ROOT_MAP_DOCUMENT_MARKER_KEY);
+        validate_flow_style(&docs, &ValidationSettings::default())
+    },
+    "flow mapping",
+    vec!["&k"]
+)]
+#[case::flow_to_block_value_map_document_marker_key(
+    FLOW_TO_BLOCK_VALUE_MAP_DOCUMENT_MARKER_KEY,
+    Range::new(Position::new(0, 0), Position::new(999, 0)),
+    {
+        let docs = docs_for(FLOW_TO_BLOCK_VALUE_MAP_DOCUMENT_MARKER_KEY);
+        validate_flow_style(&docs, &ValidationSettings::default())
+    },
+    "flow mapping",
+    vec!["&m"]
+)]
+#[case::flow_to_block_root_seq_document_marker_item(
+    FLOW_TO_BLOCK_ROOT_SEQ_DOCUMENT_MARKER_ITEM,
+    Range::new(Position::new(0, 0), Position::new(999, 0)),
+    {
+        let docs = docs_for(FLOW_TO_BLOCK_ROOT_SEQ_DOCUMENT_MARKER_ITEM);
+        validate_flow_style(&docs, &ValidationSettings::default())
+    },
+    "flow sequence",
+    vec!["&s"]
 )]
 // flow_to_block (flow sequence) — diagnostic-driven; fix: clear clone props
 #[case::flow_to_block_seq_anchor(
@@ -372,4 +409,49 @@ fn property_preservation_invariant(
     if title_substr.starts_with("flow ") || title_substr == "block to flow" {
         assert_eq!(after, data_signature(input), "{input:?} became {output:?}");
     }
+}
+
+/// The text after the first edit of the action whose title contains `title`,
+/// offered for the flow-style diagnostics of `input`.
+#[expect(clippy::expect_used, reason = "test helper")]
+fn flow_to_block_output(input: &str, title: &str) -> String {
+    let uri = test_uri();
+    let docs = docs_for(input);
+    let diagnostics = validate_flow_style(&docs, &ValidationSettings::default());
+    let actions = code_actions(
+        &docs,
+        input,
+        Range::new(Position::new(0, 0), Position::new(999, 0)),
+        &diagnostics,
+        &uri,
+        &YamlFormatOptions::default(),
+    );
+    let edit = actions
+        .iter()
+        .filter(|a| a.title.contains(title))
+        .find_map(|a| a.edit.as_ref()?.changes.as_ref()?.get(&uri)?.first())
+        .expect("the action must offer an edit");
+    apply_text_edit(input, edit)
+}
+
+// The root a code action prints counts as the start of a line: a key there that
+// starts like a document marker gets quotes, also where the action puts the
+// root below a key; an item follows `- ` and stays plain.
+#[rstest]
+#[case::root_mapping_key("{--- a: 1, b: 2}\n", "flow mapping", "\"--- a\": 1\nb: 2\n")]
+#[case::quoted_root_mapping_key("{\"--- a\": 1, b: 2}\n", "flow mapping", "\"--- a\": 1\nb: 2\n")]
+#[case::mapping_key_below_a_key(
+    "x: {--- a: 1, b: 2}\n",
+    "flow mapping",
+    "x: \n  \"--- a\": 1\n  b: 2\n"
+)]
+#[case::root_sequence_item("[--- a, ... b]\n", "flow sequence", "- --- a\n- ... b\n")]
+fn flow_to_block_quotes_a_document_marker_only_where_the_printed_root_starts_a_line(
+    #[case] input: &str,
+    #[case] title: &str,
+    #[case] expected: &str,
+) {
+    let output = flow_to_block_output(input, title);
+    assert_eq!(output, expected);
+    assert_eq!(data_signature(&output), data_signature(input));
 }

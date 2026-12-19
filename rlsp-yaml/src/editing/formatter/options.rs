@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+use std::collections::HashSet;
 use std::ptr;
 
 use rlsp_yaml_parser::node::{Document, Node};
@@ -161,15 +162,26 @@ pub(super) struct Tree<'a> {
     /// The root, when the caller prints it without its properties and keeps
     /// them in the text before it.
     root_below_properties: Option<*const Node<Span>>,
+    /// The nodes that can print at the start of a line, column 0: the root
+    /// and, when it is a mapping, its keys.  The pointers are only compared.
+    at_margin: HashSet<*const Node<Span>>,
 }
 
 impl<'a> Tree<'a> {
     /// The tree under `root`, loaded from `source`.
     pub(super) fn of(root: &Node<Span>, source: &'a str) -> Self {
+        let keys = match root {
+            Node::Mapping { entries, .. } => entries.as_slice(),
+            Node::Scalar { .. } | Node::Sequence { .. } | Node::Alias { .. } => &[],
+        };
         Self {
             source,
             comment_holders: CommentHolders::of(root),
             root_below_properties: None,
+            at_margin: std::iter::once(root)
+                .chain(keys.iter().map(|(key, _)| key))
+                .map(ptr::from_ref)
+                .collect(),
         }
     }
 
@@ -186,6 +198,14 @@ impl<'a> Tree<'a> {
     /// node does not show.
     pub(super) fn stands_below_properties(&self, node: &Node<Span>) -> bool {
         self.root_below_properties == Some(ptr::from_ref(node))
+    }
+
+    /// Whether `node` can print at the start of a line, where a plain scalar
+    /// that starts with `---` or `...` reads as a document marker: it is the
+    /// printed root or a key of it.  The root of a subtree a code action prints
+    /// counts too, wherever the action puts it.
+    pub(super) fn may_start_a_line(&self, node: &Node<Span>) -> bool {
+        self.at_margin.contains(&ptr::from_ref(node))
     }
 }
 

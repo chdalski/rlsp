@@ -81,6 +81,10 @@ impl ScalarText {
 
 /// A scalar that is no block scalar, and where it prints.
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one fact of the place the scalar prints at, read by its own check of the quote decision"
+)]
 pub(super) struct FlowScalar<'a> {
     pub(super) value: &'a str,
     pub(super) style: ScalarStyle,
@@ -100,6 +104,11 @@ pub(super) struct FlowScalar<'a> {
     /// writes the `:` directly after the scalar: elsewhere both print plain and
     /// read back as other nodes.
     pub(super) colon_follows: bool,
+    /// The scalar can print at the start of a line, column 0, with no
+    /// properties before it: the root or a key of a root mapping (see
+    /// `Tree::may_start_a_line`).  Only there does a plain scalar that starts
+    /// with `---` or `...` read as a document marker.
+    pub(super) at_margin: bool,
 }
 
 /// Decide how `scalar` prints: plain, in single quotes or in double quotes, and
@@ -137,6 +146,7 @@ pub(super) fn scalar_text(
         in_flow,
         flow_seq_item,
         colon_follows,
+        at_margin,
     } = scalar;
     let preferred = if options.single_quote {
         Quote::Single
@@ -151,7 +161,7 @@ pub(super) fn scalar_text(
         // flow indicator, and `v:` without a `:` after it, which reads as a
         // key.
         let reads_differently = (flow_seq_item && value.is_empty())
-            || reads_as_another_node_on_its_own_line(value, colon_follows)
+            || reads_as_another_node_on_its_own_line(value, colon_follows, at_margin)
             || flow_indicator
             || (value.ends_with(':') && !colon_follows);
         return if needs_escape(value) {
@@ -171,7 +181,7 @@ pub(super) fn scalar_text(
     }
     if options.format_remove_unneeded_quotes
         && !flow_indicator
-        && reads_as_the_same_string_when_plain(value, version, colon_follows)
+        && reads_as_the_same_string_when_plain(value, version, colon_follows, at_margin)
     {
         return ScalarText::plain(value);
     }
@@ -259,15 +269,17 @@ fn needs_escape(value: &str) -> bool {
 /// quotes.  A plain scalar cannot hold a character outside `nb-char` (YAML
 /// 1.2.2 [27], with `c-printable` [1]), and the formatter prints no plain
 /// scalar with a `\` or a tab.  A `:` at its end reads as part of it only
-/// where `colon_follows` (see `FlowScalar`).
+/// where `colon_follows`, and a document marker at its start reads as one only
+/// `at_margin` (see `FlowScalar`).
 fn reads_as_the_same_string_when_plain(
     value: &str,
     version: YamlVersion,
     colon_follows: bool,
+    at_margin: bool,
 ) -> bool {
     let not_printable = |c: char| matches!(c, '\u{7F}'..='\u{84}' | '\u{86}'..='\u{9F}' | '\u{FEFF}' | '\u{FFFE}' | '\u{FFFF}');
     !requires_double_quoting(value)
-        && !needs_quoting(value, version)
+        && !needs_quoting(value, version, at_margin)
         && (colon_follows || !value.ends_with(':'))
         && !value.contains(not_printable)
 }
@@ -310,8 +322,11 @@ pub(super) fn yaml_1_1_reads_as_another_type(s: &str) -> bool {
 /// In YAML 1.2 those words are plain strings and do not need quoting.
 ///
 /// A `:` at the end of `s` is left to the caller: it is part of the scalar
-/// only before another `:` (see `FlowScalar`).
-pub(super) fn needs_quoting(s: &str, version: YamlVersion) -> bool {
+/// only before another `:` (see `FlowScalar`).  A string that starts with a
+/// document marker (`--- a`) needs quotes only `at_margin`, where it would read
+/// as the marker; elsewhere its first `-` or `.` starts a plain scalar, since
+/// a plain-safe character follows it.
+pub(super) fn needs_quoting(s: &str, version: YamlVersion, at_margin: bool) -> bool {
     if s.is_empty() {
         return true;
     }
@@ -352,35 +367,36 @@ pub(super) fn needs_quoting(s: &str, version: YamlVersion) -> bool {
         || v1_1_reserved
         || looks_like_number(s)
         || plain_core_tag(s) != Some(ResolvedTag::Str)
-        || s.starts_with(|c: char| {
-            matches!(
-                c,
-                ':' | '#'
-                    | ','
-                    | '&'
-                    | '*'
-                    | '?'
-                    | '|'
-                    | '-'
-                    | '<'
-                    | '>'
-                    | '='
-                    | '!'
-                    | '%'
-                    | '@'
-                    | '`'
-                    | '{'
-                    | '}'
-                    | '['
-                    | ']'
-                    | '"'
-                    | '\''
-            )
-        })
+        || (!starts_with_document_marker(s)
+            && s.starts_with(|c: char| {
+                matches!(
+                    c,
+                    ':' | '#'
+                        | ','
+                        | '&'
+                        | '*'
+                        | '?'
+                        | '|'
+                        | '-'
+                        | '<'
+                        | '>'
+                        | '='
+                        | '!'
+                        | '%'
+                        | '@'
+                        | '`'
+                        | '{'
+                        | '}'
+                        | '['
+                        | ']'
+                        | '"'
+                        | '\''
+                )
+            }))
         || s.contains(": ")
         || s.contains(" #")
         || s.starts_with("- ")
-        || starts_with_document_marker(s)
+        || (at_margin && starts_with_document_marker(s))
 }
 
 /// Whether `s` begins with the indicator of a block entry, `-`, `?` or `:` alone
@@ -404,17 +420,22 @@ fn starts_with_document_marker(s: &str) -> bool {
 }
 
 /// Whether a plain scalar with the value `s`, printed on a line of its own, is
-/// read as something else than a scalar: a block entry (`- a`), or a document
-/// marker (`... x`).
+/// read as something else than a scalar: a block entry (`- a`), or, where it
+/// can print at the start of a line (`at_margin`), a document marker
+/// (`... x`).
 ///
 /// An indicator alone (`-`, `?`, `:`, `---`, `...`) is a plain scalar where a
 /// `:` follows it directly (`colon_follows`): that `:` is the plain-safe
 /// character after it (YAML 1.2.2 [126] `ns-plain-first`), and a marker is
 /// one only before a blank or a line break ([206] `c-forbidden`).  So `-: 1`
 /// is the key `-`.
-pub(super) fn reads_as_another_node_on_its_own_line(s: &str, colon_follows: bool) -> bool {
+pub(super) fn reads_as_another_node_on_its_own_line(
+    s: &str,
+    colon_follows: bool,
+    at_margin: bool,
+) -> bool {
     let indicator_alone = matches!(s, "-" | "?" | ":" | "---" | "...");
-    (starts_with_document_marker(s) || starts_with_entry_indicator(s))
+    ((at_margin && starts_with_document_marker(s)) || starts_with_entry_indicator(s))
         && !(colon_follows && indicator_alone)
 }
 
@@ -757,7 +778,7 @@ mod tests {
     #[case::numeric_3_14_v1_2("3.14", YamlVersion::V1_2)]
     fn needs_quoting_returns_true(#[case] word: &str, #[case] version: YamlVersion) {
         assert!(
-            needs_quoting(word, version),
+            needs_quoting(word, version, true),
             "{word:?} should require quoting in {version:?}"
         );
     }
@@ -774,7 +795,7 @@ mod tests {
     #[case::url("http://x.y", YamlVersion::V1_2)]
     fn needs_quoting_returns_false(#[case] word: &str, #[case] version: YamlVersion) {
         assert!(
-            !needs_quoting(word, version),
+            !needs_quoting(word, version, true),
             "{word:?} should not require quoting in {version:?}"
         );
     }
@@ -808,9 +829,57 @@ mod tests {
         #[case] expected: bool,
     ) {
         assert_eq!(
-            reads_as_another_node_on_its_own_line(value, colon_follows),
+            reads_as_another_node_on_its_own_line(value, colon_follows, true),
             expected
         );
+    }
+
+    // A document marker at the start of a plain scalar reads as the marker
+    // only where the scalar can start a line; a block entry does everywhere.
+    #[rstest]
+    #[case::document_start_alone("---", true, false)]
+    #[case::document_end_alone("...", true, false)]
+    #[case::document_start_and_text("--- a", true, false)]
+    #[case::document_end_and_text("... a", true, false)]
+    #[case::document_start_and_tab("---\ta", true, false)]
+    #[case::block_entry("- a", true, true)]
+    #[case::dash_alone("-", true, true)]
+    fn document_marker_reads_as_a_marker_only_at_the_margin(
+        #[case] value: &str,
+        #[case] at_margin: bool,
+        #[case] elsewhere: bool,
+    ) {
+        assert_eq!(
+            reads_as_another_node_on_its_own_line(value, false, true),
+            at_margin
+        );
+        assert_eq!(
+            reads_as_another_node_on_its_own_line(value, false, false),
+            elsewhere
+        );
+    }
+
+    // Removing quotes: a document marker at the start needs them only at the
+    // margin; every other reason to quote holds everywhere.
+    #[rstest]
+    #[case::document_start_alone("---", true, false)]
+    #[case::document_end_alone("...", true, false)]
+    #[case::document_start_and_text("--- a", true, false)]
+    #[case::document_end_and_text("... a", true, false)]
+    #[case::three_dashes_and_text("---b", true, true)]
+    #[case::two_dashes_and_text("--b", true, true)]
+    #[case::two_dashes_and_blank("-- b", true, true)]
+    #[case::block_entry("- a", true, true)]
+    #[case::dash_alone("-", true, true)]
+    #[case::marker_and_colon_blank("--- a: b", true, true)]
+    #[case::marker_and_comment("--- a #c", true, true)]
+    fn document_marker_needs_quotes_only_at_the_margin(
+        #[case] value: &str,
+        #[case] at_margin: bool,
+        #[case] elsewhere: bool,
+    ) {
+        assert_eq!(needs_quoting(value, YamlVersion::V1_2, true), at_margin);
+        assert_eq!(needs_quoting(value, YamlVersion::V1_2, false), elsewhere);
     }
 
     // A quoted string that ends in `:` reads the same without its quotes only
@@ -831,7 +900,7 @@ mod tests {
         #[case] expected: bool,
     ) {
         assert_eq!(
-            reads_as_the_same_string_when_plain(value, YamlVersion::V1_2, colon_follows),
+            reads_as_the_same_string_when_plain(value, YamlVersion::V1_2, colon_follows, true),
             expected
         );
     }

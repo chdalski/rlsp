@@ -382,8 +382,25 @@ fn flow_scalar_text(
         ),
         flow_seq_item: context == Context::FlowSeqItem,
         colon_follows: matches!(context, Context::BlockKey | Context::FlowKey),
+        // Only a scalar that starts like a document marker depends on it, so
+        // the others skip the lookup.
+        at_margin: value.starts_with(['-', '.'])
+            && matches!(context, Context::Block | Context::BlockKey)
+            && print.tree.may_start_a_line(node)
+            && prints_no_properties_when_quoted(node, print),
     };
     scalar_text(scalar, print.options, print.yaml_version())
+}
+
+/// Whether the scalar `node` prints no anchor and no tag in its quoted form.
+/// Properties before a scalar keep it off the start of its line.  The quote
+/// decision uses this before it knows the form: a tag a quoted scalar prints
+/// stays in the plain form too, since an option removes a scalar's tag only
+/// where the scalar resolves to it untagged, and a quoted scalar resolves to
+/// `!!str`, the most a plain scalar does.  Where the quoted form prints none,
+/// the scalar prints quoted.
+fn prints_no_properties_when_quoted(node: &Node<Span>, print: Print<'_>) -> bool {
+    properties(node, print, || ResolvedTag::Str.as_str()).is_none()
 }
 
 /// Emit a node for use inside a flow collection (flow sequence or flow mapping).

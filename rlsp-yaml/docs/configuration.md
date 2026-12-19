@@ -856,11 +856,12 @@ Prettier prints `{ -, c: 1 }` and `[? -]`, which do not load, and `{ : }`, `[? :
 #### Plain scalar that starts with `---` or `...` and a blank
 
 ```yaml
-a: --- b
-c: {... d: 1}
+"--- a"
+---
+"... b": 1
 ```
 
-Prettier prints such a scalar plain wherever it does not start a line: `a: --- b`, `{ ... d: 1 }`. At the start of a line the plain form reads as a document marker. The server prints the scalar in quotes wherever it stands (`a: "--- b"`, `{ "... d": 1 }`): it decides the quotes of a scalar without knowing the column the scalar prints at. The data stay the same.
+Where such a scalar does not start a line, the server prints it plain, as Prettier does: `a: --- b`, `- ... c`, `{ --- d: 1 }`. Two places start a line: the scalar that is the whole document, and a key of a mapping that is the whole document, each without an anchor or a tag before it. There the plain form reads as a document marker, so Prettier's `--- a` and `... b: 1` load other data or do not load. The server keeps the quotes there (`"--- a"`, `"... b": 1`), also with [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes), and prints such a key written after `?` with quotes too (`? --- a`, `: 1` prints `"--- a": 1`). A code action that prints a collection counts it as such a document, so a key of that collection keeps its quotes wherever the action puts it.
 
 #### Blank after properties that end a node
 

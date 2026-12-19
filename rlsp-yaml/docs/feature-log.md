@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Scalar That Starts With `---` or `...` Stays Plain Off the Start of a Line [completed]
+
+**Date:** 2026-12-19
+**Description:** The formatter quoted a plain scalar that is `---` or `...`, or starts with one of them and a blank, wherever it stood: `a: --- b` printed `a: "--- b"`. Such a scalar now stays plain where it cannot start a line, as Prettier prints it: `a: --- b`, `- ... c`, `{ --- d: 1 }`, and with [`formatRemoveUnneededQuotes`](configuration.md#formatremoveunneededquotes) `a: "--- b"` prints `a: --- b`. The scalar that is the whole document and a key of a mapping that is the whole document keep their quotes, since there the plain form reads as a document marker; see [Plain scalar that starts with `---` or `...` and a blank](configuration.md#plain-scalar-that-starts-with-----or--and-a-blank).
+**Complexity:** Low
+
+---
+
 ### A Flow Key With Its Own Anchor or Tag Drops `?` Below Its Mapping's Properties [completed]
 
 **Date:** 2026-12-19

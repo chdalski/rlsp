@@ -755,6 +755,149 @@ fn flow_key_below_properties_and_a_comment_keeps_its_data(#[case] input: &str) {
     assert_data_kept_under_every_option_set(input);
 }
 
+/// `assert_data_kept_under_every_option_set` and the comments of `input`, also
+/// with an indentation of 4, with sequences not indented, and with quotes
+/// removed where they are not needed.
+fn assert_data_and_comments_kept_under_every_option_set_and_indent(input: &str) {
+    assert_data_kept_under_every_option_set(input);
+    assert_comments_kept_under_every_option_set(input);
+    let more = [
+        ("indent 4", options(|o| o.tab_width = 4)),
+        (
+            "indent 4, indentless sequences",
+            options(|o| {
+                o.tab_width = 4;
+                o.format_indent_sequences = false;
+            }),
+        ),
+        (
+            "remove unneeded quotes, indent 4",
+            options(|o| {
+                o.tab_width = 4;
+                o.format_remove_unneeded_quotes = true;
+            }),
+        ),
+    ];
+    for (label, options) in more {
+        assert_data_kept(input, &options, label);
+        let output = format_yaml(input, &options);
+        assert_eq!(
+            comments_of(&output),
+            comments_of(input),
+            "{label}: {output:?}"
+        );
+    }
+}
+
+// A plain scalar that starts with `---` or `...` reads as a document marker
+// only at the start of a line.  Where it cannot print there it stays plain, as
+// Prettier prints it.
+#[rstest]
+#[case::value("a: --- b\n", "a: --- b\n")]
+#[case::item("- --- b\n", "- --- b\n")]
+#[case::flow_items("[--- a, ... b]\n", "[--- a, ... b]\n")]
+#[case::flow_key("{--- a: 1}\n", "{ --- a: 1 }\n")]
+#[case::nested_key("k:\n  --- a: 1\n", "k:\n  --- a: 1\n")]
+#[case::root_key_after_an_anchor("&a --- b: 1\n", "&a --- b: 1\n")]
+#[case::root_key_after_a_tag("!t --- b: 1\n", "!t --- b: 1\n")]
+#[case::root_scalar_after_a_tag("---\n!t --- b\n", "---\n!t --- b\n")]
+#[case::document_end_as_a_value("a: ...\n", "a: ...\n")]
+#[case::document_start_as_an_item("- ---\n", "- ---\n")]
+#[case::nested_item_with_a_comment("k:\n  - --- b # c\n", "k:\n  - --- b # c\n")]
+fn scalar_that_starts_like_a_document_marker_stays_plain_off_the_margin(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_data_and_comments_kept_under_every_option_set_and_indent(input);
+}
+
+// At the start of a line the quotes stay, and a plain key there gets them
+// (ours, by rule 1: Prettier prints `--- a: 1`, which reads as a marker).
+#[rstest]
+#[case::root_scalar("\"--- b\"\n", "\"--- b\"\n")]
+#[case::root_document_end("'...'\n", "\"...\"\n")]
+#[case::root_key("\"--- a\": 1\n", "\"--- a\": 1\n")]
+#[case::explicit_root_key("? --- a\n: 1\n", "\"--- a\": 1\n")]
+#[case::second_root_key("x: 1\n\"--- a\": 1\n", "x: 1\n\"--- a\": 1\n")]
+#[case::root_key_below_properties("&m\n\"--- a\": 1\n", "&m\n\"--- a\": 1\n")]
+#[case::root_key_below_a_tag("!!map\n\"--- a\": 1\n", "!!map\n\"--- a\": 1\n")]
+#[case::root_key_in_a_second_document("a: 1\n---\n\"... a\": 2\n", "a: 1\n---\n\"... a\": 2\n")]
+#[case::root_key_after_a_document_end("a: 1\n...\n\"--- a\": 2\n", "a: 1\n...\n\"--- a\": 2\n")]
+#[case::root_scalar_with_a_tab("\"---\\ta\"\n", "\"---\\ta\"\n")]
+fn scalar_that_starts_like_a_document_marker_keeps_its_quotes_at_the_margin(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_data_and_comments_kept_under_every_option_set_and_indent(input);
+    let removing = options(|o| o.format_remove_unneeded_quotes = true);
+    assert_eq!(format_yaml(input, &removing), expected);
+}
+
+// With the option that removes quotes, a quoted value that starts like a
+// document marker prints plain off the margin.
+#[rstest]
+#[case::double_quoted_value("a: \"--- b\"\n", "a: --- b\n")]
+#[case::single_quoted_item("- '... b'\n", "- ... b\n")]
+#[case::nested_key("k:\n  \"--- a\": 1\n", "k:\n  --- a: 1\n")]
+#[case::root_scalar_after_a_tag("!t \"--- b\"\n", "!t --- b\n")]
+#[case::root_key_after_an_anchor("&a \"--- a\": 1\n", "&a --- a: 1\n")]
+fn removing_unneeded_quotes_prints_a_document_marker_plain_off_the_margin(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let removing = options(|o| o.format_remove_unneeded_quotes = true);
+    assert_eq!(format_yaml(input, &removing), expected);
+    assert_data_and_comments_kept_under_every_option_set_and_indent(input);
+}
+
+// A tag that the option removes leaves the scalar at the start of the line,
+// so its quotes stay, under YAML 1.2 and 1.1.
+#[rstest]
+#[case::double_quoted_root("!!str \"--- b\"\n")]
+#[case::plain_root("!!str --- b\n")]
+#[case::document_end_root("!!str ...\n")]
+#[case::quoted_document_end_root("!!str \"...\"\n")]
+#[case::root_key("!!str \"--- a\": 1\n")]
+fn scalar_whose_tag_is_removed_keeps_its_quotes_at_the_margin(#[case] input: &str) {
+    for version in [YamlVersion::V1_2, YamlVersion::V1_1] {
+        for remove_quotes in [false, true] {
+            let options = options(|o| {
+                o.format_remove_redundant_tags = true;
+                o.format_remove_unneeded_quotes = remove_quotes;
+                o.yaml_version = version;
+            });
+            let output = format_yaml(input, &options);
+            assert!(
+                output.starts_with('"'),
+                "{version:?}, {remove_quotes}: {output:?}"
+            );
+            assert_data_kept(input, &options, "remove redundant tags");
+        }
+    }
+    assert_data_and_comments_kept_under_every_option_set_and_indent(input);
+}
+
+// A root flow collection broken at a width of one character indents its
+// lines, so its plain items stay off the margin.
+#[rstest]
+#[case::flow_sequence("[--- a, ... b, --- c]\n")]
+#[case::flow_mapping("{--- a: 1, ... b: 2}\n")]
+fn broken_root_flow_collection_keeps_document_markers_off_the_margin(#[case] input: &str) {
+    let narrow = options(|o| o.print_width = 1);
+    let output = format_yaml(input, &narrow);
+    assert!(
+        output
+            .lines()
+            .skip(1)
+            .all(|line| line.starts_with(' ') || line.starts_with([']', '}'])),
+        "{output:?}"
+    );
+    assert_data_kept(input, &narrow, "width 1");
+    assert_data_and_comments_kept_under_every_option_set_and_indent(input);
+}
+
 #[rstest]
 #[case::empty_key_in_a_flow_mapping("k: {: 1}\n")]
 #[case::tagged_empty_key_in_a_flow_mapping("k: {!t : 1}\n")]
