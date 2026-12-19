@@ -12,7 +12,7 @@ use super::mapping_render::{self, Entry, Lead, with_comments_above};
 use super::options::Print;
 use super::properties::{collection_properties, empty_scalar_prints_tag, properties};
 use super::scalar_render::{
-    FlowScalar, looks_like_number, plain_core_tag, repr_block_to_doc, scalar_text,
+    FlowScalar, ScalarText, looks_like_number, plain_core_tag, repr_block_to_doc, scalar_text,
     yaml_1_1_reads_as_another_type,
 };
 use super::sequence_render;
@@ -22,6 +22,35 @@ use super::sequence_render;
 /// A block scalar prints its own trailing comment on its header line.
 pub(super) fn node_to_doc(node: &Node<Span>, print: Print<'_>) -> Doc {
     render_node(node, print, Context::Block, node.trailing_comment())
+}
+
+/// Convert the key of a block mapping entry that a `:` follows directly on
+/// its line to a `Doc`.  A plain key that ends in `:` stays plain there
+/// (`version:: 2`); everywhere else it prints quoted.
+pub(super) fn block_key_to_doc(key: &Node<Span>, print: Print<'_>) -> Doc {
+    render_node(key, print, Context::BlockKey, key.trailing_comment())
+}
+
+/// Convert the key of a flow mapping entry, or of a single pair in a flow
+/// sequence, that a `:` follows directly to a `Doc` (see `block_key_to_doc`).
+pub(super) fn flow_key_to_doc(key: &Node<Span>, print: Print<'_>) -> Doc {
+    render_node(key, print, Context::FlowKey, None)
+}
+
+/// Whether `key`, a key of a flow collection that a `:` follows directly,
+/// prints as a plain scalar or an alias, by the same decision that prints it.
+/// A collection or a block scalar is no plain key; its `Doc` is not built.
+pub(super) fn flow_key_prints_plain(key: &Node<Span>, print: Print<'_>) -> bool {
+    match key {
+        Node::Alias { .. } => true,
+        Node::Scalar {
+            value,
+            style:
+                style @ (ScalarStyle::Plain | ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted),
+            ..
+        } => flow_scalar_text(key, value, *style, print, Context::FlowKey).plain,
+        Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } => false,
+    }
 }
 
 /// Convert a mapping value to a `Doc`.  A block scalar value prints
@@ -129,6 +158,10 @@ enum Context {
     Flow,
     /// An item of a flow sequence.
     FlowSeqItem,
+    /// The key of a block mapping entry that a `:` follows directly.
+    BlockKey,
+    /// The key of a flow mapping entry that a `:` follows directly.
+    FlowKey,
 }
 
 /// A printed scalar and how it reads back: a plain scalar takes its tag from
@@ -264,7 +297,6 @@ fn scalar_to_parts(
         context,
         header_comment,
     } = site;
-    let in_flow = context != Context::Block;
     let quote_empty = context == Context::FlowSeqItem;
     let scalar_doc = match style {
         ScalarStyle::Literal(_) | ScalarStyle::Folded(_) => Printed::Quoted(repr_block_to_doc(
@@ -274,18 +306,7 @@ fn scalar_to_parts(
             header_comment,
         )),
         ScalarStyle::Plain | ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted => {
-            let span = span_of(node);
-            let scalar = FlowScalar {
-                value,
-                style,
-                span_text: print
-                    .tree
-                    .source
-                    .get(span.start as usize..span.end as usize),
-                in_flow,
-                flow_seq_item: quote_empty,
-            };
-            let printed = scalar_text(scalar, print.options, print.yaml_version());
+            let printed = flow_scalar_text(node, value, style, print, context);
             if printed.plain {
                 Printed::Plain(text(printed.text))
             } else {
@@ -311,6 +332,32 @@ fn scalar_to_parts(
         None => String::new(),
     };
     (properties, scalar_doc)
+}
+
+/// How the scalar `node`, which is no block scalar, prints in `context`.
+fn flow_scalar_text(
+    node: &Node<Span>,
+    value: &str,
+    style: ScalarStyle,
+    print: Print<'_>,
+    context: Context,
+) -> ScalarText {
+    let span = span_of(node);
+    let scalar = FlowScalar {
+        value,
+        style,
+        span_text: print
+            .tree
+            .source
+            .get(span.start as usize..span.end as usize),
+        in_flow: matches!(
+            context,
+            Context::Flow | Context::FlowSeqItem | Context::FlowKey
+        ),
+        flow_seq_item: context == Context::FlowSeqItem,
+        colon_follows: matches!(context, Context::BlockKey | Context::FlowKey),
+    };
+    scalar_text(scalar, print.options, print.yaml_version())
 }
 
 /// Emit a node for use inside a flow collection (flow sequence or flow mapping).

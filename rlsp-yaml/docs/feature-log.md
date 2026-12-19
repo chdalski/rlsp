@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Key That Ends in `:` Stays Plain [completed]
+
+**Date:** 2026-12-19
+**Description:** The formatter quoted every plain key that ends in `:` (`version:: 2` printed `"version:": 2`), and a single pair in a flow sequence such as `[a:: :b]` printed `["a:": :b]`, which does not load. Such a key now stays plain where its own `:` follows it directly, as Prettier prints it: in `a:: 1` the key is `a:` (YAML 1.2.2 section 7.3.3). Where no `:` follows it, the key keeps its quotes: alone in a flow mapping (`{ "a:" }`), as a single pair without a value (`[? "a:"]`) and as a member of a set (`? "a:"`); see [Key that ends in `:` without a `:` after it](configuration.md#key-that-ends-in--without-a--after-it). With `formatRemoveUnneededQuotes`, `"version:": 2` prints `version:: 2`.
+**Complexity:** Low
+
+---
+
 ### Document Markers Print as Written [completed]
 
 **Date:** 2026-12-17

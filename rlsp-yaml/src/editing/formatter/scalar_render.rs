@@ -91,6 +91,11 @@ pub(super) struct FlowScalar<'a> {
     pub(super) in_flow: bool,
     /// An item of a flow sequence, where an empty plain scalar prints `""`.
     pub(super) flow_seq_item: bool,
+    /// A key that a `:` follows directly.  A `:` at the end of a plain scalar
+    /// is part of it only where a character that may continue a plain scalar
+    /// follows it (YAML 1.2.2 [130] `ns-plain-char`), as the `:` after a key
+    /// does: `a::` is the key `a:`.
+    pub(super) colon_follows: bool,
 }
 
 /// Decide how `scalar` prints: plain, in single quotes or in double quotes, and
@@ -127,6 +132,7 @@ pub(super) fn scalar_text(
         span_text,
         in_flow,
         flow_seq_item,
+        colon_follows,
     } = scalar;
     let preferred = if options.single_quote {
         Quote::Single
@@ -138,11 +144,12 @@ pub(super) fn scalar_text(
         // Quotes where the plain scalar would not read back as this scalar: no
         // text between two commas, a character only an escape writes, a block
         // entry or document marker at the start of a line (`- a`, `... x`), a
-        // flow indicator, and `v:`, a key on a line of its own.
+        // flow indicator, and `v:` without a `:` after it, which reads as a
+        // key.
         let reads_differently = (flow_seq_item && value.is_empty())
             || reads_as_another_node_on_its_own_line(value)
             || flow_indicator
-            || value.ends_with(':');
+            || (value.ends_with(':') && !colon_follows);
         return if needs_escape(value) {
             ScalarText::quoted(Quote::Double.write(value))
         } else if reads_differently {
@@ -160,7 +167,7 @@ pub(super) fn scalar_text(
     }
     if options.format_remove_unneeded_quotes
         && !flow_indicator
-        && reads_as_the_same_string_when_plain(value, version)
+        && reads_as_the_same_string_when_plain(value, version, colon_follows)
     {
         return ScalarText::plain(value);
     }
@@ -247,11 +254,17 @@ fn needs_escape(value: &str) -> bool {
 /// Whether the quoted string `value` reads as the same string without its
 /// quotes.  A plain scalar cannot hold a character outside `nb-char` (YAML
 /// 1.2.2 [27], with `c-printable` [1]), and the formatter prints no plain
-/// scalar with a `\` or a tab.
-fn reads_as_the_same_string_when_plain(value: &str, version: YamlVersion) -> bool {
+/// scalar with a `\` or a tab.  A `:` at its end reads as part of it only
+/// where `colon_follows` (see `FlowScalar`).
+fn reads_as_the_same_string_when_plain(
+    value: &str,
+    version: YamlVersion,
+    colon_follows: bool,
+) -> bool {
     let not_printable = |c: char| matches!(c, '\u{7F}'..='\u{84}' | '\u{86}'..='\u{9F}' | '\u{FEFF}' | '\u{FFFE}' | '\u{FFFF}');
     !requires_double_quoting(value)
         && !needs_quoting(value, version)
+        && (colon_follows || !value.ends_with(':'))
         && !value.contains(not_printable)
 }
 
@@ -291,6 +304,9 @@ pub(super) fn yaml_1_1_reads_as_another_type(s: &str) -> bool {
 /// The `version` parameter controls whether YAML 1.1-only boolean keywords
 /// (`yes`, `no`, `on`, `off` and their capitalised variants) count as reserved.
 /// In YAML 1.2 those words are plain strings and do not need quoting.
+///
+/// A `:` at the end of `s` is left to the caller: it is part of the scalar
+/// only before another `:` (see `FlowScalar`).
 pub(super) fn needs_quoting(s: &str, version: YamlVersion) -> bool {
     if s.is_empty() {
         return true;
@@ -357,7 +373,6 @@ pub(super) fn needs_quoting(s: &str, version: YamlVersion) -> bool {
                     | '\''
             )
         })
-        || s.ends_with(':')
         || s.contains(": ")
         || s.contains(" #")
         || s.starts_with("- ")
@@ -698,8 +713,6 @@ mod tests {
     #[case::numeric_123_v1_1("123", YamlVersion::V1_1)]
     #[case::numeric_123_v1_2("123", YamlVersion::V1_2)]
     #[case::numeric_3_14_v1_2("3.14", YamlVersion::V1_2)]
-    #[case::trailing_colon("a:", YamlVersion::V1_2)]
-    #[case::trailing_double_colon("a::", YamlVersion::V1_2)]
     fn needs_quoting_returns_true(#[case] word: &str, #[case] version: YamlVersion) {
         assert!(
             needs_quoting(word, version),
@@ -721,6 +734,29 @@ mod tests {
         assert!(
             !needs_quoting(word, version),
             "{word:?} should not require quoting in {version:?}"
+        );
+    }
+
+    // A quoted string that ends in `:` reads the same without its quotes only
+    // where a `:` follows it; the other checks still hold there.
+    #[rstest]
+    #[case::trailing_colon_before_a_colon("a:", true, true)]
+    #[case::trailing_double_colon_before_a_colon("a::", true, true)]
+    #[case::trailing_colon_elsewhere("a:", false, false)]
+    #[case::trailing_double_colon_elsewhere("a::", false, false)]
+    #[case::colon_and_space_before_a_colon("a: b:", true, false)]
+    #[case::space_and_hash_before_a_colon("a #:", true, false)]
+    #[case::block_entry_before_a_colon("- a:", true, false)]
+    #[case::leading_space_before_a_colon(" a:", true, false)]
+    #[case::leading_hash_before_a_colon("#a:", true, false)]
+    fn string_that_ends_in_a_colon_reads_the_same_when_plain_only_before_a_colon(
+        #[case] value: &str,
+        #[case] colon_follows: bool,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(
+            reads_as_the_same_string_when_plain(value, YamlVersion::V1_2, colon_follows),
+            expected
         );
     }
 }

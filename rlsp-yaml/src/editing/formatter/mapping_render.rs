@@ -389,21 +389,17 @@ pub(super) fn pair_without_braces(item: &Node<Span>, print: Print<'_>) -> Option
     let key_fits_one_line = match key {
         Node::Scalar { .. } | Node::Alias { .. } => {
             !may_exceed_implicit_key_limit(key)
-                || printed_length(&super::node_to_doc::flow_item_to_doc(key, print), print)
+                || printed_length(&super::node_to_doc::flow_key_to_doc(key, print), print)
                     + usize::from(key_needs_space_before_colon(key, print))
                     <= IMPLICIT_KEY_LIMIT
         }
         Node::Mapping { .. } | Node::Sequence { .. } => true,
     };
     // After a quoted or collection key, a plain value that starts with `:`
-    // does not load without braces (`["a": :b]`).
-    let plain_key = matches!(
-        key,
-        Node::Scalar {
-            style: ScalarStyle::Plain,
-            ..
-        } | Node::Alias { .. }
-    );
+    // does not load without braces (`["a": :b]`).  Whether the key prints
+    // plain comes from the decision that prints it: a key written plain may
+    // print quoted.
+    let plain_key = super::node_to_doc::flow_key_prints_plain(key, print);
     let value_starts_with_colon =
         matches!(value, Node::Scalar { value, .. } if value.starts_with(':'));
     if collection_properties(item, print).is_some()
@@ -467,7 +463,16 @@ fn flow_entry_item<'a>(
     value: &'a Node<Span>,
     print: Print<'_>,
 ) -> FlowItem<'a> {
-    let key_doc = super::node_to_doc::flow_item_to_doc(key, print);
+    let key_comment = line_end_comment(key);
+    let value_comment = line_end_comment(value);
+    let stands_alone =
+        key_comment.is_none() && value_comment.is_none() && key_stands_alone(key, value, print);
+    // A `:` follows the key unless it stands alone.
+    let key_doc = if stands_alone {
+        super::node_to_doc::flow_item_to_doc(key, print)
+    } else {
+        super::node_to_doc::flow_key_to_doc(key, print)
+    };
     // An implicit key is one line of at most 1024 characters (YAML
     // 1.2.2 §7.4.2), and a collection key can be longer than that, or
     // break over lines, whose indentation counts; an explicit key has no
@@ -493,11 +498,9 @@ fn flow_entry_item<'a>(
     } else {
         ":"
     };
-    let key_comment = line_end_comment(key);
-    let value_comment = line_end_comment(value);
     let above = key.leading_comments();
 
-    if key_comment.is_none() && value_comment.is_none() && key_stands_alone(key, value, print) {
+    if stands_alone {
         return FlowItem {
             above,
             doc: key_doc,
@@ -859,7 +862,7 @@ fn printed_length(doc: &Doc, print: Print<'_>) -> usize {
 /// longer than its value (`\L` for each U+2028), so the value does not tell.
 fn exceeds_implicit_key_limit(key: &Node<Span>, print: Print<'_>) -> bool {
     may_exceed_implicit_key_limit(key)
-        && printed_length(&super::node_to_doc::node_to_doc(key, print), print)
+        && printed_length(&super::node_to_doc::block_key_to_doc(key, print), print)
             + usize::from(key_needs_space_before_colon(key, print))
             > IMPLICIT_KEY_LIMIT
 }
@@ -1278,7 +1281,7 @@ fn entry_to_parts<'a>(
                     explicit_value_line(value, false, print),
                 ]),
             ),
-            None => concat(vec![super::node_to_doc::node_to_doc(key, print), rest]),
+            None => concat(vec![super::node_to_doc::block_key_to_doc(key, print), rest]),
         };
         return Entry { above, doc };
     }
@@ -1352,7 +1355,7 @@ fn entry_to_parts<'a>(
         }
         None if is_empty_key(key, print) => concat(vec![on_the_key_line, below]),
         None => concat(vec![
-            super::node_to_doc::node_to_doc(key, print),
+            super::node_to_doc::block_key_to_doc(key, print),
             on_the_key_line,
             below,
         ]),

@@ -219,6 +219,7 @@ A string keeps its quotes where it needs them: it reads as another type without 
 | `'python'` | `python` |
 | `"5000"` | `"5000"` |
 | `"-m"` | `"-m"` |
+| `"version:": 2` | `version:: 2` |
 
 The setting is off by default because a YAML reader may treat a quoted and a plain string differently: a quoted scalar is always a string, and a plain one takes its type from the reader's schema (YAML 1.2.2, section 3.3.2).
 
@@ -824,6 +825,17 @@ a: |+
 ```
 
 When a comment or `...` follows a block scalar with the keep indicator (`|+` or `>+`) at the end of the file, or when that scalar is empty, Prettier ends its output without a line break. The server ends every file with one line break, or as `insert_final_newline` in `.editorconfig` says: whether a file ends in a line break does not depend on its last value.
+
+#### Key that ends in `:` without a `:` after it
+
+```yaml
+a: {b:: , c: 1}
+d: [e::]
+f: !!set
+  g::
+```
+
+A plain key that ends in `:` keeps that `:` only where the key's own `:` follows it directly (`b:: 1` is the key `b:`). Prettier prints the key without quotes where no `:` follows it too: `{ b:, c: 1 }`, `[? e:]` and `? g:`. That output loads other data: `b:` before the comma is the key `b`, and `e:` and `g:` start a mapping. The server prints these keys in quotes: `{ "b:", c: 1 }`, `[? "e:"]` and `? "g:"`.
 
 #### Blank after properties that end a node
 

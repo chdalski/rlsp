@@ -1421,6 +1421,152 @@ fn comments_inside_a_collection_key_print_where_their_nodes_print(
     assert_data_kept_under_every_option_set(input);
 }
 
+/// The text of every comment of `yaml`, in source order; `yaml` must load.
+#[expect(clippy::expect_used, reason = "test helper")]
+fn comments_of(yaml: &str) -> Vec<String> {
+    load(yaml)
+        .expect("the text must load")
+        .iter()
+        .flat_map(rlsp_yaml_parser::Document::comment_spans)
+        .filter_map(|span| yaml.get(span.start as usize..span.end as usize))
+        .map(str::to_string)
+        .collect()
+}
+
+// A `:` at the end of a plain scalar is part of it where another `:` follows
+// it (YAML 1.2.2 [130] `ns-plain-char`): `a::` is the key `a:`.  A key that
+// ends in `:` stays plain wherever its `:` follows it directly, as Prettier
+// prints it.
+#[rstest]
+#[case::block_keys(
+    "version:: 2\nurls:\n  http:: frei\n",
+    "version:: 2\nurls:\n  http:: frei\n"
+)]
+#[case::without_a_value("a::\n", "a::\n")]
+#[case::after_a_dash("- a:: 1\n", "- a:: 1\n")]
+#[case::before_a_comment("a:: # c\n  v\n", "a:: # c\n  v\n")]
+#[case::before_a_block_sequence("a::\n  - x\n", "a::\n  - x\n")]
+#[case::before_a_block_mapping("a::\n  b: 1\n", "a::\n  b: 1\n")]
+#[case::before_a_block_scalar("a:: |\n  t\n", "a:: |\n  t\n")]
+#[case::with_an_anchor("&x a:: 1\n", "&x a:: 1\n")]
+#[case::with_a_tag("!!str a:: 1\n", "!!str a:: 1\n")]
+#[case::two_colons_at_the_end("a::: 1\n", "a::: 1\n")]
+#[case::space_before_the_colon("a :: 1\n", "a :: 1\n")]
+#[case::in_a_flow_mapping("{a:: b, c: d}\n", "{ a:: b, c: d }\n")]
+#[case::before_a_comment_in_a_flow_mapping("{a:: # c\n}\n", "{\n  a:: # c\n}\n")]
+#[case::before_a_comment_and_a_value_in_a_flow_mapping(
+    "{a:: # c\n  v}\n",
+    "{\n  a:: # c\n    v,\n}\n"
+)]
+#[case::single_pair_before_a_value_that_starts_with_a_colon("[a:: :b]\n", "[a:: :b]\n")]
+#[case::single_pair_before_another_item("x: [a:: :b, c]\n", "x: [a:: :b, c]\n")]
+#[case::two_single_pairs("[a:: b, c:: d]\n", "[a:: b, c:: d]\n")]
+#[case::single_pair_in_a_broken_flow_sequence(
+    "k: [aaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccc, a:: :b, ddddddddddddddddd]\n",
+    "k:\n  [\n    aaaaaaaaaaaa,\n    bbbbbbbbbbbbbbbbbbbbbbb,\n    cccccccccccccccccccccc,\n    a:: :b,\n    ddddddddddddddddd,\n  ]\n"
+)]
+fn plain_key_that_ends_in_a_colon_stays_plain(#[case] input: &str, #[case] expected: &str) {
+    assert_eq!(format_default(input), expected);
+    assert_eq!(comments_of(expected), comments_of(input));
+    assert_data_kept_under_every_option_set(input);
+}
+
+// Where no `:` follows the key, Prettier's plain form loads to other data
+// (`{ a: }` is the key `a`, `[? a:]` and `? a:` a mapping), so the key keeps
+// its quotes (Decisions of the formatter plan).  A value that ends in `:`
+// prints quoted as before, and the key `:` alone keeps its quotes.
+#[rstest]
+#[case::key_alone_in_a_flow_mapping("{a:: }\n", "{ \"a:\" }\n")]
+#[case::key_alone_before_another_entry("k: {a:: , b: 1}\n", "k: { \"a:\", b: 1 }\n")]
+#[case::single_pair_without_a_value("[a::]\n", "[? \"a:\"]\n")]
+#[case::member_of_a_set("!!set\na::\n", "!!set\n? \"a:\"\n")]
+#[case::value("x: \"a:\"\n", "x: \"a:\"\n")]
+#[case::item_of_a_flow_sequence("[\"a:\"]\n", "[\"a:\"]\n")]
+#[case::colon_alone("::\n", "\":\":\n")]
+fn key_that_ends_in_a_colon_keeps_its_quotes_where_no_colon_follows(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// With the setting that removes unneeded quotes, a quoted key that ends in
+// `:` prints plain where its `:` follows it, and keeps its quotes where none
+// follows or where another part of it needs them.
+#[rstest]
+#[case::block_key("\"version:\": 2\n", "version:: 2\n")]
+#[case::flow_key("{\"a:\": 1}\n", "{ a:: 1 }\n")]
+#[case::key_alone_in_a_flow_mapping("{\"a:\": }\n", "{ \"a:\" }\n")]
+#[case::single_pair_without_a_value("[\"a:\": ]\n", "[? \"a:\"]\n")]
+#[case::item_of_a_flow_sequence("[\"a:\"]\n", "[\"a:\"]\n")]
+#[case::value("x: \"a:\"\n", "x: \"a:\"\n")]
+#[case::colon_and_space_inside("\"a: b:\": 1\n", "\"a: b:\": 1\n")]
+#[case::space_and_hash_inside("\"a #:\": 1\n", "\"a #:\": 1\n")]
+#[case::block_entry_at_the_start("\"- a:\": 1\n", "\"- a:\": 1\n")]
+#[case::leading_space("\" a:\": 1\n", "\" a:\": 1\n")]
+#[case::hash_at_the_start("\"#a:\": 1\n", "\"#a:\": 1\n")]
+#[case::flow_indicator_in_a_flow_mapping("{\"[a:\": 1}\n", "{ \"[a:\": 1 }\n")]
+fn removing_unneeded_quotes_leaves_a_key_that_ends_in_a_colon_plain_only_before_a_colon(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let options = options(|o| o.format_remove_unneeded_quotes = true);
+    assert_eq!(format_yaml(input, &options), expected);
+    assert_data_kept(input, &options, "remove unneeded quotes");
+}
+
+// The implicit-key limit is measured on the key as it prints: with the
+// setting that removes unneeded quotes, a key that ends in `:` prints plain,
+// without the two quotes, up to the limit, and keeps `?` and its quotes past
+// it.
+#[test]
+fn key_that_ends_in_a_colon_is_measured_as_it_prints() {
+    let options = options(|o| {
+        o.print_width = usize::MAX;
+        o.format_remove_unneeded_quotes = true;
+    });
+    for (length, implicit) in [(1023, true), (1024, true), (1025, false)] {
+        let key = format!("{}:", "a".repeat(length - 1));
+        let input = format!("? \"{key}\"\n: v\n");
+        let expected = if implicit {
+            format!("{key}: v\n")
+        } else {
+            format!("? \"{key}\"\n: v\n")
+        };
+        assert_eq!(
+            format_yaml(&input, &options),
+            expected,
+            "{length} characters"
+        );
+        assert_data_kept(&input, &options, &format!("{length} characters"));
+    }
+}
+
+// The width check of a single pair measures its key as it prints too: a key
+// that ends in `:` prints plain before its `:`, so it keeps no braces up to
+// the limit.
+#[test]
+fn single_pair_key_that_ends_in_a_colon_is_measured_as_it_prints() {
+    let options = options(|o| o.print_width = usize::MAX);
+    for (length, without_braces) in [(1023, true), (1024, true), (1025, false)] {
+        let key = format!("{}:", "k".repeat(length - 1));
+        // Written with `?`, a key may be longer than an implicit key.
+        let input = format!("a: [? {key}: v]\n");
+        let expected = if without_braces {
+            format!("a: [{key}: v]\n")
+        } else {
+            format!("a: [{{ {key}: v }}]\n")
+        };
+        assert_eq!(
+            format_yaml(&input, &options),
+            expected,
+            "{length} characters"
+        );
+        assert_data_kept(&input, &options, &format!("{length} characters"));
+    }
+}
+
 #[test]
 fn key_inside_a_block_key_whose_printed_form_exceeds_an_implicit_key_keeps_its_question_mark() {
     // 600 characters in the input, 1200 once each U+2028 is written as `\L`.
