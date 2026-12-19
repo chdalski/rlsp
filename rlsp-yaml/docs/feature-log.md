@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The Comment on the `:` Line of an Empty Value Stays There [completed]
+
+**Date:** 2026-12-19
+**Description:** A comment after the `:` of an entry written with `?` whose value is empty moved to a line of its own above the next key: `? - a` above `: # c` above `b: 1` printed `? - a` above `# c` above `b: 1`, and at the end of a mapping the comment moved below it. The comment now stays on the `:` line, as Prettier keeps it; the same holds for a comment after the anchor or tag of an empty value on the line below its key (`k: # c` above `  !t # d` keeps `# d` there). Where the key has a comment at the end of its line too and the value prints nothing or is a block scalar, the entry keeps `?`, so each comment keeps its line; see [Key and value that each have a comment at the end of their line](configuration.md#key-and-value-that-each-have-a-comment-at-the-end-of-their-line). This now also holds for a key written without `?` before a block scalar whose header has a comment: `k: # c` above `  | # d` prints `? k # c` above `: | # d`, where the key's comment moved above the entry before. In a flow mapping the comment stays after the `:` and the comma goes on the line below it; an anchor or tag of the empty value moves below the comment (`a: # c` above `  !t,`).
+**Complexity:** Low
+
+---
+
 ### The First Comment Above an Explicit Entry's Block Value Prints on the `:` Line [completed]
 
 **Date:** 2026-12-19
@@ -66,7 +74,7 @@ corresponding plan file under `.ai/plans/`.
 ### The Comment of a Key Before Properties or a Block Scalar [completed]
 
 **Date:** 2026-12-19
-**Description:** After a comment on a key's line, a value that is only an anchor or a tag, written on the line below, moved up to the key's line (`k: # c` above `  !t` printed `k: !t # c`). It now stays below the comment, as Prettier keeps it, also after an entry written with `?` (`? k # c` above `: !t` prints `k: # c` above `  !t`). A flow-collection key with a comment printed with `?` before such a value, before properties alone on its line, and before a block scalar. It now prints without `?`, as after any other key: `[a]: # c` above `  !t`, `[a]: !t # c`, and `[a]: | # c` with the comment on the header line. When the header has a comment of its own, the key keeps `?`: Prettier joins the two comments into one.
+**Description:** Replaced in part on 2026-12-19: a key without `?` before a block scalar whose header has a comment now keeps `?` too (see "The Comment on the `:` Line of an Empty Value Stays There"). After a comment on a key's line, a value that is only an anchor or a tag, written on the line below, moved up to the key's line (`k: # c` above `  !t` printed `k: !t # c`). It now stays below the comment, as Prettier keeps it, also after an entry written with `?` (`? k # c` above `: !t` prints `k: # c` above `  !t`). A flow-collection key with a comment printed with `?` before such a value, before properties alone on its line, and before a block scalar. It now prints without `?`, as after any other key: `[a]: # c` above `  !t`, `[a]: !t # c`, and `[a]: | # c` with the comment on the header line. When the header has a comment of its own, the key keeps `?`: Prettier joins the two comments into one.
 **Complexity:** Low
 
 ---
@@ -202,7 +210,7 @@ The "Convert to block scalar" quick fixes are now offered for a value with a lin
 ### A Comment After a Key Stays on the Key's Line, and the Value Below It [completed]
 
 **Date:** 2026-12-16
-**Description:** A value written on the line below a key that has a comment (`k: # c` above `  v`) moved up to the key's line, and the comment followed it (`k: v # c`), where it read as a comment of the value. When the value had a comment of its own, the key's comment moved to its own line above the entry. The formatter now prints what Prettier prints: the comment stays after the key, and the value stays on the line below, with its own comment if it has one. This also holds for a flow collection, for the first entry of a sequence item, and for an entry written with `?` (`? a # c` above `: 1` prints `a: # c` above `  1`). Because the comment no longer moves to a line of its own, a suppression comment such as `# rlsp-yaml-disable-next-line` after a key stays without effect after formatting. Two cases keep their form: a block scalar keeps its header on the key's line, before the comment (`k: | # c`), and when that header has a comment of its own, the key's comment still moves above the entry. An anchor or tag of such a value stays on the line it was written on: `a: &x # c` above `  v` and `a: # c` above `  &x v` both print unchanged.
+**Description:** Replaced in part on 2026-12-19: before a block scalar whose header has a comment of its own, the entry now keeps `?` and the key's comment its line (see "The Comment on the `:` Line of an Empty Value Stays There"). A value written on the line below a key that has a comment (`k: # c` above `  v`) moved up to the key's line, and the comment followed it (`k: v # c`), where it read as a comment of the value. When the value had a comment of its own, the key's comment moved to its own line above the entry. The formatter now prints what Prettier prints: the comment stays after the key, and the value stays on the line below, with its own comment if it has one. This also holds for a flow collection, for the first entry of a sequence item, and for an entry written with `?` (`? a # c` above `: 1` prints `a: # c` above `  1`). Because the comment no longer moves to a line of its own, a suppression comment such as `# rlsp-yaml-disable-next-line` after a key stays without effect after formatting. Two cases keep their form: a block scalar keeps its header on the key's line, before the comment (`k: | # c`), and when that header has a comment of its own, the key's comment still moves above the entry. An anchor or tag of such a value stays on the line it was written on: `a: &x # c` above `  v` and `a: # c` above `  &x v` both print unchanged.
 **Complexity:** Low
 **Tier:** 1
 

@@ -184,7 +184,11 @@ pub struct NodeMeta<Loc = Span> {
     /// (`k: # note`, `a: &x # note`, `a: !t # note`), and a block scalar owns
     /// the comment on its header line (`| # note`).  A block collection has
     /// none for the comment on the next item's line (`- # note`), which is a
-    /// leading comment of that item, and an empty scalar has none.
+    /// leading comment of that item.  An empty scalar has no text of its own;
+    /// as the value of a mapping entry it owns the comment after the `:` of an
+    /// explicit entry or after its anchor or tag (`? k` above `: # note`, `k:`
+    /// above `  !t # note`), when that comment comes first between the key and
+    /// the value.
     pub trailing_comment: Option<String>,
 }
 

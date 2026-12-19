@@ -419,6 +419,10 @@ struct LoadState<'opt> {
     /// leading comments; when no entry follows (the document ends), the
     /// document takes them as its `end_comments`.
     pending_leading: Vec<String>,
+    /// The comment that [`LoadState::read_value_comments`] took from a run at
+    /// a mapping value position for the empty value that follows the run, as
+    /// its trailing comment.
+    pending_trailing: Option<String>,
     /// Line index for the current document source; shared across all documents
     /// produced from the same input via `Arc` to avoid N full copies.
     line_index: Arc<LineIndex>,
@@ -468,6 +472,7 @@ impl<'opt> LoadState<'opt> {
             depth: 0,
             expanded_nodes: 0,
             pending_leading: Vec::new(),
+            pending_trailing: None,
             line_index: Arc::new(LineIndex::new(input)),
         }
     }
@@ -477,6 +482,7 @@ impl<'opt> LoadState<'opt> {
         self.anchor_count = 0;
         self.expanded_nodes = 0;
         self.pending_leading.clear();
+        self.pending_trailing = None;
     }
 
     fn run(&mut self, mut stream: EventStream<'_>) -> Result<Vec<Document<Span>>> {
@@ -729,14 +735,18 @@ impl<'opt> LoadState<'opt> {
                 // collection, or, for a scalar, empty, or alias value, the
                 // next key of the mapping (or the parent's next entry).  When
                 // the mapping or document ends after the value, no node does.
+                // The comment after the `:` or the properties of an empty
+                // value is that value's (see `read_value_comments`).
                 //
                 // Drain the rest of the run here so the recursive call below
                 // never sees another `Comment`: the stack depth stays
                 // constant however many comments the run holds.
-                self.pending_leading.push(with_hash_prefix(text));
-                self.pending_leading
-                    .extend(consume_leading_comments(stream)?);
-                self.begin_node(stream, slot)
+                self.read_value_comments(stream, text, span)?;
+                let children = self.begin_node(stream, slot)?;
+                if let Some(comment) = self.pending_trailing.take() {
+                    attach_trailing_comment(slot, comment);
+                }
+                Ok(children)
             }
 
             // Structural event where a node is expected — leave the empty scalar.
@@ -747,6 +757,48 @@ impl<'opt> LoadState<'opt> {
             | Event::MappingEnd
             | Event::SequenceEnd => Ok(Children::Absent),
         }
+    }
+
+    /// Read the run of comments at a mapping value position that starts with
+    /// the comment `text` at `span`.  That first comment goes to
+    /// `pending_trailing` when it stands after other text on its line (the `:`
+    /// of an explicit entry, the properties of the value) and the value is an
+    /// empty scalar, which has no text of its own to hold a comment after it:
+    /// `? a` above `: # c`, `a:` above `  !t # c`.  The others go to
+    /// `pending_leading`, and the value prints its comment before them, so the
+    /// comments keep their order.  A comment after other text that follows a
+    /// comment line of the run stays in it too: taken, it would print before
+    /// that line.
+    // Not inlined: the comment vector and the event temporaries would join the
+    // frame of `begin_node` in a release build, and it is part of the
+    // recursion.
+    #[inline(never)]
+    fn read_value_comments(
+        &mut self,
+        stream: &mut EventStream<'_>,
+        text: &str,
+        span: Span,
+    ) -> Result<()> {
+        let first = with_hash_prefix(text);
+        let rest = consume_leading_comments(stream)?;
+        let empty_value_follows = matches!(
+            stream.peek(),
+            Some(Ok((
+                Event::Scalar {
+                    value,
+                    style: ScalarStyle::Plain,
+                    ..
+                },
+                _
+            ))) if value.is_empty()
+        );
+        if empty_value_follows && !self.line_index.only_blanks_before(span.start) {
+            self.pending_trailing = Some(first);
+        } else {
+            self.pending_leading.push(first);
+        }
+        self.pending_leading.extend(rest);
+        Ok(())
     }
 
     fn scalar_node(

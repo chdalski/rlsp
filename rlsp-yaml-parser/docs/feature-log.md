@@ -12,6 +12,26 @@ with existing infrastructure.
 
 ---
 
+### The Comment on the `:` Line of an Empty Value Belongs to the Value [completed]
+
+**Description:** `load()` gave the comment after the `:` of an explicit entry whose value is
+empty to the next key, as a comment above it: in `? - a\n: # c\nb: 1\n` the comment `# c`
+was a leading comment of `b`, and at the end of a mapping a comment of the document. The same
+held for the comment after the anchor or tag of an empty value on the line below its key
+(`a:\n  !t # c\nb: 1\n`), also in a flow mapping (`{ ? a\n : # c\n}`). That comment is
+now the `trailing_comment` of the empty value. A comment on a line of its own between the key
+and the value, and every comment of a non-empty value, a sequence item or a key, stay where
+they were. The event stream does not change.
+
+**Complexity:** Low
+**Comment:** YAML 1.2.2 §6.6 lets a comment end any line and gives it no node; the loader
+gives the comment on a node's line to that node, and the `:` or the properties of an empty
+value are the only text of that value. The formatter of `rlsp-yaml` needs the comment at the
+value to print it on the `:` line, as Prettier does.
+**Tier:** 1
+
+---
+
 ### The Errors of a Flow Collection Stand at the Wrong Character [completed]
 
 **Description:** Four errors in a flow collection reported the start of a line, the start of

@@ -263,6 +263,50 @@ fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 #[case::own_line_before_colon_goes_to_next_key("? k\n# c\n: v\nb: 1\n", &[("d0.lead:b", "# c")])]
 #[case::colon_line_before_scalar_goes_to_next_key("? k\n: # c\n  v\nb: 1\n", &[("d0.lead:b", "# c")])]
 #[case::colon_line_before_nested_mapping("? k\n: # c\n  x: 1\n", &[("d0.lead:x", "# c")])]
+// The comment after the `:` of an explicit entry, or after the properties of
+// an empty value on the line below its key, is that empty value's: the `:` or
+// the properties are the only text of the value.  The comments after it in the
+// run follow the machinery above, and so does a comment after properties that
+// follows an own-line comment.
+#[case::colon_line_of_empty_value_before_next_key(
+    "? - a\n: # c\nb: 1\n",
+    &[("d0.trail:", "# c")]
+)]
+#[case::colon_line_of_last_empty_value("? - a\n: # c\n", &[("d0.trail:", "# c")])]
+#[case::colon_line_of_empty_value_in_a_flow_mapping("{ ? a\n : # c\n}\n", &[("d0.trail:", "# c")])]
+#[case::tag_line_of_empty_value_before_next_key("a:\n  !t # c\nb: 1\n", &[("d0.trail:", "# c")])]
+#[case::anchor_line_of_last_empty_value("a:\n  &x # c\n", &[("d0.trail:", "# c")])]
+#[case::tag_line_of_empty_value_below_key_comment(
+    "k: # c\n  !t # d\n",
+    &[("d0.trail:k", "# c"), ("d0.trail:", "# d")]
+)]
+#[case::colon_line_of_empty_value_below_key_comment(
+    "? a # c\n: # d\n",
+    &[("d0.trail:a", "# c"), ("d0.trail:", "# d")]
+)]
+#[case::colon_line_of_empty_value_then_own_line(
+    "? - a\n: # c\n  # d\nb: 1\n",
+    &[("d0.trail:", "# c"), ("d0.lead:b", "# d")]
+)]
+#[case::own_line_then_tag_line_of_empty_value(
+    "k:\n  # c\n  !t # d\nb: 1\n",
+    &[("d0.lead:b", "# c"), ("d0.lead:b", "# d")]
+)]
+#[case::colon_line_of_empty_value_in_a_sequence_item(
+    "- ? - a\n  : # c\n- b\n",
+    &[("d0.trail:", "# c")]
+)]
+// An empty key owns the comment after its `:` (see above), also as the member
+// of a set; a property on the line below the `:` does not take it from the
+// value.
+#[case::colon_line_of_an_empty_key("? \n: # c\n", &[("d0.trail:", "# c")])]
+#[case::colon_line_of_an_empty_set_member("!!set\n? \n: # c\n", &[("d0.trail:", "# c")])]
+#[case::colon_line_before_a_tag_on_the_line_below("? a\n: # c\n  !t\n", &[("d0.trail:", "# c")])]
+#[case::tag_line_of_empty_value_in_a_flow_mapping(
+    "{ ? a\n : !t # c\n , b: 1}\n",
+    &[("d0.trail:", "# c")]
+)]
+#[case::anchor_on_the_key_line_in_a_flow_mapping("{ a: &x # c\n , b: 1}\n", &[("d0.trail:a", "# c")])]
 // Comments around the document, in source order.
 #[case::implicit_document_prefix("# c\na: 1\n", &[("d0.prefix", "# c")])]
 #[case::prefix_before_marker("# c\n---\na: 1\n", &[("d0.prefix", "# c")])]
@@ -646,4 +690,29 @@ fn comment_after_the_comma_of_a_flow_pair_is_the_pairs_trailing_comment(#[case] 
     assert!(matches!(pair, Node::Mapping { .. }), "{pair:?}");
     assert_eq!(pair.trailing_comment(), Some("# c"), "{input:?}");
     assert!(next.leading_comments().is_empty(), "{input:?}");
+}
+
+// Explicit keys nested in keys as deep as the nesting limit allows, each with
+// an empty value whose `:` line holds a comment: every value takes its comment,
+// on a small stack.
+#[test]
+fn deep_explicit_keys_give_every_empty_value_its_colon_line_comment() {
+    const LEVELS: usize = 510;
+    let mut input = format!("{}x\n", "? ".repeat(LEVELS));
+    for level in (0..LEVELS).rev() {
+        writeln!(input, "{}: # c{level}", "  ".repeat(level)).unwrap();
+    }
+    let stored = on_small_stack(move || {
+        let docs = LoaderBuilder::new()
+            .max_nesting_depth(512)
+            .build()
+            .load(&input)
+            .unwrap();
+        comment_places(&docs)
+    });
+    let expected: Vec<(String, String)> = (0..LEVELS)
+        .rev()
+        .map(|level| ("d0.trail:".to_owned(), format!("# c{level}")))
+        .collect();
+    assert!(stored == expected, "stored {} comments", stored.len());
 }

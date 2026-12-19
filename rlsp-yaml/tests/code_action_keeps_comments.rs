@@ -349,3 +349,51 @@ fn to_block_style_is_disabled_when_the_comment_after_the_bracket_has_no_line_to_
     );
     assert!(action.edit.is_none(), "{input:?}: {action:?}");
 }
+
+// An empty value with a comment on its `:` line carries that comment, also next
+// to a comment after its key: the conversion keeps both, each on its line.
+// (`k: ` keeps its trailing blank; see the backlog entry on `flow_to_block`.)
+#[rstest]
+#[case::empty_value_with_a_comment("k: { ? a\n : # c\n }\n", "k: \n  a: # c\n")]
+#[case::key_and_empty_value_with_comments(
+    "k: { ? a # c\n : # d\n , b: 1 }\n",
+    "k: \n  ? a # c\n  : # d\n  b: 1\n"
+)]
+fn to_block_style_keeps_the_comment_of_an_empty_value(#[case] input: &str, #[case] expected: &str) {
+    let action = to_block_style_action(input, 0, 3).expect("the action is offered");
+    assert!(action.disabled.is_none(), "{input:?}: {action:?}");
+
+    let output = apply_all(input, &edits_of(&action));
+
+    assert_eq!(output, expected, "{input:?}");
+    assert_eq!(data_signature(&output), data_signature(input));
+    assert_eq!(comments_of(&output), comments_of(input));
+}
+
+// Flow style has no line for the comment on the `:` line of an empty value:
+// the conversion to flow style comes disabled for a mapping that holds one.
+#[rstest]
+#[case::comment_on_the_colon_line_of_an_empty_value("x:\n  ? - a\n  : # c\n  b: 1\n")]
+#[case::comment_after_the_tag_of_an_empty_value("x:\n  a:\n    !t # c\n  b: 1\n")]
+fn to_flow_style_is_disabled_for_a_comment_of_an_empty_value(#[case] input: &str) {
+    let docs = docs_for(input);
+    let actions = code_actions(
+        &docs,
+        input,
+        cursor_range(0, 0),
+        &[],
+        &test_uri(),
+        &YamlFormatOptions::default(),
+    );
+
+    let action = actions
+        .iter()
+        .find(|a| a.title == "Convert block to flow style")
+        .expect("the action is offered");
+    assert_eq!(
+        action.disabled.as_ref().map(|d| d.reason.as_str()),
+        Some("Flow style would lose the comments in this collection"),
+        "{input:?}"
+    );
+    assert!(action.edit.is_none(), "{input:?}: {action:?}");
+}

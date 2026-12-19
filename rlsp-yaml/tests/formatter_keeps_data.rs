@@ -949,6 +949,118 @@ fn comment_moved_to_the_colon_line_keeps_crlf_line_breaks() {
     assert_data_kept(input, &options, "crlf");
 }
 
+// The comment after the `:` of an empty value, or after its properties on the
+// line below its key, stays at the value: the loader gives it to the value.
+#[rstest]
+#[case::before_the_next_key("? - a\n: # c\nb: 1\n", "? - a\n: # c\nb: 1\n")]
+#[case::at_the_end("? - a\n: # c\n", "? - a\n: # c\n")]
+#[case::before_an_explicit_key("? - a\n: # c\n? - b\n", "? - a\n: # c\n? - b\n")]
+#[case::in_a_sequence_item("- ? - a\n  : # c\n- b\n", "- ? - a\n  : # c\n- b\n")]
+// Ours: Prettier 3.10.1 rejects the input (set items must have null values),
+// so the server prints it unchanged (Decisions entry "Gate demands on Task 29").
+#[case::member_of_a_set("!!set\n? a\n: # c\n", "!!set\n? a\n: # c\n")]
+#[case::after_a_block_scalar_key("? |\n  t\n: # c\n", "? |\n  t\n: # c\n")]
+#[case::after_a_scalar_key("? a\n: # c\n", "a: # c\n")]
+// Ours, by the docs section "Blank after properties that end a node":
+// Prettier prints two blanks before `# c`.
+#[case::after_a_tag_below_the_key("a:\n  !t # c\nb: 1\n", "a: !t # c\nb: 1\n")]
+#[case::then_a_comment_line("? - a\n: # c\n  # d\nb: 1\n", "? - a\n: # c\n# d\nb: 1\n")]
+// The flow forms print the comment after the `:`, and the comma below it; an
+// anchor or tag of the value goes to the line below the comment.  The comment
+// reads back as the key's: an empty value has no text that it could follow.
+#[case::in_a_flow_mapping("{ ? a\n : # c\n}\n", "{\n  a: # c\n}\n")]
+#[case::in_a_flow_mapping_before_an_entry(
+    "{ ? b\n : # c\n , a: 1}\n",
+    "{\n  b: # c\n  ,\n  a: 1,\n}\n"
+)]
+#[case::in_a_flow_mapping_after_an_entry("{ a: 1, ? b\n : # c\n}\n", "{\n  a: 1,\n  b: # c\n}\n")]
+#[case::in_a_pair_of_a_flow_sequence("[ ? b\n : # c\n]\n", "[\n  {\n    b: # c\n  },\n]\n")]
+#[case::tagged_value_in_a_flow_mapping(
+    "{ ? a\n : !t # c\n , b: 1}\n",
+    "{\n  a: # c\n    !t,\n  b: 1,\n}\n"
+)]
+#[case::anchored_value_in_a_flow_mapping(
+    "{ ? a\n : &x # c\n , b: 1}\n",
+    "{\n  a: # c\n    &x,\n  b: 1,\n}\n"
+)]
+#[case::tagged_value_in_a_pair_of_a_flow_sequence(
+    "[ ? b\n : !t # c\n]\n",
+    "[\n  {\n    b: # c\n      !t,\n  },\n]\n"
+)]
+#[case::flow_mapping_as_a_block_value(
+    "k: { ? a\n    : # c\n  , b: 1}\n",
+    "k: {\n    a: # c\n    ,\n    b: 1,\n  }\n"
+)]
+#[case::flow_mapping_in_a_nested_flow_mapping(
+    "{ x: { ? a\n : # c\n , b: 1} }\n",
+    "{\n  x: {\n      a: # c\n      ,\n      b: 1,\n    },\n}\n"
+)]
+fn comment_on_the_colon_line_of_an_empty_value_stays_there(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let output = format_default(input);
+    assert_eq!(output, expected);
+    assert_eq!(format_default(&output), output, "not idempotent");
+    assert_data_and_comments_kept_under_every_option_set_and_indent(input);
+}
+
+// Where the key and an empty or block scalar value each have a comment at the
+// end of their line, the entry keeps `?`, each comment on its line (ours, by
+// the Decisions entry on an entry whose key and value each have a comment:
+// Prettier moves the value's comment below the key, or joins both into one).
+#[rstest]
+#[case::empty_value("? a # c\n: # d\n", "? a # c\n: # d\n")]
+#[case::empty_value_of_a_flow_key("? [a] # c\n: # d\n", "? [a] # c\n: # d\n")]
+#[case::block_scalar_value("? a # c\n: | # d\n  t\n", "? a # c\n: | # d\n  t\n")]
+#[case::block_scalar_value_after_an_implicit_key(
+    "k: # c\n  | # d\n  t\n",
+    "? k # c\n: | # d\n  t\n"
+)]
+#[case::member_of_a_set("!!set\n? a # c\n: # d\n", "!!set\n? a # c\n: # d\n")]
+#[case::in_a_sequence_item("- ? a # c\n  : # d\n- b\n", "- ? a # c\n  : # d\n- b\n")]
+#[case::in_a_flow_mapping("{ ? a # c\n : # d\n}\n", "{\n  ? a # c\n  : # d\n}\n")]
+#[case::in_a_flow_mapping_before_an_entry(
+    "{ ? a # c\n : # d\n, b: 1}\n",
+    "{\n  ? a # c\n  : # d\n  ,\n  b: 1,\n}\n"
+)]
+// A value with properties keeps them on its own line, with its comment.
+#[case::tag_below_the_key("k: # c\n  !t # d\n", "k: # c\n  !t # d\n")]
+#[case::flow_mapping_as_a_block_sequence_item(
+    "- { ? a # c\n   : # d\n  }\n",
+    "- {\n    ? a # c\n    : # d\n  }\n"
+)]
+// An anchor or tag of the empty value stays after the `:`, before its comment.
+#[case::tagged_value_in_a_flow_mapping(
+    "{ ? a # c\n : !t # d\n , b: 1}\n",
+    "{\n  ? a # c\n  : !t # d\n  ,\n  b: 1,\n}\n"
+)]
+#[case::tagged_value_at_the_end_of_a_flow_mapping(
+    "{ ? a # c\n : !t # d\n}\n",
+    "{\n  ? a # c\n  : !t # d\n}\n"
+)]
+#[case::anchored_value_in_a_flow_mapping(
+    "{ ? a # c\n : &x # d\n , b: 1}\n",
+    "{\n  ? a # c\n  : &x # d\n  ,\n  b: 1,\n}\n"
+)]
+#[case::tagged_value_in_a_pair_of_a_flow_sequence(
+    "[ ? a # c\n : !t # d\n , b]\n",
+    "[\n  {\n    ? a # c\n    : !t # d\n  },\n  b,\n]\n"
+)]
+#[case::tagged_value_in_a_flow_mapping_below_a_key(
+    "k: { ? a # c\n    : !t # d\n  , b: 1}\n",
+    "k: {\n    ? a # c\n    : !t # d\n    ,\n    b: 1,\n  }\n"
+)]
+fn key_and_value_that_each_have_a_comment_keep_their_lines(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let output = format_default(input);
+    assert_eq!(output, expected);
+    assert_eq!(format_default(&output), output, "not idempotent");
+    assert_data_and_comments_kept_under_every_option_set_and_indent(input);
+}
+
 #[rstest]
 #[case::empty_key_in_a_flow_mapping("k: {: 1}\n")]
 #[case::tagged_empty_key_in_a_flow_mapping("k: {!t : 1}\n")]

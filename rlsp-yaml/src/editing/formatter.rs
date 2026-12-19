@@ -3103,6 +3103,42 @@ mod tests {
             .expect("the formatter handles many values as deep as the parser accepts");
     }
 
+    // Flow mappings as keys, each with a comment after its key and after the
+    // `:` of its empty value, as deep as the parser accepts: every level prints
+    // the `?` form of an entry whose key and value each have a comment, so its
+    // frames come once per level.  A flow key nests deeper in the formatter
+    // than a flow value: unoptimized, it needs more than 2 MiB at this depth,
+    // also without comments, so the thread gets 4 MiB.
+    #[rstest]
+    #[case::flow_style(false)]
+    #[case::enforced_block_style(true)]
+    fn deep_flow_keys_with_comments_on_key_and_value_format_without_blowup(
+        #[case] format_enforce_block_style: bool,
+    ) {
+        std::thread::Builder::new()
+            .stack_size(4 << 20)
+            .spawn(move || {
+                let levels = rlsp_yaml_parser::MAX_COLLECTION_DEPTH - 2;
+                let key = (0..levels).fold("x".to_owned(), |inner, _| {
+                    format!("{{ ? {inner} # c\n : # d\n }}")
+                });
+                let input = format!("k: {key}\n");
+                let opts = YamlFormatOptions {
+                    max_nesting_depth: rlsp_yaml_parser::MAX_COLLECTION_DEPTH,
+                    format_enforce_block_style,
+                    ..default_opts()
+                };
+
+                let output = format_yaml(&input, &opts);
+
+                assert_comments_kept(&input, &opts, "deep flow keys with comments");
+                assert_eq!(format_yaml(&output, &opts), output);
+            })
+            .expect("the thread starts")
+            .join()
+            .expect("the formatter handles flow keys as deep as the parser accepts");
+    }
+
     // A flow mapping as deep as the default nesting limit allows around a wide
     // sequence: the comment check visits each node once, so the time grows
     // with the size of the output, not with depth times width.
@@ -3839,7 +3875,8 @@ mod tests {
 
     // A comment that moves above its entry takes the blank line of that entry
     // with it; the lines of the block scalar and the comment itself never get a
-    // blank line inside.
+    // blank line inside.  An entry that keeps `?` for its two comments keeps
+    // the blank lines around it.
     #[rstest]
     #[case::header_comment_between_blank_lines(
         "a: 1\n\nb: | # c\n  t\n\nc: 1\n",
@@ -3853,13 +3890,13 @@ mod tests {
         "a: 1\n\nk: # c\n  v # d\n\nb: 1\n",
         "a: 1\n\nk: # c\n  v # d\n\nb: 1\n"
     )]
-    #[case::moved_comment_stays_glued_to_its_entry_below_the_blank_line(
+    #[case::explicit_entry_for_two_comments_keeps_the_blank_line_above(
         "a: 1\n\nk: # c\n  | # d\n  t\n\nb: 1\n",
-        "a: 1\n\n# c\nk: | # d\n  t\n\nb: 1\n"
+        "a: 1\n\n? k # c\n: | # d\n  t\n\nb: 1\n"
     )]
-    #[case::leading_comment_line_keeps_its_blank_line_after_a_moved_comment(
+    #[case::leading_comment_line_keeps_its_blank_line_after_an_explicit_entry(
         "k: # c\n  | # d\n  t\n\n# e\nb: 1\n",
-        "# c\nk: | # d\n  t\n\n# e\nb: 1\n"
+        "? k # c\n: | # d\n  t\n\n# e\nb: 1\n"
     )]
     fn moved_comment_does_not_disturb_blank_lines(#[case] input: &str, #[case] expected: &str) {
         let output = format_yaml(input, &default_opts());
@@ -3868,22 +3905,32 @@ mod tests {
         assert_comments_kept(input, &default_opts(), "default");
     }
 
-    // Moving a comment to its own line can make it a line the server reads: a
-    // suppression comment that was inactive at the end of a key's line becomes
-    // active above the entry.  A key's comment moves there when the value is a
-    // block scalar whose header has a comment of its own.  Pinned so the
-    // behavior change stays visible.
+    // A comment on its own line is one the server reads: a suppression
+    // comment at the end of a key's line would become active above the entry.
+    // Before a block scalar whose header has a comment of its own, the key's
+    // comment keeps its line: the entry keeps `?`.
     #[test]
-    fn key_comment_that_moves_above_its_entry_becomes_a_suppression_comment() {
+    fn key_comment_before_a_block_scalar_with_a_comment_stays_inactive() {
         let input = "k: # rlsp-yaml-disable-next-line\n  | # d\n  v\n";
         assert!(
             !crate::validation::suppression::build_suppression_map(input).is_suppressed(1, "any")
         );
         let output = format_yaml(input, &default_opts());
-        assert_eq!(output, "# rlsp-yaml-disable-next-line\nk: | # d\n  v\n");
+        assert_eq!(output, "? k # rlsp-yaml-disable-next-line\n: | # d\n  v\n");
         let suppression = crate::validation::suppression::build_suppression_map(&output);
-        assert!(suppression.is_suppressed(1, "any"));
-        assert!(!suppression.is_suppressed(0, "any"));
+        assert!(!suppression.is_suppressed(1, "any"));
+        assert!(!suppression.is_suppressed(2, "any"));
+    }
+
+    // The comment on the `:` line of an empty value stays there: a suppression
+    // comment does not move to a line of its own above the next key.
+    #[test]
+    fn comment_on_the_colon_line_of_an_empty_value_stays_inactive() {
+        let input = "? - a\n: # rlsp-yaml-disable-next-line\nb: 1\n";
+        let output = format_yaml(input, &default_opts());
+        assert_eq!(output, input);
+        let suppression = crate::validation::suppression::build_suppression_map(&output);
+        assert!((0..4).all(|line| !suppression.is_suppressed(line, "any")));
     }
 
     // A comment that stays on its line stays inactive.
@@ -4217,12 +4264,12 @@ mod tests {
     // The same entries where the comment keeps its entry but the text around it
     // changes: a second property joins the first on the key's line, a block scalar keeps
     // its header on the key's line, and a header with a comment of its own
-    // sends the key's comment above the entry.
+    // keeps the entry's `?`.
     #[rstest]
     #[case::second_property_on_the_value_line("k: &x # c\n  !t v\n", "k: &x !t # c\n  v\n")]
     #[case::literal_below("k: # c\n  |\n  x\n", "k: | # c\n  x\n")]
     #[case::keep_literal_below("k: # c\n  |+\n  x\n\n", "k: |+ # c\n  x\n\n")]
-    #[case::literal_with_a_header_comment("k: # c\n  | # e\n  x\n", "# c\nk: | # e\n  x\n")]
+    #[case::literal_with_a_header_comment("k: # c\n  | # e\n  x\n", "? k # c\n: | # e\n  x\n")]
     #[case::empty_key(": # c\n  v\n", ": v # c\n")]
     fn comment_after_a_key_is_kept_with_its_data(#[case] input: &str, #[case] expected: &str) {
         assert_eq!(format_yaml(input, &default_opts()), expected);

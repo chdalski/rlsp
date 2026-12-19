@@ -549,7 +549,13 @@ when the mapping ends there. When nothing follows (the mapping and document
 end after the value), the document takes the run as its `end_comments`. The
 comment on the `:` line of an explicit key (`? k\n: # c\n  v`) is in such a
 run: its event equals that of an own-line comment between the key and the
-value.
+value. One comment of a run goes elsewhere: when the run's first comment stands
+after other text on its line (the `:` of an explicit entry, or the anchor or
+tag of the value) and the value is an empty scalar, that comment is the
+value's `trailing_comment` (`LoadState::read_value_comments`, with
+`LineIndex::only_blanks_before`). An empty scalar has no text to hold the
+comment, and its `:` or properties stand on the comment's line. A later comment
+of the run stays in the run, so the comments keep their order.
 
 **Comments on a node's line.** After parsing a mapping key, a mapping value, a
 sequence item, or the document root, the loader peeks at the event stream via
@@ -560,7 +566,9 @@ A span that ends at the start of a line ends on the line before: a block
 collection's span runs through the line break of its last line, so the comment on
 the next item's dash line is not the collection's. A node without text, an empty
 scalar, has no line. An empty key is the exception: it sits on the line of its
-`:`, so the comment after the `:` is its own. So a key owns the comment that
+`:`, so the comment after the `:` is its own. An empty value whose `:` or
+properties stand on a line after its key's takes the comment after them from
+the run between key and value (above). So a key owns the comment that
 follows it on its line (`k: # c`, `a: &x # c`, `a: !t # c`), and a block scalar
 owns its header comment (`| # c`). A comment on a different line is left in the
 stream to be picked up as a leading comment of the next node.

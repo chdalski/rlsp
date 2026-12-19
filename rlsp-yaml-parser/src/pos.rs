@@ -290,6 +290,19 @@ impl LineIndex {
         base.saturating_add(count_char_starts(tail))
     }
 
+    /// Whether only blanks (spaces and tabs) stand before the byte `offset` on
+    /// its line.  An offset that is no position in the source counts as
+    /// standing at the start of its line, the place a comment is read at
+    /// when nothing tells otherwise.
+    pub(crate) fn only_blanks_before(&self, offset: u32) -> bool {
+        self.source.get(..offset as usize).is_none_or(|before| {
+            before
+                .rsplit(['\n', '\r'])
+                .next()
+                .is_some_and(|line| line.bytes().all(|b| b == b' ' || b == b'\t'))
+        })
+    }
+
     /// Resolve a byte offset to a `(line, column)` pair.
     ///
     /// `line` is 1-based; `column` is the 0-based codepoint count from the
@@ -448,6 +461,26 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    // Whether a comment at `offset` stands at the start of its line: blanks
+    // before it do not count, any other text does, and the line breaks `\n`,
+    // `\r\n` and a lone `\r` each start a line.
+    #[rstest]
+    #[case::start_of_input("# c", 0, true)]
+    #[case::after_blanks("  \t# c", 3, true)]
+    #[case::after_a_colon(": # c", 2, false)]
+    #[case::after_a_tag("a:\n  !t # c", 8, false)]
+    #[case::after_blanks_on_a_later_line("a: 1\n  # c", 7, true)]
+    #[case::after_crlf("a: 1\r\n  # c", 8, true)]
+    #[case::after_a_lone_cr("a: 1\r  # c", 7, true)]
+    #[case::past_the_end("ab", 9, true)]
+    fn only_blanks_before_tells_a_comment_at_the_start_of_its_line(
+        #[case] source: &str,
+        #[case] offset: u32,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(LineIndex::new(source).only_blanks_before(offset), expected);
+    }
 
     // -----------------------------------------------------------------------
     // ColumnCursor

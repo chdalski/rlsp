@@ -78,8 +78,10 @@ struct EntryComments<'a> {
 /// Place the comment on the key's line and the comment on the value's line.
 /// Each stays on its line when the output has that line and a slot on it: the
 /// value line of the entry.  A key comment shares that line with a value that
-/// prints on the key's line, such as a block scalar's header; when that value
-/// has a comment of its own, the key comment moves above the entry.  A value
+/// prints on the key's line; when that value has a comment of its own, the key
+/// comment moves above the entry.  A block scalar with a comment on its header,
+/// and an empty value with a comment, keep `?` instead and do not come here
+/// (see `comments_keep_question_mark`).  A value
 /// that stays below the key's comment does not come here (see
 /// `key_comment_before_value_below`).
 fn place_entry_comments<'a>(
@@ -234,7 +236,7 @@ pub(super) fn block_mapping_parts<'a>(
                 };
                 let form = if prints_key_alone(key, value, neighbors, lead.set || explicit, print) {
                     KeyForm::KeyAlone
-                } else if explicit {
+                } else if explicit || comments_keep_question_mark(key, value, lead.set, print) {
                     KeyForm::Explicit
                 } else {
                     KeyForm::AsNeeded
@@ -244,6 +246,31 @@ pub(super) fn block_mapping_parts<'a>(
         ),
         "{}",
     )
+}
+
+/// Whether the comments of an entry keep it written with `?`, each on its own
+/// line: a member of a set whose empty value has a comment (`? a` above
+/// `: # c`), where `a: # c` would give the comment to the key, which then
+/// prints `? a # c`; and a key with a comment at the end of its line whose
+/// value prints nothing but has a comment, or is a block scalar with a comment
+/// on its header (`? a # c` above `: # d` or `: | # d`): the `:` line of `a:`
+/// has room for one comment.
+fn comments_keep_question_mark(
+    key: &Node<Span>,
+    value: &Node<Span>,
+    set: bool,
+    print: Print<'_>,
+) -> bool {
+    let value_line_comment = value.trailing_comment().is_some()
+        && (renders_empty(value, print)
+            || matches!(
+                value,
+                Node::Scalar {
+                    style: ScalarStyle::Literal(_) | ScalarStyle::Folded(_),
+                    ..
+                }
+            ));
+    value_line_comment && (set || key.trailing_comment().is_some())
 }
 
 /// What stands around an entry of a block mapping.
@@ -595,8 +622,17 @@ fn flow_entry_item<'a>(
     value: &'a Node<Span>,
     print: Print<'_>,
 ) -> FlowItem<'a> {
-    let key_comment = line_end_comment(key);
-    let value_comment = line_end_comment(value);
+    if key_and_empty_value_have_line_comments(key, value) {
+        return flow_explicit_entry(key, value, print);
+    }
+    // An empty value has no text of its own that its comment could follow:
+    // the comment ends the `:` line, which reads back as the key's comment.
+    // So it prints as the key's, the comma below it, and the next pass prints
+    // the same.
+    let (key_comment, value_comment) = match (line_end_comment(key), line_end_comment(value)) {
+        (None, Some(comment)) if is_empty_plain_scalar(value) => (Some(comment), None),
+        comments => comments,
+    };
     let stands_alone =
         key_comment.is_none() && value_comment.is_none() && key_stands_alone(key, value, print);
     // A `:` follows the key unless it stands alone.
@@ -684,6 +720,59 @@ fn flow_entry_item<'a>(
         ]),
         line_end: value_comment,
         comma: Comma::OnLine,
+    }
+}
+
+/// Whether `value` is a plain scalar without text: an empty value, with or
+/// without an anchor or tag.
+const fn is_empty_plain_scalar(value: &Node<Span>) -> bool {
+    matches!(value, Node::Scalar { value, style: ScalarStyle::Plain, .. } if value.is_empty())
+}
+
+/// Whether the key and the value of a flow mapping entry each have a comment
+/// at the end of their line and the value is empty, with or without an anchor
+/// or tag (see `flow_explicit_entry`).  Kept out of `flow_entry_item`, which runs once per
+/// level of nesting, so that its temporaries take no room in that function's
+/// frame.
+#[inline(never)]
+fn key_and_empty_value_have_line_comments(key: &Node<Span>, value: &Node<Span>) -> bool {
+    line_end_comment(key).is_some()
+        && line_end_comment(value).is_some()
+        && value.leading_comments().is_empty()
+        && is_empty_plain_scalar(value)
+}
+
+/// An entry of a flow mapping whose key and empty value each have a comment at
+/// the end of their line: `? key # c` above `: # d`, or `: !t # d` with the
+/// value's anchor or tag, as written.  The `:` line of `key:` has room for one
+/// comment, and the comma goes below the value's comment, which no text of the
+/// value could hold.  Not inlined, for the reason
+/// `key_and_empty_value_have_line_comments` gives.
+#[inline(never)]
+fn flow_explicit_entry<'a>(
+    key: &'a Node<Span>,
+    value: &'a Node<Span>,
+    print: Print<'_>,
+) -> FlowItem<'a> {
+    FlowItem {
+        above: key.leading_comments(),
+        doc: concat(vec![
+            text("? "),
+            super::node_to_doc::flow_key_to_doc(key, print),
+            trailing_comment_doc(line_end_comment(key)),
+            hard_line(),
+            text(":"),
+            if renders_empty(value, print) {
+                text("")
+            } else {
+                concat(vec![
+                    text(" "),
+                    super::node_to_doc::flow_item_to_doc(value, print),
+                ])
+            },
+        ]),
+        line_end: line_end_comment(value),
+        comma: Comma::Below,
     }
 }
 
@@ -1414,8 +1503,8 @@ pub(super) struct Entry<'a> {
 }
 
 /// Convert a single key-value pair to its Doc and the comments above it: the
-/// key's leading comments, then the comment on the key's line when the value is
-/// a block scalar whose header has a comment of its own.  A caller that puts
+/// key's leading comments, then a comment `place_entry_comments` moves above
+/// the entry.  A caller that puts
 /// text before the entry (the `- ` of a sequence item) prints these above that
 /// text.
 ///
