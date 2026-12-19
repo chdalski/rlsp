@@ -158,7 +158,7 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Print the first comment above the block collection value of an
       explicit entry on the `:` line
 - [x] Give the comment on the `:` line of an empty value to that value
-- [ ] Let the in-process server of the stack tests announce support
+- [x] Let the in-process server of the stack tests announce support
       for disabled code actions
 
 ## Tasks
@@ -1083,12 +1083,12 @@ capabilities. No production code changes.
 
 Review path: Reviewer-only
 
-- [ ] Every 512-level release case of `stack_depth.rs` passes, each
+- [x] Every 512-level release case of `stack_depth.rs` passes, each
       run on its own as its `#[ignore]` text says, `case_3_flow_mappings`
       included
-- [ ] The tests of `lsp_lifecycle` that check the answer for a client
+- [x] The tests of `lsp_lifecycle` that check the answer for a client
       without `disabledSupport` pass unchanged
-- [ ] The handoff carries the Cause and Same cause lines
+- [x] The handoff carries the Cause and Same cause lines
 
 ## Task Notes
 
