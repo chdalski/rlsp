@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Properties and a Block Scalar Header Move Below a Long Key [completed]
+
+**Date:** 2026-12-19
+**Description:** The formatter kept the anchor or tag of a block collection value, and the header of a block scalar, on the key's line even when that line passed the print width. They now move to the line below the key, one level in, as Prettier prints them (`key:` above `  !tag` above `  a: b`; `key:` above `  |` above `  text`). The lines of a block scalar keep their column, so an indentation indicator keeps its meaning. After a flow-collection key that fits only without them, the key stays without `?`. A comment after the properties stays on the key's line: in Prettier's form the parser reads it as a comment of the first entry of the value.
+**Complexity:** Low
+
+---
+
 ### The Value of an Explicit Entry Starts on the `:` Line [completed]
 
 **Date:** 2026-12-19

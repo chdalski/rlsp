@@ -539,6 +539,29 @@ pub(super) fn repr_block_to_doc(
     tab_width: usize,
     header_comment: Option<&str>,
 ) -> Doc {
+    let BlockScalar { header, body } = block_scalar(s, style, tab_width, header_comment);
+    concat(vec![header, body])
+}
+
+/// A block scalar in two parts: its header line, and its content lines below
+/// it.  The content lines are indented one level from where the scalar is
+/// printed, not from its header, so the header can move to a line of its own
+/// and the indentation of the content, which an indentation digit counts,
+/// stays the same.
+pub(super) struct BlockScalar {
+    /// The indicators and the comment of the header line.
+    pub(super) header: Doc,
+    /// The content lines, each starting with its line break.
+    pub(super) body: Doc,
+}
+
+/// The block scalar with the value `s` in `style` (see `repr_block_to_doc`).
+pub(super) fn block_scalar(
+    s: &str,
+    style: ScalarStyle,
+    tab_width: usize,
+    header_comment: Option<&str>,
+) -> BlockScalar {
     // The first non-empty line of the value gives the indentation of the
     // content unless the header has an indentation indicator.  When that line
     // starts with a space, a parser would take the space for indentation, or,
@@ -579,8 +602,12 @@ pub(super) fn repr_block_to_doc(
         base_header.to_string()
     };
 
-    let mut parts = vec![text(header)];
-    parts.extend(header_comment.map(|comment| line_suffix(format!(" {comment}"))));
+    let header = concat(
+        std::iter::once(text(header))
+            .chain(header_comment.map(|comment| line_suffix(format!(" {comment}"))))
+            .collect(),
+    );
+    let mut parts = Vec::new();
 
     if matches!(style, ScalarStyle::Folded(_)) {
         // For folded scalars, blank lines encode the newline structure of the
@@ -672,7 +699,10 @@ pub(super) fn repr_block_to_doc(
         }
     }
 
-    concat(parts)
+    BlockScalar {
+        header,
+        body: concat(parts),
+    }
 }
 
 #[cfg(test)]

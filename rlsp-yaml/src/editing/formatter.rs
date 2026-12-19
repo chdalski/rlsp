@@ -4586,6 +4586,177 @@ mod tests {
         assert_kept_under_every_option_set(input);
     }
 
+    /// Formatting `yaml` at `print_width` under every option set, and at tab
+    /// width 4, keeps its data and each comment at its element, and the
+    /// output is stable.
+    fn assert_kept_under_every_option_set_at_width(yaml: &str, print_width: usize) {
+        let tab_width_four = YamlFormatOptions {
+            tab_width: 4,
+            ..default_opts()
+        };
+        for (name, opts) in option_sets()
+            .into_iter()
+            .chain([("tab width four", tab_width_four)])
+        {
+            let opts = YamlFormatOptions {
+                print_width,
+                ..opts
+            };
+            let input = if opts.line_ending == LineEnding::Crlf {
+                yaml.replace('\n', "\r\n")
+            } else {
+                yaml.to_string()
+            };
+            assert_comments_stay_at_their_elements(&input, &opts, name);
+        }
+    }
+
+    fn width(print_width: usize) -> YamlFormatOptions {
+        YamlFormatOptions {
+            print_width,
+            ..default_opts()
+        }
+    }
+
+    // The properties of a block collection value and the header line of a
+    // block scalar print on the key's line while they fit on it, and on the
+    // line below, one level in, once they do not, as Prettier prints them
+    // (YAML 1.2.2 sections 6.9 and 8.1.1: the properties and the header may
+    // stand on a line of their own).  The content of a block scalar keeps its
+    // column, so an indentation digit keeps its meaning.  `fits` is the
+    // narrowest width at which the line of the key holds them.
+    #[rstest]
+    #[case::tag("k: !t\n  a: b\n", "k:\n  !t\n  a: b\n", 5)]
+    #[case::anchor("k: &x\n  a: b\n", "k:\n  &x\n  a: b\n", 5)]
+    #[case::tag_and_anchor("k: !t &x\n  a: b\n", "k:\n  !t &x\n  a: b\n", 8)]
+    #[case::anchor_and_tag("k: &x !t\n  a: b\n", "k:\n  &x !t\n  a: b\n", 8)]
+    #[case::block_sequence("k: !t\n  - a\n", "k:\n  !t\n  - a\n", 5)]
+    #[case::first_key_a_flow_collection(
+        "key_k: !t\n  ? [a]\n  : b\n",
+        "key_k:\n  !t\n  ? [a]\n  : b\n",
+        9
+    )]
+    #[case::literal("k: |\n  text\n", "k:\n  |\n  text\n", 4)]
+    #[case::literal_with_an_indentation_digit("k: |2\n   text\n", "k:\n  |2\n   text\n", 5)]
+    #[case::folded_strip("k: >-\n  text\n", "k:\n  >-\n  text\n", 5)]
+    #[case::literal_keep("k: |+\n  text\n\n", "k:\n  |+\n  text\n\n", 5)]
+    #[case::tagged_literal("k: !t |\n  text\n", "k:\n  !t |\n  text\n", 7)]
+    #[case::nested_under_a_key("o:\n  k: !t\n    a: b\n", "o:\n  k:\n    !t\n    a: b\n", 7)]
+    #[case::literal_nested_under_a_key("o:\n  k: |\n    t\n", "o:\n  k:\n    |\n    t\n", 6)]
+    #[case::in_a_sequence_item("- k: !t\n    a: b\n", "- k:\n    !t\n    a: b\n", 7)]
+    #[case::literal_in_a_sequence_item("- k: |2\n     t\n", "- k:\n    |2\n     t\n", 7)]
+    #[case::after_a_flow_collection_key("[a]: !t\n  b: c\n", "[a]:\n  !t\n  b: c\n", 7)]
+    #[case::literal_after_a_flow_collection_key("[a]: |\n  t\n", "[a]:\n  |\n  t\n", 6)]
+    #[case::comment_after_the_properties("k: !t # c\n  a: b\n", "k: # c\n  !t\n  a: b\n", 5)]
+    #[case::comment_on_the_header_line("k: | # c\n  t\n", "k:\n  | # c\n  t\n", 4)]
+    fn properties_and_block_scalar_header_move_below_a_key_that_leaves_them_no_room(
+        #[case] flat: &str,
+        #[case] broken: &str,
+        #[case] fits: usize,
+    ) {
+        assert_eq!(format_yaml(flat, &width(fits)), flat);
+        assert_eq!(format_yaml(flat, &width(fits - 1)), broken);
+        assert_eq!(format_yaml(broken, &width(fits)), flat);
+        for print_width in [fits - 1, fits, fits + 1] {
+            assert_kept_under_every_option_set_at_width(flat, print_width);
+        }
+    }
+
+    // The forms of the plan's criteria, with keys as long as a line.
+    #[test]
+    fn properties_and_header_move_below_a_key_as_long_as_the_line() {
+        let key = "description_of_the_service_for_the_operations_team_and_for_the_end_users_xyz";
+        let long = "description_of_the_service_for_the_operations_team_and_for_the_end_users_of_it";
+        let flow_key =
+            "[alpha_service_name, beta_service_name, gamma_service_name, delta_servic_xy]";
+        for (input, expected) in [
+            (
+                format!("{key}: !long_tag\n  a: b\n"),
+                format!("{key}:\n  !long_tag\n  a: b\n"),
+            ),
+            (
+                format!("{long}: |\n  text\n"),
+                format!("{long}:\n  |\n  text\n"),
+            ),
+            (
+                format!("{flow_key}: !long_tag\n  a: b\n"),
+                format!("{flow_key}:\n  !long_tag\n  a: b\n"),
+            ),
+            // Ours: docs section "Comment after properties that move below
+            // the key".
+            (
+                format!("{key}: !long_tag # c\n  a: b\n"),
+                format!("{key}: # c\n  !long_tag\n  a: b\n"),
+            ),
+        ] {
+            assert_eq!(format_yaml(&input, &default_opts()), expected);
+            assert_kept_under_every_option_set(&input);
+        }
+    }
+
+    // A scalar that is no block scalar keeps its tag on the key's line, also
+    // where the line is too long, and so does a tag with no value.
+    #[rstest]
+    #[case::tag_of_a_plain_scalar("k: !long_tag value\n")]
+    #[case::tag_with_no_value("k: !long_tag\n")]
+    #[case::tag_of_a_quoted_scalar("k: !long_tag \"value\"\n")]
+    fn tag_of_a_scalar_that_is_no_block_scalar_stays_on_the_key_line(#[case] input: &str) {
+        assert_eq!(format_yaml(input, &width(8)), input);
+        assert_kept_under_every_option_set_at_width(input, 8);
+    }
+
+    // Below the key, the properties stay with the value: the first entry of the
+    // value, its properties and its special forms read back as they were.  A
+    // blank line in the value or in a block scalar stays.
+    #[rstest]
+    #[case::first_key_with_a_tag("k: {props}\n  !u a: b\n")]
+    #[case::first_key_with_an_anchor("k: {props}\n  &y a: b\n")]
+    #[case::first_item_with_a_tag("k: {props}\n  - !u x\n")]
+    #[case::first_key_explicit("k: {props}\n  ? a\n  : b\n")]
+    #[case::first_key_a_flow_collection("k: {props}\n  [a]: b\n")]
+    #[case::comment_line_above_the_first_entry("k: {props}\n  # c\n  a: b\n")]
+    #[case::blank_line_above_the_first_entry("k: {props}\n\n  a: b\n")]
+    #[case::alias_after_the_value("k: {props}\n  a: b\nr: *x\n")]
+    #[case::block_scalar_with_a_leading_empty_line("k: {props} |\n\n  text\n")]
+    #[case::keep_literal_at_the_end("k: {props} |+\n  t\n\n")]
+    #[case::keep_folded_at_the_end("k: {props} >+\n  t\n\n\n")]
+    #[case::folded_with_a_more_indented_line("k: {props} >\n  t\n    more\n  u\n")]
+    fn properties_below_the_key_stay_with_their_value(#[case] input: &str) {
+        for props in ["!t", "&x", "!t &x"] {
+            let input = input.replace("{props}", props);
+            let broken = format_yaml(&input, &width(3));
+            assert!(
+                broken.starts_with("k:\n"),
+                "the properties move below the key: {broken:?}"
+            );
+            assert_kept_under_every_option_set_at_width(&input, 3);
+        }
+    }
+
+    // A block scalar without properties, with a blank line or kept line
+    // breaks, keeps its value once its header moves below the key.
+    #[rstest]
+    #[case::leading_empty_line("k: |\n\n  text\n")]
+    #[case::keep_literal_at_the_end("k: |+\n  t\n\n")]
+    #[case::keep_folded_at_the_end("k: >+\n  t\n\n\n")]
+    fn block_scalar_below_the_key_keeps_its_value(#[case] input: &str) {
+        assert!(format_yaml(input, &width(3)).starts_with("k:\n  "));
+        assert_kept_under_every_option_set_at_width(input, 3);
+    }
+
+    // An indentless sequence keeps its items in the key's column when its
+    // properties move below the key.
+    #[test]
+    fn properties_of_an_indentless_sequence_move_below_the_key() {
+        let opts = YamlFormatOptions {
+            format_indent_sequences: false,
+            print_width: 4,
+            ..default_opts()
+        };
+        assert_eq!(format_yaml("k: !t\n- a\n", &opts), "k:\n  !t\n- a\n");
+        assert_comments_stay_at_their_elements("k: !t\n- a\n", &opts, "indentless");
+    }
+
     /// A flow sequence key longer than the line, and its broken form at
     /// `indent` spaces.
     fn long_flow_key(indent: &str) -> (String, String) {

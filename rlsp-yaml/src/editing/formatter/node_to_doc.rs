@@ -12,8 +12,8 @@ use super::mapping_render::{self, Entry, Lead, with_comments_above};
 use super::options::Print;
 use super::properties::{collection_properties, empty_scalar_prints_tag, properties};
 use super::scalar_render::{
-    FlowScalar, ScalarText, looks_like_number, plain_core_tag, repr_block_to_doc, scalar_text,
-    yaml_1_1_reads_as_another_type,
+    BlockScalar, FlowScalar, ScalarText, block_scalar, looks_like_number, plain_core_tag,
+    repr_block_to_doc, scalar_text, yaml_1_1_reads_as_another_type,
 };
 use super::sequence_render;
 
@@ -112,6 +112,32 @@ pub(super) const fn prints_block_header(node: &Node<Span>) -> bool {
             ..
         }
     )
+}
+
+/// The block scalar `node` in two parts: the line of its properties and its
+/// header, with `header_comment` at its end, and its content lines below it
+/// (see `BlockScalar`).  `None` for any other node.
+pub(super) fn block_scalar_parts(
+    node: &Node<Span>,
+    print: Print<'_>,
+    header_comment: Option<&str>,
+) -> Option<(Doc, Doc)> {
+    let Node::Scalar {
+        value,
+        style: style @ (ScalarStyle::Literal(_) | ScalarStyle::Folded(_)),
+        ..
+    } = node
+    else {
+        return None;
+    };
+    let BlockScalar { header, body } =
+        block_scalar(value, *style, print.options.indent_width(), header_comment);
+    // A block scalar reads back as a string, as in `scalar_to_parts`.
+    let header_line = match properties(node, print, || ResolvedTag::Str.as_str()) {
+        Some(properties) => concat(vec![text(format!("{properties} ")), header]),
+        None => header,
+    };
+    Some((header_line, body))
 }
 
 /// Whether the formatter prints nothing for `node` itself: an empty plain scalar

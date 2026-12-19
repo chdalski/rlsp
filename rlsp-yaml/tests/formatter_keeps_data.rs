@@ -2527,6 +2527,16 @@ fn block_mappings_with_properties(levels: usize) -> String {
         .collect()
 }
 
+/// Block mappings with a tag, one inside the other, the last with a block
+/// scalar with a tag as its value.  The lines grow past the print width with
+/// the depth, so the deeper tags and the header print below their keys.
+fn tagged_block_mappings_ending_in_a_tagged_block_scalar(levels: usize) -> String {
+    (0..levels - 1)
+        .map(|depth| format!("{}a: !t\n", "  ".repeat(depth)))
+        .chain([format!("{0}a: !t |\n{0}  text\n", "  ".repeat(levels - 1))])
+        .collect()
+}
+
 /// Block sequences and block mappings in turn, each sequence the value of the
 /// mapping before it.
 fn block_sequences_and_mappings_in_turn(levels: usize) -> String {
@@ -2590,6 +2600,9 @@ fn question_mark_lines_ending_in_a_sequence(levels: usize) -> String {
 #[rstest]
 #[case::block_mappings(block_mappings)]
 #[case::block_mappings_with_properties(block_mappings_with_properties)]
+#[case::tagged_block_mappings_ending_in_a_tagged_block_scalar(
+    tagged_block_mappings_ending_in_a_tagged_block_scalar
+)]
 #[case::block_sequences(block_sequences)]
 #[case::block_sequences_and_mappings_in_turn(block_sequences_and_mappings_in_turn)]
 #[case::flow_mappings(flow_mappings)]

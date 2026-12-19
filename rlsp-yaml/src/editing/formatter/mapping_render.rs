@@ -11,7 +11,9 @@ use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Chomp, ScalarStyle, Span};
 
 use super::blank_lines::span_of;
-use super::node_to_doc::{prints_block_header, prints_no_text, renders_empty, value_to_doc};
+use super::node_to_doc::{
+    block_scalar_parts, prints_block_header, prints_no_text, renders_empty, value_to_doc,
+};
 use super::options::{Print, YamlFormatOptions};
 use super::properties::{collection_properties, empty_scalar_prints_tag, is_set};
 
@@ -1643,11 +1645,37 @@ enum Below<'a> {
     Sequence(&'a [Node<Span>], CollectionStyle),
 }
 
+/// The `:` after a key whose value is a block collection, and the value's
+/// properties after it, on the key's line where they fit and on the line
+/// below, one level in, where they do not, as Prettier prints them.  The
+/// comment at the end of the entry's line (`comment`) stays on the key's line
+/// in both forms: below the properties this parser reads it as a comment of
+/// the first entry of the value.
+fn properties_after_colon(
+    bare_colon: &str,
+    value: &Node<Span>,
+    comment: Option<&str>,
+    print: Print<'_>,
+) -> Doc {
+    let Some(properties) = collection_properties(value, print) else {
+        return concat(vec![text(bare_colon), trailing_comment_doc(comment)]);
+    };
+    concat(vec![
+        text(bare_colon),
+        group(concat(vec![
+            trailing_comment_doc(comment),
+            indent(concat(vec![line(), text(properties)])),
+        ])),
+    ])
+}
+
 /// What follows the key of an implicit entry: the `:`, the value and the
 /// comment at the end of the entry's line.  After a flow collection key a
 /// scalar value moves to the line below the key when it does not fit behind
-/// it, as Prettier prints it; a block scalar keeps its header on the key's
-/// line.
+/// it, as Prettier prints it.  The properties of a block collection value and
+/// the header line of a block scalar move below the key, one level in, when
+/// they do not fit behind it, as Prettier prints them (see
+/// `properties_after_colon`).
 fn implicit_entry_tail<'a>(
     key: &Node<Span>,
     value: &'a Node<Span>,
@@ -1670,25 +1698,19 @@ fn implicit_entry_tail<'a>(
             style,
             tag,
             ..
-        } if is_block_collection(value, print.options.format_enforce_block_style) => {
-            let colon = collection_colon(bare_colon, value, print);
-            Tail {
-                on_the_key_line: concat(vec![colon, trailing_comment_doc(line_end)]),
-                below: Below::Mapping(entries, *style, Lead::of(value, print)),
-            }
-        }
+        } if is_block_collection(value, print.options.format_enforce_block_style) => Tail {
+            on_the_key_line: properties_after_colon(bare_colon, value, line_end, print),
+            below: Below::Mapping(entries, *style, Lead::of(value, print)),
+        },
         // Block sequences: block items under key, indented or indentless.
         // With anchor: `key: &anchor\n  - item` (or `key: &anchor\n- item`).
         // With tag: `key: !tag\n  - item` (anchor before tag per formatter convention).
         Node::Sequence {
             items, style, tag, ..
-        } if is_block_collection(value, print.options.format_enforce_block_style) => {
-            let colon = collection_colon(bare_colon, value, print);
-            Tail {
-                on_the_key_line: concat(vec![colon, trailing_comment_doc(line_end)]),
-                below: Below::Sequence(items, *style),
-            }
-        }
+        } if is_block_collection(value, print.options.format_enforce_block_style) => Tail {
+            on_the_key_line: properties_after_colon(bare_colon, value, line_end, print),
+            below: Below::Sequence(items, *style),
+        },
         Node::Mapping { .. } | Node::Sequence { .. } => {
             let value_doc = value_to_doc(value, print, header_comment);
             Tail::on_the_key_line(concat(vec![
@@ -1711,6 +1733,16 @@ fn implicit_entry_tail<'a>(
         }
         // Scalars and aliases stay on the key's line.
         Node::Scalar { .. } | Node::Alias { .. } => {
+            // A block scalar's header line follows the `:`, or the line below
+            // it where it does not fit; its content lines stay where they are.
+            if let Some((header_line, body)) = block_scalar_parts(value, print, header_comment) {
+                return Tail::on_the_key_line(concat(vec![
+                    text(bare_colon),
+                    group(indent(concat(vec![line(), header_line]))),
+                    body,
+                    trailing_comment_doc(line_end),
+                ]));
+            }
             let value_doc = value_to_doc(value, print, header_comment);
             // When the key's rendered form ends with a tag, a space before `:` is
             // required to prevent the colon from being parsed as part of the tag URI.
