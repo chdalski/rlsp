@@ -4570,14 +4570,15 @@ mod tests {
     }
 
     // The value keeps the line below the `:` where its properties or a comment
-    // need the `:` line: Prettier keeps the properties there too.
+    // need the `:` line: Prettier keeps the properties there too, and the
+    // first comment after the `:` or above the first entry.
     #[rstest]
     #[case::anchor_written_below_the_colon("? - a\n:\n  &x\n  b: 1\n", "? - a\n: &x\n  b: 1\n")]
     #[case::tag("? - a\n: !t\n  - b\n", "? - a\n: !t\n  - b\n")]
     #[case::tag_and_anchor("? - a\n: !t &x\n  b: 1\n", "? - a\n: !t &x\n  b: 1\n")]
     #[case::set("? - a\n: !!set\n  ? x\n", "? - a\n: !!set\n  ? x\n")]
-    #[case::comment_after_the_colon("? - a\n: # c\n  b: 1\n", "? - a\n:\n  # c\n  b: 1\n")]
-    #[case::comment_above_the_first_entry("? - a\n:\n  # c\n  b: 1\n", "? - a\n:\n  # c\n  b: 1\n")]
+    #[case::comment_after_the_colon("? - a\n: # c\n  b: 1\n", "? - a\n: # c\n  b: 1\n")]
+    #[case::comment_above_the_first_entry("? - a\n:\n  # c\n  b: 1\n", "? - a\n: # c\n  b: 1\n")]
     fn block_collection_value_of_an_explicit_entry_keeps_its_line_below_the_colon(
         #[case] input: &str,
         #[case] expected: &str,

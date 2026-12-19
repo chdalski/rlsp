@@ -1244,15 +1244,16 @@ fn explicit_block_value(
     if starts_on_the_colon_line(value, comment, &below.above, print) {
         return compact_value(below.doc, print);
     }
-    // A comment after the colon reads back as a comment of the first entry, so
-    // it is printed as one.
+    // A comment after the colon and a comment above the first entry both read
+    // back as comments of the first entry.  The first of them prints on the
+    // `:` line, as Prettier prints it, and the others above the first entry.
     let indented = below.indented;
-    let lines = concat(vec![
-        hard_line(),
-        with_comments_above(below.doc, comment.into_iter().chain(below.above)),
-    ]);
+    let mut comments = comment.into_iter().chain(below.above);
+    let on_colon_line = comments.next();
+    let lines = concat(vec![hard_line(), with_comments_above(below.doc, comments)]);
     concat(vec![
         collection_colon(":", value, print),
+        trailing_comment_doc(on_colon_line),
         if indented { indent(lines) } else { lines },
     ])
 }

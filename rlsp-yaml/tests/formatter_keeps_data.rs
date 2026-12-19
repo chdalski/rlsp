@@ -898,6 +898,57 @@ fn broken_root_flow_collection_keeps_document_markers_off_the_margin(#[case] inp
     assert_data_and_comments_kept_under_every_option_set_and_indent(input);
 }
 
+// The first comment after the `:` of an explicit entry or above the first
+// entry of its block collection value prints on the `:` line, as Prettier
+// prints it; the others stay above the first entry.  The parser gives each of
+// them to the first entry, so the data and the comments stay.
+#[rstest]
+#[case::comment_on_the_colon_line("? - a\n: # c\n  - b\n", "? - a\n: # c\n  - b\n")]
+#[case::comments_below_the_colon("? - a\n:\n  # c\n  # d\n  - b\n", "? - a\n: # c\n  # d\n  - b\n")]
+#[case::mapping_value("? - a\n: # c\n  x: 1\n", "? - a\n: # c\n  x: 1\n")]
+#[case::mapping_value_below_a_comment("? - a\n:\n  # c\n  x: 1\n", "? - a\n: # c\n  x: 1\n")]
+#[case::after_an_anchor("? - a\n: &x # c\n  - b\n", "? - a\n: &x # c\n  - b\n")]
+#[case::anchor_below_the_colon("? - a\n:\n  &x # c\n  - b\n", "? - a\n: &x # c\n  - b\n")]
+#[case::below_an_anchor("? - a\n: &x\n  # c\n  - b\n", "? - a\n: &x # c\n  - b\n")]
+#[case::after_a_tag_and_an_anchor_with_an_alias(
+    "? - a\n: &x !t # c\n  - b\nz: *x\n",
+    "? - a\n: &x !t # c\n  - b\nz: *x\n"
+)]
+#[case::nested_in_a_sequence("- ? - a\n  : # c\n    - b\n", "- ? - a\n  : # c\n    - b\n")]
+#[case::nested_in_an_explicit_value(
+    "? x\n: ? - a\n  : # c\n    - b\n",
+    "x:\n  ? - a\n  : # c\n    - b\n"
+)]
+#[case::blank_line_below_the_comment("? - a\n: # c\n\n  - b\n", "? - a\n: # c\n\n  - b\n")]
+#[case::blank_line_below_the_moved_comment("? - a\n:\n  # c\n\n  - b\n", "? - a\n: # c\n\n  - b\n")]
+#[case::blank_line_between_two_comments(
+    "? - a\n:\n  # c\n\n  # d\n  - b\n",
+    "? - a\n: # c\n\n  # d\n  - b\n"
+)]
+#[case::first_entry_with_a_comment("? - a\n: # c\n  x: 1 # d\n", "? - a\n: # c\n  x: 1 # d\n")]
+#[case::first_entry_explicit("? - a\n: # c\n  ? b\n  : 1\n", "? - a\n: # c\n  b: 1\n")]
+#[case::implicit_entry_unchanged("a:\n  # c\n  - b\n", "a:\n  # c\n  - b\n")]
+fn first_comment_above_an_explicit_block_value_prints_on_the_colon_line(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let output = format_default(input);
+    assert_eq!(output, expected);
+    assert_eq!(format_default(&output), output, "not idempotent");
+    assert_data_and_comments_kept_under_every_option_set_and_indent(input);
+}
+
+// With CRLF line breaks the comment on the `:` line ends before the `\r`.
+#[test]
+fn comment_moved_to_the_colon_line_keeps_crlf_line_breaks() {
+    let input = "? - a\r\n:\r\n  # c\r\n  - b\r\n";
+    let options = options(|o| o.line_ending = LineEnding::Crlf);
+    let output = format_yaml(input, &options);
+    assert_eq!(output, "? - a\r\n: # c\r\n  - b\r\n");
+    assert_eq!(comments_of(&output), vec!["# c".to_string()]);
+    assert_data_kept(input, &options, "crlf");
+}
+
 #[rstest]
 #[case::empty_key_in_a_flow_mapping("k: {: 1}\n")]
 #[case::tagged_empty_key_in_a_flow_mapping("k: {!t : 1}\n")]

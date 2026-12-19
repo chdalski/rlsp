@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The First Comment Above an Explicit Entry's Block Value Prints on the `:` Line [completed]
+
+**Date:** 2026-12-19
+**Description:** After a key written with `?`, a comment after the `:` or above the first entry of a block sequence or mapping value printed on its own line below the `:` (`? - a` above `:` above `  # c` above `  - b`). The first such comment now prints on the `:` line, after the value's anchor or tag, as Prettier prints it: `? - a` above `: # c` above `  - b`. Further comments stay above the first entry, and a blank line below them stays. An entry without `?` keeps its comment above the first entry, as before.
+**Complexity:** Low
+
+---
+
 ### A Scalar That Starts With `---` or `...` Stays Plain Off the Start of a Line [completed]
 
 **Date:** 2026-12-19
@@ -74,7 +82,7 @@ corresponding plan file under `.ai/plans/`.
 ### The Value of an Explicit Entry Starts on the `:` Line [completed]
 
 **Date:** 2026-12-19
-**Description:** After `? key`, the formatter printed `:` on a line of its own and a block sequence or block mapping value below it (`:` above `  - b`). The value now starts on the `:` line (`: - b`, `: x: 1`), as Prettier prints it and as the key starts on the `?` line (YAML 1.2.2 section 8.2.1). This also holds after a flow-collection key that does not fit on its line. A value with an anchor or tag keeps them on the `:` line and its entries below, and a comment after the `:` or above the first entry keeps the `:` line to itself.
+**Description:** Replaced in part on 2026-12-19: the first comment after the `:` or above the first entry now prints on the `:` line (see "The First Comment Above an Explicit Entry's Block Value Prints on the `:` Line"). After `? key`, the formatter printed `:` on a line of its own and a block sequence or block mapping value below it (`:` above `  - b`). The value now starts on the `:` line (`: - b`, `: x: 1`), as Prettier prints it and as the key starts on the `?` line (YAML 1.2.2 section 8.2.1). This also holds after a flow-collection key that does not fit on its line. A value with an anchor or tag keeps them on the `:` line and its entries below, and a comment after the `:` or above the first entry keeps the `:` line to itself.
 **Complexity:** Low
 
 ---
