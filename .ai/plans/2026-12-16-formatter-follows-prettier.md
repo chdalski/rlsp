@@ -144,7 +144,7 @@ kind, and each deviation that stays is documented with its reason. The
       `:` line
 - [x] Move properties and a block scalar header below a key that
       leaves them no room
-- [ ] Keep the comment of a key before properties or a block scalar
+- [x] Keep the comment of a key before properties or a block scalar
       as Prettier does
 - [ ] Give every remaining difference its kind
 
@@ -786,19 +786,19 @@ keeps `?`; Prettier prints `[a]: | # c`. Specification section 6.6
 
 Review path: Security-Hybrid
 
-- [ ] `k: # c\n  !t\n` and `k: # c\n  &a\nb: 1\n` print unchanged;
+- [x] `k: # c\n  !t\n` and `k: # c\n  &a\nb: 1\n` print unchanged;
       `k: !t # c\n` and `k: &a # c\nb: 1\n` print unchanged (ours;
       Prettier prints two spaces before `# c`, a case of the docs
       section of Task 18)
-- [ ] `? [a] # c\n: |\n  t\n` prints `[a]: | # c\n  t\n`, and
+- [x] `? [a] # c\n: |\n  t\n` prints `[a]: | # c\n  t\n`, and
       `[a]: # c\n  !t\n` prints unchanged
-- [ ] `? [a] # c\n: | # d\n  t\n` prints unchanged (ours; Prettier
+- [x] `? [a] # c\n: | # d\n  t\n` prints unchanged (ours; Prettier
       joins the two comments into `# d # c`); the deviation has a docs
       section and a test
-- [ ] A flow-collection key wider than the line with a comment, before
+- [x] A flow-collection key wider than the line with a comment, before
       a block scalar, keeps the comment after its closing bracket; a
       test checks it
-- [ ] Each changed form loads to the same data and keeps each comment
+- [x] Each changed form loads to the same data and keeps each comment
       at its node; a test checks it
 
 ### Task 24: Every remaining difference has its kind
@@ -1192,6 +1192,21 @@ Review path: Reviewer-only
   key stays on the key's line.** Follows from rule 2: in Prettier's
   form this parser attaches the comment to the first inner key.
   Task 22
+- **The comment of a flow-collection key that moves to the header line
+  of a block scalar value stays at its entry, not at its node,** as after
+  any other key (`k: # c` above `  |` prints `k: | # c`): the loader
+  reads `[a]: | # c` as a comment of the value. Criterion 2 of Task 23
+  requires that form, and criterion 5 asks for the comment at its node;
+  the lead read criterion 5 as "at its entry" (rule 2 of
+  `rlsp-yaml/AGENTS.md`) for these forms. Reading of two criteria that
+  contradict each other, for the user to confirm at the plan review.
+  Task 23
+- **A flow-collection key with a comment before properties alone on its
+  line prints without `?` (`[a]: !t # c`).** Before Task 23 it kept `?`
+  (Task 13). Prettier prints it so, and so does any other key
+  (`k: !t # c`); with `?` the output changed again on a second pass
+  once properties written below a key's comment stay there. Reviewer's
+  finding, the lead's decision, Task 23
 - **`? [a] # c` before a block scalar with a comment of its own keeps
   `?`.** Follows from rule 2: Prettier joins the two comments into
   one. Task 23
