@@ -209,6 +209,22 @@ fn comments_of(yaml: &str) -> Option<Vec<String>> {
     "k: \n  a: # c\n  b: 1\n"
 )]
 #[case::comment_inside_only("k: [a, # c\n  b]\n", 0, 3, "k: \n  - a # c\n  - b\n")]
+// An entry without a value whose key is a collection prints as `? key` alone.
+#[case::collection_key_without_a_value("k: {[a]: , b: 1}\n", 0, 3, "k: \n  ? [a]\n  b: 1\n")]
+#[case::collection_key_without_a_value_with_a_comment(
+    "k: {[a]: # c\n  , b: 1}\n",
+    0,
+    3,
+    "k: \n  ? [a] # c\n  b: 1\n"
+)]
+// A `?` in flow style does not stand at the start of its line, so the key
+// prints with a colon in block style.
+#[case::scalar_key_after_a_question_mark_with_a_comment(
+    "k: {? a # c\n  , b: 1}\n",
+    0,
+    3,
+    "k: \n  a: # c\n  b: 1\n"
+)]
 fn to_block_style_keeps_every_comment(
     #[case] input: &str,
     #[case] line: u32,

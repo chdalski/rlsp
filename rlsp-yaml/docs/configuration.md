@@ -254,7 +254,7 @@ When `false` (the default), the formatter preserves the original style — block
 
 When `true`, the comments inside a converted flow collection go where block style has a place for them: above an entry, or at the end of its line.
 
-Keys are the exception. A flow collection used as a key (`{a: 1}: v`, `[a]: v`) stays flow with either value of the setting, and the comments inside it stay at their elements. A block collection used as a key keeps its block form, also when it holds an entry written with `?` (`? [a]: x` is printed as `? [a]: x`, then `:`), and the comments inside it stay on their nodes.
+Keys are the exception. A flow collection used as a key (`{a: 1}: v`, `[a]: v`) stays flow with either value of the setting, and the comments inside it stay at their elements. A block collection used as a key keeps its block form, also when it holds an entry written with `?` (`? [a]: x` is printed as `? [a]: x`), and the comments inside it stay on their nodes.
 
 When enabled, the "Convert block to flow style" code action is suppressed — the formatter would revert the conversion on save.
 
@@ -721,7 +721,8 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 - **A single pair in a flow sequence** keeps the form you wrote, as Prettier keeps it: `[a: b]` stays without braces, and `[{a: b}]` prints as `[{ a: b }]`. A pair without a value prints as `[? a]`, since `[a]` would be a plain item, also when its key is only an anchor or a tag (`[&x : ]` prints as `[? &x]`); a pair with neither key nor value prints as `[:]`. The pair keeps its braces where the form without them would not load as the same data or would move a comment: when its key or its value has a comment, when its key prints longer than 1024 characters, and when a quoted or bracketed key has a value that starts with `:`.
 - **A comment after a key** stays on the key's line, and the value stays on the line below it, as Prettier prints them (`k: # c` above `  v`). A block scalar keeps its header on the key's line, before the comment (`k: | # c`); when the header has a comment of its own, the key's comment moves to its own line above the entry. An anchor or tag of a value on the line below stays on the line it was written on (`a: &x # c` above `  v`, or `a: # c` above `  &x v`).
 - **Entries written with `?`** print as `key: value` where that reads as the same data, and the comment after the key stays there (`? a # c` above `: 1` prints `a: # c` above `  1`). A key that is a block scalar or a block collection keeps its `?`. The members of a set (`!!set`) print as `? key`, as Prettier prints them.
-- **A flow collection as a key** prints without `?` while the key fits on the line with what follows it there (`? [a]` above `: v` prints `[a]: v`), as Prettier prints it. What follows it there is its `:`, and the anchor or tag of a block collection value or the header of a block scalar, which stay on the line of the `:` as after any key. A scalar value that does not fit behind the key moves to the line below it, one level in (`[a]:` above `  v`). A comment after the key stays on its line, and the value goes below it (`[a]: # c` above `  v`). A key that does not fit breaks: `?` before it, one element per line, its closing bracket on a line of its own, and the value on the `:` line below. The key keeps `?`:
+- **An entry without a value** prints `? key` alone, with no `:` line, where its key prints with `?` anyway, as Prettier prints it: a key that is a block scalar or a collection (`? - a` above `:` prints `? - a`; `[a]:` prints `? [a]`), a key longer than 1024 characters, a member of a set, and a key written after `?` with a comment after it (`? a # c` stays; `a: # c` stays too). YAML 1.2.2 section 8.2.2 lets an explicit entry leave out its value, which is then null. The `:` line stays where the value prints something (`: &v`), before a key that prints nothing, and after a key that ends in a block scalar with the keep indicator (`|+`); see [Entry without a value before an empty key](#entry-without-a-value-before-an-empty-key).
+- **A flow collection as a key** with a value prints without `?` while the key fits on the line with what follows it there (`? [a]` above `: v` prints `[a]: v`), as Prettier prints it. What follows it there is its `:`, and the anchor or tag of a block collection value or the header of a block scalar, which stay on the line of the `:` as after any key. A scalar value that does not fit behind the key moves to the line below it, one level in (`[a]:` above `  v`). A comment after the key stays on its line, and the value goes below it (`[a]: # c` above `  v`). A key that does not fit breaks: `?` before it, one element per line, its closing bracket on a line of its own, and the value on the `:` line below. The key keeps `?`:
   - below the anchor or tag of its mapping, on the line above the mapping: without `?` the properties would be read as the key's;
   - with properties of its own after a value that prints no text (`a: &x` above `? &k [x]`): without `?` they would join the value's;
   - when it prints more than 1024 characters, the limit for a key without `?`;
@@ -847,6 +848,26 @@ d: !t  # c
 ```
 
 Prettier prints a blank after an anchor or a tag that ends a node, and in a pair with neither key nor value: before a `,` (`!!str ,`), before a `]` (`[x: &v ]`, `[: ]`), and two blanks before a comment (`!t  # c`). The same holds for a key that is only properties: `[&x : ]` prints as `[? &x ]`. The server prints no blank before `,` and `]` (`[x: &v]`, `{ foo: !!str, !!str : bar }`, `[:]`, `[? &x]`) and one before a comment (`d: !t # c`), as after any other value: the blank says nothing, and the data stay the same.
+
+#### Entry without a value before an empty key
+
+```yaml
+? - a
+:
+: x
+```
+
+Prettier prints the first entry as `? - a` and the second on the line below as `: : x`. That loads other data: `: x` becomes the value of `- a`.
+
+```yaml
+? |+
+  t
+:
+
+b: 1
+```
+
+Prettier prints the first entry as `? |+` with no `:` line, so the blank line below it joins the value of the key. The server keeps the `:` line of an entry without a value before a key that prints nothing, and after a key that ends in a `|+` or `>+` block scalar.
 
 #### Blank line that the input does not have
 

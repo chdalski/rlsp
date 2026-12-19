@@ -1,4 +1,4 @@
-explicit key: # Empty value
+? explicit key # Empty value
 ? |
   block key
 :

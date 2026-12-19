@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### An Entry Without a Value Prints `? key` Alone [completed]
+
+**Date:** 2026-12-19
+**Description:** An entry without a value whose key needs `?` printed a `:` line of its own (`? - a` above `:`), and a flow collection key without a value printed `[a]:`. Such an entry now prints `? key` alone, as Prettier prints it: a key that is a block scalar or a collection, and a key written after `?` with a comment after it (`? a # c`). YAML 1.2.2 section 8.2.2 lets an explicit entry leave out its value, which is then null. The `:` line stays where the value prints something, before a key that prints nothing, and after a key that ends in a `|+` or `>+` block scalar; see [Entry without a value before an empty key](configuration.md#entry-without-a-value-before-an-empty-key).
+**Complexity:** Low
+
+---
+
 ### A Key That Ends in `:` Stays Plain [completed]
 
 **Date:** 2026-12-19

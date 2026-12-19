@@ -4323,6 +4323,27 @@ mod tests {
         assert_comments_kept(&input, &default_opts(), "long key");
     }
 
+    // A key longer than an implicit key prints with `?` anyway, so without a
+    // value it prints `? key` alone.
+    #[rstest]
+    #[case::at_the_limit(1024, false)]
+    #[case::over_the_limit(1025, true)]
+    fn entry_without_a_value_prints_a_key_longer_than_an_implicit_key_alone(
+        #[case] key_len: usize,
+        #[case] explicit: bool,
+    ) {
+        let key = "a".repeat(key_len);
+        let input = format!("? {key}\n:\n");
+        let expected = if explicit {
+            format!("? {key}\n")
+        } else {
+            format!("{key}:\n")
+        };
+
+        assert_eq!(format_yaml(&input, &default_opts()), expected);
+        assert_comments_kept(&input, &default_opts(), "long key");
+    }
+
     #[test]
     fn literal_key_is_indented_one_level_at_tab_width_four() {
         let opts = YamlFormatOptions {
@@ -4356,6 +4377,144 @@ mod tests {
         assert_formats_to(input, expected);
         assert_comments_kept(input, &default_opts(), "default");
         assert_eq!(format_yaml(expected, &default_opts()), expected);
+    }
+
+    /// Formatting `yaml` under every option set, and at tab width 4, keeps its
+    /// data and each comment at its element, and the output is stable.
+    fn assert_kept_under_every_option_set(yaml: &str) {
+        let tab_width_four = YamlFormatOptions {
+            tab_width: 4,
+            ..default_opts()
+        };
+        for (name, opts) in option_sets()
+            .into_iter()
+            .chain([("tab width four", tab_width_four)])
+        {
+            let input = if opts.line_ending == LineEnding::Crlf {
+                yaml.replace('\n', "\r\n")
+            } else {
+                yaml.to_string()
+            };
+            assert_comments_stay_at_their_elements(&input, &opts, name);
+        }
+    }
+
+    // An entry without a value prints `? key` alone, with no `:` line, where its
+    // key prints with `?` anyway, as Prettier prints it: YAML 1.2.2 section
+    // 8.2.2 lets an explicit entry leave out its value, which is then null.
+    #[rstest]
+    #[case::block_sequence_keys("? - a\n:\n? - b\n", "? - a\n? - b\n")]
+    #[case::literal_key("? |\n  t\n:\n", "? |\n  t\n")]
+    #[case::folded_key("? >\n  t\n:\n", "? >\n  t\n")]
+    #[case::block_mapping_key("? a: 1\n:\n", "? a: 1\n")]
+    #[case::flow_sequence_key("? [a]\n", "? [a]\n")]
+    #[case::flow_sequence_key_written_with_a_colon("[a]:\nb: 1\n", "? [a]\nb: 1\n")]
+    #[case::flow_mapping_key_written_with_a_colon("{a: 1}:\n", "? { a: 1 }\n")]
+    #[case::flow_key_with_a_comment("? [a] # c\n", "? [a] # c\n")]
+    #[case::flow_key_with_a_comment_written_with_a_colon("[a]: # c\nb: 1\n", "? [a] # c\nb: 1\n")]
+    #[case::scalar_key_with_a_comment("? a # c\nb: 1\n", "? a # c\nb: 1\n")]
+    #[case::scalar_key_on_the_line_below_its_question_mark("?\n  a # c\n", "? a # c\n")]
+    #[case::scalar_key_in_a_sequence_item("- ? a # c\n", "- ? a # c\n")]
+    #[case::scalar_key_with_an_anchor("? &x a # c\n", "? &x a # c\n")]
+    #[case::scalar_key_with_a_tag("? !t a # c\n", "? !t a # c\n")]
+    #[case::scalar_key_below_the_anchor_of_its_mapping("&m\n? a # c\n", "&m\n? a # c\n")]
+    #[case::scalar_key_in_a_mapping_key("? ? a # c\n: v\n", "? ? a # c\n: v\n")]
+    #[case::scalar_key_after_an_entry_with_a_value("x: 1\n? a # c\n", "x: 1\n? a # c\n")]
+    #[case::mapping_key_written_with_a_colon_without_a_value("? a: # c\n", "? a: # c\n")]
+    #[case::empty_collection_key_below_the_anchor_of_its_mapping("&m\n? []\n:\n", "&m\n? []\n")]
+    #[case::multibyte_key("? é # c\n", "? é # c\n")]
+    #[case::key_after_a_line_of_multibyte_text("ééé: 1\n? é # c\n", "ééé: 1\n? é # c\n")]
+    #[case::nested("k:\n  ? - a\n  :\n  z: 1\n", "k:\n  ? - a\n  z: 1\n")]
+    #[case::in_a_sequence_item("- ? - a\n  :\n", "- ? - a\n")]
+    #[case::before_a_key_of_an_anchor_alone("? - a\n:\n&x : y\n", "? - a\n&x : y\n")]
+    #[case::before_a_key_of_a_tag_alone("? - a\n:\n!t : y\n", "? - a\n!t : y\n")]
+    #[case::before_an_alias_key("x: &a 1\n? - a\n:\n*a : y\n", "x: &a 1\n? - a\n*a : y\n")]
+    #[case::block_scalar_key_before_a_key_of_an_anchor_alone(
+        "? |\n  t\n:\n&x : y\n",
+        "? |\n  t\n&x : y\n"
+    )]
+    #[case::flow_key_before_a_key_of_an_anchor_alone("? [a]\n&x : y\n", "? [a]\n&x : y\n")]
+    #[case::comment_line_below_the_colon("? - a\n:\n# c\n? - b\n", "? - a\n# c\n? - b\n")]
+    #[case::indented_comment_line_below_the_colon(
+        "? - a\n:\n  # c\n? - b\n",
+        "? - a\n# c\n? - b\n"
+    )]
+    #[case::comment_between_blank_lines("? - a\n:\n\n# c\n\n? - b\n", "? - a\n\n# c\n\n? - b\n")]
+    #[case::comment_after_the_last_entry("? - a\n:\n# c\n", "? - a\n# c\n")]
+    #[case::comment_after_the_last_entry_of_a_nested_mapping(
+        "k:\n  ? - a\n  :\n  # c\nz: 1\n",
+        "k:\n  ? - a\n# c\nz: 1\n"
+    )]
+    fn entry_without_a_value_prints_its_key_alone(#[case] input: &str, #[case] expected: &str) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_kept_under_every_option_set(input);
+    }
+
+    // A plain scalar key without a comment prints as `key:`, as Prettier prints
+    // it, and so does a key written with `:`, also where a `?` in a comment or
+    // in the value before ends the text before it.
+    #[rstest]
+    #[case::scalar_key("? a\n? b\n", "a:\nb:\n")]
+    #[case::scalar_key_with_a_comment_written_with_a_colon("a: # c\n", "a: # c\n")]
+    #[case::question_mark_at_the_end_of_a_comment("# why?\na: # c\n", "# why?\na: # c\n")]
+    #[case::question_mark_at_the_end_of_a_value("k: foo?\na: # c\n", "k: foo?\na: # c\n")]
+    #[case::multibyte_key("é: # c\n", "é: # c\n")]
+    // The `?` before the key is the one of the outer entry, whose key is the
+    // mapping that holds this key.
+    #[case::first_key_of_a_mapping_key("? a: # c\n: v\n", "? a: # c\n: v\n")]
+    #[case::first_key_of_a_set_member("!!set\n? a: # c\n", "!!set\n? a: # c\n")]
+    #[case::first_key_of_a_mapping_key_in_a_sequence_item(
+        "- ? a: # c\n  : v\n",
+        "- ? a: # c\n  : v\n"
+    )]
+    #[case::question_mark_as_the_last_line_of_a_literal(
+        "k: |\n  ?\na: # c\n",
+        "k: |\n  ?\na: # c\n"
+    )]
+    #[case::question_mark_after_a_dash_in_a_literal(
+        "k: |\n  - ?\na: # c\n",
+        "k: |\n  - ?\na: # c\n"
+    )]
+    #[case::question_mark_as_a_line_of_a_plain_scalar(
+        "k: foo\n  ?\na: # c\n",
+        "k: foo ?\na: # c\n"
+    )]
+    #[case::question_mark_after_a_dash_in_a_plain_scalar(
+        "k: foo\n  - ?\na: # c\n",
+        "k: foo - ?\na: # c\n"
+    )]
+    #[case::question_mark_in_a_literal_of_a_nested_mapping(
+        "k:\n  j: |\n    ?\na: # c\n",
+        "k:\n  j: |\n    ?\na: # c\n"
+    )]
+    fn key_that_needs_no_question_mark_prints_with_a_colon(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_kept_under_every_option_set(input);
+    }
+
+    // An entry without a value keeps its `:` line where the key alone would
+    // not load the same, or where the value prints something.
+    #[rstest]
+    // An empty next key starts with `:`, which below `? - a` would be read as
+    // its value.  Prettier prints `: : x`, which loads to other data.
+    #[case::before_an_empty_key("? - a\n:\n: x\n")]
+    #[case::value_with_an_anchor("? - a\n: &v\n")]
+    #[case::value_with_a_tag("? - a\n: !!null\n")]
+    // Every blank line after the text of a `|+` scalar belongs to it.
+    #[case::keep_literal_key_before_a_blank_line("? |+\n  t\n:\n\nb:\n")]
+    #[case::keep_folded_key_before_a_blank_line("? >+\n  t\n:\n\nb:\n")]
+    #[case::keep_literal_key_before_a_blank_and_a_comment_line("? |+\n  t\n:\n\n# c\nb:\n")]
+    #[case::keep_literal_key_at_the_end("? |+\n  t\n:\n")]
+    #[case::keep_literal_key_with_a_blank_line_at_the_end("? |+\n  t\n\n:\n")]
+    #[case::keep_literal_as_the_last_item_of_a_sequence_key("? - |+\n    t\n:\n\nb: 1\n")]
+    #[case::keep_literal_as_the_last_value_of_a_mapping_key("? k: |+\n    t\n:\n\nb: 1\n")]
+    #[case::keep_literal_in_a_set("!!set\n? |+\n  t\n:\n\n? b\n")]
+    fn entry_without_a_value_keeps_its_colon_line(#[case] input: &str) {
+        assert_eq!(format_yaml(input, &default_opts()), input);
+        assert_kept_under_every_option_set(input);
     }
 
     // A member whose key is an anchor or tag alone keeps the form `&a :` when

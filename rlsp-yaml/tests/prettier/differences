@@ -39,12 +39,9 @@ fixture-comment-multiline-plain-value-stays-on-last-line open
 fixture-comment-multiline-plain-value-with-blank-line-quoted open
 fixture-comment-sequence-item-collection-moves-above open
 fixture-explicit-key-block-sequence-as-key open
-fixture-explicit-key-enforce-block-with-sequence-key open
-fixture-explicit-key-flow-sequence-as-key open
 fixture-explicit-key-idempotent-sequence-as-key open
 fixture-explicit-key-literal-block-scalar-key open
 fixture-explicit-key-mapping-as-key open
-fixture-explicit-key-null-value open
 fixture-tagged-empty-key-flow-mapping-idempotent deviation:blank-after-properties-that-end-a-node
 fixture-tagged-empty-key-space-before-colon-in-flow-mapping deviation:blank-after-properties-that-end-a-node
 suite-2G84-2 open
@@ -121,8 +118,6 @@ suite-K527-0 open
 suite-KK5P-0 open
 suite-KSS4-0 open
 suite-M29M-0 deviation:blank-line-above-a-document-marker
-suite-M2N8-0 open
-suite-M2N8-1 open
 suite-M5C3-0 open
 suite-M5DY-0 open
 suite-M7A3-0 open

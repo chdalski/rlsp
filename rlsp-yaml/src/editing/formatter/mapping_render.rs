@@ -8,7 +8,7 @@ use rlsp_fmt::{
 };
 use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{ScalarStyle, Span};
+use rlsp_yaml_parser::{Chomp, ScalarStyle, Span};
 
 use super::blank_lines::span_of;
 use super::node_to_doc::{prints_block_header, prints_no_text, renders_empty, value_to_doc};
@@ -141,6 +141,9 @@ pub(super) struct Lead {
     pub(super) properties: bool,
     /// The mapping is a set (`!!set`): its members print as `? key`.
     pub(super) set: bool,
+    /// The byte offset where the mapping starts: the `?` of its first entry,
+    /// or its first key.  A `?` before it is not the first entry's.
+    pub(super) start: u32,
 }
 
 impl Lead {
@@ -151,6 +154,7 @@ impl Lead {
             properties: collection_properties(node, print).is_some()
                 || print.tree.stands_below_properties(node),
             set: is_set(node),
+            start: span_of(node).start,
         }
     }
 }
@@ -162,8 +166,9 @@ enum KeyForm {
     AsNeeded,
     /// `? key` and `: value` (see `forced_explicit_key`).
     Explicit,
-    /// `? key` alone: a member of a set, which has no value.
-    SetMember,
+    /// `? key` alone, with no `:` line: an entry whose value prints nothing
+    /// (see `prints_key_alone`).
+    KeyAlone,
 }
 
 /// Convert a YAML mapping to Doc, branching on block vs flow style.
@@ -232,9 +237,15 @@ pub(super) fn block_mapping_parts<'a>(
     join_entries(
         entries.iter().zip(previous_values).zip(next_keys).map(
             |(((key, value), previous), next_key)| {
-                let form = if lead.set && is_set_member(key, value, next_key, print) {
-                    KeyForm::SetMember
-                } else if forced_explicit_key(previous, key, lead, print) {
+                let explicit = forced_explicit_key(previous, key, lead, print);
+                let neighbors = Neighbors {
+                    previous,
+                    mapping_start: lead.start,
+                    next_key,
+                };
+                let form = if prints_key_alone(key, value, neighbors, lead.set || explicit, print) {
+                    KeyForm::KeyAlone
+                } else if explicit {
                     KeyForm::Explicit
                 } else {
                     KeyForm::AsNeeded
@@ -246,17 +257,46 @@ pub(super) fn block_mapping_parts<'a>(
     )
 }
 
-/// Whether an entry of a set prints as `? key` with no `:` line, as Prettier
-/// prints the members of a set.  The value prints nothing and has no comment,
-/// which would need the `:` line.  The key prints something, and so does the
-/// next key: an entry whose key prints nothing starts with its `:`, which on
-/// the line below a `? key` would be read as that key's.  A key of properties
-/// alone that has a comment keeps the form `&a : # c`: the `?` line of a key
-/// without text has no place for the comment (see `explicit_key_to_doc`).
-fn is_set_member(
+/// What stands around an entry of a block mapping.
+#[derive(Clone, Copy)]
+struct Neighbors<'a> {
+    /// The value of the entry before it.
+    previous: Option<&'a Node<Span>>,
+    /// The byte offset where the mapping starts (see `Lead`).
+    mapping_start: u32,
+    /// The key of the entry after it.
+    next_key: Option<&'a Node<Span>>,
+}
+
+impl Neighbors<'_> {
+    /// The byte offset where the text of the entry can start: the end of the
+    /// value before it, or the start of the mapping for the first entry.
+    fn text_start(self) -> usize {
+        self.previous
+            .map_or(self.mapping_start as usize, end_of_last_node)
+    }
+}
+
+/// Whether an entry prints as `? key` with no `:` line, as Prettier prints it:
+/// an entry whose value prints nothing and has no comment, which would need the
+/// `:` line, and whose key prints with `?` anyway: a member of a set, a key
+/// that `explicit` forces, a collection or block scalar key, a key longer than
+/// an implicit key, and a key with a comment after it that was written after a
+/// `?` (`? a # c`; `a: # c` stays).
+///
+/// The key prints something, and so does the next key: an entry whose key
+/// prints nothing starts with its `:`, which on the line below a `? key` would
+/// be read as that key's value.  A key of properties alone that has a comment
+/// keeps the form `&a : # c`: the `?` line of a key without text has no place
+/// for the comment (see `explicit_key_to_doc`).  A key that ends in a block
+/// scalar with the keep indicator (`|+`) keeps the `:` line: every blank line
+/// after its text would belong to the scalar, so the blank lines of the input
+/// below the entry could not print.
+fn prints_key_alone(
     key: &Node<Span>,
     value: &Node<Span>,
-    next_key: Option<&Node<Span>>,
+    neighbors: Neighbors<'_>,
+    explicit: bool,
     print: Print<'_>,
 ) -> bool {
     renders_empty(value, print)
@@ -264,7 +304,107 @@ fn is_set_member(
         && value.trailing_comment().is_none()
         && !renders_empty(key, print)
         && !(prints_no_text(key, print) && key.trailing_comment().is_some())
-        && !next_key.is_some_and(|key| renders_empty(key, print))
+        && !neighbors
+            .next_key
+            .is_some_and(|key| renders_empty(key, print))
+        && !ends_in_a_keep_block_scalar(key)
+        && (explicit
+            || needs_explicit_key(key)
+            || exceeds_implicit_key_limit(key, print)
+            || (key.trailing_comment().is_some()
+                && written_after_a_question_mark(key, neighbors, print)))
+}
+
+/// Whether the last text `node` prints is a block scalar with the keep
+/// indicator: `node` itself, or the last node of its last item or entry.  The
+/// walk follows one node per level, without recursion.
+fn ends_in_a_keep_block_scalar(node: &Node<Span>) -> bool {
+    let mut last = node;
+    loop {
+        last = match last {
+            Node::Scalar {
+                style: ScalarStyle::Literal(Chomp::Keep) | ScalarStyle::Folded(Chomp::Keep),
+                ..
+            } => return true,
+            Node::Sequence { items, .. } => match items.last() {
+                Some(item) => item,
+                None => return false,
+            },
+            // A value with no text prints after its key, on the `:` line.
+            Node::Mapping { entries, .. } => match entries.last() {
+                Some((
+                    key,
+                    Node::Scalar {
+                        value,
+                        style: ScalarStyle::Plain,
+                        ..
+                    },
+                )) if value.is_empty() => key,
+                Some((_, value)) => value,
+                None => return false,
+            },
+            Node::Scalar { .. } | Node::Alias { .. } => return false,
+        };
+    }
+}
+
+/// Whether `key` was written after the `?` of an explicit entry: before the
+/// key, with its anchor and tag, stand only blanks and line breaks back to a
+/// `?`, and before that `?` on its line only indentation and the indicators
+/// `-`, `?` and `:`, and the `?` stands where the text of the entry can start
+/// or after it (see `Neighbors::text_start`).  A `?` in a comment or a
+/// scalar does not count: a block scalar or a plain scalar over several lines
+/// can end in a line of only `?`.  Nor does the `?` of an outer entry whose
+/// key is this mapping (`? a: # c`).  A span outside the source counts as no
+/// `?`.
+fn written_after_a_question_mark(
+    key: &Node<Span>,
+    neighbors: Neighbors<'_>,
+    print: Print<'_>,
+) -> bool {
+    let Some(before) = print.tree.source.get(..start_with_properties(key) as usize) else {
+        return false;
+    };
+    let Some(before_question_mark) = before
+        .trim_end_matches([' ', '\t', '\n', '\r'])
+        .strip_suffix('?')
+    else {
+        return false;
+    };
+    let line_start = before_question_mark
+        .rfind(['\n', '\r'])
+        .map_or(0, |i| i + 1);
+    before.len() > before_question_mark.len() + 1
+        && before_question_mark.len() >= neighbors.text_start()
+        && before_question_mark.get(line_start..).is_some_and(|line| {
+            line.split([' ', '\t'])
+                .all(|token| matches!(token, "" | "-" | "?" | ":"))
+        })
+}
+
+/// The byte offset where the text of `node` ends: the end of `node` or of the
+/// last node inside it, whichever comes last.  The walk follows one node per
+/// level, without recursion.
+fn end_of_last_node(node: &Node<Span>) -> usize {
+    let mut end = span_of(node).end;
+    let mut last = node;
+    loop {
+        last = match last {
+            Node::Sequence { items, .. } => match items.last() {
+                Some(item) => item,
+                None => return end as usize,
+            },
+            Node::Mapping { entries, .. } => match entries.last() {
+                Some((key, value)) => {
+                    end = end.max(span_of(key).end);
+                    value
+                }
+                None => return end as usize,
+            },
+            Node::Scalar { .. } | Node::Alias { .. } => return end as usize,
+        };
+        end = end.max(span_of(last).end);
+    }
 }
 
 /// Whether an entry prints with `? ` although its key does not need it
@@ -963,7 +1103,7 @@ pub(super) fn key_needs_space_before_colon(key: &Node<Span>, print: Print<'_>) -
 }
 
 /// Render a mapping entry that uses explicit key form: `? key\n: value`, or
-/// the `? key` line alone when `form` is `KeyForm::SetMember`.
+/// the `? key` line alone when `form` is `KeyForm::KeyAlone`.
 ///
 /// This form is required when the key is a block scalar, block sequence, or
 /// block mapping — types that cannot appear inline before `: `.  The comment on
@@ -1014,7 +1154,7 @@ fn explicit_key_to_doc<'a>(
         line_end_comment(key)
     };
     let question_line = with_line_end_comment(question, question_comment);
-    if form == KeyForm::SetMember {
+    if form == KeyForm::KeyAlone {
         return Entry {
             above,
             doc: question_line,
@@ -1239,8 +1379,8 @@ pub(super) struct Entry<'a> {
 /// `form` says how the entry prints.  `KeyForm::Explicit` forces `? key` where
 /// `forced_explicit_key` says so: a collection key below the properties of its
 /// mapping (`[]: v` is taken for the key's properties), and a collection key
-/// with properties after a value with no text.  `KeyForm::SetMember` prints a
-/// member of a set (see `is_set_member`).
+/// with properties after a value with no text.  `KeyForm::KeyAlone` prints
+/// `? key` with no `:` line (see `prints_key_alone`).
 fn entry_to_parts<'a>(
     key: &'a Node<Span>,
     value: &'a Node<Span>,

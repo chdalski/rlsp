@@ -957,7 +957,7 @@ fn mapping_key_that_holds_an_explicit_entry_prints_in_block_form(
     #[case] options: YamlFormatOptions,
 ) {
     let input = "? [a]: x\n";
-    let expected = "? [a]: x\n:\n";
+    let expected = "? [a]: x\n";
     assert_eq!(format_yaml(input, &options), expected);
     assert_eq!(shape_of(expected), "{{['a']=>'x'}=>''}");
     assert_data_kept(input, &options, "key");
@@ -1038,7 +1038,7 @@ fn flow_collection_key_stays_flow_under_enforce_block_style(
 )]
 #[case::nested_explicit_key_with_a_flow_key_prints_compact(
     "? ? [a]\n  : x\n:\n",
-    "? [a]: x\n:\n",
+    "? [a]: x\n",
     "{{['a']=>'x'}=>''}"
 )]
 #[case::anchor_on_a_mapping_key(
@@ -2375,15 +2375,17 @@ fn mappings_in_mapping_keys(levels: usize) -> String {
 }
 
 /// A mapping whose explicit key is a sequence, the first item of which is a
-/// sequence, and so on: `levels` collections in all.
+/// sequence, and so on: `levels` collections in all.  The entry has a `:`
+/// line without a value, which the formatter leaves out.
 fn sequences_in_a_sequence_key(levels: usize) -> String {
-    format!("? {}a\n", "- ".repeat(levels - 1))
+    format!("? {}a\n:\n", "- ".repeat(levels - 1))
 }
 
 /// An explicit key that is a sequence whose first item is a mapping with an
-/// explicit key, and so on: `levels` collections in all.
+/// explicit key, and so on: `levels` collections in all.  The outer entry has
+/// a `:` line without a value, which the formatter leaves out.
 fn mappings_and_sequences_in_turn(levels: usize) -> String {
-    format!("{}a\n", "? - ".repeat(levels / 2))
+    format!("{}a\n:\n", "? - ".repeat(levels / 2))
 }
 
 #[test]
