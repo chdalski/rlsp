@@ -157,7 +157,7 @@ kind, and each deviation that stays is documented with its reason. The
       it cannot start a line
 - [x] Print the first comment above the block collection value of an
       explicit entry on the `:` line
-- [ ] Give the comment on the `:` line of an empty value to that value
+- [x] Give the comment on the `:` line of an empty value to that value
 
 ## Tasks
 
@@ -1033,27 +1033,27 @@ Specification sections 6.6 "Comments" and 8.2.2 "Block Mappings".
 
 Review path: Security-Hybrid
 
-- [ ] The loader gives `# c` in `? - a\n: # c\nb: 1\n`,
+- [x] The loader gives `# c` in `? - a\n: # c\nb: 1\n`,
       `{ ? a\n : # c\n}\n`, `a:\n  !t # c\nb: 1\n` and
       `k: # c\n  !t # d\n` (`# d`) to the empty value as its trailing
       comment; a test in `rlsp-yaml-parser/tests/` checks each, and
       that non-empty values, sequence items and keys keep today's
       comments; the docs of `trailing_comment` say it
-- [ ] `? - a\n: # c\nb: 1\n`, `? - a\n: # c\n`, `? - a\n: # c\n? - b\n`,
+- [x] `? - a\n: # c\nb: 1\n`, `? - a\n: # c\n`, `? - a\n: # c\n? - b\n`,
       `- ? - a\n  : # c\n- b\n`, `!!set\n? a\n: # c\n`,
       `? |\n  t\n: # c\n`, `? a\n: # c\n` (which prints `a: # c\n`) print as Prettier
       prints them, and `a:\n  !t # c\nb: 1\n` prints
       `a: !t # c\nb: 1\n` (ours, by the docs section "Blank after
       properties that end a node"; Prettier prints two blanks before
       `# c`)
-- [ ] `? a # c\n: # d\n`, `? [a] # c\n: # d\n` and
+- [x] `? a # c\n: # d\n`, `? [a] # c\n: # d\n` and
       `? a # c\n: | # d\n  t\n` print with `?`, each comment on its
       line (ours, by the Decisions entry on an entry whose key and
       value each have a comment); `k: # c\n  !t # d\n` keeps `# d` on the value's line
-- [ ] For each form of the last two criteria and the flow forms of the
+- [x] For each form of the last two criteria and the flow forms of the
       first, a test loads the output and compares data and comments
       with the input's under every option set
-- [ ] The parser's feature log names the change, and
+- [x] The parser's feature log names the change, and
       `rlsp-yaml-parser/docs/architecture.md` (the sections on comments
       on a node's line and on the run between key and value) says it;
       a docs section in `rlsp-yaml/docs/configuration.md` names the
@@ -1061,7 +1061,7 @@ Review path: Security-Hybrid
       why; the entries of
       `.ai/backlog.md` on the empty value (the comment on its `:` line,
       `k: # c\n  !t # d`) are gone
-- [ ] The handoff carries the Cause and Same cause lines
+- [x] The handoff carries the Cause and Same cause lines
 
 ## Task Notes
 
@@ -1472,6 +1472,24 @@ Review path: Security-Hybrid
   Task 23 entry on `? [a] # c` before a block scalar with a comment;
   it replaces, for these entries, the pattern that moves the key's
   comment above the entry. The lead's decision. Task 29
+- **Gate demands on Task 29.** The security engineer's pre-gate
+  required more tests: empty keys and set members, flow values with
+  an anchor or tag, nesting, loader and formatter depth, both code
+  actions, and a suppression comment. Two defects these tests found
+  are fixed in the task. In flow style, an empty value's comment
+  without a key comment prints in the key's role (`a: # c` above
+  `  !t,`, the comma below), since no text of the value can hold it
+  and the output reads back the same. With a key comment, the entry
+  keeps `?` and the value's anchor or tag after its `:` (`? a # c`
+  above `: !t # d` above `,`). The formatter depth test runs on
+  4 MiB, since the same nesting of flow keys without comments needs
+  more than 2 MiB unoptimized at the baseline too. The
+  implementation preceded the pre-gate request; the security
+  engineer assessed it as a proposal; the user accepted that
+  assessment as the pre-gate on 2026-12-19. Prettier 3.10.1 rejects
+  `!!set\n? a\n: # c\n` (set items must have null values), which the
+  second criterion lists; the server prints it unchanged, and its test
+  says so. Task 29
 - **Task 28 replaces, for the first comment above an explicit
   entry's block collection value, the part of Task 21 that keeps
   today's form for a value with a comment after `:` or above its
