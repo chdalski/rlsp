@@ -640,6 +640,121 @@ fn collection_key_with_properties_keeps_its_question_mark(
     assert_data_kept_under_every_option_set(input);
 }
 
+// Below the properties of its mapping, a flow-collection key that prints an
+// anchor or a tag of its own needs no `? `: the parser gives the properties above
+// to the mapping and the key's own to the key, as Prettier's form shows.
+#[rstest]
+#[case::anchor_on_the_key(
+    "&mapping\n? &key [a, b]\n: value\n",
+    "&mapping\n&key [a, b]: value\n",
+    "&mapping {&key ['a', 'b']=>'value'}"
+)]
+#[case::tag_on_the_key("&m\n? !t [a]\n: v\n", "&m\n!t [a]: v\n", "&m {!t ['a']=>'v'}")]
+#[case::tag_above_the_mapping("!m\n? &k [a]\n: v\n", "!m\n&k [a]: v\n", "!m {&k ['a']=>'v'}")]
+#[case::anchor_and_tag_on_both(
+    "&m !m\n? &k !t [a]\n: v\n",
+    "&m !m\n&k !t [a]: v\n",
+    "&m !m {&k !t ['a']=>'v'}"
+)]
+#[case::flow_mapping_key(
+    "&m\n? &k {a: 1}\n: v\n",
+    "&m\n&k { a: 1 }: v\n",
+    "&m {&k {'a'=>'1'}=>'v'}"
+)]
+#[case::empty_sequence_key("&m\n? &k []\n: v\n", "&m\n&k []: v\n", "&m {&k []=>'v'}")]
+#[case::empty_mapping_key("!m\n? !t {}\n: v\n", "!m\n!t {}: v\n", "!m {!t {}=>'v'}")]
+#[case::anchor_kept_beside_a_redundant_tag(
+    "&m\n? &k !!seq [a]\n: v\n",
+    "&m\n&k !!seq [a]: v\n",
+    "&m {&k ['a']=>'v'}"
+)]
+#[case::item_of_a_sequence(
+    "- &m\n  ? &k [a]\n  : v\n",
+    "- &m\n  &k [a]: v\n",
+    "[&m {&k ['a']=>'v'}]"
+)]
+#[case::value_of_a_key_with_an_alias_to_the_mapping(
+    "a: &m\n  ? &k [a]\n  : v\nb: *m\n",
+    "a: &m\n  &k [a]: v\nb: *m\n",
+    "{'a'=>&m {&k ['a']=>'v'}, 'b'=>*m}"
+)]
+#[case::inside_an_explicit_key(
+    "? &m\n  ? &k [a]\n  : v\n: w\n",
+    "? &m\n  &k [a]: v\n: w\n",
+    "{&m {&k ['a']=>'v'}=>'w'}"
+)]
+fn flow_key_with_properties_of_its_own_prints_without_a_question_mark_below_its_mapping(
+    #[case] input: &str,
+    #[case] expected: &str,
+    #[case] shape: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_eq!(shape_of(expected), shape);
+    assert_data_kept_under_every_option_set(input);
+    assert_comments_kept_under_every_option_set(input);
+}
+
+// The forms that still keep `? `: a key without properties of its own, whose
+// line above gives it the mapping's properties, and a key wider than the line,
+// which breaks.
+#[rstest]
+#[case::anchor_above_a_bare_key("&m\n? [a]\n: v\n", "&m {['a']=>'v'}")]
+#[case::tag_above_a_bare_key("!m\n? [a]\n: v\n", "!m {['a']=>'v'}")]
+#[case::key_wider_than_the_line(
+    "&m\n? &k [aaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccccc, ddddd]\n: v\n",
+    "&m {&k ['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbbbbb', 'ccccccccccccccccccccccccc', 'ddddd']=>'v'}"
+)]
+fn flow_key_below_properties_of_its_mapping_keeps_its_question_mark_where_needed(
+    #[case] input: &str,
+    #[case] shape: &str,
+) {
+    let output = format_default(input);
+    assert!(
+        output
+            .lines()
+            .nth(1)
+            .is_some_and(|line| line.starts_with("? ")),
+        "{output:?}"
+    );
+    assert_eq!(shape_of(&output), shape);
+    assert_data_kept_under_every_option_set(input);
+    assert_comments_kept_under_every_option_set(input);
+}
+
+#[test]
+fn flow_key_longer_than_an_implicit_key_keeps_its_question_mark_below_properties_of_its_mapping() {
+    let input = format!("&m\n? &k [{}]\n: v\n", "a".repeat(1100));
+    let output = format_default(&input);
+    assert!(output.starts_with("&m\n? &k ["), "{output:?}");
+    assert_data_kept_under_every_option_set(&input);
+}
+
+// A key whose only tag the option removes has no properties of its own in the
+// output, so the mapping's anchor above would go to it without `? `.
+#[test]
+fn flow_key_whose_only_tag_is_removed_keeps_its_question_mark_below_properties_of_its_mapping() {
+    let input = "&m\n? !!seq [a]\n: v\n";
+    assert_eq!(format_default(input), "&m\n!!seq [a]: v\n");
+    let removing = options(|o| o.format_remove_redundant_tags = true);
+    let output = format_yaml(input, &removing);
+    assert_eq!(output, "&m\n? [a]\n: v\n");
+    assert_eq!(shape_of(&output), "&m {['a']=>'v'}");
+    assert_data_kept_under_every_option_set(input);
+    assert_comments_kept_under_every_option_set(input);
+}
+
+// A comment after or below the mapping's properties: the key prints without
+// `? ` and the data stay.  Where the comment goes is the comment below the
+// properties of a root node, work of the second formatter plan.
+#[rstest]
+#[case::comment_after_the_properties("&m # c\n? &k [a]\n: v\n")]
+#[case::comment_below_the_properties("&m\n# c\n? &k [a]\n: v\n")]
+fn flow_key_below_properties_and_a_comment_keeps_its_data(#[case] input: &str) {
+    let output = format_default(input);
+    assert!(output.ends_with("&m\n&k [a]: v\n"), "{output:?}");
+    assert_data_kept_under_every_option_set(input);
+}
+
 #[rstest]
 #[case::empty_key_in_a_flow_mapping("k: {: 1}\n")]
 #[case::tagged_empty_key_in_a_flow_mapping("k: {!t : 1}\n")]

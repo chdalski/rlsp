@@ -3594,9 +3594,9 @@ mod tests {
         "&z\n? []\n: 1\n",
         "&z\n? []\n: 1\n"
     )]
-    #[case::tagged_empty_collection_as_first_key_below_properties_is_explicit(
+    #[case::tagged_empty_collection_as_first_key_below_properties_is_implicit(
         "&z\n? !u []\n: 1\n",
-        "&z\n? !u []\n: 1\n"
+        "&z\n!u []: 1\n"
     )]
     #[case::empty_collection_as_later_key_below_properties_stays_implicit(
         "&z\na: 1\n[]: 2\n",

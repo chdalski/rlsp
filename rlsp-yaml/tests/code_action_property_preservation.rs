@@ -102,6 +102,12 @@ const FLOW_TO_BLOCK_MAP_ANCHOR: &str = "config: &anchor {a: 1, b: 2}\n";
 const FLOW_TO_BLOCK_MAP_TAG: &str = "config: !mytag {a: 1, b: 2}\n";
 const FLOW_TO_BLOCK_MAP_ANCHOR_AND_TAG: &str = "config: &a !mytag {a: 1, b: 2}\n";
 
+// The first key of the printed block mapping is a flow collection below the kept
+// properties: with properties of its own it prints without `? `, without them it
+// keeps `? ` so that the mapping's anchor does not go to it.
+const FLOW_TO_BLOCK_MAP_ANCHOR_AND_ANCHORED_FLOW_KEY: &str = "config: &m {&k [a]: 1, b: 2}\n";
+const FLOW_TO_BLOCK_MAP_ANCHOR_AND_BARE_FLOW_KEY: &str = "config: &m {[a]: 1, b: 2}\n";
+
 // flow_to_block (flow sequence): same shape as flow mapping.
 const FLOW_TO_BLOCK_SEQ_ANCHOR: &str = "items: &anchor [a, b, c]\n";
 const FLOW_TO_BLOCK_SEQ_TAG: &str = "items: !mytag [a, b, c]\n";
@@ -205,6 +211,26 @@ const YAML11_OCTAL_ANCHOR_AND_TAG: &str = "mode: &a !mytag 0755\n";
     },
     "flow mapping",
     vec!["&a", "!mytag"]
+)]
+#[case::flow_to_block_map_anchor_and_anchored_flow_key(
+    FLOW_TO_BLOCK_MAP_ANCHOR_AND_ANCHORED_FLOW_KEY,
+    Range::new(Position::new(0, 0), Position::new(999, 0)),
+    {
+        let docs = docs_for(FLOW_TO_BLOCK_MAP_ANCHOR_AND_ANCHORED_FLOW_KEY);
+        validate_flow_style(&docs, &ValidationSettings::default())
+    },
+    "flow mapping",
+    vec!["&m", "&k"]
+)]
+#[case::flow_to_block_map_anchor_and_bare_flow_key(
+    FLOW_TO_BLOCK_MAP_ANCHOR_AND_BARE_FLOW_KEY,
+    Range::new(Position::new(0, 0), Position::new(999, 0)),
+    {
+        let docs = docs_for(FLOW_TO_BLOCK_MAP_ANCHOR_AND_BARE_FLOW_KEY);
+        validate_flow_style(&docs, &ValidationSettings::default())
+    },
+    "flow mapping",
+    vec!["&m"]
 )]
 // flow_to_block (flow sequence) — diagnostic-driven; fix: clear clone props
 #[case::flow_to_block_seq_anchor(

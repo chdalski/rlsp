@@ -963,11 +963,11 @@ For a file that holds only `...`, Prettier prints an empty line and then `...`. 
 
 ```yaml
 &mapping
-? &key [a, b]
+? [a, b]
 : value
 ```
 
-Prettier prints the key without `?` (`&key [a, b]: value`). The server keeps `?` on the first key of a mapping when an anchor or a tag stands on the line above the mapping and the key is a flow collection. Without `?`, a key without properties of its own takes the properties of that line: `&m` above `[a]: v` gives the anchor `m` to the key `[a]`, not to the mapping. The server keeps `?` for every such key, also for one with properties of its own, where both forms load the same.
+Prettier prints the key without `?` (`[a, b]: value`). There the key, which has no anchor or tag of its own, takes the properties of the line above: `&mapping` above `[a, b]: value` gives the anchor `mapping` to the key, not to the mapping. The server keeps `?` on the first key of a mapping when an anchor or a tag stands on the line above the mapping and the key is a flow collection without an anchor or a tag of its own. A key with properties of its own prints without `?` (`&mapping` above `&key [a, b]: value`), as Prettier prints it: then the properties above stay the mapping's.
 
 #### Comment after the opening bracket of a value
 

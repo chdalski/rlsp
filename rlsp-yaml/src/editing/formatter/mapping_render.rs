@@ -401,7 +401,10 @@ fn end_of_last_node(node: &Node<Span>) -> usize {
 /// `None` for the first entry, whose key may sit below its mapping's properties.
 /// Only a collection key is forced.  Below the properties of its mapping, the
 /// parser attaches the properties on the line above `[b]: 1` to the key (`!m`
-/// above it is the key's tag, not the mapping's).  After a value with no text, a
+/// above it is the key's tag, not the mapping's); a key that prints properties
+/// of its own keeps them, and those above stay the mapping's.  The check reads
+/// the properties the key prints, so a key whose only tag an option removes
+/// stays forced.  After a value with no text, a
 /// collection key with properties keeps `? ` so that its properties stay apart
 /// from the value's; the shorter form reads the same.
 fn forced_explicit_key(
@@ -411,7 +414,7 @@ fn forced_explicit_key(
     print: Print<'_>,
 ) -> bool {
     previous.map_or_else(
-        || lead.properties && is_collection(key),
+        || lead.properties && is_collection(key) && collection_properties(key, print).is_none(),
         |previous| prints_no_text(previous, print) && is_collection_with_properties(key, print),
     )
 }

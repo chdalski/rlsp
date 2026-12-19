@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Flow Key With Its Own Anchor or Tag Drops `?` Below Its Mapping's Properties [completed]
+
+**Date:** 2026-12-19
+**Description:** Below an anchor or a tag of its mapping, the first key of the mapping printed with `?` when it is a flow collection: `&mapping` above `? &key [a, b]` and `: value`. When the key has an anchor or a tag of its own, it now prints as `&key [a, b]: value`, as Prettier prints it; the properties above stay the mapping's. A key without properties of its own keeps `?`; see [Flow-collection key below properties of its mapping](configuration.md#flow-collection-key-below-properties-of-its-mapping).
+**Complexity:** Low
+
+---
+
 ### A Key That Is Only an Indicator Stays Plain [completed]
 
 **Date:** 2026-12-19

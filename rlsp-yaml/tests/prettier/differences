@@ -63,7 +63,6 @@ suite-565N-0 later:multi-line-scalar-line-breaks
 suite-5BVJ-0 later:folded-block-scalar-line-breaks
 suite-5GBF-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
 suite-5TYM-0 later:comment-on-a-document-start-line
-suite-6BFJ-0 deviation:flow-collection-key-below-properties-of-its-mapping
 suite-6FWR-0 deviation:final-newline-after-a-keep-block-scalar
 suite-6HB6-0 deviation:comment-after-the-opening-bracket-of-a-value
 suite-6LVF-0 later:comment-after-a-document-end-marker-or-directive later:unknown-directives
