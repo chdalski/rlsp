@@ -5,7 +5,12 @@
 /// A `Doc` describes a document structure independent of rendering. The printer
 /// decides whether to render `Group` nodes in flat mode (everything on one line)
 /// or break mode (line breaks expanded) based on available width.
+///
+/// `Doc` is `#[non_exhaustive]`: a later version may add a kind of `Doc`
+/// without a breaking release, so a `match` on it outside this crate
+/// needs a wildcard arm.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum Doc {
     /// Literal text content. Must not contain newlines.
     Text(String),

@@ -12,6 +12,19 @@ with existing infrastructure.
 
 ---
 
+### `Doc` Is Non-Exhaustive [completed]
+
+**Date:** 2026-12-19
+**Description:** `Doc` carries `#[non_exhaustive]`. A `match` on `Doc`
+outside this crate needs a wildcard arm; in exchange, a later kind of
+`Doc` breaks no caller. Code that builds a `Doc` through the
+constructor functions does not change.
+**Complexity:** Low
+**Comment:** This release already breaks every exhaustive match on
+`Doc` with `LineSuffix` and `HeadThen`, so the marker costs no break
+of its own; without it, every new kind would break callers again.
+**Tier:** 1
+
 ### A Head Chooses Its Continuation [completed]
 
 **Date:** 2026-12-17
@@ -28,8 +41,8 @@ continuation is measured or printed twice. `head_then` builds it.
 a marker before it and its value on a line of its own. A general group
 identifier, which a later `Doc` could test, would cover this too; the
 narrower kind covers the one use without the bookkeeping of
-identifiers. `Doc` gains a variant, so a caller that matches on
-`Doc` exhaustively no longer compiles: this is a breaking change.
+identifiers. `Doc` gains a variant in the same breaking release that
+makes it non-exhaustive (see "`Doc` Is Non-Exhaustive").
 **Tier:** 1
 
 ### An Empty Line Gets No Indentation [completed]
@@ -78,8 +91,8 @@ their order. A line suffix has no width: it does not count when the
 printer decides whether a group fits. It is meant for text such as
 a trailing comment, which must stay last on its line and should not
 make the code before it break. `Doc::LineSuffix` is a new variant
-of the public `Doc` enum, so code that matches on `Doc` must handle
-it.
+of the public `Doc` enum, added in the same breaking release that
+makes `Doc` non-exhaustive (see "`Doc` Is Non-Exhaustive").
 **Complexity:** Medium
 **Tier:** 1
 
