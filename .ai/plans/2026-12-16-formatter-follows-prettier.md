@@ -135,7 +135,7 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Keep a single pair in a flow sequence without braces
 - [x] Print document markers as Prettier does
 - [x] Mark `Doc` of `rlsp-fmt` as `#[non_exhaustive]`
-- [ ] Print a flow-collection key below a blank or comment line
+- [x] Print a flow-collection key below a blank or comment line
       without `?`
 - [ ] Print `[? &x]` for a pair whose key is only properties
 - [ ] Keep a plain key that ends in `:` plain
@@ -607,21 +607,21 @@ same data, and that is what counts (Decisions). Specification section
 
 Review path: Security-Hybrid
 
-- [ ] `x: 1\n\n? [a]\n: v\n` prints `x: 1\n\n[a]: v\n`, and
+- [x] `x: 1\n\n? [a]\n: v\n` prints `x: 1\n\n[a]: v\n`, and
       `x: 1\n# c\n? [a]\n: v\n` prints `x: 1\n# c\n[a]: v\n`
-- [ ] No code keeps `?` on a flow-collection key because of a blank
+- [x] No code keeps `?` on a flow-collection key because of a blank
       or comment line above it; the rule for a first key below
       properties of the mapping stays
-- [ ] For each form, a test loads the output and compares data and
+- [x] For each form, a test loads the output and compares data and
       comments with the input's: below a blank line, below a comment
       line, in a nested mapping, in a sequence item, with an anchor on
       the key, after a block scalar, after an empty value, a
       flow-mapping key, and a comment that the removal of a duplicate
       key moved above the key, with `format_remove_duplicate_keys` on
-- [ ] The docs section "Blank or comment line above a flow-collection
+- [x] The docs section "Blank or comment line above a flow-collection
       key" is gone, and no differences entry or link in the repository
       points to it
-- [ ] The `.ai/backlog.md` entry on an empty `[]` or `{}` key below a
+- [x] The `.ai/backlog.md` entry on an empty `[]` or `{}` key below a
       blank line is removed
 
 ### Task 18: A single pair whose key is only properties prints with `?`
