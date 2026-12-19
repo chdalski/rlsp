@@ -38,10 +38,6 @@ fixture-comment-marker-line-moves-below-marker open
 fixture-comment-multiline-plain-value-stays-on-last-line open
 fixture-comment-multiline-plain-value-with-blank-line-quoted open
 fixture-comment-sequence-item-collection-moves-above open
-fixture-explicit-key-block-sequence-as-key open
-fixture-explicit-key-idempotent-sequence-as-key open
-fixture-explicit-key-literal-block-scalar-key open
-fixture-explicit-key-mapping-as-key open
 fixture-tagged-empty-key-flow-mapping-idempotent deviation:blank-after-properties-that-end-a-node
 fixture-tagged-empty-key-space-before-colon-in-flow-mapping deviation:blank-after-properties-that-end-a-node
 suite-2G84-2 open
@@ -65,12 +61,10 @@ suite-565N-0 open
 suite-5BVJ-0 open
 suite-5GBF-0 open
 suite-5TYM-0 open
-suite-5WE3-0 open
 suite-6BFJ-0 open
 suite-6FWR-0 deviation:final-newline-after-a-keep-block-scalar open
 suite-6HB6-0 open
 suite-6LVF-0 open
-suite-6PBE-0 open
 suite-6VJK-0 open
 suite-6WPF-0 open
 suite-735Y-0 open
@@ -115,11 +109,9 @@ suite-HWV9-0 deviation:blank-line-before-a-lone-document-end-marker open
 suite-JTV5-0 open
 suite-K3WX-0 open
 suite-K527-0 open
-suite-KK5P-0 open
 suite-KSS4-0 open
 suite-M29M-0 deviation:blank-line-above-a-document-marker
 suite-M5C3-0 open
-suite-M5DY-0 open
 suite-M7A3-0 open
 suite-MUS6-4 open
 suite-MUS6-5 open
@@ -145,7 +137,6 @@ suite-UGM3-0 open
 suite-UKK6-1 open
 suite-UT92-0 open
 suite-UV7Q-0 open
-suite-V9D5-0 open
 suite-W42U-0 open
 suite-WZ62-0 deviation:blank-after-properties-that-end-a-node
 suite-X8DW-0 open

@@ -1930,7 +1930,7 @@ mod tests {
         assert_eq!(result, "hello");
     }
 
-    // FS-3: empty mapping emits `{}` — records mapping_to_doc short-circuit
+    // FS-3: empty mapping emits `{}` — records mapping_to_parts short-circuit
     #[test]
     fn format_subtree_empty_mapping_emits_inline() {
         let node = parse_root("{}");
@@ -1938,7 +1938,7 @@ mod tests {
         assert_eq!(result, "{}");
     }
 
-    // FS-4: empty sequence emits `[]` — records sequence_to_doc short-circuit
+    // FS-4: empty sequence emits `[]` — records sequence_to_parts short-circuit
     #[test]
     fn format_subtree_empty_sequence_emits_inline() {
         let node = parse_root("[]");
@@ -4184,7 +4184,7 @@ mod tests {
     #[case::in_a_block_mapping_key("? k: # c\n    v\n: x\n", "? k: # c\n    v\n: x\n")]
     #[case::in_the_value_of_an_explicit_entry(
         "? - a\n: k: # c\n    v\n",
-        "? - a\n:\n  k: # c\n    v\n"
+        "? - a\n: k: # c\n    v\n"
     )]
     #[case::anchor_on_the_key_line("a: &x # c\n  v\n", "a: &x # c\n  v\n")]
     #[case::tag_on_the_key_line("a: !t # c\n  v\n", "a: !t # c\n  v\n")]
@@ -4515,6 +4515,188 @@ mod tests {
     fn entry_without_a_value_keeps_its_colon_line(#[case] input: &str) {
         assert_eq!(format_yaml(input, &default_opts()), input);
         assert_kept_under_every_option_set(input);
+    }
+
+    // The block collection value of an explicit entry starts on the `:` line,
+    // as Prettier prints it and as the key starts on the `?` line (YAML 1.2.2
+    // section 8.2.1, compact collections).
+    #[rstest]
+    #[case::sequence_written_below_the_colon("? - a\n:\n  - b\n", "? - a\n: - b\n")]
+    #[case::sequence_written_on_the_colon_line("? - a\n: - b\n", "? - a\n: - b\n")]
+    #[case::sequence_of_two_items("? - a\n: - b\n  - c\n", "? - a\n: - b\n  - c\n")]
+    #[case::mapping("? - a\n:\n  x: 1\n  y: 2\n", "? - a\n: x: 1\n  y: 2\n")]
+    #[case::first_key_a_flow_collection("? - a\n: [x]: 1\n  y: 2\n", "? - a\n: [x]: 1\n  y: 2\n")]
+    #[case::first_key_with_an_anchor("? - a\n: &k x: 1\n  y: 2\n", "? - a\n: &k x: 1\n  y: 2\n")]
+    #[case::first_key_empty("? - a\n:\n  : 1\n  y: 2\n", "? - a\n: : 1\n  y: 2\n")]
+    #[case::first_key_explicit(
+        "? - a\n: ? - x\n    - y\n  : 1\n",
+        "? - a\n: ? - x\n    - y\n  : 1\n"
+    )]
+    #[case::first_item_a_sequence("? - a\n: - - b\n    - c\n", "? - a\n: - - b\n    - c\n")]
+    #[case::first_key_an_alias(
+        "z: &a k\n? - a\n: *a : 1\n  y: 2\n",
+        "z: &a k\n? - a\n: *a : 1\n  y: 2\n"
+    )]
+    #[case::first_key_with_a_tag("? - a\n: !t x: 1\n", "? - a\n: !t x: 1\n")]
+    #[case::first_key_quoted("? - a\n: \"x\": 1\n  y: 2\n", "? - a\n: \"x\": 1\n  y: 2\n")]
+    #[case::first_value_a_block_scalar(
+        "? - a\n: x: |\n    t\n  y: 2\n",
+        "? - a\n: x: |\n    t\n  y: 2\n"
+    )]
+    #[case::first_value_a_literal_with_an_indentation_indicator(
+        "? - a\n: k: |2\n     lead\n",
+        "? - a\n: k: |2\n     lead\n"
+    )]
+    #[case::first_item_a_literal_with_an_indentation_indicator(
+        "? - a\n: - |2\n     lead\n",
+        "? - a\n: - |2\n     lead\n"
+    )]
+    #[case::first_value_a_folded_with_a_more_indented_line(
+        "? - a\n: k: >\n    x\n      more\n    y\n",
+        "? - a\n: k: >\n    x\n      more\n    y\n"
+    )]
+    #[case::first_value_a_keep_literal("? - a\n: k: |+\n    t\n\n", "? - a\n: k: |+\n    t\n\n")]
+    #[case::first_item_a_keep_literal("? - a\n: - |+\n    t\n\n", "? - a\n: - |+\n    t\n\n")]
+    #[case::after_a_block_scalar_key("? |\n  k\n:\n  x: 1\n", "? |\n  k\n: x: 1\n")]
+    #[case::nested_in_a_mapping("k:\n  ? - a\n  :\n    - b\n", "k:\n  ? - a\n  : - b\n")]
+    #[case::in_a_sequence_item("- ? - a\n  :\n    x: 1\n", "- ? - a\n  : x: 1\n")]
+    #[case::comment_after_an_item("? - a\n:\n  - b # c\n", "? - a\n: - b # c\n")]
+    fn block_collection_value_of_an_explicit_entry_starts_on_the_colon_line(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_kept_under_every_option_set(input);
+    }
+
+    // The value keeps the line below the `:` where its properties or a comment
+    // need the `:` line: Prettier keeps the properties there too.
+    #[rstest]
+    #[case::anchor_written_below_the_colon("? - a\n:\n  &x\n  b: 1\n", "? - a\n: &x\n  b: 1\n")]
+    #[case::tag("? - a\n: !t\n  - b\n", "? - a\n: !t\n  - b\n")]
+    #[case::tag_and_anchor("? - a\n: !t &x\n  b: 1\n", "? - a\n: !t &x\n  b: 1\n")]
+    #[case::set("? - a\n: !!set\n  ? x\n", "? - a\n: !!set\n  ? x\n")]
+    #[case::comment_after_the_colon("? - a\n: # c\n  b: 1\n", "? - a\n:\n  # c\n  b: 1\n")]
+    #[case::comment_above_the_first_entry("? - a\n:\n  # c\n  b: 1\n", "? - a\n:\n  # c\n  b: 1\n")]
+    fn block_collection_value_of_an_explicit_entry_keeps_its_line_below_the_colon(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_kept_under_every_option_set(input);
+    }
+
+    /// A flow sequence key longer than the line, and its broken form at
+    /// `indent` spaces.
+    fn long_flow_key(indent: &str) -> (String, String) {
+        let names = [
+            "alpha_service_name",
+            "beta_service_name",
+            "gamma_service_name",
+            "delta_service_name",
+            "epsilon",
+        ];
+        let broken: String = names
+            .iter()
+            .flat_map(|name| [indent, "    ", name, ",\n"])
+            .collect();
+        (
+            format!("[{}]", names.join(", ")),
+            format!("{indent}? [\n{broken}{indent}  ]"),
+        )
+    }
+
+    // A flow-collection key that breaks prints with `?`, and its block
+    // collection value starts on the `:` line as after any explicit key, where
+    // nothing needs that line.
+    #[rstest]
+    #[case::mapping_value("? {key}\n: x: 1\n  y: 2\n", "{broken}\n: x: 1\n  y: 2\n")]
+    #[case::sequence_value("? {key}\n:\n  - b\n  - c\n", "{broken}\n: - b\n  - c\n")]
+    #[case::written_without_a_question_mark("{key}:\n  - b\n", "{broken}\n: - b\n")]
+    #[case::literal_with_an_indentation_indicator(
+        "? {key}\n: x: |2\n     lead\n",
+        "{broken}\n: x: |2\n     lead\n"
+    )]
+    #[case::value_with_an_anchor("? {key}\n: &x\n  y: 1\n", "{broken}\n: &x\n  y: 1\n")]
+    // The comment of the key's line prints after `]`, not on the `:` line.
+    #[case::comment_after_the_key("? {key} # c\n: x: 1\n", "{broken} # c\n: x: 1\n")]
+    #[case::comment_after_the_colon_of_the_key_without_a_question_mark(
+        "{key}: # c\n  x: 1\n",
+        "{broken} # c\n: x: 1\n"
+    )]
+    #[case::comment_after_the_colon("? {key}\n: # c\n  x: 1\n", "{broken}\n:\n  # c\n  x: 1\n")]
+    #[case::comment_above_the_first_entry(
+        "? {key}\n:\n  # c\n  - b\n",
+        "{broken}\n:\n  # c\n  - b\n"
+    )]
+    fn block_collection_value_of_a_broken_flow_key_starts_on_the_colon_line(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        let (key, broken) = long_flow_key("");
+        let input = input.replace("{key}", &key);
+        let expected = expected.replace("{broken}", &broken);
+        assert_eq!(format_yaml(&input, &default_opts()), expected);
+        assert_kept_under_every_option_set(&input);
+    }
+
+    #[test]
+    fn block_collection_value_of_a_nested_broken_flow_key_starts_on_the_colon_line() {
+        let (key, broken) = long_flow_key("  ");
+        let input = format!("k:\n  ? {key}\n  : x: 1\n");
+        assert_eq!(
+            format_yaml(&input, &default_opts()),
+            format!("k:\n{broken}\n  : x: 1\n")
+        );
+        assert_kept_under_every_option_set(&input);
+    }
+
+    // An indentless sequence after a flow-collection key prints its items in the
+    // key's column, so it keeps its `:` line once the key breaks.  After any
+    // other explicit key it starts on the `:` line.
+    #[test]
+    fn indentless_sequence_value_of_a_flow_key_keeps_its_colon_line() {
+        let opts = YamlFormatOptions {
+            format_indent_sequences: false,
+            ..default_opts()
+        };
+        let (key, broken) = long_flow_key("");
+        for (input, expected) in [
+            ("[a]:\n- b\n".to_string(), "[a]:\n- b\n".to_string()),
+            (
+                format!("{key}:\n- b\n- c\n"),
+                format!("{broken}\n:\n- b\n- c\n"),
+            ),
+            (
+                "? - a\n:\n- b\n- c\n".to_string(),
+                "? - a\n: - b\n  - c\n".to_string(),
+            ),
+        ] {
+            assert_eq!(format_yaml(&input, &opts), expected);
+            assert_comments_stay_at_their_elements(&input, &opts, "indentless");
+        }
+    }
+
+    // A code action prints a subtree with `format_subtree`; its explicit
+    // entries start their values on the `:` line as well.
+    #[test]
+    fn subtree_with_an_explicit_entry_starts_its_value_on_the_colon_line() {
+        let source = "k:\n  ? - a\n  :\n    - b\n";
+        let root = parse_root(source);
+        let Node::Mapping { entries, .. } = &root else {
+            panic!("the root is a mapping");
+        };
+        let [(_, value)] = entries.as_slice() else {
+            panic!("one entry");
+        };
+        let subtree = format_subtree(value, source, Directives::NONE, &default_opts(), 2);
+        assert_eq!(subtree, "? - a\n  : - b");
+        let output = format!("k:\n  {subtree}\n");
+        let limit = default_opts().max_nesting_depth;
+        assert_eq!(
+            data_signature_within(&output, limit),
+            data_signature_within(source, limit)
+        );
     }
 
     // A member whose key is an anchor or tag alone keeps the form `&a :` when

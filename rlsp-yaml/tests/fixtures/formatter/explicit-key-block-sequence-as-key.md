@@ -7,6 +7,7 @@ category: explicit-key
 
 When the key is a block sequence, the entry must use `? key\n: value` form.
 Corresponds to conformance case 6PBE (partially — the full case has loader bugs).
+The block sequence value starts on the `:` line, as Prettier prints it.
 
 ## Test-Document
 
@@ -22,7 +23,6 @@ Corresponds to conformance case 6PBE (partially — the full case has loader bug
 ```yaml
 ? - a
   - b
-:
-  - c
+: - c
   - d
 ```

@@ -1180,7 +1180,7 @@ fn flow_collection_key_keeps_its_flow_style(#[case] input: &str, #[case] expecte
 #[case::below_a_blank_line_in_a_sequence_item("- x: 1\n\n  [a]: v\n", "- x: 1\n\n  [a]: v\n")]
 #[case::spec_example_2_11(
     "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
-    "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n[New York Yankees, Atlanta Braves]: [2001-07-02, 2001-08-12, 2001-08-14]\n"
+    "? - Detroit Tigers\n  - Chicago cubs\n: - 2001-07-23\n\n[New York Yankees, Atlanta Braves]: [2001-07-02, 2001-08-12, 2001-08-14]\n"
 )]
 fn flow_collection_key_prints_without_a_question_mark_while_it_fits(
     #[case] input: &str,
@@ -1354,6 +1354,32 @@ fn flow_collection_keys_of_block_mappings_nested_as_deep_as_the_parser_accepts_k
             rlsp_yaml_parser::MAX_COLLECTION_DEPTH,
         );
     });
+}
+
+// The block sequence value of a flow-collection key is built once for both
+// forms of the key, as its block mapping value is.
+#[test]
+fn flow_collection_keys_of_block_sequences_nested_as_deep_as_the_parser_accepts_keep_their_data() {
+    on_large_stack(|| {
+        let input = flow_keys_with_sequence_values(rlsp_yaml_parser::MAX_COLLECTION_DEPTH - 1);
+        assert_deep_input_is_formatted_under_every_option_set(
+            &input,
+            rlsp_yaml_parser::MAX_COLLECTION_DEPTH,
+        );
+    });
+}
+
+/// Block mappings whose flow-collection key `[k]` has a block sequence value
+/// whose item is the next mapping: `levels` collections in all, apart from the
+/// keys.
+fn flow_keys_with_sequence_values(levels: usize) -> String {
+    (0..levels / 2)
+        .map(|depth| {
+            let column = 4 * depth;
+            format!("{0}[k]:\n{0}  -\n", " ".repeat(column))
+        })
+        .chain([format!("{}v: 1\n", " ".repeat(4 * (levels / 2)))])
+        .collect()
 }
 
 #[test]
@@ -2536,6 +2562,24 @@ fn question_marks_with_properties(levels: usize) -> String {
         .collect()
 }
 
+/// Explicit entries, each the value of the one before, written with the value
+/// below the `:` line: `levels` mappings, the key of each a sequence.
+fn explicit_values_in_explicit_values(levels: usize) -> String {
+    (0..levels - 1)
+        .map(|depth| format!("{0}? - a\n{0}:\n", "  ".repeat(depth)))
+        .chain([format!("{}v: 1\n", "  ".repeat(levels - 1))])
+        .collect()
+}
+
+/// Block mappings, each the value of the flow-collection key `[k]` of the one
+/// before: `levels` collections.
+fn flow_keys_with_mapping_values(levels: usize) -> String {
+    (0..levels - 1)
+        .map(|depth| format!("{}[k]:\n", "  ".repeat(depth)))
+        .chain([format!("{}v: 1\n", "  ".repeat(levels - 1))])
+        .collect()
+}
+
 /// The sequence of `question_mark_lines` makes the last of the `levels`
 /// collections.
 fn question_mark_lines_ending_in_a_sequence(levels: usize) -> String {
@@ -2556,6 +2600,8 @@ fn question_mark_lines_ending_in_a_sequence(levels: usize) -> String {
 #[case::mappings_and_sequences_in_turn(mappings_and_sequences_in_turn)]
 #[case::question_marks_one_per_line(question_mark_lines_ending_in_a_sequence)]
 #[case::question_marks_with_properties(question_marks_with_properties)]
+#[case::explicit_values_in_explicit_values(explicit_values_in_explicit_values)]
+#[case::flow_keys_with_mapping_values(flow_keys_with_mapping_values)]
 fn nesting_at_the_formatted_depth_keeps_its_data_on_the_stack_of_a_test_thread(
     #[case] build: fn(usize) -> String,
 ) {

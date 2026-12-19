@@ -171,19 +171,6 @@ enum KeyForm {
     KeyAlone,
 }
 
-/// Convert a YAML mapping to Doc, branching on block vs flow style.
-///
-/// `lead` tells what the first entry follows (see `block_mapping_parts`).
-pub(super) fn mapping_to_doc(
-    entries: &[(Node<Span>, Node<Span>)],
-    style: CollectionStyle,
-    print: Print<'_>,
-    lead: Lead,
-) -> Doc {
-    let Entry { above, doc } = mapping_to_parts(entries, style, print, lead);
-    with_comments_above(doc, above)
-}
-
 /// Convert a YAML mapping to its Doc and the comments above its first entry, for
 /// a caller that puts the mapping's properties before the first entry: the
 /// comments print above them, as a reader of the output attaches a comment under
@@ -1184,45 +1171,19 @@ fn explicit_value_line(value: &Node<Span>, value_is_empty: bool, print: Print<'_
     } else {
         match value {
             // Block mapping value: `: \n  child: val` — indent the mapping.
-            Node::Mapping {
-                entries,
-                style,
-                tag,
-                ..
-            } if is_block_collection(value, print.options.format_enforce_block_style) => {
-                let colon_prefix = collection_colon(":", value, print);
+            Node::Mapping { entries, style, .. }
+                if is_block_collection(value, print.options.format_enforce_block_style) =>
+            {
                 let lead = Lead::of(value, print);
-                let Entry { above, doc } = mapping_to_parts(entries, *style, print, lead);
-                // A comment after the colon reads back as a comment of the first
-                // entry, so it is printed as one.
-                concat(vec![
-                    colon_prefix,
-                    indent(concat(vec![
-                        hard_line(),
-                        with_comments_above(doc, value_comment.into_iter().chain(above)),
-                    ])),
-                ])
+                let below = BuiltBelow::mapping(entries, *style, lead, print);
+                explicit_block_value(value, value_comment, below, print)
             }
             // Block sequence value: `:\n  - item` (or `:\n- item` when indentless).
-            Node::Sequence {
-                items, style, tag, ..
-            } if is_block_collection(value, print.options.format_enforce_block_style) => {
-                let colon_prefix = collection_colon(":", value, print);
-                let Entry { above, doc } = super::sequence_render::sequence_to_parts(
-                    items,
-                    *style,
-                    super::sequence_render::Pairs::InBraces,
-                    print,
-                );
-                let seq_doc = with_comments_above(doc, value_comment.into_iter().chain(above));
-                if print.options.format_indent_sequences {
-                    concat(vec![
-                        colon_prefix,
-                        indent(concat(vec![hard_line(), seq_doc])),
-                    ])
-                } else {
-                    concat(vec![colon_prefix, hard_line(), seq_doc])
-                }
+            Node::Sequence { items, style, .. }
+                if is_block_collection(value, print.options.format_enforce_block_style) =>
+            {
+                let below = BuiltBelow::sequence(items, *style, print);
+                explicit_block_value(value, value_comment, below, print)
             }
             // Inline value (scalar, flow collection, empty collection, alias).
             Node::Scalar { .. }
@@ -1238,6 +1199,54 @@ fn explicit_value_line(value: &Node<Span>, value_is_empty: bool, print: Print<'_
             }
         }
     }
+}
+
+/// The `: value` line of an explicit entry whose value is a block collection,
+/// built (see `BuiltBelow`), and the lines below it.  A function of its own,
+/// apart from `explicit_value_line`, which recurses into the value: a debug
+/// build keeps the temporaries of this function in the frame of every level of
+/// nesting otherwise.
+fn explicit_block_value(
+    value: &Node<Span>,
+    comment: Option<&str>,
+    below: BuiltBelow<'_>,
+    print: Print<'_>,
+) -> Doc {
+    if starts_on_the_colon_line(value, comment, &below.above, print) {
+        return compact_value(below.doc, print);
+    }
+    // A comment after the colon reads back as a comment of the first entry, so
+    // it is printed as one.
+    let indented = below.indented;
+    let lines = concat(vec![
+        hard_line(),
+        with_comments_above(below.doc, comment.into_iter().chain(below.above)),
+    ]);
+    concat(vec![
+        collection_colon(":", value, print),
+        if indented { indent(lines) } else { lines },
+    ])
+}
+
+/// Whether the block collection `value` of an explicit entry starts on the
+/// `:` line (`: - b`, `: b: 1`), as Prettier prints it and as the key starts
+/// on the `?` line: where no properties of the value and no comment, after the
+/// `:` (`comment`) or above the first entry (`above`), need that line or the
+/// lines below it.
+fn starts_on_the_colon_line(
+    value: &Node<Span>,
+    comment: Option<&str>,
+    above: &[&str],
+    print: Print<'_>,
+) -> bool {
+    comment.is_none() && above.is_empty() && collection_properties(value, print).is_none()
+}
+
+/// `: ` and the block collection `doc` after it, its lines after the first in
+/// the column of its first: the width of the marker is the width of the
+/// indentation, which a block scalar's indentation indicator counts from.
+fn compact_value(doc: Doc, print: Print<'_>) -> Doc {
+    concat(vec![text(print.options.compact_marker(':')), indent(doc)])
 }
 
 /// Render the key of an explicit key entry.  A block collection key starts on
@@ -1450,25 +1459,34 @@ fn entry_to_parts<'a>(
         on_the_key_line,
         below,
     } = tail;
-    let below = match below {
-        Below::Nothing => concat(Vec::new()),
-        Below::Mapping(entries, style, lead) => indent(concat(vec![
-            hard_line(),
-            mapping_to_doc(entries, style, print, lead),
-        ])),
-        Below::Sequence(items, style) => {
-            let below = concat(vec![
-                hard_line(),
-                super::sequence_render::sequence_to_doc(items, style, print),
-            ]);
-            if print.options.format_indent_sequences {
-                indent(below)
-            } else {
-                below
-            }
-        }
-    };
-    let doc = match flow_key {
+    let below = below.build(print);
+    let doc = implicit_entry_doc(
+        key,
+        value,
+        flow_key,
+        on_the_key_line,
+        line_end,
+        below,
+        print,
+    );
+    Entry { above, doc }
+}
+
+/// The Doc of an implicit entry from its parts: the key, the text on the key's
+/// line, the comment at its end, and the block collection value below it,
+/// built (see `Below`).  A function of its own, apart from `entry_to_parts`,
+/// which recurses into the value: a debug build keeps the temporaries of this
+/// function in the frame of every level of nesting otherwise.
+fn implicit_entry_doc(
+    key: &Node<Span>,
+    value: &Node<Span>,
+    flow_key: Option<Doc>,
+    on_the_key_line: Doc,
+    line_end: Option<&str>,
+    below: Option<BuiltBelow<'_>>,
+    print: Print<'_>,
+) -> Doc {
+    match flow_key {
         // The key and what follows it on its line print when they fit on the
         // line; a key that breaks gets the `?` before it and its value on a `:`
         // line below it.  A comment of the key that is not above the entry
@@ -1478,30 +1496,124 @@ fn entry_to_parts<'a>(
         // twice at every level.
         Some(key_doc) => {
             let head = flow_key_head(key_doc);
-            let broken = if is_block_collection(value, print.options.format_enforce_block_style) {
+            let Some(below) = below else {
+                let broken = concat(vec![
+                    trailing_comment_doc(line_end_comment(value).map_or(line_end, |_| None)),
+                    hard_line(),
+                    explicit_value_line(value, renders_empty(value, print), print),
+                ]);
+                return head_then(head, on_the_key_line, broken);
+            };
+            // Once the key breaks, the value starts on the `:` line where
+            // nothing needs that line, as after any explicit key: the comment
+            // at the end of the key's line prints after `]`.  An indentless
+            // sequence keeps its `:` line: its items stand in the key's column
+            // after the form without `?`, and in the column of the first after
+            // `: `.
+            let compact =
+                below.indented && starts_on_the_colon_line(value, None, &below.above, print);
+            let line_break = below.line_break();
+            let broken = if compact {
+                concat(vec![
+                    trailing_comment_doc(line_end),
+                    hard_line(),
+                    text(print.options.compact_marker(':')),
+                ])
+            } else {
                 concat(vec![
                     trailing_comment_doc(line_end),
                     hard_line(),
                     collection_colon(":", value, print),
-                ])
-            } else {
-                concat(vec![
-                    trailing_comment_doc(line_end_comment(value).map_or(line_end, |_| None)),
-                    hard_line(),
-                    explicit_value_line(value, renders_empty(value, print), print),
+                    line_break.clone(),
                 ])
             };
-            concat(vec![head_then(head, on_the_key_line, broken), below])
+            let flat = concat(vec![on_the_key_line, line_break]);
+            concat(vec![head_then(head, flat, broken), below.lines()])
         }
-        None if is_empty_key(key, print) => concat(vec![on_the_key_line, below]),
+        None if is_empty_key(key, print) => concat(vec![on_the_key_line, below_doc(below)]),
         None => concat(vec![
             super::node_to_doc::block_key_to_doc(key, print),
             on_the_key_line,
-            below,
+            below_doc(below),
         ]),
-    };
+    }
+}
 
-    Entry { above, doc }
+/// The block collection value below the key's line, built: its Doc, the
+/// comments above its first entry, and whether its lines are indented below
+/// the key (all but an indentless sequence).
+struct BuiltBelow<'a> {
+    doc: Doc,
+    above: Vec<&'a str>,
+    indented: bool,
+}
+
+/// The lines of a block collection value below the key's line, line break
+/// first; nothing for a value on the key's line.
+fn below_doc(below: Option<BuiltBelow<'_>>) -> Doc {
+    below.map_or_else(
+        || concat(Vec::new()),
+        |below| concat(vec![below.line_break(), below.lines()]),
+    )
+}
+
+impl<'a> BuiltBelow<'a> {
+    /// The line break between the key's line and the value's first line.
+    fn line_break(&self) -> Doc {
+        if self.indented {
+            indent(hard_line())
+        } else {
+            hard_line()
+        }
+    }
+
+    /// The value's lines, the comments above its first entry first.
+    fn lines(self) -> Doc {
+        let doc = with_comments_above(self.doc, self.above);
+        if self.indented { indent(doc) } else { doc }
+    }
+    /// A block mapping value.
+    fn mapping(
+        entries: &'a [(Node<Span>, Node<Span>)],
+        style: CollectionStyle,
+        lead: Lead,
+        print: Print<'_>,
+    ) -> Self {
+        let Entry { above, doc } = mapping_to_parts(entries, style, print, lead);
+        Self {
+            doc,
+            above,
+            indented: true,
+        }
+    }
+
+    /// A block sequence value, indented unless sequences print indentless.
+    fn sequence(items: &'a [Node<Span>], style: CollectionStyle, print: Print<'_>) -> Self {
+        let Entry { above, doc } = super::sequence_render::sequence_to_parts(
+            items,
+            style,
+            super::sequence_render::Pairs::InBraces,
+            print,
+        );
+        Self {
+            doc,
+            above,
+            indented: print.options.format_indent_sequences,
+        }
+    }
+}
+
+impl<'a> Below<'a> {
+    /// Build the value in the caller's frame (see `Below`).
+    fn build(self, print: Print<'_>) -> Option<BuiltBelow<'a>> {
+        match self {
+            Below::Nothing => None,
+            Below::Mapping(entries, style, lead) => {
+                Some(BuiltBelow::mapping(entries, style, lead, print))
+            }
+            Below::Sequence(items, style) => Some(BuiltBelow::sequence(items, style, print)),
+        }
+    }
 }
 
 /// What follows the key of an implicit entry, in two parts: the text on the

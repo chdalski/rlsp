@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The Value of an Explicit Entry Starts on the `:` Line [completed]
+
+**Date:** 2026-12-19
+**Description:** After `? key`, the formatter printed `:` on a line of its own and a block sequence or block mapping value below it (`:` above `  - b`). The value now starts on the `:` line (`: - b`, `: x: 1`), as Prettier prints it and as the key starts on the `?` line (YAML 1.2.2 section 8.2.1). This also holds after a flow-collection key that does not fit on its line. A value with an anchor or tag keeps them on the `:` line and its entries below, and a comment after the `:` or above the first entry keeps the `:` line to itself.
+**Complexity:** Low
+
+---
+
 ### An Entry Without a Value Prints `? key` Alone [completed]
 
 **Date:** 2026-12-19

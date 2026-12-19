@@ -8,18 +8,12 @@ use rlsp_yaml_parser::node::Node;
 use super::blank_lines::span_of;
 use super::mapping_render::{
     Comma, Entry, FlowItem, Lead, block_mapping_parts, flow_collection_doc, flow_lines_in,
-    is_block_collection, join_entries, line_end_comment, pair_without_braces, with_comments_above,
+    is_block_collection, join_entries, line_end_comment, pair_without_braces,
     with_line_end_comment,
 };
 use super::node_to_doc::renders_empty;
 use super::options::Print;
 use super::properties::collection_properties;
-
-/// Convert a YAML sequence to Doc, branching on block vs flow style.
-pub(super) fn sequence_to_doc(seq: &[Node<Span>], style: CollectionStyle, print: Print<'_>) -> Doc {
-    let Entry { above, doc } = sequence_to_parts(seq, style, Pairs::InBraces, print);
-    with_comments_above(doc, above)
-}
 
 /// Convert a YAML sequence to its Doc and the comments above its first item, for
 /// a caller that puts the sequence's properties before the first item (see
