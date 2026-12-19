@@ -18,9 +18,10 @@ use std::time::{Duration, Instant};
 use rlsp_yaml::server::Backend;
 use rstest::rstest;
 use serde_json::{Value, json};
+use tokio::sync::mpsc::UnboundedReceiver;
 use tower_lsp::LspService;
 use tower_lsp::jsonrpc::Request;
-use tower_lsp::lsp_types::{Diagnostic, NumberOrString};
+use tower_lsp::lsp_types::{Diagnostic, LogMessageParams, NumberOrString};
 
 use super::code_actions::code_action_request_with_diagnostics;
 use super::code_lens::code_lens_request;
@@ -575,12 +576,43 @@ async fn churn_the_store(
     assert!(response.is_ok(), "{response:?}");
 }
 
+/// The client of every server these tests start shows disabled code actions:
+/// a conversion whose text exceeds the size of one edit comes as a disabled
+/// action, and the handler still went to the bottom to build that text (see
+/// `assert_conversion_on_offer`). A client without the capability gets no
+/// disabled action, and the answer would hold nothing to check.
+fn client_capabilities() -> Value {
+    json!({ "textDocument": { "codeAction": { "disabledSupport": true } } })
+}
+
+/// An in-process server with `options`, whose client announces
+/// [`client_capabilities`], and the receiver of its log messages.
+async fn start_server_showing_disabled_actions(
+    options: Value,
+) -> (LspService<Backend>, UnboundedReceiver<LogMessageParams>) {
+    let (mut service, socket) = LspService::new(Backend::new);
+    let log = collect_log_messages(socket);
+    let initialize = Request::build("initialize")
+        .id(1)
+        .params(json!({
+            "capabilities": client_capabilities(),
+            "processId": null,
+            "rootUri": null,
+            "initializationOptions": options
+        }))
+        .finish();
+    send(&mut service, initialize).await;
+    send(&mut service, initialized_notification()).await;
+    (service, log)
+}
+
 /// Open a document of `levels` levels, with the limit at `levels`, against the
 /// recursive schema, and send everything that reads it. A document one level
 /// deeper is rejected, which shows that the shape has exactly `levels` levels.
 async fn survive_every_request(shape: Shape, levels: usize) {
     let proxy = schema_proxy(&recursive_schema());
-    let (mut service, mut log) = start_server(settings(&proxy, levels, Formatter::Default)).await;
+    let (mut service, mut log) =
+        start_server_showing_disabled_actions(settings(&proxy, levels, Formatter::Default)).await;
     let text = shape.text(levels);
 
     send(&mut service, did_open_notification(URI, &text)).await;
@@ -809,8 +841,12 @@ fn schema_validation_follows_the_compositions_to_its_depth_limit(
         TWO_MIB,
         move || async move {
             let proxy = schema_proxy(&recursive_schema());
-            let (mut service, mut log) =
-                start_server(settings(&proxy, DEFAULT_LEVELS, Formatter::Default)).await;
+            let (mut service, mut log) = start_server_showing_disabled_actions(settings(
+                &proxy,
+                DEFAULT_LEVELS,
+                Formatter::Default,
+            ))
+            .await;
 
             send(
                 &mut service,
@@ -861,8 +897,12 @@ fn embedded_document_is_loaded_below_the_schema_validator(
 ) {
     run_on_stack("embedded".to_string(), TWO_MIB, move || async move {
         let proxy = schema_proxy(&content_schema());
-        let (mut service, mut log) =
-            start_server(settings(&proxy, DEFAULT_LEVELS, Formatter::Default)).await;
+        let (mut service, mut log) = start_server_showing_disabled_actions(settings(
+            &proxy,
+            DEFAULT_LEVELS,
+            Formatter::Default,
+        ))
+        .await;
         let embedded = format!("top: text\n{}", nested(levels));
         let indented: String = embedded
             .lines()
@@ -917,8 +957,12 @@ fn chain_paddings(end: ChainEnd) -> Vec<usize> {
 /// send everything that reads the outer document.
 async fn survive_chain(end: ChainEnd, max_nesting_depth: usize) {
     let proxy = schema_proxy(&recursive_schema());
-    let (mut service, mut log) =
-        start_server(settings(&proxy, max_nesting_depth, Formatter::Default)).await;
+    let (mut service, mut log) = start_server_showing_disabled_actions(settings(
+        &proxy,
+        max_nesting_depth,
+        Formatter::Default,
+    ))
+    .await;
     let text = embedded(&chain_paddings(end), &innermost(DEFAULT_LEVELS));
 
     send(&mut service, did_open_notification(URI, &text)).await;
@@ -985,7 +1029,8 @@ fn string_at(levels: usize) -> String {
 /// warnings and schema diagnostics. The server answers a request afterwards.
 async fn open_against(proxy: &FakeProxy, text: &str) -> (Vec<String>, usize) {
     let (mut service, mut log) =
-        start_server(settings(proxy, DEFAULT_LEVELS, Formatter::Default)).await;
+        start_server_showing_disabled_actions(settings(proxy, DEFAULT_LEVELS, Formatter::Default))
+            .await;
 
     send(&mut service, did_open_notification(URI, text)).await;
 
@@ -1034,7 +1079,8 @@ fn schema_beyond_the_json_depth_limit_is_refused(#[case] body: String) {
 /// anchor `&u` has no alias: the quick fix finds it at the bottom, and reads
 /// the whole tree for an alias of its name.
 async fn survive_anchor_fix(levels: usize) {
-    let (mut service, _log) = start_server(json!({ "maxNestingDepth": levels })).await;
+    let (mut service, _log) =
+        start_server_showing_disabled_actions(json!({ "maxNestingDepth": levels })).await;
     let shape = Shape::AnchorAndAlias;
     let text = format!(
         "{}{}spare: &u 1\n",
@@ -1090,7 +1136,8 @@ fn the_anchor_fix_survives_512_levels() {
 /// validators a finding, see [`validator_probe`]. The probe's own mapping and
 /// its flow mapping are the last two levels.
 async fn survive_validators(levels: usize) {
-    let (mut service, _log) = start_server(validator_options(levels)).await;
+    let (mut service, _log) =
+        start_server_showing_disabled_actions(validator_options(levels)).await;
     let depth = levels - 2;
     send(
         &mut service,
@@ -1262,10 +1309,7 @@ impl StdioServer {
             "id": INITIALIZE_ID,
             "method": "initialize",
             "params": {
-                // A conversion whose text exceeds the size of one edit comes as
-                // a disabled action; the handler still went to the bottom to
-                // build that text (see `assert_conversion_on_offer`).
-                "capabilities": { "textDocument": { "codeAction": { "disabledSupport": true } } },
+                "capabilities": client_capabilities(),
                 "processId": null,
                 "rootUri": null,
                 "initializationOptions": options
