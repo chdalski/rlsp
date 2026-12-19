@@ -56,7 +56,9 @@ kind, and each deviation that stays is documented with its reason. The
     Prettier's, so a change of it shows in a task's diff. Tasks 2 to
     24 remove an entry when its outputs agree and need not edit the
     causes of an entry that still differs; Task 25 makes the causes
-    complete.
+    complete. Since Task 25 the kind `open` is gone: Tasks 26 to 29
+    remove an entry when its outputs agree, and correct the causes of
+    each entry whose outputs they change.
   - A *written* tag, quote kind, escape or property order is the one
     in the source text, read through the spans the AST holds.
   - The *second plan* is the later formatter plan that prints the
@@ -67,7 +69,8 @@ kind, and each deviation that stays is documented with its reason. The
 - **Examples in criteria.** Where a criterion gives an output for an
   input, the output is what Prettier 3.10.1 prints for it, run on
   2026-12-16, unless the criterion says the output is ours by a
-  Decisions entry.
+  Decisions entry, a rule of `rlsp-yaml/AGENTS.md` or a section of
+  `rlsp-yaml/docs/configuration.md`.
 - **Changed output readers observe.** Formatted text changes for most
   files that hold quotes, tags, directives, comments at the end of a
   line, or entries without a value. Readers besides the user: the
@@ -148,6 +151,13 @@ kind, and each deviation that stays is documented with its reason. The
       as Prettier does
 - [x] Keep a plain key that is an indicator alone plain
 - [x] Give every remaining difference its kind
+- [ ] Print a flow-collection key with properties of its own without
+      `?` below properties of its mapping
+- [ ] Keep a plain scalar that starts with `---` or `...` plain where
+      it cannot start a line
+- [ ] Print the first comment above the block collection value of an
+      explicit entry on the `:` line
+- [ ] Give the comment on the `:` line of an empty value to that value
 
 ## Tasks
 
@@ -904,6 +914,155 @@ Review path: Reviewer-only
       next plans) say what is done and list the causes the second
       plan still owns
 
+### Task 26: A flow-collection key with properties of its own prints without `?` below properties of its mapping
+
+The formatter keeps `?` on the first key of a block mapping when an
+anchor or a tag stands above the mapping and the key is a flow
+collection (`&mapping\n? &key [a, b]\n: value\n`, comparison input
+`suite-6BFJ-0`). The `?` keeps the data only for a key without
+properties of its own: this parser gives `&m` above `[a]: v` to the
+key. When the key prints an anchor or a tag of its own, the parser
+gives the properties above to the mapping in both forms, and the
+formatter prints the key without `?`, as Prettier does (Decisions).
+The check is in `forced_explicit_key` in
+`rlsp-yaml/src/editing/formatter/mapping_render.rs` and reads the
+properties the key prints, not the ones written. Specification
+sections 6.9 "Node Properties" and 8.2.2 "Block Mappings".
+
+Review path: Security-Hybrid
+
+- [ ] `&mapping\n? &key [a, b]\n: value\n` prints
+      `&mapping\n&key [a, b]: value\n`; the same holds for a tag on the
+      key (`&m\n? !t [a]\n: v\n`), for a tag above the mapping
+      (`!m\n? &k [a]\n: v\n`), and for a `{ }` key
+- [ ] `&m\n? [a]\n: v\n` and `!m\n? [a]\n: v\n` print as today, and
+      with `format_remove_redundant_tags` a key whose only tag the
+      setting removes (`&m\n? !!seq [a]\n: v\n`) keeps `?` (ours, by
+      the Decisions entry narrowed by this task; Prettier prints the
+      key without `?`)
+- [ ] For each form of the first two criteria, a test loads the output
+      and compares data and comments with the input's under every
+      option set
+- [ ] The docs section "Flow-collection key below properties of its
+      mapping" in `rlsp-yaml/docs/configuration.md` covers only a key
+      without properties of its own; the feature log names the change
+- [ ] `suite-6BFJ-0` leaves the differences list
+
+### Task 27: A plain scalar that starts with `---` or `...` stays plain where it cannot start a line
+
+The formatter quotes a plain scalar that is `---` or `...`, or starts
+with one of them and a blank, wherever it stands (`a: --- b` prints
+`a: "--- b"`). Only at column 0 does the plain form read as a
+document marker; Prettier keeps it plain everywhere else. The printer
+learns whether a scalar can print at column 0, as it learned whether
+a `:` follows it in Tasks 19 and 24: that holds for the root scalar
+and for an implicit key of a root block mapping, each without
+properties. The document-marker check applies only there, both in
+the predicate that decides the quotes
+(`reads_as_another_node_on_its_own_line` in
+`rlsp-yaml/src/editing/formatter/scalar_render.rs`) and in the check
+of `format_remove_unneeded_quotes`. Specification sections 7.3.3
+"Plain Style" and 9.1.4 "Explicit Documents" ([206] `c-forbidden`).
+
+Review path: Security-Hybrid
+
+- [ ] `a: --- b\n`, `- --- b\n`, `[--- a, ... b]\n`, `{--- a: 1}\n`,
+      `k:\n  --- a: 1\n`, `&a --- b: 1\n`, `!t --- b: 1\n`,
+      `---\n!t --- b\n`, `a: ...\n` and `- ---\n` print as Prettier
+      prints them, with the scalar plain
+- [ ] The root scalar (`"--- b"\n`) and a key of a root block mapping
+      (`"--- a": 1\n`) print with quotes, and `? --- a\n: 1\n` prints
+      `"--- a": 1\n` (ours, by rule 1: Prettier prints `--- a: 1`,
+      which reads as a document marker); with
+      `format_remove_unneeded_quotes`, `a: "--- b"\n` prints
+      `a: --- b\n` and `"--- a": 1\n` keeps its quotes
+- [ ] For each form of the first two criteria, a test loads the output
+      and compares data and comments with the input's under every
+      option set, also with an indentation of 4 and with
+      `format_indent_sequences` off; a code action that prints a
+      subtree keeps the quotes of its keys
+- [ ] A unit test checks the predicate with and without the column-0
+      flag, for `---`, `...`, `--- a`, `... a` and `- a`
+- [ ] The docs section "Plain scalar that starts with `---` or `...`
+      and a blank" in `rlsp-yaml/docs/configuration.md` names only the
+      root scalar and the root key, where Prettier's plain form reads
+      as a document marker; the feature log names the change; the
+      entry of `.ai/backlog.md` on this form is gone
+
+### Task 28: The first comment above the block collection value of an explicit entry prints on the `:` line
+
+After `?` and its key, the formatter prints a comment above the first
+entry of a block collection value below `:` (`? - a\n:\n  # c\n  - b\n`).
+Prettier prints the first such comment on the `:` line
+(`? - a\n: # c\n  - b\n`), whether it was written there or below, and
+leaves the others below it. This parser gives the comment to the
+first entry of the value in both forms, so the data and the comments
+stay. The change is in `explicit_block_value` in
+`rlsp-yaml/src/editing/formatter/mapping_render.rs`. An implicit entry
+(`a:\n  # c\n  - b\n`) prints as today, as in Prettier. Specification
+section 8.2.2 "Block Mappings".
+
+Review path: Security-Hybrid
+
+- [ ] `? - a\n: # c\n  - b\n`, `? - a\n:\n  # c\n  # d\n  - b\n`
+      (which prints `? - a\n: # c\n  # d\n  - b\n`),
+      `? - a\n: # c\n  x: 1\n`, `? - a\n: &x # c\n  - b\n` and
+      `- ? - a\n  : # c\n    - b\n` print as Prettier prints them; a
+      blank line between the comment and the first entry stays
+- [ ] `a:\n  # c\n  - b\n` prints unchanged
+- [ ] For each form of the first two criteria, a test loads the output
+      and compares data and comments with the input's under every
+      option set, also with an indentation of 4 and with
+      `format_indent_sequences` off
+
+### Task 29: The comment on the `:` line of an empty value belongs to that value
+
+`? - a\n: # c\nb: 1\n` prints `? - a\n# c\nb: 1\n`: the loader of
+`rlsp-yaml-parser` gives `# c` to the next key as a comment above it,
+and the formatter prints it there. Prettier keeps `: # c`. The loader
+gives a comment that stands after other text on its line, at the
+value position of a mapping entry whose value is an empty scalar,
+with or without properties, to that value as its trailing comment
+(`load()` in `rlsp-yaml-parser/src/loader.rs`; Decisions). The event
+stream does not change. The formatter already prints a value's
+comment on the `:` line. An entry whose key has a comment at the end
+of its line and whose value prints nothing but has a comment, or is
+a block scalar with a comment on its header, keeps `?`
+(`? a # c\n: # d\n`), so each comment keeps its line (Decisions).
+Specification sections 6.6 "Comments" and 8.2.2 "Block Mappings".
+
+Review path: Security-Hybrid
+
+- [ ] The loader gives `# c` in `? - a\n: # c\nb: 1\n`,
+      `{ ? a\n : # c\n}\n`, `a:\n  !t # c\nb: 1\n` and
+      `k: # c\n  !t # d\n` (`# d`) to the empty value as its trailing
+      comment; a test in `rlsp-yaml-parser/tests/` checks each, and
+      that non-empty values, sequence items and keys keep today's
+      comments; the docs of `trailing_comment` say it
+- [ ] `? - a\n: # c\nb: 1\n`, `? - a\n: # c\n`, `? - a\n: # c\n? - b\n`,
+      `- ? - a\n  : # c\n- b\n`, `!!set\n? a\n: # c\n`,
+      `? |\n  t\n: # c\n`, `? a\n: # c\n` (which prints `a: # c\n`) print as Prettier
+      prints them, and `a:\n  !t # c\nb: 1\n` prints
+      `a: !t # c\nb: 1\n` (ours, by the docs section "Blank after
+      properties that end a node"; Prettier prints two blanks before
+      `# c`)
+- [ ] `? a # c\n: # d\n`, `? [a] # c\n: # d\n` and
+      `? a # c\n: | # d\n  t\n` print with `?`, each comment on its
+      line (ours, by the Decisions entry on an entry whose key and
+      value each have a comment); `k: # c\n  !t # d\n` keeps `# d` on the value's line
+- [ ] For each form of the last two criteria and the flow forms of the
+      first, a test loads the output and compares data and comments
+      with the input's under every option set
+- [ ] The parser's feature log names the change, and
+      `rlsp-yaml-parser/docs/architecture.md` (the sections on comments
+      on a node's line and on the run between key and value) says it;
+      a docs section in `rlsp-yaml/docs/configuration.md` names the
+      forms of the third criterion, what Prettier prints for them and
+      why; the entries of
+      `.ai/backlog.md` on the empty value (the comment on its `:` line,
+      `k: # c\n  !t # d`) are gone
+- [ ] The handoff carries the Cause and Same cause lines
+
 ## Task Notes
 
 - **Task 2:** In `rlsp-yaml/docs/configuration.md`, section "Blank
@@ -1047,7 +1206,8 @@ Review path: Reviewer-only
   inner list, a blank line before a lone `...`; block scalars with an
   indentation digit that are not re-indented when the indentation
   around them changes, which default options do not show.
-- **`?` stays on a first key that is a flow collection when a tag or
+- **Narrowed by Task 26 to a key without properties of its own: `?`
+  stays on a first key that is a flow collection when a tag or
   anchor stands on the line above the mapping.** Without `?` our
   parser reads the property at the key, not at the mapping, and the
   data changes; rule 1 decides. Which reading the specification
@@ -1266,8 +1426,9 @@ Review path: Reviewer-only
   decide follow-up questions alone and present them at the end. With
   `format_remove_unneeded_quotes` a quoted key `"-"` keeps its quotes,
   as Prettier keeps them. Task 24
-- **A plain scalar that starts with `---` or `...` and a blank keeps
-  its quotes, also where it does not start a line.** Prettier prints
+- **Replaced by Task 27 (quotes only where the scalar can start a
+  line): a plain scalar that starts with `---` or `...` and a blank
+  keeps its quotes, also where it does not start a line.** Prettier prints
   `{--- a: 1}` as `{ --- a: 1 }` and `k:\n  --- a: 1` with the key
   plain, which loads the same; at the start of a line the plain form
   reads as a document marker. The quote decision does not know the
@@ -1285,20 +1446,63 @@ Review path: Reviewer-only
   makes it**, as Task 13 did; Task 25 gives sections to the deviations
   the comparison inputs already show.
 
+- **The four deviations without a reason beyond today's code go.**
+  The user's answers on the decision page of 2026-12-19: a
+  flow-collection key with properties of its own below properties of
+  its mapping prints without `?` (Task 26); a scalar starting with
+  `---` or `...` keeps its quotes only where it can start a line
+  (Task 27, replaces the Task 24 entry on that scalar); the first
+  comment above an explicit entry's block collection value prints on
+  the `:` line (Task 28); the comment on the `:` line of an empty
+  value stays there (Task 29). Plan revision of 2026-12-19
+- **Task 29 changes the comment attachment of `load()`.** The user
+  chose to fix the comment on the `:` line now; the design-advisor
+  found its cause in the loader, which gives the comment to the next
+  key. The root `AGENTS.md` allows a parser change where the AST needs
+  to surface what the event stream already holds; the API stays. The
+  Non-Goal on `rlsp-yaml-parser` makes this exception. The lead's
+  decision under the user's instruction to decide follow-up questions
+  alone, following from the user's answer. Task 29
+- **An entry whose key and empty or block scalar value each have a
+  comment keeps `?`.** Prettier prints `a: # c` above `  # d`, where
+  this parser gives `# d` to the next key, and `? a # c\n: | # d`
+  as `a: | # d # c`, one comment where there were two. The server
+  today prints `# c` above `a: | # d`, where `# c` becomes a comment
+  of the document (same output at `805d8996`). Follows from rule 2 and the
+  Task 23 entry on `? [a] # c` before a block scalar with a comment;
+  it replaces, for these entries, the pattern that moves the key's
+  comment above the entry. The lead's decision. Task 29
+- **Task 28 replaces, for the first comment above an explicit
+  entry's block collection value, the part of Task 21 that keeps
+  today's form for a value with a comment after `:` or above its
+  first entry.** Follows from the Decisions entry "The four deviations without a
+  reason beyond today's code go". Task 28
+- **The scalar quotes check column 0 through the tree, not through a
+  flag every print call passes on.** A missed reset of such a flag
+  would leave a key at column 0 plain and change the data; the tree
+  names the two places positively. Design-advisor's proposal,
+  following the pattern of `Tree::stands_below_properties`. Task 27
+
 ## Non-Goals
 
 - Work of the second plan (separate plan after this one), listed as
-  `later` until then: comments after `-`, `?` or `:` and on a line
+  `later` until then: comments after `-` or `?`, after `:` apart from
+  the `:` line of an explicit entry (Tasks 28 and 29), and on a line
   with `---`; indented comment lines; the line breaks of multi-line
   plain and quoted scalars; blank lines inside a multi-line value the
   formatter joins; unknown directives, which the AST does not
   hold; the indentation digit of block scalars; the written line
   breaks of folded block scalars (`>`); a comment after `...` or a
   directive that stays on its line; a comment between a key and its
-  scalar value that stays above the value; a comment below the tag of
-  a root node that stays below it; a comment after a key inside `{ }`,
+  scalar value that stays above the value; comment lines below the tag
+  of a root node, of which Prettier keeps several below the tag and
+  moves a single one onto the tag's line (`!t # c`); a comment after a key inside `{ }`,
   for which Prettier keeps the flow form with `?`; a lone `...`
-  without a document before it, which the parser does not report.
-- Any change to the API or the behavior of `rlsp-yaml-parser`.
+  without a document before it, which the parser does not report. A
+  comment after properties that move below the key stays on the key's
+  line until the second plan gives the comment its place at the
+  properties; then that deviation can go.
+- Any change to the API or the behavior of `rlsp-yaml-parser`, apart
+  from the comment attachment of Task 29.
 - A guard in `format_yaml` that returns the input when the output
   does not load to the same data (`.ai/backlog.md`, Security).
