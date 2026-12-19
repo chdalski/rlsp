@@ -7,139 +7,141 @@
 #   deviation:<anchor>  a difference that stays; the anchor of its section
 #                       in docs/configuration.md
 #   later:<cause>       a difference the second formatter plan removes
-#   open                every difference no other cause of the line names
+#
+# `RLSP_PRETTIER=add` lists a new difference by its name alone; the test fails
+# until the line names its causes.
 
 fixture-blank-line-around-document-markers deviation:blank-line-above-a-document-marker
-fixture-block-scalar-explicit-indent-indicator open
-fixture-block-scalar-folded-paragraph open
+fixture-block-scalar-explicit-indent-indicator later:block-scalar-indentation-digit
+fixture-block-scalar-folded-paragraph later:folded-block-scalar-line-breaks
 fixture-block-scalar-hash-line-is-content-not-comment deviation:blank-line-that-the-input-does-not-have
-fixture-block-scalar-indent-indicator-tab-width open
-fixture-block-scalar-whitespace-only-mixed-whitespace open
-fixture-comment-after-document-end-moves-below open
-fixture-comment-after-multiline-plain-scalar-at-eof open
-fixture-comment-after-multiline-plain-scalar-stays-own-line open
-fixture-comment-below-bare-dash-stays-before-next-item open
-fixture-comment-below-last-bare-dash-is-kept open
-fixture-comment-directive-line-moves-above-directives open
+fixture-block-scalar-indent-indicator-tab-width later:block-scalar-indentation-digit
+fixture-block-scalar-whitespace-only-mixed-whitespace later:block-scalar-indentation-digit
+fixture-comment-after-document-end-moves-below later:comment-after-a-document-end-marker-or-directive
+fixture-comment-after-multiline-plain-scalar-at-eof later:multi-line-scalar-line-breaks
+fixture-comment-after-multiline-plain-scalar-stays-own-line later:multi-line-scalar-line-breaks
+fixture-comment-below-bare-dash-stays-before-next-item later:indented-comment-lines
+fixture-comment-below-last-bare-dash-is-kept later:indented-comment-lines
+fixture-comment-directive-line-moves-above-directives later:comment-after-a-document-end-marker-or-directive
 fixture-comment-document-all-four-places-multi-document deviation:comment-after-the-last-document-end-marker
 fixture-comment-document-level-with-duplicate-keys-removed deviation:comment-after-the-last-document-end-marker
-fixture-comment-duplicate-key-removed-nested-value-comments-in-source-order open
-fixture-comment-duplicate-key-removed-value-sequence-with-inner-comments open
-fixture-comment-explicit-own-line-before-value-follows-entry open
-fixture-comment-explicit-value-line-comment-follows-entry open
-fixture-comment-flow-collection-with-nested-comment-keeps-siblings-on-one-line deviation:comment-inside-an-inner-flow-sequence open
-fixture-comment-line-after-multiline-plain-value-indented open
-fixture-comment-line-after-plain-mapping-value-at-eof open
-fixture-comment-line-after-plain-mapping-value-indented open
-fixture-comment-line-after-plain-sequence-item-indented open
-fixture-comment-line-after-plain-value-and-blank-line-indented open
-fixture-comment-line-after-plain-value-keeps-single-comment open
-fixture-comment-marker-line-moves-below-marker open
-fixture-comment-multiline-plain-value-stays-on-last-line open
-fixture-comment-multiline-plain-value-with-blank-line-quoted open
-fixture-comment-sequence-item-collection-moves-above open
+fixture-comment-duplicate-key-removed-nested-value-comments-in-source-order later:indented-comment-lines
+fixture-comment-duplicate-key-removed-value-sequence-with-inner-comments later:comment-after-an-indicator
+fixture-comment-explicit-own-line-before-value-follows-entry later:comment-between-a-key-and-its-value
+fixture-comment-explicit-value-line-comment-follows-entry later:comment-between-a-key-and-its-value
+fixture-comment-flow-collection-with-nested-comment-keeps-siblings-on-one-line deviation:comment-inside-an-inner-flow-sequence
+fixture-comment-line-after-multiline-plain-value-indented later:multi-line-scalar-line-breaks later:indented-comment-lines
+fixture-comment-line-after-plain-mapping-value-at-eof later:indented-comment-lines
+fixture-comment-line-after-plain-mapping-value-indented later:indented-comment-lines
+fixture-comment-line-after-plain-sequence-item-indented later:indented-comment-lines
+fixture-comment-line-after-plain-value-and-blank-line-indented later:indented-comment-lines
+fixture-comment-line-after-plain-value-keeps-single-comment later:indented-comment-lines
+fixture-comment-marker-line-moves-below-marker later:comment-on-a-document-start-line
+fixture-comment-multiline-plain-value-stays-on-last-line later:multi-line-scalar-line-breaks
+fixture-comment-multiline-plain-value-with-blank-line-quoted later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+fixture-comment-sequence-item-collection-moves-above later:comment-after-an-indicator
 fixture-tagged-empty-key-flow-mapping-idempotent deviation:blank-after-properties-that-end-a-node
 fixture-tagged-empty-key-space-before-colon-in-flow-mapping deviation:blank-after-properties-that-end-a-node
-suite-2G84-2 open
-suite-2G84-3 deviation:final-newline-after-a-keep-block-scalar open
-suite-2LFX-0 open
-suite-35KP-0 open
-suite-36F6-0 open
-suite-3MYT-0 open
-suite-3RLN-0 open
-suite-3RLN-1 open
-suite-3RLN-2 open
-suite-3RLN-3 open
-suite-3RLN-4 open
-suite-3RLN-5 open
-suite-4CQQ-0 open
-suite-4Q9F-0 open
-suite-4QFQ-0 open
-suite-4WA9-0 open
-suite-4ZYM-0 open
-suite-565N-0 open
-suite-5BVJ-0 open
-suite-5GBF-0 open
-suite-5TYM-0 open
-suite-6BFJ-0 open
-suite-6FWR-0 deviation:final-newline-after-a-keep-block-scalar open
-suite-6HB6-0 open
-suite-6LVF-0 open
-suite-6VJK-0 open
-suite-6WPF-0 open
-suite-735Y-0 open
+suite-2G84-2 later:block-scalar-indentation-digit
+suite-2G84-3 deviation:final-newline-after-a-keep-block-scalar later:block-scalar-indentation-digit
+suite-2LFX-0 later:comment-after-a-document-end-marker-or-directive later:unknown-directives
+suite-35KP-0 later:multi-line-scalar-line-breaks
+suite-36F6-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-3MYT-0 later:multi-line-scalar-line-breaks
+suite-3RLN-0 later:multi-line-scalar-line-breaks
+suite-3RLN-1 later:multi-line-scalar-line-breaks
+suite-3RLN-2 later:multi-line-scalar-line-breaks
+suite-3RLN-3 later:multi-line-scalar-line-breaks
+suite-3RLN-4 later:multi-line-scalar-line-breaks
+suite-3RLN-5 later:multi-line-scalar-line-breaks
+suite-4CQQ-0 later:multi-line-scalar-line-breaks
+suite-4Q9F-0 later:folded-block-scalar-line-breaks
+suite-4QFQ-0 later:block-scalar-indentation-digit
+suite-4WA9-0 later:block-scalar-indentation-digit
+suite-4ZYM-0 later:multi-line-scalar-line-breaks
+suite-565N-0 later:multi-line-scalar-line-breaks
+suite-5BVJ-0 later:folded-block-scalar-line-breaks
+suite-5GBF-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-5TYM-0 later:comment-on-a-document-start-line
+suite-6BFJ-0 deviation:flow-collection-key-below-properties-of-its-mapping
+suite-6FWR-0 deviation:final-newline-after-a-keep-block-scalar
+suite-6HB6-0 deviation:comment-after-the-opening-bracket-of-a-value
+suite-6LVF-0 later:comment-after-a-document-end-marker-or-directive later:unknown-directives
+suite-6VJK-0 later:folded-block-scalar-line-breaks
+suite-6WPF-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-735Y-0 later:comment-after-an-indicator
 suite-753E-0 deviation:blank-line-above-a-document-marker
-suite-7A4E-0 open
-suite-7T8X-0 open
-suite-82AN-0 open
-suite-8KB6-0 open
-suite-8UDB-0 open
-suite-93WF-0 open
-suite-96L6-0 open
-suite-9BXH-0 open
-suite-9MQT-0 open
-suite-9SA2-0 open
-suite-9TFX-0 open
-suite-9YRD-0 open
-suite-A984-0 open
-suite-AB8U-0 open
-suite-B3HG-0 open
-suite-BEC7-0 open
-suite-C4HZ-0 open
-suite-CT4Q-0 open
-suite-D83L-0 open
-suite-DE56-0 open
-suite-DE56-1 open
-suite-DE56-2 deviation:escaped-tab-at-the-end-of-a-line open
-suite-DE56-3 deviation:escaped-tab-at-the-end-of-a-line open
-suite-DE56-4 open
-suite-DE56-5 open
-suite-DK3J-0 open
-suite-DK95-2 open
-suite-DK95-8 open
-suite-EX5H-0 open
-suite-EXG3-0 open
+suite-7A4E-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-7T8X-0 later:folded-block-scalar-line-breaks
+suite-82AN-0 later:multi-line-scalar-line-breaks
+suite-8KB6-0 later:multi-line-scalar-line-breaks
+suite-8UDB-0 later:multi-line-scalar-line-breaks
+suite-93WF-0 later:folded-block-scalar-line-breaks
+suite-96L6-0 later:folded-block-scalar-line-breaks
+suite-9BXH-0 later:multi-line-scalar-line-breaks
+suite-9MQT-0 later:multi-line-scalar-line-breaks
+suite-9SA2-0 later:multi-line-scalar-line-breaks
+suite-9TFX-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-9YRD-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-A984-0 later:multi-line-scalar-line-breaks
+suite-AB8U-0 later:multi-line-scalar-line-breaks
+suite-B3HG-0 later:folded-block-scalar-line-breaks
+suite-BEC7-0 later:comment-after-a-document-end-marker-or-directive
+suite-C4HZ-0 later:comment-below-a-root-tag
+suite-CT4Q-0 later:multi-line-scalar-line-breaks
+suite-D83L-0 later:block-scalar-indentation-digit
+suite-DE56-0 later:multi-line-scalar-line-breaks
+suite-DE56-1 later:multi-line-scalar-line-breaks
+suite-DE56-2 deviation:escaped-tab-at-the-end-of-a-line later:multi-line-scalar-line-breaks
+suite-DE56-3 deviation:escaped-tab-at-the-end-of-a-line later:multi-line-scalar-line-breaks
+suite-DE56-4 later:multi-line-scalar-line-breaks
+suite-DE56-5 later:multi-line-scalar-line-breaks
+suite-DK3J-0 later:folded-block-scalar-line-breaks
+suite-DK95-2 later:multi-line-scalar-line-breaks
+suite-DK95-8 later:multi-line-scalar-line-breaks
+suite-EX5H-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-EXG3-0 later:multi-line-scalar-line-breaks
 suite-F8F9-0 deviation:final-newline-after-a-keep-block-scalar
-suite-FBC9-0 open
-suite-FP8R-0 open
-suite-G992-0 open
-suite-HMK4-0 open
-suite-HS5T-0 open
-suite-HWV9-0 deviation:blank-line-before-a-lone-document-end-marker open
-suite-JTV5-0 open
-suite-K3WX-0 open
-suite-K527-0 open
-suite-KSS4-0 open
+suite-FBC9-0 later:multi-line-scalar-line-breaks
+suite-FP8R-0 later:folded-block-scalar-line-breaks
+suite-G992-0 later:folded-block-scalar-line-breaks
+suite-HMK4-0 later:folded-block-scalar-line-breaks
+suite-HS5T-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-HWV9-0 deviation:blank-line-before-a-lone-document-end-marker later:lone-document-end-marker
+suite-JTV5-0 later:multi-line-scalar-line-breaks
+suite-K3WX-0 later:comment-after-a-key-in-a-flow-mapping
+suite-K527-0 later:folded-block-scalar-line-breaks
+suite-KSS4-0 later:multi-line-scalar-line-breaks
 suite-M29M-0 deviation:blank-line-above-a-document-marker
-suite-M5C3-0 open
-suite-M7A3-0 open
-suite-MUS6-4 open
-suite-MUS6-5 open
-suite-MUS6-6 open
+suite-M5C3-0 later:block-scalar-indentation-digit
+suite-M7A3-0 later:multi-line-scalar-line-breaks later:lone-document-end-marker
+suite-MUS6-4 later:comment-after-a-document-end-marker-or-directive
+suite-MUS6-5 later:unknown-directives
+suite-MUS6-6 later:unknown-directives
 suite-MYW6-0 deviation:blank-line-above-a-document-marker
-suite-NAT4-0 open
-suite-NB6Z-0 open
-suite-NJ66-0 open
-suite-NP9H-0 open
-suite-P2AD-0 open
-suite-P94K-0 open
-suite-PRH3-0 open
-suite-Q8AD-0 open
-suite-QT73-0 open
-suite-R4YG-0 open
-suite-RTP8-0 open
-suite-RZP5-0 open
-suite-RZT7-0 open
-suite-T4YY-0 open
-suite-TL85-0 open
-suite-TS54-0 open
-suite-UGM3-0 open
-suite-UT92-0 open
-suite-UV7Q-0 open
-suite-W42U-0 open
+suite-NAT4-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-NB6Z-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-NJ66-0 later:multi-line-scalar-line-breaks
+suite-NP9H-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-P2AD-0 later:block-scalar-indentation-digit
+suite-P94K-0 later:comment-between-a-key-and-its-value
+suite-PRH3-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-Q8AD-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-QT73-0 later:lone-document-end-marker
+suite-R4YG-0 later:block-scalar-indentation-digit
+suite-RTP8-0 later:comment-after-a-document-end-marker-or-directive
+suite-RZP5-0 later:multi-line-scalar-line-breaks later:comment-after-an-indicator
+suite-RZT7-0 later:multi-line-scalar-line-breaks
+suite-T4YY-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-TL85-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-TS54-0 later:folded-block-scalar-line-breaks
+suite-UGM3-0 later:multi-line-scalar-line-breaks
+suite-UT92-0 later:multi-line-scalar-line-breaks
+suite-UV7Q-0 later:multi-line-scalar-line-breaks
+suite-W42U-0 later:comment-after-an-indicator
 suite-WZ62-0 deviation:blank-after-properties-that-end-a-node
-suite-X8DW-0 open
-suite-XLQ9-0 open
-suite-XV9V-0 open
-suite-XW4D-0 open
-suite-Z67P-0 open
+suite-X8DW-0 later:comment-between-a-key-and-its-value
+suite-XLQ9-0 later:multi-line-scalar-line-breaks
+suite-XV9V-0 later:multi-line-scalar-line-breaks later:blank-lines-inside-a-joined-value
+suite-XW4D-0 later:multi-line-scalar-line-breaks later:comment-after-an-indicator deviation:comment-after-properties-above-a-block-sequence
+suite-Z67P-0 later:block-scalar-indentation-digit

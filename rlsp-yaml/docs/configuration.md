@@ -957,7 +957,36 @@ Prettier puts the closing bracket of the root collection at the start of the lin
 
 #### Blank line before a lone document end marker
 
-For a file that holds only `...`, Prettier prints an empty line and then `...`. The server prints no empty line at the start of a file: the input has none, and the server adds no blank line.
+For a file that holds only `...`, Prettier prints an empty line and then `...`. The server prints an empty file: the parser reports no document for a lone `...`, so nothing is left to print, and the server adds no blank line.
+
+#### Flow-collection key below properties of its mapping
+
+```yaml
+&mapping
+? &key [a, b]
+: value
+```
+
+Prettier prints the key without `?` (`&key [a, b]: value`). The server keeps `?` on the first key of a mapping when an anchor or a tag stands on the line above the mapping and the key is a flow collection. Without `?`, a key without properties of its own takes the properties of that line: `&m` above `[a]: v` gives the anchor `m` to the key `[a]`, not to the mapping. The server keeps `?` for every such key, also for one with properties of its own, where both forms load the same.
+
+#### Comment after the opening bracket of a value
+
+```yaml
+k: [ # c
+  a]
+```
+
+Prettier moves the comment before the flow sequence, to the line of the key (`k: # c` above `  [a]`). There the parser reads it as the comment of the key, not as the comment above `a`. The server keeps the comment inside the sequence, above the item it was written above.
+
+#### Comment after properties above a block sequence
+
+```yaml
+e:
+  &node # c
+  - x: y
+```
+
+Prettier moves the anchor and the comment up to the line of the key (`e: &node # c`). There the parser reads the comment as the comment of the key, not as the comment above the first item. The server moves the anchor to the line of the key too, and keeps the comment on a line of its own above the first item (`e: &node` above `  # c` and `  - x: y`).
 
 #### Block scalar with an indentation indicator
 

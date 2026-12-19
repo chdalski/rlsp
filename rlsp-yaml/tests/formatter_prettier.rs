@@ -15,8 +15,9 @@
 //
 // `RLSP_PRETTIER=update cargo test -p rlsp-yaml --test formatter_prettier`
 // rewrites `actual/` and removes the entries whose outputs agree.  With
-// `RLSP_PRETTIER=add` it also lists each new difference as `open` and each
-// input Prettier does not format as `rejected`.
+// `RLSP_PRETTIER=add` it also lists each new difference without a cause and
+// each input Prettier does not format as `rejected`; the test then fails until
+// each new entry names its causes.
 
 #![expect(missing_docs, reason = "test code")]
 #![expect(
@@ -45,8 +46,6 @@ enum Cause {
     Deviation(String),
     /// A cause the second formatter plan removes.
     Later(String),
-    /// Every difference no other cause of the entry names.
-    Open,
 }
 
 /// One line of the differences list.
@@ -54,26 +53,30 @@ enum Cause {
 enum Entry {
     /// Prettier does not format the input.
     Rejected,
-    /// The outputs differ for these causes.
+    /// The outputs differ for these causes; none yet for a difference that
+    /// `RLSP_PRETTIER=add` has just listed.
     Differs(Vec<Cause>),
 }
 
 type Differences = BTreeMap<String, Entry>;
 
+/// The kinds an entry can take, for the messages that ask for one.
+const KINDS: &str = "`rejected`, or causes `deviation:<anchor>` and `later:<cause>`";
+
 fn parse_cause(word: &str) -> Result<Cause, String> {
     match word.split_once(':') {
-        None if word == "open" => Ok(Cause::Open),
         Some(("deviation", anchor)) if !anchor.is_empty() => {
             Ok(Cause::Deviation(anchor.to_string()))
         }
         Some(("later", cause)) if !cause.is_empty() => Ok(Cause::Later(cause.to_string())),
-        _ => Err(format!("unknown kind `{word}`")),
+        _ => Err(format!("unknown kind `{word}`; the kinds are {KINDS}")),
     }
 }
 
 /// Reads the differences list: one input per line, its name and then
-/// `rejected` or one or more causes (`open`, `deviation:<anchor>`,
-/// `later:<cause>`).  Lines that start with `#` and empty lines are skipped.
+/// `rejected` or one or more causes (`deviation:<anchor>`, `later:<cause>`).
+/// A name alone is a difference without a cause yet, which the comparison
+/// reports.  Lines that start with `#` and empty lines are skipped.
 fn parse_differences(text: &str) -> Result<Differences, String> {
     let mut list = Differences::new();
     for (index, line) in text.lines().enumerate() {
@@ -85,7 +88,6 @@ fn parse_differences(text: &str) -> Result<Differences, String> {
         let name = words.next().unwrap_or_default().to_string();
         let rest: Vec<&str> = words.collect();
         let entry = match rest.as_slice() {
-            [] => return Err(at(format!("`{name}` has no cause"))),
             ["rejected"] => Entry::Rejected,
             causes => Entry::Differs(
                 causes
@@ -112,14 +114,15 @@ fn render_differences(header: &str, list: &Differences) -> String {
                 .map(|cause| match cause {
                     Cause::Deviation(anchor) => format!("deviation:{anchor}"),
                     Cause::Later(cause) => format!("later:{cause}"),
-                    Cause::Open => "open".to_string(),
                 })
                 .collect::<Vec<_>>()
                 .join(" "),
         };
         text.push_str(name);
-        text.push(' ');
-        text.push_str(&causes);
+        if !causes.is_empty() {
+            text.push(' ');
+            text.push_str(&causes);
+        }
         text.push('\n');
     }
     text
@@ -170,10 +173,14 @@ fn problem_of(
                 "is in the differences list and no longer differs"
             } else if case.committed.as_ref() != Some(&case.formatted) {
                 "is listed, and the formatter's output is not the committed one"
+            } else if causes.is_empty() {
+                return Some(format!(
+                    "{name} has no cause in the differences list; the kinds are {KINDS}"
+                ));
             } else {
                 let missing = causes.iter().find_map(|cause| match cause {
                     Cause::Deviation(anchor) if !anchors.contains(anchor) => Some(anchor),
-                    Cause::Deviation(_) | Cause::Later(_) | Cause::Open => None,
+                    Cause::Deviation(_) | Cause::Later(_) => None,
                 })?;
                 return Some(format!(
                     "{name}: docs/configuration.md has no section `#{missing}`"
@@ -359,12 +366,16 @@ fn list_header(text: &str) -> String {
 
 /// Brings the differences list and `actual/` in line with what the formatter
 /// prints: drops entries whose outputs agree and rewrites the committed
-/// formatter output of the others.  With `add`, lists each new difference as
-/// `open` and each input Prettier does not format as `rejected`.
+/// formatter output of the others.  With `add`, lists each new difference
+/// without a cause and each input Prettier does not format as `rejected`.
 fn update(cases: &[Compared], list: &mut Differences, add: bool) {
-    let actual = prettier_dir().join("actual");
-    std::fs::create_dir_all(&actual).unwrap();
-    for path in sorted_files(&actual, "yaml") {
+    update_in(&prettier_dir().join("actual"), cases, list, add);
+}
+
+/// `update` with the committed formatter outputs in `actual`.
+fn update_in(actual: &Path, cases: &[Compared], list: &mut Differences, add: bool) {
+    std::fs::create_dir_all(actual).unwrap();
+    for path in sorted_files(actual, "yaml") {
         std::fs::remove_file(path).unwrap();
     }
     for case in cases {
@@ -375,7 +386,7 @@ fn update(cases: &[Compared], list: &mut Differences, add: bool) {
             Reference::Output(_) => {
                 if add {
                     list.entry(case.name.clone())
-                        .or_insert_with(|| Entry::Differs(vec![Cause::Open]));
+                        .or_insert_with(|| Entry::Differs(Vec::new()));
                 }
                 if matches!(list.get(&case.name), Some(Entry::Differs(_))) {
                     std::fs::write(actual.join(format!("{}.yaml", case.name)), &case.formatted)
@@ -538,7 +549,7 @@ fn an_input_that_agrees_and_is_not_listed_passes() {
 #[test]
 fn a_listed_input_with_its_committed_output_passes() {
     let cases = case("a:  1\n", output("a: 1\n"), Some("a:  1\n"));
-    let list = listed("open deviation:spaces later:comments");
+    let list = listed("deviation:spaces later:comments");
     assert!(problems(&cases, &list, &anchors(&["spaces"])).is_empty());
 }
 
@@ -561,7 +572,7 @@ fn a_difference_that_is_not_listed_fails() {
 #[test]
 fn a_listed_input_that_no_longer_differs_fails() {
     let cases = case("a: 1\n", output("a: 1\n"), Some("a: 1\n"));
-    let found = problems(&cases, &listed("open"), &anchors(&[]));
+    let found = problems(&cases, &listed("later:x"), &anchors(&[]));
     assert_eq!(
         found,
         ["in is in the differences list and no longer differs"]
@@ -571,7 +582,7 @@ fn a_listed_input_that_no_longer_differs_fails() {
 #[test]
 fn a_listed_input_whose_formatter_output_changed_fails() {
     let cases = case("a:   1\n", output("a: 1\n"), Some("a:  1\n"));
-    let found = problems(&cases, &listed("open"), &anchors(&[]));
+    let found = problems(&cases, &listed("later:x"), &anchors(&[]));
     assert_eq!(
         found,
         ["in is listed, and the formatter's output is not the committed one"]
@@ -581,7 +592,7 @@ fn a_listed_input_whose_formatter_output_changed_fails() {
 #[test]
 fn a_listed_input_without_committed_formatter_output_fails() {
     let cases = case("a:  1\n", output("a: 1\n"), None);
-    assert_eq!(problems(&cases, &listed("open"), &anchors(&[])).len(), 1);
+    assert_eq!(problems(&cases, &listed("later:x"), &anchors(&[])).len(), 1);
 }
 
 #[test]
@@ -611,7 +622,7 @@ fn a_rejected_input_that_is_not_listed_as_rejected_fails() {
         problems(&cases, &Differences::new(), &anchors(&[])).len(),
         1
     );
-    assert_eq!(problems(&cases, &listed("open"), &anchors(&[])).len(), 1);
+    assert_eq!(problems(&cases, &listed("later:x"), &anchors(&[])).len(), 1);
 }
 
 #[test]
@@ -625,7 +636,7 @@ fn a_rejected_entry_for_an_input_prettier_formats_fails() {
 
 #[test]
 fn an_entry_for_no_comparison_input_fails() {
-    let list = parse_differences("gone open\n").unwrap();
+    let list = parse_differences("gone later:x\n").unwrap();
     let found = problems(&[], &list, &anchors(&[]));
     assert_eq!(
         found,
@@ -639,19 +650,51 @@ fn a_cause_of_an_unknown_kind_does_not_parse() {
         "in todo\n",
         "in deviation\n",
         "in later:\n",
-        "in open rejected\n",
-        "in\n",
+        "in open\n",
+        "in later:x rejected\n",
     ] {
         assert!(parse_differences(line).is_err(), "{line:?} parsed");
     }
-    assert!(parse_differences("in open\nin open\n").is_err());
+    assert!(parse_differences("in later:x\nin later:x\n").is_err());
 }
 
 #[test]
 fn the_list_renders_as_it_parses() {
-    let text = "# head\n\na deviation:x later:y open\nb rejected\n";
+    let text = "# head\n\na deviation:x later:y\nb rejected\nc\n";
     let list = parse_differences(text).unwrap();
     assert_eq!(render_differences(&list_header(text), &list), text);
+}
+
+#[test]
+fn a_listed_difference_without_a_cause_fails_and_names_the_kinds() {
+    let cases = case("a:  1\n", output("a: 1\n"), Some("a:  1\n"));
+    let found = problems(&cases, &parse_differences("in\n").unwrap(), &anchors(&[]));
+    assert_eq!(
+        found,
+        [
+            "in has no cause in the differences list; the kinds are `rejected`, or causes `deviation:<anchor>` and `later:<cause>`"
+        ]
+    );
+}
+
+#[test]
+fn an_unknown_kind_names_the_kinds() {
+    let error = parse_differences("in open\n").unwrap_err();
+    assert!(
+        error.ends_with("unknown kind `open`; the kinds are `rejected`, or causes `deviation:<anchor>` and `later:<cause>`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn add_lists_a_new_difference_without_a_cause() {
+    let dir = std::env::temp_dir().join(format!("rlsp-prettier-add-{}", std::process::id()));
+    let cases = case("a:  1\n", output("a: 1\n"), None);
+    let mut list = Differences::new();
+    update_in(&dir, &cases, &mut list, true);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(list.get("in"), Some(&Entry::Differs(Vec::new())));
+    assert_eq!(render_differences("", &list), "in\n");
 }
 
 #[test]
@@ -662,6 +705,58 @@ fn a_committed_formatter_output_of_an_unlisted_input_fails() {
         found,
         ["in has a committed formatter output and is not listed as differing"]
     );
+}
+
+/// The comment after the first key of the root mapping of `yaml`, and the
+/// comments above the first item of its value, a sequence.
+fn comments_of_the_first_entry(yaml: &str) -> (Option<String>, Vec<String>) {
+    let documents = rlsp_yaml_parser::load(yaml).unwrap();
+    let Some(Node::Mapping { entries, .. }) = documents.first().map(|document| &document.root)
+    else {
+        panic!("{yaml:?} is no mapping");
+    };
+    let Some((key, Node::Sequence { items, .. })) = entries.first() else {
+        panic!("{yaml:?}: the first value is no sequence");
+    };
+    let Some(first_item) = items.first() else {
+        panic!("{yaml:?}: the sequence is empty");
+    };
+    (
+        key.trailing_comment().map(str::to_string),
+        first_item.leading_comments().to_vec(),
+    )
+}
+
+// Docs section "Comment after the opening bracket of a value" (`suite-6HB6-0`):
+// in Prettier's output the comment belongs to the key, in the input and in the
+// formatter's output to the first item.
+#[test]
+fn prettier_moves_a_comment_after_an_opening_bracket_to_the_key() {
+    let input = "k: [ # c\n  a]\n";
+    let first_item = (None, vec!["# c".to_string()]);
+    assert_eq!(comments_of_the_first_entry(input), first_item);
+    assert_eq!(
+        comments_of_the_first_entry("k: # c\n  [a]\n"),
+        (Some("# c".to_string()), Vec::new())
+    );
+    let formatted = format_yaml(input, &YamlFormatOptions::default());
+    assert_eq!(comments_of_the_first_entry(&formatted), first_item);
+}
+
+// Docs section "Comment after properties above a block sequence"
+// (`suite-XW4D-0`): in Prettier's output the comment belongs to the key, in
+// the input and in the formatter's output to the first item.
+#[test]
+fn prettier_moves_a_comment_after_properties_above_a_block_sequence_to_the_key() {
+    let input = "e:\n  &node # c\n  - x: y\n";
+    let first_item = (None, vec!["# c".to_string()]);
+    assert_eq!(comments_of_the_first_entry(input), first_item);
+    assert_eq!(
+        comments_of_the_first_entry("e: &node # c\n  - x: y\n"),
+        (Some("# c".to_string()), Vec::new())
+    );
+    let formatted = format_yaml(input, &YamlFormatOptions::default());
+    assert_eq!(comments_of_the_first_entry(&formatted), first_item);
 }
 
 #[test]
