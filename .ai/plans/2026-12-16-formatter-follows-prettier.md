@@ -158,6 +158,8 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Print the first comment above the block collection value of an
       explicit entry on the `:` line
 - [x] Give the comment on the `:` line of an empty value to that value
+- [ ] Let the in-process server of the stack tests announce support
+      for disabled code actions
 
 ## Tasks
 
@@ -1063,6 +1065,31 @@ Review path: Security-Hybrid
       `k: # c\n  !t # d`) are gone
 - [x] The handoff carries the Cause and Same cause lines
 
+### Task 30: The in-process server of the stack tests announces support for disabled code actions
+
+`stack_depth::every_ast_request_survives_512_levels::case_3_flow_mappings`
+fails in a release build since Task 12. The block form of 512 nested
+flow mappings exceeds the size of one edit, so the server offers the
+conversion disabled, which `assert_conversion_on_offer` in
+`rlsp-yaml/tests/lsp_lifecycle/stack_depth.rs` accepts. Task 12 let
+the stdio harness of that file announce `disabledSupport`, but not
+the in-process server that `start_server` in `helpers.rs` starts with
+empty capabilities. The server therefore drops the disabled action
+and answers `null`. Because the case stops at that check, its run
+with enforced block style and its later requests never run. The
+in-process servers of `stack_depth.rs` announce `disabledSupport` as
+the stdio harness does. The other tests of `lsp_lifecycle` keep their
+capabilities. No production code changes.
+
+Review path: Reviewer-only
+
+- [ ] Every 512-level release case of `stack_depth.rs` passes, each
+      run on its own as its `#[ignore]` text says, `case_3_flow_mappings`
+      included
+- [ ] The tests of `lsp_lifecycle` that check the answer for a client
+      without `disabledSupport` pass unchanged
+- [ ] The handoff carries the Cause and Same cause lines
+
 ## Task Notes
 
 - **Task 2:** In `rlsp-yaml/docs/configuration.md`, section "Blank
@@ -1472,6 +1499,12 @@ Review path: Security-Hybrid
   Task 23 entry on `? [a] # c` before a block scalar with a comment;
   it replaces, for these entries, the pattern that moves the key's
   comment above the entry. The lead's decision. Task 29
+- **Task 30 fixes a test harness gap that Task 12 left.** Found by
+  the release stack cases during Task 29; bisected to the Task 12
+  commit. The security engineer of Task 29 made a green
+  `case_3_flow_mappings` a condition before any push. The lead's
+  decision under the user's instruction to decide follow-up questions
+  alone; plan revision of 2026-12-19. Task 30
 - **Gate demands on Task 29.** The security engineer's pre-gate
   required more tests: empty keys and set members, flow values with
   an anchor or tag, nesting, loader and formatter depth, both code
