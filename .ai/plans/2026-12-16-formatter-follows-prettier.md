@@ -137,7 +137,7 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Mark `Doc` of `rlsp-fmt` as `#[non_exhaustive]`
 - [x] Print a flow-collection key below a blank or comment line
       without `?`
-- [ ] Print `[? &x]` for a pair whose key is only properties
+- [x] Print `[? &x]` for a pair whose key is only properties
 - [ ] Keep a plain key that ends in `:` plain
 - [ ] Print an explicit entry without a value as `? key` alone
 - [ ] Start the block collection value of an explicit entry on the
@@ -636,12 +636,12 @@ Mappings".
 
 Review path: Security-Hybrid
 
-- [ ] `[&x : ]\n` prints `[? &x]\n` and `[!t : , b]\n` prints
+- [x] `[&x : ]\n` prints `[? &x]\n` and `[!t : , b]\n` prints
       `[? !t, b]\n` (ours; Prettier prints `[? &x ]` and `[? !t , b]`);
       `[: ]\n` prints `[:]\n` (ours; Prettier prints `[: ]`)
-- [ ] Each changed form, also with anchor and tag together and with
+- [x] Each changed form, also with anchor and tag together and with
       `!!str`, loads to the same data; a test checks it
-- [ ] A reader of "Differences from Prettier" in
+- [x] A reader of "Differences from Prettier" in
       `rlsp-yaml/docs/configuration.md` finds that Prettier prints a
       blank after properties that end a node, and after an empty pair,
       before `,`, before `]` and before a comment (`[a: &v ]`,

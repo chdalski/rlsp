@@ -121,6 +121,7 @@ share a parent line with one sub-item each.
 
 ## Tests
 
+- The test name `single_pair_whose_key_loses_its_tag_prints_as_its_key_does` in `rlsp-yaml/tests/formatter_keeps_data.rs` says the key loses its tag, but `format_remove_redundant_tags` keeps the tag on an empty key; a name like `..._keeps_a_null_tag_under_remove_redundant_tags` says what it checks; and the single-pair cases of that file test `[&x : ]` only under `a:`, not at the root; no defect; formatter plan `2026-12-16-formatter-follows-prettier` Task 18 review.
 - `every_quote_setting` (test helpers in `rlsp-yaml/src/editing/code_actions.rs`) and `quote_settings` (tests of `rlsp-yaml/src/editing/formatter.rs`) build the same eight combinations of the three quote settings. From the review of Task 10 of the plan `2026-12-16-formatter-follows-prettier` (Low, no defect).
 - `form_prettier_prints_for_a_guarded_value_loads_to_the_same_data` in `rlsp-yaml/src/editing/formatter.rs` compares Prettier's form with the input, which is the same text in nine of ten cases; comparing with the double-quoted form the removed guards printed would check more; no defect; plan `2026-12-16-formatter-follows-prettier` Task 9 review.
 - `both_diagnostics_have_the_range_of_the_tag` (`rlsp-yaml/src/validation/validators/custom_tags_validation.rs`) cuts the `tagTypeMismatch` result with `.take(1)`, so its count assertion cannot catch two diagnostics for one node; give each case its one mismatching type and assert on the unfiltered result; decided-backlog-items plan Task 4 review.
