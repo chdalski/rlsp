@@ -139,7 +139,7 @@ kind, and each deviation that stays is documented with its reason. The
       without `?`
 - [x] Print `[? &x]` for a pair whose key is only properties
 - [x] Keep a plain key that ends in `:` plain
-- [ ] Print an explicit entry without a value as `? key` alone
+- [x] Print an explicit entry without a value as `? key` alone
 - [ ] Start the block collection value of an explicit entry on the
       `:` line
 - [ ] Move properties and a block scalar header below a key that
@@ -692,17 +692,17 @@ too (Decisions). Specification section 8.2.2 "Block Mappings".
 
 Review path: Security-Hybrid
 
-- [ ] `? - a\n:\n? - b\n` prints `? - a\n? - b\n`; `? a # c\n` and
+- [x] `? - a\n:\n? - b\n` prints `? - a\n? - b\n`; `? a # c\n` and
       `a: # c\n` print unchanged; `[a]:\nb: 1\n` prints
       `? [a]\nb: 1\n`
-- [ ] An entry keeps its `:` line where the next entry's key renders
+- [x] An entry keeps its `:` line where the next entry's key renders
       empty, where its value has a comment, or where the key alone
       would not load to the same data; each such form has a test, and
       each one in which Prettier's output loads to other data
       (`? - a\n:\n: x\n`, which Prettier prints as `? - a\n: : x\n`)
       has a section in `rlsp-yaml/docs/configuration.md`
-- [ ] `!!set\n? a\n? b\n` prints unchanged
-- [ ] The fixtures `explicit-key-*` that show such an entry test the
+- [x] `!!set\n? a\n? b\n` prints unchanged
+- [x] The fixtures `explicit-key-*` that show such an entry test the
       new form, and their names and prose say so
 
 ### Task 21: The block collection value of an explicit entry starts on the `:` line
