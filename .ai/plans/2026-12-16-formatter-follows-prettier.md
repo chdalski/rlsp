@@ -147,7 +147,7 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Keep the comment of a key before properties or a block scalar
       as Prettier does
 - [x] Keep a plain key that is an indicator alone plain
-- [ ] Give every remaining difference its kind
+- [x] Give every remaining difference its kind
 
 ## Tasks
 
@@ -860,27 +860,27 @@ and the task stays open until none is left. No formatter code changes.
 
 Review path: Reviewer-only
 
-- [ ] No entry of the differences list has the cause `open`, and the
+- [x] No entry of the differences list has the cause `open`, and the
       comparison test rejects that kind (`parse_cause` in
       `rlsp-yaml/tests/formatter_prettier.rs`), and no code there
       writes or holds that kind
-- [ ] `RLSP_PRETTIER=add` lists a new difference without a cause, and
+- [x] `RLSP_PRETTIER=add` lists a new difference without a cause, and
       the comparison test fails for an entry without a cause and names
       the kinds it can take; the head of that file and of the
       differences list describe this
-- [ ] For each entry, every place where its two committed outputs
+- [x] For each entry, every place where its two committed outputs
       differ comes from a cause the entry names, and the entry names
       no cause its outputs do not show
-- [ ] Each `deviation` cause points to a section of
+- [x] Each `deviation` cause points to a section of
       `rlsp-yaml/docs/configuration.md` that says what Prettier
       prints, what the server prints, and why; the section names the
       Decisions case, or a test shows that Prettier's output for the
       input loads to other data or moves a comment
-- [ ] The handoff lists each `deviation` cause that rests on such a test
+- [x] The handoff lists each `deviation` cause that rests on such a test
       and not on a Decisions entry
-- [ ] Each `later` cause is one the Non-Goals list as work of the
+- [x] Each `later` cause is one the Non-Goals list as work of the
       second plan
-- [ ] `suite-6BFJ-0` points to a docs section that rests on the
+- [x] `suite-6BFJ-0` points to a docs section that rests on the
       Decisions entry on a first key below properties of the mapping;
       `suite-6HB6-0` (`k: [ # c\n  a]`, where Prettier moves the
       comment before the collection) and `suite-XW4D-0`
@@ -888,10 +888,10 @@ Review path: Reviewer-only
       up to the key's line) point to
       docs sections, each with a test that shows where this parser
       attaches the comment in Prettier's output
-- [ ] The docs section "Blank line before a lone document end marker"
+- [x] The docs section "Blank line before a lone document end marker"
       says what the server prints: for a file of only `...`, an empty
       file
-- [ ] `.ai/backlog.md` holds the pre-existing finding that a comment
+- [x] `.ai/backlog.md` holds the pre-existing finding that a comment
       below a root tag moves above it (`!t\n# c\n- a\n` prints
       `# c\n!t\n- a\n`, and the comment then belongs to the start of
       the document; same output at `805d8996`), and its entry on
@@ -899,7 +899,7 @@ Review path: Reviewer-only
       collection notes that `&m\n[a]: v` and `&m [a]: v` load the same
       with this parser while libfyaml gives the anchor to the mapping
       in the first and to the key in the second
-- [ ] The two entries of `.ai/backlog.md` on this work ("The formatter
+- [x] The two entries of `.ai/backlog.md` on this work ("The formatter
       of `rlsp-yaml` follows Prettier" and step 1 of the order of the
       next plans) say what is done and list the causes the second
       plan still owns
