@@ -274,11 +274,7 @@ fn is_set_member(
 /// parser attaches the properties on the line above `[b]: 1` to the key (`!m`
 /// above it is the key's tag, not the mapping's).  After a value with no text, a
 /// collection key with properties keeps `? ` so that its properties stay apart
-/// from the value's; the shorter form reads the same.  A collection key with
-/// entries below a blank line or a comment line keeps `? ` too: Prettier
-/// prints it without, and then cannot read its own output.  The comments above
-/// the key are its leading comments, also those that the removal of a
-/// duplicate key moved there.
+/// from the value's; the shorter form reads the same.
 fn forced_explicit_key(
     previous: Option<&Node<Span>>,
     key: &Node<Span>,
@@ -287,20 +283,8 @@ fn forced_explicit_key(
 ) -> bool {
     previous.map_or_else(
         || lead.properties && is_collection(key),
-        |previous| {
-            (prints_no_text(previous, print) && is_collection_with_properties(key, print))
-                || prettier_cannot_read_without_question_mark(key, print)
-        },
+        |previous| prints_no_text(previous, print) && is_collection_with_properties(key, print),
     )
-}
-
-/// Whether `key`, an entry after the first, is a collection with entries that
-/// Prettier could not read back without `?`: one with a blank line or a
-/// comment line above it.
-fn prettier_cannot_read_without_question_mark(key: &Node<Span>, print: Print<'_>) -> bool {
-    is_collection(key)
-        && needs_explicit_key(key)
-        && (!key.leading_comments().is_empty() || stands_below_a_blank_or_comment_line(key, print))
 }
 
 /// Where `node` starts in the source with its anchor and tag; its span starts
@@ -310,34 +294,6 @@ fn start_with_properties(node: &Node<Span>) -> u32 {
         .into_iter()
         .flatten()
         .fold(span_of(node).start, |start, span| start.min(span.start))
-}
-
-/// Whether `node`, with its anchor and tag, starts its source line, after
-/// nothing but blanks and a `?`, and the source line above it is blank or
-/// holds only a comment.  The blank lines and the comments of the output come
-/// from the source, so the output has such a line above the node only then.
-fn stands_below_a_blank_or_comment_line(node: &Node<Span>, print: Print<'_>) -> bool {
-    let Some(before) = print
-        .tree
-        .source
-        .get(..start_with_properties(node) as usize)
-    else {
-        return false;
-    };
-    let mut lines = before.rsplit('\n');
-    let starts_its_line = lines.next().is_some_and(|start| {
-        start
-            .trim_start()
-            .strip_prefix('?')
-            .unwrap_or(start)
-            .trim()
-            .is_empty()
-    });
-    starts_its_line
-        && lines.next().is_some_and(|line_above| {
-            let line_above = line_above.trim();
-            line_above.is_empty() || line_above.starts_with('#')
-        })
 }
 
 /// Whether `node` is a collection that prints an anchor or a tag.

@@ -1103,6 +1103,19 @@ fn flow_collection_key_keeps_its_flow_style(#[case] input: &str, #[case] expecte
 #[case::after_a_value_without_text("a:\n? [x]\n: v\n", "a:\n[x]: v\n")]
 #[case::after_a_tag_without_a_value("a: !t\n? [x]\n: v\n", "a: !t\n[x]: v\n")]
 #[case::after_an_anchor_without_a_value("a: &x\n? [x]\n: v\n", "a: &x\n[x]: v\n")]
+#[case::below_a_blank_line("x: 1\n\n? [a]\n: v\n", "x: 1\n\n[a]: v\n")]
+#[case::below_a_comment_line("x: 1\n# c\n[a]: v\n", "x: 1\n# c\n[a]: v\n")]
+#[case::anchor_on_the_key_below_a_blank_line("x: 1\n\n&k [a]: v\n", "x: 1\n\n&k [a]: v\n")]
+#[case::anchor_on_a_key_written_with_a_question_mark_below_a_blank_line(
+    "x: 1\n\n? &k [a]\n: v\n",
+    "x: 1\n\n&k [a]: v\n"
+)]
+#[case::tag_on_the_key_below_a_blank_line("x: 1\n\n? !t {a: b}\n: v\n", "x: 1\n\n!t { a: b }: v\n")]
+#[case::below_a_blank_line_in_a_sequence_item("- x: 1\n\n  [a]: v\n", "- x: 1\n\n  [a]: v\n")]
+#[case::spec_example_2_11(
+    "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
+    "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n[New York Yankees, Atlanta Braves]: [2001-07-02, 2001-08-12, 2001-08-14]\n"
+)]
 fn flow_collection_key_prints_without_a_question_mark_while_it_fits(
     #[case] input: &str,
     #[case] expected: &str,
@@ -1114,8 +1127,7 @@ fn flow_collection_key_prints_without_a_question_mark_while_it_fits(
 // Cases where the key keeps `?`.  Without it, the property on the line above
 // the mapping would be read as the key's (Decisions of the formatter plan); a
 // comment in the key has no place on its line; properties after a value
-// without text would join that value's; below a blank line or a comment line
-// Prettier cannot read the form without `?`.
+// without text would join that value's.
 #[rstest]
 #[case::tag_above_the_root_mapping("--- !t\n? [a]\n: v\n", "---\n!t\n? [a]\n: v\n")]
 #[case::anchor_above_a_nested_mapping("k: &m\n  ? [a]\n  : v\n", "k: &m\n  ? [a]\n  : v\n")]
@@ -1135,22 +1147,6 @@ fn flow_collection_key_prints_without_a_question_mark_while_it_fits(
     "? [ # c\n  a]\n: v\n",
     "? [\n    # c\n    a,\n  ]\n: v\n"
 )]
-#[case::below_a_blank_line("x: 1\n\n? [a]\n: v\n", "x: 1\n\n? [a]\n: v\n")]
-#[case::below_a_comment_line("x: 1\n# c\n[a]: v\n", "x: 1\n# c\n? [a]\n: v\n")]
-#[case::anchor_on_the_key_below_a_blank_line("x: 1\n\n&k [a]: v\n", "x: 1\n\n? &k [a]\n: v\n")]
-#[case::anchor_on_a_key_written_with_a_question_mark_below_a_blank_line(
-    "x: 1\n\n? &k [a]\n: v\n",
-    "x: 1\n\n? &k [a]\n: v\n"
-)]
-#[case::tag_on_the_key_below_a_blank_line(
-    "x: 1\n\n? !t {a: b}\n: v\n",
-    "x: 1\n\n? !t { a: b }\n: v\n"
-)]
-#[case::below_a_blank_line_in_a_sequence_item("- x: 1\n\n  [a]: v\n", "- x: 1\n\n  ? [a]\n  : v\n")]
-#[case::spec_example_2_11(
-    "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
-    "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n? [New York Yankees, Atlanta Braves]\n: [2001-07-02, 2001-08-12, 2001-08-14]\n"
-)]
 fn flow_collection_key_keeps_its_question_mark(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);
     assert_data_kept_under_every_option_set(input);
@@ -1164,14 +1160,18 @@ fn flow_collection_key_after_the_first_entry_prints_without_a_question_mark() {
 }
 
 #[test]
-fn comment_moved_above_a_flow_collection_key_keeps_its_question_mark() {
-    // Removing the first `a` moves its comment above the key, where Prettier
-    // could not read the form without `?`.
+fn comment_moved_above_a_flow_collection_key_leaves_it_without_a_question_mark() {
+    // Removing the first `a` moves its comment above the key; the key below it
+    // prints without `?`, and the output loads to the data the removal leaves.
     let input = "z: 0\na: 1 # x\n? [b, c]\n: v\na: 2\n";
     let options = options(|o| o.format_remove_duplicate_keys = true);
     let output = format_yaml(input, &options);
-    assert_eq!(output, "z: 0\n# x\n? [b, c]\n: v\na: 2\n");
+    assert_eq!(output, "z: 0\n# x\n[b, c]: v\na: 2\n");
     assert_eq!(format_yaml(&output, &options), output);
+    assert_eq!(
+        data_signature(&output),
+        data_signature("z: 0\n? [b, c]\n: v\na: 2\n")
+    );
 }
 
 // A flow collection key wider than the line breaks as Prettier breaks it: `?`

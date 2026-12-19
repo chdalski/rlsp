@@ -724,8 +724,9 @@ The server implements `textDocument/formatting` for full-document YAML formattin
   - below the anchor or tag of its mapping, on the line above the mapping: without `?` the properties would be read as the key's;
   - with properties of its own after a value that prints no text (`a: &x` above `? &k [x]`): without `?` they would join the value's;
   - when it prints more than 1024 characters, the limit for a key without `?`;
-  - with a comment inside it, or with a comment after it when the value prints no text or is a block scalar;
-  - below a blank line or a comment line, see [Differences from Prettier](#blank-or-comment-line-above-a-flow-collection-key).
+  - with a comment inside it, or with a comment after it when the value prints no text or is a block scalar.
+
+  Below a blank line or a comment line the key prints without `?` too, as Prettier prints it. Prettier cannot read that form back, but it is valid YAML and loads to the same data.
 - **Syntax errors** — if the document cannot be parsed, the original text is returned unchanged so no content is lost.
 
 **Range formatting** uses the same settings and formatter as full-document formatting. The full document is formatted internally, which ensures consistent line-breaking decisions — the printer needs surrounding context to make correct choices. The edit replaces the whole region the formatter changes: everything between the leading and the trailing lines that formatting leaves as they are, line breaks included. A range that touches that region therefore gets an edit that may reach beyond the selected lines, and a range outside it gets no edit. Applying the edit gives the same text as full-document formatting, and the edit writes the line breaks of the formatter's output: LF unless `.editorconfig` sets `end_of_line`. A document whose line breaks differ from those, such as a CRLF document without `end_of_line`, shares no line with the output, so any range inside the document formats the whole text.
@@ -803,18 +804,6 @@ A double-quoted scalar may hold an escaped tab directly before a line break:
 ```
 
 Prettier prints `"3 trailing\` and `tab"` on two lines, which loads as `3 trailingtab`: the tab and the space of the line fold are gone. The server prints `"3 trailing\t tab"`, which loads to the value of the input.
-
-#### Blank or comment line above a flow-collection key
-
-```yaml
-? - a
-: - b
-
-? [c, d]
-: [e]
-```
-
-Prettier prints the second entry as `[c, d]: [e]`, and it reports a syntax error when it reads that output again: it cannot read a flow-collection key without `?` that follows another entry and stands below a blank line or a comment line. The server keeps `? [c, d]` and `: [e]` there, so its output stays readable for Prettier.
 
 #### Comment after the last document end marker
 

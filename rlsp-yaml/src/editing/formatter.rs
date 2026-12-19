@@ -2723,6 +2723,69 @@ mod tests {
         }
     }
 
+    // A flow-collection key below a blank line or a comment line prints without
+    // `?`: the output is valid YAML with the same data, also where Prettier
+    // could not read it back.  Each comment stays at its node, and a second
+    // format changes nothing.
+    #[rstest]
+    #[case::below_a_blank_line("x: 1\n\n? [a]\n: v\n", "x: 1\n\n[a]: v\n")]
+    #[case::below_a_comment_line("x: 1\n# c\n? [a]\n: v\n", "x: 1\n# c\n[a]: v\n")]
+    #[case::in_a_nested_mapping(
+        "x:\n  y: 1\n\n  # c\n  ? [a]\n  : v\n",
+        "x:\n  y: 1\n\n  # c\n  [a]: v\n"
+    )]
+    #[case::in_a_sequence_item("- x: 1\n\n  ? [a]\n  : v\n", "- x: 1\n\n  [a]: v\n")]
+    #[case::anchor_on_the_key("x: 1\n\n? &k [a]\n: v\n", "x: 1\n\n&k [a]: v\n")]
+    #[case::tag_on_a_flow_mapping_key("x: 1\n\n? !t {a: b}\n: v\n", "x: 1\n\n!t { a: b }: v\n")]
+    #[case::after_a_block_scalar("x: |\n  t\n\n? [a]\n: v\n", "x: |\n  t\n\n[a]: v\n")]
+    #[case::after_a_keep_block_scalar("x: |+\n  t\n\n? [a]\n: v\n", "x: |+\n  t\n\n[a]: v\n")]
+    #[case::after_an_empty_value("x:\n\n? [a]\n: v\n", "x:\n\n[a]: v\n")]
+    #[case::flow_mapping_key("x: 1\n\n? { a: 1 }\n: v\n", "x: 1\n\n{ a: 1 }: v\n")]
+    #[case::key_with_a_comment_of_its_own("x: 1\n# c\n? [a]\n: v # d\n", "x: 1\n# c\n[a]: v # d\n")]
+    fn flow_collection_key_below_a_blank_or_comment_line_prints_without_a_question_mark(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        for (name, opts) in option_sets() {
+            let input = if opts.line_ending == LineEnding::Crlf {
+                input.replace('\n', "\r\n")
+            } else {
+                input.to_string()
+            };
+            assert_comments_stay_at_their_elements(&input, &opts, name);
+        }
+    }
+
+    // Below a blank or comment line, a flow-collection key that cannot be an
+    // implicit key still prints with `?`: one wider than the line breaks over
+    // several lines, and one past 1024 characters is too long.
+    #[rstest]
+    #[case::below_a_blank_line("x: 1\n\n")]
+    #[case::below_a_comment_line("x: 1\n# c\n")]
+    fn flow_collection_key_that_cannot_be_implicit_keeps_its_question_mark_below_a_blank_or_comment_line(
+        #[case] above: &str,
+    ) {
+        let wide = format!(
+            "{above}[aaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc, ddddd]: v\n"
+        );
+        assert_eq!(
+            format_yaml(&wide, &default_opts()),
+            format!(
+                "{above}? [\n    aaaaaaaaaaaaaaaaaaaaaaaaa,\n    bbbbbbbbbbbbbbbbbbbbbbbbbbbbb,\n    cccccccccccccccccccccccc,\n    ddddd,\n  ]\n: v\n"
+            )
+        );
+        assert_comments_stay_at_their_elements(&wide, &default_opts(), "wide");
+        let long_key = format!("[{}]", "x".repeat(1023));
+        let long = format!("{above}? {long_key}\n: v\n");
+        let opts = YamlFormatOptions {
+            print_width: usize::MAX,
+            ..default_opts()
+        };
+        assert_eq!(format_yaml(&long, &opts), long);
+        assert_comments_stay_at_their_elements(&long, &opts, "past 1024 characters");
+    }
+
     // The comment after the closing bracket of a flow collection that holds
     // another comment stays after the bracket.
     #[rstest]
