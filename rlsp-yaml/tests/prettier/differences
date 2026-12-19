@@ -45,8 +45,8 @@ fixture-explicit-key-idempotent-sequence-as-key open
 fixture-explicit-key-literal-block-scalar-key open
 fixture-explicit-key-mapping-as-key open
 fixture-explicit-key-null-value open
-fixture-tagged-empty-key-flow-mapping-idempotent deviation:space-before-a-comma-after-a-tag-without-a-value
-fixture-tagged-empty-key-space-before-colon-in-flow-mapping deviation:space-before-a-comma-after-a-tag-without-a-value
+fixture-tagged-empty-key-flow-mapping-idempotent deviation:blank-after-properties-that-end-a-node
+fixture-tagged-empty-key-space-before-colon-in-flow-mapping deviation:blank-after-properties-that-end-a-node
 suite-2G84-2 open
 suite-2G84-3 deviation:final-newline-after-a-keep-block-scalar open
 suite-2LFX-0 open
@@ -153,7 +153,7 @@ suite-UT92-0 open
 suite-UV7Q-0 open
 suite-V9D5-0 open
 suite-W42U-0 open
-suite-WZ62-0 deviation:space-before-a-comma-after-a-tag-without-a-value
+suite-WZ62-0 deviation:blank-after-properties-that-end-a-node
 suite-X8DW-0 open
 suite-XLQ9-0 open
 suite-XV9V-0 open

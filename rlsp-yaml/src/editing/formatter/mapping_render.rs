@@ -414,7 +414,7 @@ pub(super) fn pair_without_braces(item: &Node<Span>, print: Print<'_>) -> Option
     {
         return None;
     }
-    if renders_empty(value, print) && !prints_no_text(key, print) {
+    if renders_empty(value, print) && !renders_empty(key, print) {
         // The key alone would be an item of its own (`[a]`); `?` keeps the
         // pair, and no `:` follows the key.
         return Some(concat(vec![

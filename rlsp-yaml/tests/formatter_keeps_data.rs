@@ -827,6 +827,72 @@ fn single_pair_with_a_value_of_properties_keeps_its_colon(
     assert_data_kept_under_every_option_set(input);
 }
 
+// A pair whose key is only properties and whose value is empty prints the key
+// alone after `?`, as for any key that prints text; Prettier prints a blank
+// before the `]` or `,` after the properties, the server none (Decisions of
+// the formatter plan).  Only a key that prints nothing keeps `[:]`, since
+// `[?]` does not load.  The properties end before the `,` or `]`: neither is
+// part of an anchor or a tag (YAML 1.2.2 §6.9.1, §6.9.2).
+#[rstest]
+#[case::anchor("a: [&x : ]\n", "a: [? &x]\n")]
+#[case::tag_before_an_item("a: [!t : , b]\n", "a: [? !t, b]\n")]
+#[case::anchor_and_tag("a: [&x !t : ]\n", "a: [? &x !t]\n")]
+#[case::core_tag("a: [!!str : ]\n", "a: [? !!str]\n")]
+#[case::anchor_and_core_tag_before_an_item("a: [&x !!str : , c]\n", "a: [? &x !!str, c]\n")]
+#[case::verbatim_tag_with_a_comma(
+    "a: [!<tag:yaml.org,2002:str> : ]\n",
+    "a: [? !<tag:yaml.org,2002:str>]\n"
+)]
+#[case::verbatim_tag_with_a_comma_before_an_item(
+    "a: [!<tag:yaml.org,2002:str> : , b]\n",
+    "a: [? !<tag:yaml.org,2002:str>, b]\n"
+)]
+#[case::anchor_that_ends_in_a_colon("a: [&a: : ]\n", "a: [? &a:]\n")]
+#[case::tag_that_ends_in_a_colon_before_an_item("a: [!t: : , b]\n", "a: [? !t:, b]\n")]
+#[case::anchor_with_an_alias_after_it("a: [&x : , *x]\n", "a: [? &x, *x]\n")]
+#[case::null_tag("a: [!!null : ]\n", "a: [? !!null]\n")]
+#[case::anchor_and_null_tag("a: [&x !!null : ]\n", "a: [? &x !!null]\n")]
+#[case::tag_on_an_empty_quoted_key("a: [!t '' : ]\n", "a: [? !t \"\"]\n")]
+#[case::core_tag_on_an_empty_quoted_key("a: [!!str \"\" : ]\n", "a: [? !!str \"\"]\n")]
+#[case::anchor_on_an_empty_quoted_key("a: [&a '' : ]\n", "a: [? &a \"\"]\n")]
+#[case::empty_key("a: [: ]\n", "a: [:]\n")]
+fn single_pair_whose_key_is_only_properties_prints_the_key_after_a_question_mark(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(format_default(input), expected);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// In a flow mapping, an entry whose key is only properties keeps its `:`.
+#[test]
+fn flow_mapping_entry_whose_key_is_only_an_anchor_keeps_its_colon() {
+    let input = "a: { &x : }\n";
+    assert_eq!(format_default(input), input);
+    assert_data_kept_under_every_option_set(input);
+}
+
+// The anchor stays on the key, so the alias after it still names the key.
+#[test]
+fn alias_after_a_key_of_only_an_anchor_names_that_key() {
+    let output = format_default("a: [&x : , *x]\n");
+    assert_eq!(shape_of(&output), "{'a'=>[{&x ''=>''}, *x]}");
+}
+
+// The setting that removes tags that say nothing keeps a tag on an empty
+// value (docs of `formatRemoveRedundantTags`), so the key still prints text.
+#[rstest]
+#[case::null_tag_alone("a: [!!null : ]\n", "a: [? !!null]\n")]
+#[case::null_tag_with_an_anchor("a: [&x !!null : ]\n", "a: [? &x !!null]\n")]
+fn single_pair_whose_key_loses_its_tag_prints_as_its_key_does(
+    #[case] input: &str,
+    #[case] expected: &str,
+) {
+    let options = options(|o| o.format_remove_redundant_tags = true);
+    assert_eq!(format_yaml(input, &options), expected);
+    assert_data_kept(input, &options, "remove redundant tags");
+}
+
 // Without braces, the key of a pair is an implicit key: one line of at most
 // 1024 characters (YAML 1.2.2 §7.4.2).  Our parser also loads a longer or a
 // broken key there, so the text of the output is checked.

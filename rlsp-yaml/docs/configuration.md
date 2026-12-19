@@ -717,7 +717,7 @@ The server implements `textDocument/formatting` for full-document YAML formattin
 - **Tags and directives** stay as written: a tag keeps its spelling (`!!str`, `!e!foo`, `!<tag:x>`) and its place before or after the anchor, and the `%YAML` and `%TAG` lines of a document print before its `---`. A document with directives starts with `---`, and the document before it ends with `...`. See [`formatRemoveRedundantTags`](#formatremoveredundanttags) for removing the tags that say nothing.
 - **Flow collections** that do not fit on one line, or that hold a comment, print one element per line, as Prettier prints them. Every element ends in a comma, the last one included. The closing bracket stands on a line of its own, one level deeper than the key or the `-`, `?` or `:` before the collection; at the root of a document it stands at the start of the line (one exception is under [Differences from Prettier](#comment-after-a-root-flow-collection-on-several-lines)). The value of a key moves to the line below the key, one level in, when it does not fit on the key's line (`k:`, then `  [`, the elements at four spaces, and `  ]`). A collection with a comment inside it or after it stays on the key's line (`k: [`, the elements at four spaces, and `  ] # c`), because the comment breaks it anyway.
 - **A plain scalar that starts with `:`** stays plain, also in a flow collection (`[:x]`).
-- **A single pair in a flow sequence** keeps the form you wrote, as Prettier keeps it: `[a: b]` stays without braces, and `[{a: b}]` prints as `[{ a: b }]`. A pair without a value prints as `[? a]`, since `[a]` would be a plain item. The pair keeps its braces where the form without them would not load as the same data or would move a comment: when its key or its value has a comment, when its key prints longer than 1024 characters, and when a quoted or bracketed key has a value that starts with `:`.
+- **A single pair in a flow sequence** keeps the form you wrote, as Prettier keeps it: `[a: b]` stays without braces, and `[{a: b}]` prints as `[{ a: b }]`. A pair without a value prints as `[? a]`, since `[a]` would be a plain item, also when its key is only an anchor or a tag (`[&x : ]` prints as `[? &x]`); a pair with neither key nor value prints as `[:]`. The pair keeps its braces where the form without them would not load as the same data or would move a comment: when its key or its value has a comment, when its key prints longer than 1024 characters, and when a quoted or bracketed key has a value that starts with `:`.
 - **A comment after a key** stays on the key's line, and the value stays on the line below it, as Prettier prints them (`k: # c` above `  v`). A block scalar keeps its header on the key's line, before the comment (`k: | # c`); when the header has a comment of its own, the key's comment moves to its own line above the entry. An anchor or tag of a value on the line below stays on the line it was written on (`a: &x # c` above `  v`, or `a: # c` above `  &x v`).
 - **Entries written with `?`** print as `key: value` where that reads as the same data, and the comment after the key stays there (`? a # c` above `: 1` prints `a: # c` above `  1`). A key that is a block scalar or a block collection keeps its `?`. The members of a set (`!!set`) print as `? key`, as Prettier prints them.
 - **A flow collection as a key** prints without `?` while the key fits on the line with what follows it there (`? [a]` above `: v` prints `[a]: v`), as Prettier prints it. What follows it there is its `:`, and the anchor or tag of a block collection value or the header of a block scalar, which stay on the line of the `:` as after any key. A scalar value that does not fit behind the key moves to the line below it, one level in (`[a]:` above `  v`). A comment after the key stays on its line, and the value goes below it (`[a]: # c` above `  v`). A key that does not fit breaks: `?` before it, one element per line, its closing bracket on a line of its own, and the value on the `:` line below. The key keeps `?`:
@@ -825,9 +825,16 @@ a: |+
 
 When a comment or `...` follows a block scalar with the keep indicator (`|+` or `>+`) at the end of the file, or when that scalar is empty, Prettier ends its output without a line break. The server ends every file with one line break, or as `insert_final_newline` in `.editorconfig` says: whether a file ends in a line break does not depend on its last value.
 
-#### Space before a comma after a tag without a value
+#### Blank after properties that end a node
 
-For `{ foo: !!str, !!str : bar }` Prettier prints `{ foo: !!str , !!str : bar }`, with a space between the tag and the comma. The server prints no space there: no other value has a space before its comma, and the input has none.
+```yaml
+a: [x: &v ]
+b: { foo: !!str , !!str : bar }
+c: [: ]
+d: !t  # c
+```
+
+Prettier prints a blank after an anchor or a tag that ends a node, and in a pair with neither key nor value: before a `,` (`!!str ,`), before a `]` (`[x: &v ]`, `[: ]`), and two blanks before a comment (`!t  # c`). The same holds for a key that is only properties: `[&x : ]` prints as `[? &x ]`. The server prints no blank before `,` and `]` (`[x: &v]`, `{ foo: !!str, !!str : bar }`, `[:]`, `[? &x]`) and one before a comment (`d: !t # c`), as after any other value: the blank says nothing, and the data stay the same.
 
 #### Blank line that the input does not have
 
