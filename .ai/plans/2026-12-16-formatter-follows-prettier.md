@@ -140,7 +140,7 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Print `[? &x]` for a pair whose key is only properties
 - [x] Keep a plain key that ends in `:` plain
 - [x] Print an explicit entry without a value as `? key` alone
-- [ ] Start the block collection value of an explicit entry on the
+- [x] Start the block collection value of an explicit entry on the
       `:` line
 - [ ] Move properties and a block scalar header below a key that
       leaves them no room
@@ -718,21 +718,21 @@ in Prettier; a comment after `:` stays below it, as the Non-Goals say
 
 Review path: Security-Hybrid
 
-- [ ] `? - a\n: - b\n` prints unchanged, and `? - a\n:\n  - b\n` prints
+- [x] `? - a\n: - b\n` prints unchanged, and `? - a\n:\n  - b\n` prints
       it
-- [ ] `? [alpha_service_name, beta_service_name, gamma_service_name, delta_service_name, epsilon]\n: x: 1\n  y: 2\n`
+- [x] `? [alpha_service_name, beta_service_name, gamma_service_name, delta_service_name, epsilon]\n: x: 1\n  y: 2\n`
       prints `? [`, one element per line, `  ]`, then `: x: 1` and
       `  y: 2`, as Prettier prints it
-- [ ] `? - a\n:\n  &x\n  b: 1\n` prints `? - a\n: &x\n  b: 1\n`, and a
+- [x] `? - a\n:\n  &x\n  b: 1\n` prints `? - a\n: &x\n  b: 1\n`, and a
       value with a comment after `:` or above its first entry keeps
       today's form
-- [ ] For each kind of first entry of the value (a flow-collection key,
+- [x] For each kind of first entry of the value (a flow-collection key,
       an anchored key, an empty key, an explicit key, a nested
       sequence, an alias key, a tagged key, a quoted key, a block
       scalar value), a test loads the output and compares data and
       comments with the input's, also with an indentation of 4 and
       with `format_indent_sequences` off
-- [ ] The value is built once for both forms of a flow-collection key,
+- [x] The value is built once for both forms of a flow-collection key,
       as the Decisions entry of Task 13 requires
 
 ### Task 22: Properties and a block scalar header move below a key that leaves them no room
