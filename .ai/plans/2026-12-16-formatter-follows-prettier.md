@@ -54,8 +54,8 @@ kind, and each deviation that stays is documented with its reason. The
     does not format is an entry marked `rejected`, without causes.
     The formatter's output for each listed input is committed next to
     Prettier's, so a change of it shows in a task's diff. Tasks 2 to
-    23 remove an entry when its outputs agree and need not edit the
-    causes of an entry that still differs; Task 24 makes the causes
+    24 remove an entry when its outputs agree and need not edit the
+    causes of an entry that still differs; Task 25 makes the causes
     complete.
   - A *written* tag, quote kind, escape or property order is the one
     in the source text, read through the spans the AST holds.
@@ -146,6 +146,7 @@ kind, and each deviation that stays is documented with its reason. The
       leaves them no room
 - [x] Keep the comment of a key before properties or a block scalar
       as Prettier does
+- [ ] Keep a plain key that is an indicator alone plain
 - [ ] Give every remaining difference its kind
 
 ## Tasks
@@ -801,7 +802,53 @@ Review path: Security-Hybrid
 - [x] Each changed form loads to the same data and keeps each comment
       at its node; a test checks it
 
-### Task 24: Every remaining difference has its kind
+### Task 24: A plain key that is an indicator alone stays plain
+
+The formatter quotes a plain key that is only `-`, `?`, `:`, `---` or
+`...` (`-: 1` prints `"-": 1`, `::` prints `":":`); Prettier keeps it
+plain, and the plain form loads to the same data: the `:` printed
+directly after the key is the character that lets the indicator start
+a plain scalar. The comparison input `suite-UKK6-1` shows it. The
+check stays in the predicate that decides whether a plain scalar
+reads as another node (`reads_as_another_node_on_its_own_line` in
+`rlsp-yaml/src/editing/formatter/scalar_render.rs`), which learns
+whether a `:` follows, as Task 19's check did. Specification sections
+7.3.3 "Plain Style" ([126] `ns-plain-first`), 7.4.1 "Flow Sequences",
+7.4.2 "Flow Mappings" and 9.1.4 "Explicit Documents" ([206]
+`c-forbidden`).
+
+Review path: Security-Hybrid
+
+- [ ] `-: 1\n`, `?: 1\n`, `:: 1\n`, `::\n`, `-:\n`, `- -: 1\n`,
+      `&a -: 1\n`, `!t -: 1\n`, `-: 1 # c\n`,
+      `{ -: 1, ?: 2, :: 3 }\n`, `[-: 1]\n`, `---: 1\n` and
+      `...: 1\n` print unchanged, and `[-: :b]\n` prints unchanged
+      instead of `[{ "-": :b }]`
+- [ ] The key keeps its quotes where no `:` follows it directly:
+      `{-: }\n`, `{-:, b}\n`, `[-:]\n`, `{::}\n`, `[::]\n` and
+      `!!set\n-:\n` print as today; Prettier's output for each loads
+      to other data or does not load. A value and an explicit key stay
+      quoted: `a: "-"\n` and `? "-"\n: 1\n`
+      print as today
+- [ ] With `format_remove_unneeded_quotes`, `"-": 1\n` keeps its
+      quotes, as today
+- [ ] For each form in the first three criteria, a test loads the
+      output and compares data and comments with the input's under
+      every option set; the case that pins `::\n` as `":":\n` is
+      gone, and a unit test checks the predicate for an indicator
+      alone, with and without a `:` after it, and that `--- a` and
+      `- a` still read as another node with a `:` after them
+- [ ] The docs section "Key that ends in `:` without a `:` after it"
+      in `rlsp-yaml/docs/configuration.md` also covers a key that is
+      an indicator alone, with the first six forms of the second
+      criterion and what Prettier prints for them; a section there
+      names the plain scalar that starts with `---` or `...` and a
+      blank, which keeps its quotes (Decisions); the feature log names
+      the change
+- [ ] `suite-UKK6-1` leaves the differences list
+- [ ] The handoff carries the Cause and Same cause lines
+
+### Task 25: Every remaining difference has its kind
 
 The differences list still holds `open` causes. Replace each by the
 causes it stands for. A `later` cause is one of the Non-Goals. A
@@ -886,7 +933,7 @@ Review path: Reviewer-only
   `[{ "a": :b }]` and `[a: :b]` load. A pair printed without braces
   keeps its braces, or the quotes of its value, in that case.
   Security Engineer, Task 9
-- **Task 8 to Task 24:** the test
+- **Task 8 to Task 25:** the test
   `no_line_of_formatter_output_ends_in_a_blank_outside_a_scalar` in
   `rlsp-yaml/tests/formatter_prettier.rs` holds for every later
   layout change
@@ -913,11 +960,11 @@ Review path: Reviewer-only
   (`[a: &v ]`, `[: ]`). A key written over two lines prints on one
   (`[a b: c]`); Prettier keeps the lines after `?` (`suite-CT4Q-0`).
   Task 14
-- **Task 24, from Task 15:** no comparison input shows
+- **Task 25, from Task 15:** no comparison input shows
   this. Two `...` in a row print as one (`a: 1`, `...`, `b: 2`);
   Prettier prints the second after a blank line. The data and the
   number of documents are the same. Task 15
-- **Task 24, what stays after Tasks 17 to 23:** a key written over
+- **Task 25, what stays after Tasks 17 to 24:** a key written over
   two lines in a single pair (`suite-CT4Q-0`, `later`) and two `...`
   in a row (`later`); the other remaining forms have their docs
   sections from Tasks 18, 19, 20, 22 and 23
@@ -1179,7 +1226,7 @@ Review path: Reviewer-only
 - **`RLSP_PRETTIER=add` lists a new difference without a cause.** The
   writer of the differences list must not write a kind the test
   rejects; an entry without a cause fails and says which kinds exist.
-  Task 24
+  Task 25
 - **The form of a block mapping entry stays decided in several
   functions; one function for it is not built now.** User decision of
   2026-12-19 on the design advisor's larger redesign: it would rebuild
@@ -1210,12 +1257,32 @@ Review path: Reviewer-only
 - **`? [a] # c` before a block scalar with a comment of its own keeps
   `?`.** Follows from rule 2: Prettier joins the two comments into
   one. Task 23
+- **A plain key that is an indicator alone stays plain where a `:`
+  follows it, and the check covers `---` and `...` too.** Follows
+  from the user's decision to treat every case as Prettier does where
+  the output loads to the same data (rule 3), from rule 1, and from
+  the pattern of Task 19 (`colon_follows`). Plan revision of
+  2026-12-19, the lead's decision under the user's instruction to
+  decide follow-up questions alone and present them at the end. With
+  `format_remove_unneeded_quotes` a quoted key `"-"` keeps its quotes,
+  as Prettier keeps them. Task 24
+- **A plain scalar that starts with `---` or `...` and a blank keeps
+  its quotes, also where it does not start a line.** Prettier prints
+  `{--- a: 1}` as `{ --- a: 1 }` and `k:\n  --- a: 1` with the key
+  plain, which loads the same; at the start of a line the plain form
+  reads as a document marker. The quote decision does not know the
+  column a scalar prints at, and no comparison input shows the form.
+  Pre-existing, outside the indicator alone that Task 24 fixes; Task
+  24 documents it, and it goes to `.ai/backlog.md` for the second
+  plan, which builds the printing of a node from its written form.
+  The lead's decision under the user's instruction to decide
+  follow-up questions alone. Task 24
 - **The fix of the key ending in `:` is part of this plan.** The
   defect in `[a:: :b]` came with Task 14; rule
   `.claude/rules/introduced-defects.md` puts its fix into the plan
   that introduced it, and Task 19 removes its cause.
 - **The docs section of a new deviation comes with the task that
-  makes it**, as Task 13 did; Task 24 gives sections to the deviations
+  makes it**, as Task 13 did; Task 25 gives sections to the deviations
   the comparison inputs already show.
 
 ## Non-Goals
