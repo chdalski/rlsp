@@ -134,7 +134,7 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Print a flow collection as an implicit key
 - [x] Keep a single pair in a flow sequence without braces
 - [x] Print document markers as Prettier does
-- [ ] Mark `Doc` of `rlsp-fmt` as `#[non_exhaustive]`
+- [x] Mark `Doc` of `rlsp-fmt` as `#[non_exhaustive]`
 - [ ] Print a flow-collection key below a blank or comment line
       without `?`
 - [ ] Print `[? &x]` for a pair whose key is only properties
@@ -588,13 +588,13 @@ the same breaking release. No code outside `rlsp-fmt` matches on `Doc`.
 
 Review path: Reviewer-only
 
-- [ ] `pub enum Doc` carries `#[non_exhaustive]`; nothing else in
+- [x] `pub enum Doc` carries `#[non_exhaustive]`; nothing else in
       `rlsp-fmt/src/` changes
-- [ ] `rlsp-fmt/docs/feature-log.md` says that a caller matching on
+- [x] `rlsp-fmt/docs/feature-log.md` says that a caller matching on
       `Doc` needs a wildcard arm and that later kinds of `Doc` break no
       caller, and the entries on `LineSuffix` and `HeadThen` no longer
       say that a new kind breaks every exhaustive match
-- [ ] The commit message carries the breaking-change marker for
+- [x] The commit message carries the breaking-change marker for
       `rlsp-fmt`
 
 ### Task 17: A flow-collection key below a blank or comment line prints without `?`
