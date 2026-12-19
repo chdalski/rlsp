@@ -138,7 +138,7 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Print a flow-collection key below a blank or comment line
       without `?`
 - [x] Print `[? &x]` for a pair whose key is only properties
-- [ ] Keep a plain key that ends in `:` plain
+- [x] Keep a plain key that ends in `:` plain
 - [ ] Print an explicit entry without a value as `? key` alone
 - [ ] Start the block collection value of an explicit entry on the
       `:` line
@@ -662,23 +662,23 @@ Specification sections 7.3.3 "Plain Style" and 7.4.2 "Flow Mappings".
 
 Review path: Security-Hybrid
 
-- [ ] `version:: 2\nurls:\n  http:: frei\n`, `[a:: :b]\n` and
+- [x] `version:: 2\nurls:\n  http:: frei\n`, `[a:: :b]\n` and
       `x: [a:: :b, c]\n` print unchanged
-- [ ] A key ending in `:` keeps its quotes where the plain form would
+- [x] A key ending in `:` keeps its quotes where the plain form would
       load to other data: `{a:: }`, `k: {a:: , b: 1}`, `[a::]` and
       `!!set\na::` (ours; Prettier's output for each loads to other
       data); each has a test and a section in
       `rlsp-yaml/docs/configuration.md`
-- [ ] For each form in which the key prints plain, a test loads the
+- [x] For each form in which the key prints plain, a test loads the
       output and compares data and comments with the input's: after
       `-`, as `::` alone, before `:b`, before a comment, a block
       collection and a block scalar, in a flow mapping and as a single
       pair
-- [ ] With `format_remove_unneeded_quotes`, a quoted key ending in
+- [x] With `format_remove_unneeded_quotes`, a quoted key ending in
       `:` prints plain where the plain form loads to the same data
       (`"version:": 2` prints `version:: 2`), and keeps its quotes in
       the forms above; a test checks both
-- [ ] The handoff carries the Cause and Same cause lines
+- [x] The handoff carries the Cause and Same cause lines
 
 ### Task 20: An explicit entry without a value prints `? key` alone
 
