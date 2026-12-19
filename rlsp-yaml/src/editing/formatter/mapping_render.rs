@@ -947,8 +947,10 @@ fn flow_key_head(key_doc: Doc) -> Doc {
 /// key of a block mapping: not empty (an empty one prints as one anyway), with
 /// no comment above its value, and a comment at the end of the key's line only
 /// where the entry has a place for it on that line: before a block collection
-/// value, which starts below the key, or before a value that prints text and
-/// goes to the line below (`key_comment_before_value_below_applies`).  Once
+/// value, which starts below the key, before a value that goes to the line
+/// below (`key_comment_before_value_below_applies`), on the header line of a
+/// block scalar value (`takes_the_header_line`), or after properties alone
+/// written on the key's line (`properties_alone_on_the_key_line`).  Once
 /// the key breaks, the comment follows its closing bracket.  The form with `?`
 /// has a place for the other comments.  It is no longer than an implicit key
 /// may be when printed on one line.  The length is measured on this Doc, the one the entry prints, so the
@@ -961,7 +963,9 @@ fn implicit_flow_key(key: &Node<Span>, value: &Node<Span>, print: Print<'_>) -> 
     } && !is_block_collection(key, false);
     let comment_has_a_place = line_end_comment(key).is_none()
         || is_block_collection(value, print.options.format_enforce_block_style)
-        || key_comment_before_value_below_applies(key, value, print);
+        || key_comment_before_value_below_applies(key, value, print)
+        || takes_the_header_line(value)
+        || properties_alone_on_the_key_line(key, value, print);
     if !is_flow_collection || !comment_has_a_place || !value.leading_comments().is_empty() {
         return None;
     }
@@ -970,6 +974,26 @@ fn implicit_flow_key(key: &Node<Span>, value: &Node<Span>, print: Print<'_>) -> 
         && printed_length(&key_doc, print) + usize::from(key_needs_space_before_colon(key, print))
             > IMPLICIT_KEY_LIMIT;
     (!too_long).then_some(key_doc)
+}
+
+/// Whether `value` prints only properties, written on the line of `key`: they
+/// stay there, before the key's comment (`[a]: !t # c`), as Prettier prints
+/// them and as after any other key.
+fn properties_alone_on_the_key_line(
+    key: &Node<Span>,
+    value: &Node<Span>,
+    print: Print<'_>,
+) -> bool {
+    prints_no_text(value, print)
+        && !renders_empty(value, print)
+        && properties_follow_on_the_line(key, value, print)
+}
+
+/// Whether the comment of a key travels to the header line of `value`, as
+/// Prettier prints it (`[a]: | # c`): a block scalar whose header has no comment
+/// of its own.  With one, the key keeps the comment on its own line.
+fn takes_the_header_line(value: &Node<Span>) -> bool {
+    prints_block_header(value) && value.trailing_comment().is_none()
 }
 
 /// The characters of `doc` printed on lines without a width limit.
@@ -1306,7 +1330,8 @@ fn explicit_key_parts<'a>(key: &'a Node<Span>, print: Print<'_>) -> Entry<'a> {
 /// line, so the value was written there.  The comment stays on the key's line
 /// and the value on the next, as Prettier prints them; on the value's line the
 /// comment would read as the value's.  `None` for any other entry: a value that
-/// prints nothing or only its properties stays on the key's line, a block
+/// prints nothing, or only properties written on the key's line, stays on the
+/// key's line, a block
 /// scalar keeps its header there, with the comment, and a block collection
 /// starts below the key anyway.
 fn key_comment_before_value_below(
@@ -1347,7 +1372,9 @@ fn key_comment_before_value_below(
 
 /// Whether `key_comment_before_value_below` prints the entry of `key` and
 /// `value`: the key has a comment on its line and prints text, and the value
-/// prints text and is neither a block scalar nor a block collection.
+/// is neither a block scalar nor a block collection and prints text, or prints
+/// only properties that were written below the comment (`k: # c` above
+/// `  !t`), as Prettier keeps them.
 fn key_comment_before_value_below_applies(
     key: &Node<Span>,
     value: &Node<Span>,
@@ -1355,7 +1382,8 @@ fn key_comment_before_value_below_applies(
 ) -> bool {
     key.trailing_comment().is_some()
         && !is_empty_key(key, print)
-        && !prints_no_text(value, print)
+        && (!prints_no_text(value, print)
+            || (!renders_empty(value, print) && !properties_follow_on_the_line(key, value, print)))
         && !prints_block_header(value)
         && !is_block_collection(value, print.options.format_enforce_block_style)
 }
@@ -1462,12 +1490,20 @@ fn entry_to_parts<'a>(
         below,
     } = tail;
     let below = below.build(print);
+    // A flow-collection key that breaks prints its comment after its closing
+    // bracket, also the one that the header line of a block scalar value takes
+    // in the form without `?`.
+    let after_the_key = if takes_the_header_line(value) {
+        header_comment
+    } else {
+        line_end
+    };
     let doc = implicit_entry_doc(
         key,
         value,
         flow_key,
         on_the_key_line,
-        line_end,
+        after_the_key,
         below,
         print,
     );

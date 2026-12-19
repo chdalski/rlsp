@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The Comment of a Key Before Properties or a Block Scalar [completed]
+
+**Date:** 2026-12-19
+**Description:** After a comment on a key's line, a value that is only an anchor or a tag, written on the line below, moved up to the key's line (`k: # c` above `  !t` printed `k: !t # c`). It now stays below the comment, as Prettier keeps it, also after an entry written with `?` (`? k # c` above `: !t` prints `k: # c` above `  !t`). A flow-collection key with a comment printed with `?` before such a value, before properties alone on its line, and before a block scalar. It now prints without `?`, as after any other key: `[a]: # c` above `  !t`, `[a]: !t # c`, and `[a]: | # c` with the comment on the header line. When the header has a comment of its own, the key keeps `?`: Prettier joins the two comments into one.
+**Complexity:** Low
+
+---
+
 ### Properties and a Block Scalar Header Move Below a Long Key [completed]
 
 **Date:** 2026-12-19
@@ -85,7 +93,7 @@ The "Convert block to flow style" quick fix still writes braces around each mapp
 ### A Flow Collection as a Key Prints Without `?` [completed]
 
 **Date:** 2026-12-17
-**Description:** A flow collection used as a key of a block mapping always printed with `?`: `[a]: v` became `? [a]` above `: v`. Prettier prints it without, and so does the formatter now:
+**Description:** Replaced in part on 2026-12-19: a key with a comment before a value that is only an anchor or a tag, or before a block scalar whose header has no comment of its own, now prints without `?` (see "The Comment of a Key Before Properties or a Block Scalar"). A flow collection used as a key of a block mapping always printed with `?`: `[a]: v` became `? [a]` above `: v`. Prettier prints it without, and so does the formatter now:
 
 - A key that fits on the line with what follows it there prints as `[a]: v`, also `{ a: b }: v`, in a sequence item (`- [a]: v`) and with an anchor or tag (`&k [a]: v`). A scalar value that does not fit behind the key moves to the line below it, one level in. A comment after the key stays on its line, and the value goes below it (`[a]: # c` above `  v`).
 - A key that does not fit breaks as Prettier breaks it: `?` before it, one element per line, its closing bracket on a line of its own, and the value on the `:` line below.

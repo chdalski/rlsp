@@ -4757,6 +4757,178 @@ mod tests {
         assert_comments_stay_at_their_elements("k: !t\n- a\n", &opts, "indentless");
     }
 
+    /// Formatting `yaml` under every option set, and at tab width 4, keeps its
+    /// data and each comment at its entry: at the key or at the value of the
+    /// same entry (see `assert_comments_kept`).  A comment of a key that moves
+    /// to the header line of a block scalar value reads back as the value's.
+    fn assert_kept_at_their_entries_under_every_option_set(yaml: &str) {
+        fn at_entries(attachment: &str) -> String {
+            attachment
+                .replace("k above", "e above")
+                .replace("v above", "e above")
+        }
+        let tab_width_four = YamlFormatOptions {
+            tab_width: 4,
+            ..default_opts()
+        };
+        for (name, opts) in option_sets()
+            .into_iter()
+            .chain([("tab width four", tab_width_four)])
+        {
+            let input = if opts.line_ending == LineEnding::Crlf {
+                yaml.replace('\n', "\r\n")
+            } else {
+                yaml.to_string()
+            };
+            assert_comments_kept(&input, &opts, name);
+            let output = format_yaml(&input, &opts);
+            let limit = opts.max_nesting_depth;
+            assert_eq!(
+                at_entries(&comment_attachment(&output, limit)),
+                at_entries(&comment_attachment(&input, limit)),
+                "{name}: a comment left its entry: input {input:?}, output {output:?}"
+            );
+        }
+    }
+
+    // A comment after a key stays on the key's line, and properties written
+    // below it stay there, as Prettier keeps them; properties written on the
+    // key's line stay there too.  A flow-collection key keeps its form without
+    // `?` in both.
+    #[rstest]
+    #[case::tag_below_the_comment("k: # c\n  !t\n")]
+    #[case::anchor_below_the_comment("k: # c\n  &a\nb: 1\n")]
+    #[case::anchor_and_tag_below_the_comment("k: # c\n  &a !t\n")]
+    #[case::tag_and_anchor_below_the_comment("k: # c\n  !t &a\n")]
+    #[case::tag_of_an_empty_quoted_scalar_below_the_comment("k: # c\n  !t \"\"\n")]
+    #[case::tag_below_the_comment_before_a_key("k: # c\n  !t\nb: 1\n")]
+    #[case::tag_on_the_key_line("k: !t # c\n")]
+    #[case::anchor_on_the_key_line("k: &a # c\nb: 1\n")]
+    #[case::tag_below_the_comment_of_a_flow_key("[a]: # c\n  !t\n")]
+    #[case::tag_on_the_line_of_a_flow_key("[a]: !t # c\n")]
+    #[case::anchor_on_the_line_of_a_flow_key("[a]: &x # c\nb: 1\n")]
+    #[case::anchor_on_the_line_of_a_flow_mapping_key("{ a: b }: &x # c\n")]
+    #[case::tag_on_the_line_of_a_flow_key_in_a_sequence_item("- [a]: !t # c\n")]
+    #[case::nested("o:\n  k: # c\n    !t\n")]
+    #[case::in_a_sequence_item("- k: # c\n    &a\n")]
+    fn properties_below_a_comment_after_a_key_stay_below_it(#[case] input: &str) {
+        assert_eq!(format_yaml(input, &default_opts()), input);
+        assert_kept_under_every_option_set(input);
+    }
+
+    // A flow-collection key that does not fit on the line breaks with `?`;
+    // its comment follows its closing bracket, once, and the properties alone
+    // print on the `:` line, wherever they were written.
+    #[rstest]
+    #[case::tag_on_the_key_line("{key}: !t # c\n", "{broken} # c\n: !t\n")]
+    #[case::anchor_on_the_key_line("{key}: &x # c\nb: 1\n", "{broken} # c\n: &x\nb: 1\n")]
+    #[case::tag_below_the_comment("? {key} # c\n: !t\n", "{broken} # c\n: !t\n")]
+    fn comment_of_a_broken_flow_key_before_properties_alone_follows_its_bracket(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        let (key, broken) = long_flow_key("");
+        let input = input.replace("{key}", &key);
+        let output = format_yaml(&input, &default_opts());
+        assert_eq!(output, expected.replace("{broken}", &broken));
+        assert_eq!(output.matches("# c").count(), 1);
+        assert_kept_under_every_option_set(&input);
+    }
+
+    // An entry written with `?` whose value is only properties prints them
+    // below the key's comment, as Prettier prints them, and a flow-collection
+    // key prints without `?` there.  Written as a flow mapping key without
+    // spaces, the key prints with them.
+    #[rstest]
+    #[case::scalar_key("? k # c\n: !t\n", "k: # c\n  !t\n")]
+    #[case::flow_key("? [a] # c\n: !t\n", "[a]: # c\n  !t\n")]
+    #[case::flow_mapping_key_with_properties_on_its_line("{a: b}: &x # c\n", "{ a: b }: &x # c\n")]
+    fn properties_alone_after_a_key_with_a_comment_print_as_prettier_prints_them(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_kept_under_every_option_set(input);
+    }
+
+    // Properties written on both lines, or a removed tag, load the same.
+    #[rstest]
+    #[case::tag_on_the_key_line_and_anchor_below("k: !t # c\n  &a\n")]
+    #[case::anchor_on_the_key_line_and_tag_below("k: &a # c\n  !t\n")]
+    #[case::redundant_tag_below_the_comment("k: # c\n  !!str\n")]
+    #[case::anchor_and_redundant_tag_below_the_comment("k: # c\n  &a !!str\n")]
+    #[case::redundant_tag_of_an_empty_quoted_scalar("k: # c\n  !!str ''\n")]
+    #[case::redundant_null_tag_below_the_comment("k: # c\n  !!null\n")]
+    #[case::anchor_and_redundant_null_tag_below_the_comment("k: # c\n  &a !!null\n")]
+    fn properties_below_a_comment_after_a_key_keep_their_data(#[case] input: &str) {
+        assert_kept_under_every_option_set(input);
+        for format_remove_redundant_tags in [false, true] {
+            let opts = YamlFormatOptions {
+                format_remove_redundant_tags,
+                ..default_opts()
+            };
+            assert_comments_stay_at_their_elements(input, &opts, "remove redundant tags");
+        }
+    }
+
+    // The comment of a flow-collection key goes to the header line of a block
+    // scalar value, which has no comment of its own, and the key prints
+    // without `?`, as Prettier prints it and as after any other key.
+    #[rstest]
+    #[case::written_with_a_question_mark("? [a] # c\n: |\n  t\n", "[a]: | # c\n  t\n")]
+    #[case::written_without_a_question_mark("[a]: # c\n  |\n  t\n", "[a]: | # c\n  t\n")]
+    #[case::flow_mapping_key("{a: b}: # c\n  |\n  t\n", "{ a: b }: | # c\n  t\n")]
+    #[case::literal_with_an_indentation_digit_and_strip(
+        "[a]: # c\n  |2-\n   t\n",
+        "[a]: |2- # c\n   t\n"
+    )]
+    #[case::folded_keep("[a]: # c\n  >+\n  t\n\n", "[a]: >+ # c\n  t\n\n")]
+    #[case::block_scalar_with_a_tag("[a]: # c\n  !t |\n  t\n", "[a]: !t | # c\n  t\n")]
+    #[case::key_with_an_anchor("&x [a]: # c\n  |\n  t\n", "&x [a]: | # c\n  t\n")]
+    #[case::nested("o:\n  [a]: # c\n    |\n    t\n", "o:\n  [a]: | # c\n    t\n")]
+    fn comment_of_a_flow_key_goes_to_the_header_line_of_a_block_scalar(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format_yaml(input, &default_opts()), expected);
+        assert_kept_at_their_entries_under_every_option_set(input);
+    }
+
+    // A flow-collection key with a comment inside it keeps `?`: a key on
+    // several lines cannot be implicit.
+    #[test]
+    fn flow_key_with_a_comment_inside_keeps_its_question_mark_before_a_block_scalar() {
+        let input = "? [a, # x\n  b] # c\n: |\n  t\n";
+        let output = format_yaml(input, &default_opts());
+        assert!(output.starts_with("? ["), "{output:?}");
+        assert_kept_at_their_entries_under_every_option_set(input);
+    }
+
+    // A block scalar whose header has a comment of its own keeps it, and the
+    // key keeps `?` and its comment (ours: docs section "Comment of a
+    // flow-collection key before a block scalar with a comment").
+    #[test]
+    fn flow_key_keeps_its_question_mark_before_a_block_scalar_with_a_comment() {
+        let input = "? [a] # c\n: | # d\n  t\n";
+        assert_eq!(format_yaml(input, &default_opts()), input);
+        assert_kept_under_every_option_set(input);
+    }
+
+    // A flow-collection key that does not fit on the line breaks with `?`, and
+    // the comment that the header line takes in the form without `?` follows
+    // its closing bracket, once.
+    #[rstest]
+    #[case::written_with_a_question_mark("? {key} # c\n: |\n  t\n")]
+    #[case::written_without_a_question_mark("{key}: # c\n  |\n  t\n")]
+    fn comment_of_a_broken_flow_key_before_a_block_scalar_follows_its_bracket(#[case] input: &str) {
+        let (key, broken) = long_flow_key("");
+        let input = input.replace("{key}", &key);
+        let output = format_yaml(&input, &default_opts());
+        assert_eq!(output, format!("{broken} # c\n: |\n  t\n"));
+        assert_eq!(output.matches("# c").count(), 1);
+        assert_kept_under_every_option_set(&input);
+    }
+
     /// A flow sequence key longer than the line, and its broken form at
     /// `indent` spaces.
     fn long_flow_key(indent: &str) -> (String, String) {
