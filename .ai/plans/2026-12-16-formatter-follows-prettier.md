@@ -153,7 +153,7 @@ kind, and each deviation that stays is documented with its reason. The
 - [x] Give every remaining difference its kind
 - [x] Print a flow-collection key with properties of its own without
       `?` below properties of its mapping
-- [ ] Keep a plain scalar that starts with `---` or `...` plain where
+- [x] Keep a plain scalar that starts with `---` or `...` plain where
       it cannot start a line
 - [ ] Print the first comment above the block collection value of an
       explicit entry on the `:` line
@@ -966,24 +966,24 @@ of `format_remove_unneeded_quotes`. Specification sections 7.3.3
 
 Review path: Security-Hybrid
 
-- [ ] `a: --- b\n`, `- --- b\n`, `[--- a, ... b]\n`, `{--- a: 1}\n`,
+- [x] `a: --- b\n`, `- --- b\n`, `[--- a, ... b]\n`, `{--- a: 1}\n`,
       `k:\n  --- a: 1\n`, `&a --- b: 1\n`, `!t --- b: 1\n`,
       `---\n!t --- b\n`, `a: ...\n` and `- ---\n` print as Prettier
       prints them, with the scalar plain
-- [ ] The root scalar (`"--- b"\n`) and a key of a root block mapping
+- [x] The root scalar (`"--- b"\n`) and a key of a root block mapping
       (`"--- a": 1\n`) print with quotes, and `? --- a\n: 1\n` prints
       `"--- a": 1\n` (ours, by rule 1: Prettier prints `--- a: 1`,
       which reads as a document marker); with
       `format_remove_unneeded_quotes`, `a: "--- b"\n` prints
       `a: --- b\n` and `"--- a": 1\n` keeps its quotes
-- [ ] For each form of the first two criteria, a test loads the output
+- [x] For each form of the first two criteria, a test loads the output
       and compares data and comments with the input's under every
       option set, also with an indentation of 4 and with
       `format_indent_sequences` off; a code action that prints a
       subtree keeps the quotes of its keys
-- [ ] A unit test checks the predicate with and without the column-0
+- [x] A unit test checks the predicate with and without the column-0
       flag, for `---`, `...`, `--- a`, `... a` and `- a`
-- [ ] The docs section "Plain scalar that starts with `---` or `...`
+- [x] The docs section "Plain scalar that starts with `---` or `...`
       and a blank" in `rlsp-yaml/docs/configuration.md` names only the
       root scalar and the root key, where Prettier's plain form reads
       as a document marker; the feature log names the change; the
