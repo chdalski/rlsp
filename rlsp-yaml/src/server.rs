@@ -219,23 +219,31 @@ fn truncate_chars(s: &str, max: usize) -> String {
     }
 }
 
-/// Whether a document handler gets a copy of the documents loaded from the
-/// text of an open document.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LoadedDocuments {
-    Copy,
-    Skip,
-}
-
-/// What a document handler reads of an open document.
+/// What a document handler reads of an open document: the value the store
+/// holds, shared with it, and the converter for its text.
 struct OpenDocument {
-    text: String,
-    /// Converts the positions of `text` between the code-point columns the
+    stored: Arc<StoredDocument>,
+    /// Converts the positions of the text between the code-point columns the
     /// features count and the UTF-16 columns of the client.
     converter: PositionConverter,
-    /// The documents loaded from `text`, `None` when the load failed or was
-    /// not asked for.
-    documents: Option<Vec<rlsp_yaml_parser::node::Document<rlsp_yaml_parser::Span>>>,
+}
+
+impl OpenDocument {
+    fn text(&self) -> &str {
+        self.stored.text()
+    }
+
+    /// The documents loaded from the text; empty when the text did not load,
+    /// and when it holds no document.
+    fn documents(&self) -> &[rlsp_yaml_parser::node::Document<rlsp_yaml_parser::Span>] {
+        self.stored.documents()
+    }
+
+    /// The documents for a handler that answers nothing without one: `None`
+    /// when there is none.
+    fn loaded(&self) -> Option<&[rlsp_yaml_parser::node::Document<rlsp_yaml_parser::Span>]> {
+        Some(self.documents()).filter(|documents| !documents.is_empty())
+    }
 }
 
 // Lock acquisition order — always acquire in this sequence to prevent deadlock.
@@ -432,24 +440,13 @@ impl Backend {
     }
 
     /// Read the open document at `uri` for a document handler, or `None` when
-    /// it is not open. The text and the documents are read under one lock, so
-    /// the spans of the documents fit the text, and the converter is built
-    /// from that text. `loaded` is [`LoadedDocuments::Skip`] for a handler that
-    /// reads the text only: it gets no copy of the documents.
-    fn read_document(&self, uri: &Url, loaded: LoadedDocuments) -> Option<OpenDocument> {
-        let store = self.document_store.lock().ok()?;
-        let text = store.get(uri)?.to_string();
-        let documents = match loaded {
-            LoadedDocuments::Copy => store.get_documents(uri).cloned(),
-            LoadedDocuments::Skip => None,
-        };
-        drop(store);
-        let converter = PositionConverter::new(&text);
-        Some(OpenDocument {
-            text,
-            converter,
-            documents,
-        })
+    /// it is not open. The handler shares the value the store holds, so the
+    /// spans of the documents fit the text, and the converter is built from
+    /// that text. Nothing is copied.
+    fn read_document(&self, uri: &Url) -> Option<OpenDocument> {
+        let stored = self.document_store.lock().ok()?.stored(uri)?;
+        let converter = PositionConverter::new(stored.text());
+        Some(OpenDocument { stored, converter })
     }
 
     /// Return the diagnostics last computed for `uri`, or `None`, with
@@ -1245,15 +1242,13 @@ impl LanguageServer for Backend {
         let uri = params.text_document_position_params.text_document.uri;
         let position = params.text_document_position_params.position;
 
-        let Some(OpenDocument {
-            documents: Some(docs),
-            converter,
-            ..
-        }) = self.read_document(&uri, LoadedDocuments::Copy)
-        else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
-        let position = position.to_internal(&converter);
+        let Some(docs) = open.loaded() else {
+            return Ok(None);
+        };
+        let position = position.to_internal(&open.converter);
 
         // Lock ordering: document_store → schema_associations → schema_cache
         let schema_url = self
@@ -1269,8 +1264,8 @@ impl LanguageServer for Backend {
                 .and_then(|cache| cache.get(&url).cloned())
         });
 
-        Ok(crate::hover::hover_at(&docs, position, schema.as_deref())
-            .map(|hover| hover.to_client(&converter)))
+        Ok(crate::hover::hover_at(docs, position, schema.as_deref())
+            .map(|hover| hover.to_client(&open.converter)))
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
@@ -1282,7 +1277,7 @@ impl LanguageServer for Backend {
         let position = params.text_document_position.position;
 
         // Lock ordering: document_store → schema_associations → schema_cache
-        let Some(open) = self.read_document(&uri, LoadedDocuments::Copy) else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
 
@@ -1302,7 +1297,7 @@ impl LanguageServer for Backend {
         });
 
         let items = crate::completion::complete_at(
-            open.documents.as_deref().unwrap_or(&[]),
+            open.documents(),
             position.to_internal(&open.converter),
             schema.as_deref(),
         );
@@ -1322,21 +1317,20 @@ impl LanguageServer for Backend {
         let uri = params.text_document_position_params.text_document.uri;
         let position = params.text_document_position_params.position;
 
-        let Some(OpenDocument {
-            documents: Some(docs),
-            converter,
-            ..
-        }) = self.read_document(&uri, LoadedDocuments::Copy)
-        else {
+        let Some(open) = self.read_document(&uri) else {
+            return Ok(None);
+        };
+        let Some(docs) = open.loaded() else {
             return Ok(None);
         };
 
         let location = crate::navigation::references::goto_definition(
-            &docs,
+            docs,
             &uri,
-            position.to_internal(&converter),
+            position.to_internal(&open.converter),
         );
-        Ok(location.map(|location| GotoDefinitionResponse::Scalar(location.to_client(&converter))))
+        Ok(location
+            .map(|location| GotoDefinitionResponse::Scalar(location.to_client(&open.converter))))
     }
 
     async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
@@ -1344,39 +1338,34 @@ impl LanguageServer for Backend {
         let position = params.text_document_position.position;
         let include_declaration = params.context.include_declaration;
 
-        let Some(OpenDocument {
-            documents: Some(docs),
-            converter,
-            ..
-        }) = self.read_document(&uri, LoadedDocuments::Copy)
-        else {
+        let Some(open) = self.read_document(&uri) else {
+            return Ok(None);
+        };
+        let Some(docs) = open.loaded() else {
             return Ok(None);
         };
 
         let locations = crate::navigation::references::find_references(
-            &docs,
+            docs,
             &uri,
-            position.to_internal(&converter),
+            position.to_internal(&open.converter),
             include_declaration,
         );
         if locations.is_empty() {
             return Ok(None);
         }
 
-        Ok(Some(locations.to_client(&converter)))
+        Ok(Some(locations.to_client(&open.converter)))
     }
 
     async fn folding_range(&self, params: FoldingRangeParams) -> Result<Option<Vec<FoldingRange>>> {
         let uri = params.text_document.uri;
 
-        let Some(open) = self.read_document(&uri, LoadedDocuments::Copy) else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
 
-        let mut ranges = crate::analysis::folding::folding_ranges(
-            open.documents.as_deref().unwrap_or(&[]),
-            &open.text,
-        );
+        let mut ranges = crate::analysis::folding::folding_ranges(open.documents(), open.text());
         let limit = self.get_max_items_computed();
         ranges.truncate(limit);
 
@@ -1390,13 +1379,13 @@ impl LanguageServer for Backend {
     async fn document_link(&self, params: DocumentLinkParams) -> Result<Option<Vec<DocumentLink>>> {
         let uri = params.text_document.uri;
 
-        let Some(open) = self.read_document(&uri, LoadedDocuments::Copy) else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
 
         let links = crate::decorators::document_links::find_document_links(
-            open.documents.as_deref().unwrap_or(&[]),
-            &open.text,
+            open.documents(),
+            open.text(),
             Some(&uri),
         );
         if links.is_empty() {
@@ -1412,7 +1401,7 @@ impl LanguageServer for Backend {
     ) -> Result<Option<Vec<SelectionRange>>> {
         let uri = params.text_document.uri;
 
-        let Some(open) = self.read_document(&uri, LoadedDocuments::Copy) else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
 
@@ -1421,10 +1410,7 @@ impl LanguageServer for Backend {
             .iter()
             .map(|position| position.to_internal(&open.converter))
             .collect();
-        let chains = crate::analysis::selection::selection_ranges(
-            open.documents.as_deref().unwrap_or(&[]),
-            &internal,
-        );
+        let chains = crate::analysis::selection::selection_ranges(open.documents(), &internal);
         if chains.is_empty() {
             return Ok(None);
         }
@@ -1448,8 +1434,7 @@ impl LanguageServer for Backend {
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
-        let Some(open) = self.read_document(&params.text_document.uri, LoadedDocuments::Copy)
-        else {
+        let Some(open) = self.read_document(&params.text_document.uri) else {
             return Ok(None);
         };
         let params = params.to_internal(&open.converter);
@@ -1459,11 +1444,11 @@ impl LanguageServer for Backend {
 
         let diagnostics = self.get_diagnostics(uri.as_str()).unwrap_or_default();
 
-        let format_options = self.format_options(&uri, &open.text, CODE_ACTION_TAB_WIDTH);
+        let format_options = self.format_options(&uri, open.text(), CODE_ACTION_TAB_WIDTH);
 
         let mut actions = crate::editing::code_actions::code_actions(
-            open.documents.as_deref().unwrap_or(&[]),
-            &open.text,
+            open.documents(),
+            open.text(),
             range,
             &diagnostics,
             &uri,
@@ -1535,22 +1520,20 @@ impl LanguageServer for Backend {
             return Ok(None);
         }
 
-        let Some(OpenDocument {
-            text, converter, ..
-        }) = self.read_document(&uri, LoadedDocuments::Skip)
-        else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
+        let text = open.text();
 
         // Tab settings come from LSP params (editor override); other settings from workspace.
         let tab_size = params.options.tab_size as usize;
-        let options = self.format_options(&uri, &text, tab_size);
+        let options = self.format_options(&uri, text, tab_size);
 
-        let formatted = crate::editing::formatter::format_yaml(&text, &options);
+        let formatted = crate::editing::formatter::format_yaml(text, &options);
 
         // One edit replaces the entire document; none when nothing changes.
-        Ok(crate::lsp_util::full_format_edit(&text, &formatted)
-            .map(|edit| vec![edit.to_client(&converter)]))
+        Ok(crate::lsp_util::full_format_edit(text, &formatted)
+            .map(|edit| vec![edit.to_client(&open.converter)]))
     }
 
     async fn range_formatting(
@@ -1568,30 +1551,28 @@ impl LanguageServer for Backend {
             return Ok(None);
         }
 
-        let Some(OpenDocument {
-            text, converter, ..
-        }) = self.read_document(&uri, LoadedDocuments::Skip)
-        else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
-        let requested = params.range.to_internal(&converter);
+        let text = open.text();
+        let requested = params.range.to_internal(&open.converter);
 
         let tab_size = params.options.tab_size as usize;
-        let options = self.format_options(&uri, &text, tab_size);
+        let options = self.format_options(&uri, text, tab_size);
 
-        let formatted = crate::editing::formatter::format_yaml(&text, &options);
+        let formatted = crate::editing::formatter::format_yaml(text, &options);
 
         // The requested lines are the start line to the end line, both
         // inclusive; the end character is not read, so a selection that ends
         // at column 0 of the next line still covers that line. A range that
         // touches the lines formatting changes gets one edit for all of them.
         Ok(crate::lsp_util::range_format_edit(
-            &text,
+            text,
             &formatted,
             requested.start.line,
             requested.end.line,
         )
-        .map(|edit| vec![edit.to_client(&converter)]))
+        .map(|edit| vec![edit.to_client(&open.converter)]))
     }
 
     async fn on_type_formatting(
@@ -1613,12 +1594,12 @@ impl LanguageServer for Backend {
         let ch = &params.ch;
         let tab_size = params.options.tab_size;
 
-        let Some(open) = self.read_document(&uri, LoadedDocuments::Copy) else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
 
         let edits = crate::editing::on_type_formatting::format_on_type(
-            open.documents.as_deref().unwrap_or(&[]),
+            open.documents(),
             position.to_internal(&open.converter),
             ch,
             tab_size,
@@ -1635,16 +1616,14 @@ impl LanguageServer for Backend {
         params: SemanticTokensParams,
     ) -> Result<Option<SemanticTokensResult>> {
         let uri = params.text_document.uri;
-        let Some(open) = self.read_document(&uri, LoadedDocuments::Copy) else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
         // The tokens are converted by their absolute positions: the client
         // counts both the start and the length in its own units, and the
         // deltas must be taken between the converted starts.
-        let tokens = crate::analysis::semantic_tokens::absolute_tokens(
-            open.documents.as_deref().unwrap_or(&[]),
-            &open.text,
-        );
+        let tokens =
+            crate::analysis::semantic_tokens::absolute_tokens(open.documents(), open.text());
         if tokens.is_empty() {
             return Ok(None);
         }
@@ -1662,12 +1641,11 @@ impl LanguageServer for Backend {
     ) -> Result<Option<DocumentSymbolResponse>> {
         let uri = params.text_document.uri;
 
-        let Some(open) = self.read_document(&uri, LoadedDocuments::Copy) else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
 
-        let mut symbols =
-            crate::analysis::symbols::document_symbols(open.documents.as_deref().unwrap_or(&[]));
+        let mut symbols = crate::analysis::symbols::document_symbols(open.documents());
         let limit = self.get_max_items_computed();
         symbols.truncate(limit);
 
@@ -1687,18 +1665,16 @@ impl LanguageServer for Backend {
         let uri = params.text_document.uri;
         let position = params.position;
 
-        let Some(OpenDocument {
-            documents: Some(docs),
-            converter,
-            ..
-        }) = self.read_document(&uri, LoadedDocuments::Copy)
-        else {
+        let Some(open) = self.read_document(&uri) else {
+            return Ok(None);
+        };
+        let Some(docs) = open.loaded() else {
             return Ok(None);
         };
 
         let range =
-            crate::navigation::rename::prepare_rename(&docs, position.to_internal(&converter));
-        Ok(range.map(|range| PrepareRenameResponse::Range(range.to_client(&converter))))
+            crate::navigation::rename::prepare_rename(docs, position.to_internal(&open.converter));
+        Ok(range.map(|range| PrepareRenameResponse::Range(range.to_client(&open.converter))))
     }
 
     async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
@@ -1706,22 +1682,20 @@ impl LanguageServer for Backend {
         let position = params.text_document_position.position;
         let new_name = params.new_name;
 
-        let Some(OpenDocument {
-            documents: Some(docs),
-            converter,
-            ..
-        }) = self.read_document(&uri, LoadedDocuments::Copy)
-        else {
+        let Some(open) = self.read_document(&uri) else {
+            return Ok(None);
+        };
+        let Some(docs) = open.loaded() else {
             return Ok(None);
         };
 
         Ok(crate::navigation::rename::rename(
-            &docs,
+            docs,
             &uri,
-            position.to_internal(&converter),
+            position.to_internal(&open.converter),
             &new_name,
         )
-        .map(|edit| edit.to_client(&converter)))
+        .map(|edit| edit.to_client(&open.converter)))
     }
 
     async fn document_color(&self, params: DocumentColorParams) -> Result<Vec<ColorInformation>> {
@@ -1730,21 +1704,18 @@ impl LanguageServer for Backend {
         }
 
         let uri = params.text_document.uri;
-        let Some(open) = self.read_document(&uri, LoadedDocuments::Copy) else {
+        let Some(open) = self.read_document(&uri) else {
             return Ok(Vec::new());
         };
 
-        let colors = crate::decorators::color::find_colors(
-            open.documents.as_deref().unwrap_or(&[]),
-            &open.text,
-        )
-        .into_iter()
-        .map(|m| ColorInformation {
-            range: m.range,
-            color: m.color,
-        })
-        .collect::<Vec<_>>()
-        .to_client(&open.converter);
+        let colors = crate::decorators::color::find_colors(open.documents(), open.text())
+            .into_iter()
+            .map(|m| ColorInformation {
+                range: m.range,
+                color: m.color,
+            })
+            .collect::<Vec<_>>()
+            .to_client(&open.converter);
 
         Ok(colors)
     }
@@ -2844,8 +2815,8 @@ mod tests {
             .document_store
             .lock()
             .unwrap()
-            .get_documents(&uri)
-            .is_some();
+            .stored(&uri)
+            .is_some_and(|stored| !stored.documents().is_empty());
         assert!(
             !has_ast,
             "the store keeps the load of the limit the setting holds"
@@ -2899,28 +2870,28 @@ mod tests {
         let uri = Url::parse("file:///test/read.yaml").unwrap();
         open_in_store(&service, &uri, "name: value\n");
 
-        let open = service
-            .inner()
-            .read_document(&uri, LoadedDocuments::Copy)
-            .unwrap();
+        let open = service.inner().read_document(&uri).unwrap();
 
-        assert_eq!(open.text, "name: value\n");
-        assert_eq!(first_root_key(&open.documents.unwrap()), Some("name"));
+        assert_eq!(open.text(), "name: value\n");
+        assert_eq!(first_root_key(open.documents()), Some("name"));
     }
 
     #[test]
-    fn read_document_hands_out_no_documents_when_not_asked_for_them() {
+    fn read_document_shares_the_value_the_store_holds() {
         let service = backend_with_settings(&serde_json::json!({}));
         let uri = Url::parse("file:///test/read.yaml").unwrap();
         open_in_store(&service, &uri, "name: value\n");
 
-        let open = service
-            .inner()
-            .read_document(&uri, LoadedDocuments::Skip)
-            .unwrap();
+        let open = service.inner().read_document(&uri).unwrap();
 
-        assert_eq!(open.text, "name: value\n");
-        assert!(open.documents.is_none());
+        let held = service
+            .inner()
+            .document_store
+            .lock()
+            .unwrap()
+            .stored(&uri)
+            .unwrap();
+        assert!(Arc::ptr_eq(&open.stored, &held));
     }
 
     #[test]
@@ -2928,12 +2899,7 @@ mod tests {
         let service = backend_with_settings(&serde_json::json!({}));
         let uri = Url::parse("file:///test/never-opened.yaml").unwrap();
 
-        assert!(
-            service
-                .inner()
-                .read_document(&uri, LoadedDocuments::Copy)
-                .is_none()
-        );
+        assert!(service.inner().read_document(&uri).is_none());
     }
 
     #[test]
@@ -2942,13 +2908,10 @@ mod tests {
         let uri = Url::parse("file:///test/broken.yaml").unwrap();
         open_in_store(&service, &uri, "a: [\n");
 
-        let open = service
-            .inner()
-            .read_document(&uri, LoadedDocuments::Copy)
-            .unwrap();
+        let open = service.inner().read_document(&uri).unwrap();
 
-        assert_eq!(open.text, "a: [\n");
-        assert!(open.documents.is_none());
+        assert_eq!(open.text(), "a: [\n");
+        assert!(open.loaded().is_none());
     }
 
     #[test]
@@ -2960,26 +2923,19 @@ mod tests {
             store.change(&uri, "b: 2\n".to_string(), DEFAULT_MAX_NESTING_DEPTH);
         }
 
-        let open = service
-            .inner()
-            .read_document(&uri, LoadedDocuments::Copy)
-            .unwrap();
+        let open = service.inner().read_document(&uri).unwrap();
 
-        assert_eq!(open.text, "b: 2\n");
-        assert_eq!(first_root_key(&open.documents.unwrap()), Some("b"));
+        assert_eq!(open.text(), "b: 2\n");
+        assert_eq!(first_root_key(open.documents()), Some("b"));
     }
 
-    // The converter maps the columns of the text that the read returns, whether
-    // or not the documents are asked for: formatting handlers read the text only.
-    #[rstest::rstest]
-    fn read_document_hands_out_a_converter_of_the_text(
-        #[values(LoadedDocuments::Copy, LoadedDocuments::Skip)] loaded: LoadedDocuments,
-    ) {
+    #[test]
+    fn read_document_hands_out_a_converter_of_the_text() {
         let service = backend_with_settings(&serde_json::json!({}));
         let uri = Url::parse("file:///test/astral.yaml").unwrap();
         open_in_store(&service, &uri, "\u{1f600}: 1\n");
 
-        let open = service.inner().read_document(&uri, loaded).unwrap();
+        let open = service.inner().read_document(&uri).unwrap();
 
         assert_eq!(
             open.converter.to_client(Position::new(0, 1)),
@@ -2996,10 +2952,7 @@ mod tests {
             store.change(&uri, "a: 1\n".to_string(), DEFAULT_MAX_NESTING_DEPTH);
         }
 
-        let open = service
-            .inner()
-            .read_document(&uri, LoadedDocuments::Copy)
-            .unwrap();
+        let open = service.inner().read_document(&uri).unwrap();
 
         assert_eq!(
             open.converter.to_client(Position::new(0, 1)),
@@ -3021,7 +2974,7 @@ mod tests {
             assert!(poisoner.join().is_err(), "thread should have panicked");
         });
 
-        assert!(backend.read_document(&uri, LoadedDocuments::Copy).is_none());
+        assert!(backend.read_document(&uri).is_none());
     }
 
     #[tokio::test]

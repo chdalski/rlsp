@@ -74,7 +74,7 @@ longer come from different loads.
 - [x] Make the duplicate-key check count the same from run to run
 - [x] Add the bench case through the server
 - [x] The store keeps the load; validation reads it
-- [ ] Requests share the stored load
+- [x] Requests share the stored load
 - [ ] One loader definition
 - [ ] The formatter works on the stored load
 - [ ] Performance measurement and user review
@@ -215,10 +215,10 @@ every request's answer.
 
 Review path: Reviewer-only
 
-- [ ] No request handler in `server.rs` clones the stored
+- [x] No request handler in `server.rs` clones the stored
       documents or the stored text to read them
-- [ ] `LoadedDocuments` and its variants are removed
-- [ ] `cargo test -p rlsp-yaml` passes with the assertions
+- [x] `LoadedDocuments` and its variants are removed
+- [x] `cargo test -p rlsp-yaml` passes with the assertions
       of the lifecycle tests unchanged
 
 ### Task 6: One loader definition
@@ -388,6 +388,10 @@ Review path: Security-Hybrid
   The Reviewer named it as a finding that is no defect and
   left it to the lead; it stays, since a limit change is
   rare and moving the text needs a fallback path
+- **`DocumentStore::get_documents` is removed (Task 5, gate
+  demand).** Task 5 took away its last caller outside
+  tests; the Reviewer asked for its removal, and its tests
+  read through `stored()`
 
 ## Non-Goals
 

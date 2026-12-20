@@ -118,14 +118,11 @@ impl DocumentStore {
         self.documents.get(uri).map(|doc| doc.text.as_str())
     }
 
-    /// Returns the parsed AST (`Document<Span>`) for the given URI; `None`
-    /// when the document is not open, did not load, or holds no document.
+    /// What the store holds for an open document: its text and its load, as
+    /// one value that a reader shares with the store.
     #[must_use]
-    pub fn get_documents(&self, uri: &Url) -> Option<&Vec<Document<Span>>> {
-        self.documents
-            .get(uri)
-            .map(|doc| &doc.load.documents)
-            .filter(|documents| !documents.is_empty())
+    pub fn stored(&self, uri: &Url) -> Option<Arc<StoredDocument>> {
+        self.documents.get(uri).map(Arc::clone)
     }
 
     /// Return every open document's URI and what the store holds for it.
@@ -154,6 +151,16 @@ mod tests {
 
     fn test_uri(name: &str) -> Url {
         Url::parse(&format!("file:///test/{name}")).expect("valid test URI")
+    }
+
+    /// What the store holds for `uri`, as a reader gets it.
+    fn held(store: &DocumentStore, uri: &Url) -> Arc<StoredDocument> {
+        store.stored(uri).expect("the store holds the document")
+    }
+
+    /// Whether the text the store holds for `uri` loaded to a document.
+    fn has_documents(store: &DocumentStore, uri: &Url) -> bool {
+        !held(store, uri).documents().is_empty()
     }
 
     #[test]
@@ -284,17 +291,15 @@ mod tests {
         store.open(uri.clone(), "key: value\n".to_string(), LIMIT);
 
         assert_eq!(store.get(&uri), Some("key: value\n"));
-        let docs = store.get_documents(&uri);
-        assert!(docs.is_some());
-        assert_eq!(docs.expect("documents present").len(), 1);
+        assert_eq!(held(&store, &uri).documents().len(), 1);
     }
 
     #[test]
-    fn should_return_none_for_ast_of_unknown_document() {
+    fn should_hold_nothing_for_an_unknown_document() {
         let store = DocumentStore::new();
         let uri = test_uri("unknown.yaml");
 
-        assert!(store.get_documents(&uri).is_none());
+        assert!(store.stored(&uri).is_none());
     }
 
     #[test]
@@ -305,7 +310,8 @@ mod tests {
         store.open(uri.clone(), "key: old\n".to_string(), LIMIT);
         store.change(&uri, "key: new\n".to_string(), LIMIT);
 
-        let docs = store.get_documents(&uri).expect("documents present");
+        let stored = held(&store, &uri);
+        let docs = stored.documents();
         assert_eq!(docs.len(), 1);
         // Verify the root mapping contains the updated value.
         match &docs[0].root {
@@ -332,7 +338,7 @@ mod tests {
         store.open(uri.clone(), "key: value\n".to_string(), LIMIT);
         store.close(&uri);
 
-        assert!(store.get_documents(&uri).is_none());
+        assert!(store.stored(&uri).is_none());
     }
 
     #[test]
@@ -367,7 +373,7 @@ mod tests {
         store.open(uri.clone(), "key: [bad".to_string(), LIMIT);
 
         assert_eq!(store.get(&uri), Some("key: [bad"));
-        assert!(store.get_documents(&uri).is_none());
+        assert!(!has_documents(&store, &uri));
     }
 
     #[test]
@@ -377,20 +383,9 @@ mod tests {
 
         store.open(uri.clone(), "a: 1\n---\nb: 2\n".to_string(), LIMIT);
 
-        let docs = store.get_documents(&uri).expect("documents present");
+        let stored = held(&store, &uri);
+        let docs = stored.documents();
         assert_eq!(docs.len(), 2);
-    }
-
-    #[test]
-    fn should_return_document_span_vec_from_get_documents() {
-        let mut store = DocumentStore::new();
-        let uri = test_uri("doc.yaml");
-
-        store.open(uri.clone(), "key: value\n".to_string(), LIMIT);
-
-        let docs = store.get_documents(&uri).expect("documents present");
-        // Confirm type is Document<Span> by accessing the root field.
-        let _ = &docs[0].root;
     }
 
     #[test]
@@ -401,7 +396,8 @@ mod tests {
         store.open(uri.clone(), "hello\n".to_string(), LIMIT);
         store.change(&uri, "world\n".to_string(), LIMIT);
 
-        let docs = store.get_documents(&uri).expect("documents present");
+        let stored = held(&store, &uri);
+        let docs = stored.documents();
         match &docs[0].root {
             Node::Scalar { value, .. } => assert_eq!(value, "world"),
             Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => {
@@ -422,7 +418,7 @@ mod tests {
 
         store.open(uri.clone(), THREE_LEVELS.to_string(), limit);
 
-        assert_eq!(store.get_documents(&uri).is_some(), has_ast);
+        assert_eq!(has_documents(&store, &uri), has_ast);
         assert_eq!(store.get(&uri), Some(THREE_LEVELS));
     }
 
@@ -440,7 +436,7 @@ mod tests {
 
         store.change(&uri, THREE_LEVELS.to_string(), change_limit);
 
-        assert_eq!(store.get_documents(&uri).is_some(), has_ast);
+        assert_eq!(has_documents(&store, &uri), has_ast);
         assert_eq!(store.get(&uri), Some(THREE_LEVELS));
     }
 
@@ -472,19 +468,10 @@ mod tests {
                 (uri_b.clone(), THREE_LEVELS.to_string())
             ]
         );
-        assert_eq!(store.get_documents(&uri_a).is_some(), has_ast);
-        assert_eq!(store.get_documents(&uri_b).is_some(), has_ast);
+        assert_eq!(has_documents(&store, &uri_a), has_ast);
+        assert_eq!(has_documents(&store, &uri_b), has_ast);
         assert_eq!(store.get(&uri_a), Some(THREE_LEVELS));
         assert_eq!(store.get(&uri_b), Some(THREE_LEVELS));
-    }
-
-    /// What the store holds for `uri`, as a later reader gets it.
-    fn held(store: &DocumentStore, uri: &Url) -> Arc<StoredDocument> {
-        store
-            .all_documents()
-            .into_iter()
-            .find_map(|(held_uri, stored)| (&held_uri == uri).then_some(stored))
-            .expect("the store holds the document")
     }
 
     #[test]
