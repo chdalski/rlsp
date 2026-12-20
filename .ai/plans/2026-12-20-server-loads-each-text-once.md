@@ -368,23 +368,6 @@ Review path: Security-Hybrid
   `formatter/realistic` stays as it is and keeps measuring
   load plus format; the case of Task 3 guards the server
   path.
-
-## Non-Goals
-
-- The formatter's loads of its own output
-  (`editing/formatter/blank_lines.rs`) and the code
-  actions' loads of the text they produce
-  (`editing/code_actions/same_data.rs`) stay: these are
-  other texts than the open document.
-- `parser::parse_yaml` stays for benches and tests.
-- Making the server survive a panic in a handler, so that
-  the store's lock is never poisoned (backlog entry).
-- Diagnostics published for a document closed in the
-  meantime, and code actions that briefly pair a new load
-  with old diagnostics: both exist today, this plan does
-  not change them (backlog entries).
-- The YAML 1.1 warning on keys the schema names (GitHub
-  issue 125) — the next plan, on top of this one.
 - **The release-only stack tests run with Task 4 (gate
   demand).** The Security Engineer's pre-implementation
   assessment asked for the ignored 512-level cases of
@@ -405,6 +388,23 @@ Review path: Security-Hybrid
   The Reviewer named it as a finding that is no defect and
   left it to the lead; it stays, since a limit change is
   rare and moving the text needs a fallback path
+
+## Non-Goals
+
+- The formatter's loads of its own output
+  (`editing/formatter/blank_lines.rs`) and the code
+  actions' loads of the text they produce
+  (`editing/code_actions/same_data.rs`) stay: these are
+  other texts than the open document.
+- `parser::parse_yaml` stays for benches and tests.
+- Making the server survive a panic in a handler, so that
+  the store's lock is never poisoned (backlog entry).
+- Diagnostics published for a document closed in the
+  meantime, and code actions that briefly pair a new load
+  with old diagnostics: both exist today, this plan does
+  not change them (backlog entries).
+- The YAML 1.1 warning on keys the schema names (GitHub
+  issue 125) — the next plan, on top of this one.
 
 ## Task Notes
 
