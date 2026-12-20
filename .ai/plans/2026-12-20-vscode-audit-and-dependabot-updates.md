@@ -37,7 +37,7 @@ request for the extension.
 
 - [x] Refresh the lockfile so `semver` resolves to the
       patched release
-- [ ] Apply the dependency updates of pull request #124 and
+- [x] Apply the dependency updates of pull request #124 and
       drop the audit exception they make obsolete
 - [ ] Push, check the `VS Code Extension` workflow on every
       job of its matrix, and confirm that pull request #124
@@ -81,26 +81,26 @@ overrides in terms of the old ranges.
 
 Review path: Security-Hybrid
 
-- [ ] `package.json` declares the ranges of pull request
+- [x] `package.json` declares the ranges of pull request
       #124: `@types/node` `^26.6.12`, `@vscode/test-cli`
       `^0.0.16`, `eslint` `^10.17.0`, `prettier` `^3.10.3`,
       `typescript-eslint` `^8.76.0`, `vite` `^8.4.3`; no
       other dependency range and no override changes
-- [ ] `pnpm-lock.yaml` matches `package.json` and still
+- [x] `pnpm-lock.yaml` matches `package.json` and still
       holds no `semver` release below 7.8.6
-- [ ] With `pnpm.auditConfig` left out, `pnpm audit
+- [x] With `pnpm.auditConfig` left out, `pnpm audit
       --audit-level=low` runs without a registry error and
       reports no advisory for `diff`
-- [ ] `package.json` holds no `pnpm.auditConfig` block, and
+- [x] `package.json` holds no `pnpm.auditConfig` block, and
       the comment on the `Audit dependencies` step of
       `vscode-extension.yml` no longer names CVE-2026-24001
-- [ ] The comments in `src/overrides.test.ts` that state a
+- [x] The comments in `src/overrides.test.ts` that state a
       dependent's declared range or the reason for an
       override match the dependency graph after the update;
       the test's assertions are unchanged
-- [ ] `pnpm run audit` exits 0, and its output shows that
+- [x] `pnpm run audit` exits 0, and its output shows that
       the audit ran and reports no vulnerability
-- [ ] The checks named in Context pass
+- [x] The checks named in Context pass
 
 ## Decisions
 

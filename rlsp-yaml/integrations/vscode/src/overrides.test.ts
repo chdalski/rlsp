@@ -161,11 +161,10 @@ const patchedFloors: Record<GuardedPackage, Record<number, string>> = {
   // same advisory also publishes `< 1.1.21` (patched 1.1.21),
   // `>= 2.0.0, < 2.1.7` (patched 2.1.7) and `>= 3.0.0, < 3.0.9` (patched
   // 3.0.9); majors 1, 2 and 3 are unvetted because nothing in this graph
-  // depends on them -- major 2 since the minimatch override lifted mocha
-  // off its declared minimatch 9.x. Major 4 has no patched release at all
-  // -- every 4.x version is vulnerable and the fix is moving to major 5, so
-  // the missing major-4 row means migrating off major 4 entirely, not that
-  // no floor has been found yet.
+  // depends on them. Major 4 has no patched release at all -- every 4.x
+  // version is vulnerable and the fix is moving to major 5, so the missing
+  // major-4 row means migrating off major 4 entirely, not that no floor has
+  // been found yet.
   'brace-expansion': { 5: '5.0.12' },
   // GHSA-5jgf-p345-68v8 / GHSA-fph4-wmhf-6fwf / GHSA-f65p-4m7j-42xc /
   // GHSA-jqff-g426-hqxp, with verified patched floors of 3.1.6 and 4.1.3.
@@ -183,7 +182,7 @@ const patchedFloors: Record<GuardedPackage, Record<number, string>> = {
   // and 11.0.9 (GHSA-3924-r96c-gp9w), so glob's declared range alone does
   // not keep minimatch patched -- the minimatch override below does. The
   // override is not scoped to a major: it lifts every glob dependent --
-  // mocha's declared 10.x and @vscode/test-cli's and test-exclude's 13.x --
+  // mocha, @vscode/test-cli and test-exclude, which all declare 13.x --
   // onto major 14, the only vetted line. Other majors are unvetted.
   glob: { 14: '14.0.8' },
   // GHSA-3924-r96c-gp9w (LOW, CVE-2026-141514): `>= 11.0.6, <= 11.0.9`,
@@ -194,17 +193,16 @@ const patchedFloors: Record<GuardedPackage, Record<number, string>> = {
   // 11.0.7), GHSA-c859-jr93-m5j4 (MEDIUM, CVE-2026-140006) and
   // GHSA-hqmv-qgp3-jx75 (MEDIUM, CVE-2026-140007), both patched 11.0.8.
   // GHSA-g3hv-75wg-m249 has no patched release below major 11. The
-  // override is not scoped to a major: it lifts mocha off its declared 9.x
-  // and @vscode/test-cli and test-exclude off their declared 10.x onto
-  // major 11, the line the bundled vscode-languageclient declares and the
-  // only vetted one.
+  // override is not scoped to a major: it lifts mocha, @vscode/test-cli
+  // and test-exclude off their declared 10.x onto major 11, the line the
+  // bundled vscode-languageclient declares and the only vetted one.
   minimatch: { 11: '11.0.10' },
   // GHSA-m5mm-p8h7-m29v (LOW, CVE-2026-115897): `< 7.1.3`, patched 7.1.3 --
   // the binding advisory for the floor. It also covers the range of the
   // earlier GHSA-gfhx-hw2g-v5hg (LOW, CVE-2026-97711): `>= 7.1.1, < 7.1.2`,
-  // patched 7.1.2. Major 7 is the only line the override permits; it also
-  // forces @vscode/test-cli's mocha off its declared ^6.0.2 onto major 7,
-  // because the 6.x line carries older advisories.
+  // patched 7.1.2. Major 7 is the only line the override permits.
+  // @vscode/test-cli's mocha declares ^7.1.1, which admits the vulnerable
+  // 7.1.1 and 7.1.2, so the override raises the floor inside major 7.
   'serialize-javascript': { 7: '7.1.3' },
   // GHSA-68fv-2mgg-jv7q (HIGH, CVE-2026-93749): `>= 1.0.0, < 1.2.2`,
   // patched 1.2.2. Major 1 is its only published line.
@@ -273,9 +271,9 @@ describe('isPatchedVersion', () => {
     // Fail-closed default for a future major the advisories don't cover
     // at all.
     ['brace-expansion', '6.0.0', false],
-    // glob: the two majors the lockfile resolved before the override (10.x
-    // via mocha, 13.x via test-cli and test-exclude), the advisories' own
-    // fix 14.0.6, 14.0.7 one patch below our floor, the floor,
+    // glob: an older major (10.x), the major mocha, test-cli and
+    // test-exclude declare (13.x), the advisories' own fix 14.0.6, 14.0.7
+    // one patch below our floor, the floor,
     // numeric-not-lexicographic (14.0.10 sorts below 14.0.8 as a string), a
     // later minor, and a future major.
     ['glob', '10.5.0', false],
@@ -286,9 +284,9 @@ describe('isPatchedVersion', () => {
     ['glob', '14.0.10', true],
     ['glob', '14.1.0', true],
     ['glob', '15.0.0', false],
-    // minimatch: the two majors the lockfile resolved before the override
-    // (9.x via mocha, 10.x via test-cli and test-exclude), the lower bound
-    // glob declares (11.0.8, still vulnerable per GHSA-3924-r96c-gp9w), one
+    // minimatch: an older major (9.x), the major mocha, test-cli and
+    // test-exclude declare (10.x), the lower bound glob declares (11.0.8,
+    // still vulnerable per GHSA-3924-r96c-gp9w), one
     // patch below the floor, the floor (numeric-not-lexicographic: 11.0.10
     // sorts below 11.0.9 as a string), a later minor, and a future major.
     ['minimatch', '9.0.9', false],
@@ -301,8 +299,8 @@ describe('isPatchedVersion', () => {
     // serialize-javascript: one patch below the floor (7.1.2, the previous
     // floor, vulnerable per GHSA-m5mm-p8h7-m29v), the version
     // GHSA-gfhx-hw2g-v5hg names, a lower minor, the floor,
-    // numeric-not-lexicographic, and majors with no floor (6.9.9 is the line
-    // mocha declares; 8.0.0 is a future major).
+    // numeric-not-lexicographic, and majors with no floor (6.9.9 is an
+    // older major; 8.0.0 is a future major).
     ['serialize-javascript', '7.1.2', false],
     ['serialize-javascript', '7.1.1', false],
     ['serialize-javascript', '7.0.9', false],
