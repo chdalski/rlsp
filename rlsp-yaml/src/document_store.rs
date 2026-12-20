@@ -10,20 +10,27 @@ use tower_lsp::lsp_types::{Diagnostic, Url};
 use crate::parser::{self, ParseResult};
 
 /// The text of an open document together with its load: the documents and the
-/// diagnostics the loader gave for exactly that text.
+/// diagnostics the loader gave for exactly that text, and the nesting limit
+/// the loader had.
 ///
 /// A value is built only by loading a text, and nothing changes it afterwards,
-/// so its text, its documents and its diagnostics always belong together.
+/// so its text, its documents, its diagnostics and its limit always belong
+/// together.
 pub struct StoredDocument {
     text: String,
     load: ParseResult,
+    max_nesting_depth: usize,
 }
 
 impl StoredDocument {
     /// Load `text` with `max_nesting_depth` and keep both.
     fn load(text: String, max_nesting_depth: usize) -> Self {
         let load = parser::parse_yaml_with_limit(&text, max_nesting_depth);
-        Self { text, load }
+        Self {
+            text,
+            load,
+            max_nesting_depth,
+        }
     }
 
     /// The text that was loaded.
@@ -39,6 +46,23 @@ impl StoredDocument {
         &self.load.documents
     }
 
+    /// The documents of the load when the text loaded, `None` when it did
+    /// not. A text that loaded can hold no document: `Some` of an empty slice.
+    /// For the formatter, which formats such a text and must leave a text that
+    /// did not load alone.
+    #[must_use]
+    pub fn loaded_documents(&self) -> Option<&[Document<Span>]> {
+        self.load.loaded.then_some(self.load.documents.as_slice())
+    }
+
+    /// The nesting limit the text was loaded with. Whoever loads a text made
+    /// from this one — the formatter its output, a code action its edit —
+    /// loads with this limit, so that both loads agree on what loads.
+    #[must_use]
+    pub const fn max_nesting_depth(&self) -> usize {
+        self.max_nesting_depth
+    }
+
     /// The diagnostics the loader gave for the text.
     #[must_use]
     pub fn load_diagnostics(&self) -> &[Diagnostic] {
@@ -48,10 +72,12 @@ impl StoredDocument {
 
 /// In-memory store for open YAML documents and their loads.
 ///
-/// The store holds no nesting limit: every call that loads takes the
-/// `maxNestingDepth` setting's current value, so the caller decides when a
-/// stored load is out of date. A call that loads returns the value it stored,
-/// so that its caller validates exactly what the store holds.
+/// The store holds no nesting limit of its own: every call that loads takes
+/// the `maxNestingDepth` setting's current value, so the caller decides when
+/// a stored load is out of date, and each stored value keeps the limit it was
+/// loaded with. A call that loads returns the value it stored, so that its
+/// caller validates exactly what the store holds. Nothing else loads the text
+/// of an open document.
 #[derive(Default)]
 pub struct DocumentStore {
     documents: HashMap<Url, Arc<StoredDocument>>,
@@ -556,6 +582,65 @@ mod tests {
 
         assert_eq!(stored.documents().len(), 1);
         assert!(stored.load_diagnostics().is_empty());
+    }
+
+    #[rstest]
+    #[case::comments_only("  # c\n")]
+    #[case::blank_lines_only("\n\n")]
+    #[case::document_end_marker_only("...\n")]
+    #[case::empty("")]
+    fn a_text_without_a_document_counts_as_loaded(#[case] text: &str) {
+        let mut store = DocumentStore::new();
+
+        let stored = store.open(test_uri("doc.yaml"), text.to_string(), LIMIT);
+
+        assert!(stored.loaded_documents().is_some_and(<[_]>::is_empty));
+        assert!(stored.documents().is_empty());
+    }
+
+    #[rstest]
+    #[case::syntax_error("key: [bad", LIMIT)]
+    #[case::nested_deeper_than_the_limit("# c\na:\n  b:\n    c: 1\n", 2)]
+    fn a_text_the_loader_refuses_does_not_count_as_loaded(
+        #[case] text: &str,
+        #[case] limit: usize,
+    ) {
+        let mut store = DocumentStore::new();
+
+        let stored = store.open(test_uri("doc.yaml"), text.to_string(), limit);
+
+        assert!(stored.loaded_documents().is_none());
+        assert!(stored.documents().is_empty());
+    }
+
+    #[test]
+    fn a_text_that_loads_gives_its_documents_as_loaded() {
+        let mut store = DocumentStore::new();
+
+        let stored = store.open(test_uri("doc.yaml"), "a: 1\n---\nb: 2\n".to_string(), LIMIT);
+
+        assert_eq!(stored.loaded_documents().map(<[_]>::len), Some(2));
+    }
+
+    #[test]
+    fn each_stored_value_keeps_the_limit_it_was_loaded_with() {
+        let mut store = DocumentStore::new();
+        let uri = test_uri("doc.yaml");
+
+        let opened = store.open(uri.clone(), THREE_LEVELS.to_string(), 5);
+        let changed = store
+            .change(&uri, THREE_LEVELS.to_string(), 4)
+            .expect("the document is open");
+        let reloaded = store.reparse_all(2);
+
+        assert_eq!(opened.max_nesting_depth(), 5);
+        assert_eq!(changed.max_nesting_depth(), 4);
+        let limits: Vec<usize> = reloaded
+            .iter()
+            .map(|(_, stored)| stored.max_nesting_depth())
+            .collect();
+        assert_eq!(limits, [2]);
+        assert_eq!(held(&store, &uri).max_nesting_depth(), 2);
     }
 
     #[test]

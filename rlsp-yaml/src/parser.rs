@@ -14,6 +14,10 @@ pub struct ParseResult {
     pub documents: Vec<Document<Span>>,
     /// Diagnostics (parse errors) produced during parsing.
     pub diagnostics: Vec<Diagnostic>,
+    /// Whether the loader accepted the text. A text that loaded can hold no
+    /// document (only comments, only blank lines), so an empty `documents`
+    /// does not say that the load failed.
+    pub loaded: bool,
 }
 
 /// The loader the server reads every document text with: lossless, with
@@ -54,6 +58,7 @@ pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResul
         Ok(documents) => ParseResult {
             documents,
             diagnostics: Vec::new(),
+            loaded: true,
         },
         Err(err) => {
             let (pos, message, code) = match &err {
@@ -90,6 +95,7 @@ pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResul
             ParseResult {
                 documents: Vec::new(),
                 diagnostics: vec![diagnostic],
+                loaded: false,
             }
         }
     }

@@ -908,3 +908,79 @@ async fn format_enable_false_does_not_gate_code_action() {
         "codeAction should return at least one action when formatEnable is false"
     );
 }
+
+// ---- Formatting from the stored load ----
+
+/// The edits of a request, applied to nothing: `None` when the server answers
+/// `null`, else the new text of the one edit.
+fn new_text_of_the_one_edit(response: Option<tower_lsp::jsonrpc::Response>) -> Option<String> {
+    let result = response
+        .expect("a request gets a response")
+        .into_parts()
+        .1
+        .expect("formatting answers without an error");
+    if result.is_null() {
+        return None;
+    }
+    let edits = result.as_array().expect("the result is a list of edits");
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    Some(
+        edits
+            .first()
+            .and_then(|edit| edit.get("newText"))
+            .and_then(serde_json::Value::as_str)
+            .expect("an edit has a new text")
+            .to_string(),
+    )
+}
+
+/// A text that loads to no document is formatted like any other: the server
+/// answers with the edit that `format_yaml` gives for it.
+#[rstest::rstest]
+#[case::comment_only("  # c\n")]
+#[case::blank_lines_only("\n\n\n")]
+#[case::document_end_marker_only("  ...\n")]
+#[tokio::test]
+async fn formatting_a_text_without_a_document_gives_the_edit_of_format_yaml(#[case] text: &str) {
+    let uri = "file:///test/no-document.yaml";
+    let (mut service, _log) = start_server(json!({})).await;
+    send(&mut service, did_open_notification(uri, text)).await;
+    let expected = rlsp_yaml::editing::formatter::format_yaml(
+        text,
+        &rlsp_yaml::editing::formatter::YamlFormatOptions::default(),
+    );
+    assert_ne!(expected, text, "the case must need formatting");
+
+    let whole = new_text_of_the_one_edit(send(&mut service, formatting_request(2, uri)).await);
+    let range =
+        new_text_of_the_one_edit(send(&mut service, range_formatting_request(3, uri, 0, 3)).await);
+
+    assert_eq!(whole.as_deref(), Some(expected.as_str()));
+    assert!(range.is_some(), "range formatting formats the text too");
+}
+
+/// A text that does not load gets no edit: with a syntax error, and when it
+/// is nested deeper than the limit. The second has comments the events read;
+/// formatting it as a text without documents would replace it with them.
+#[rstest::rstest]
+#[case::syntax_error(json!({}), "a:   [1, 2\n")]
+#[case::nested_deeper_than_the_limit(
+    json!({ "maxNestingDepth": 2 }),
+    "# keep\na:\n  b:\n    c:   1\n"
+)]
+#[tokio::test]
+async fn formatting_a_text_that_does_not_load_gives_no_edit(
+    #[case] settings: serde_json::Value,
+    #[case] text: &str,
+) {
+    let uri = "file:///test/does-not-load.yaml";
+    let (mut service, _log) = start_server(settings).await;
+    send(&mut service, did_open_notification(uri, text)).await;
+
+    let whole = new_text_of_the_one_edit(send(&mut service, formatting_request(2, uri)).await);
+    let range =
+        new_text_of_the_one_edit(send(&mut service, range_formatting_request(3, uri, 0, 4)).await);
+
+    assert_eq!(whole, None);
+    assert_eq!(range, None);
+}

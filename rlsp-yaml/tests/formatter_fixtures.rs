@@ -39,10 +39,12 @@ mod fixture_sections;
 
 use std::path::{Path, PathBuf};
 
+use rlsp_yaml::document_store::DocumentStore;
 use rlsp_yaml::editing::editor_config::LineEnding;
-use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_yaml};
+use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_loaded, format_yaml};
 use rlsp_yaml::server::YamlVersion;
 use rstest::rstest;
+use tower_lsp::lsp_types::Url;
 
 use fixture_sections::extract_section;
 
@@ -254,6 +256,19 @@ fn apply_setting(options: &mut YamlFormatOptions, key: &str, value: &str, path_s
 
 // ---- rstest harness ---------------------------------------------------------
 
+/// `text` formatted the way the server formats an open document: from the load
+/// its document store makes, without a load in the formatter. A text that does
+/// not load gets no edit, so it stays as it is.
+fn format_from_the_stored_load(text: &str, options: &YamlFormatOptions) -> String {
+    let uri = Url::parse("file:///test/stored.yaml")
+        .unwrap_or_else(|e| panic_with_message(&format!("the test URI is valid: {e}")));
+    let stored = DocumentStore::new().open(uri, text.to_string(), options.max_nesting_depth);
+    stored.loaded_documents().map_or_else(
+        || text.to_string(),
+        |documents| format_loaded(text, documents.to_vec(), options),
+    )
+}
+
 #[rstest]
 fn formatter_fixture(#[files("tests/fixtures/formatter/*.md")] path: PathBuf) {
     let content = std::fs::read_to_string(&path)
@@ -262,6 +277,15 @@ fn formatter_fixture(#[files("tests/fixtures/formatter/*.md")] path: PathBuf) {
     let fixture = parse_fixture(&content, &path);
 
     let first = format_yaml(&fixture.test_document, &fixture.options);
+
+    // The server formats from the load its store holds; that must give what
+    // `format_yaml` gives, which loads the text itself.
+    assert_eq!(
+        format_from_the_stored_load(&fixture.test_document, &fixture.options),
+        first,
+        "formatting from the stored load differs for {}",
+        path.display()
+    );
 
     if fixture.idempotent {
         // Idempotency mode: assert format(input) == input — the Test-Document

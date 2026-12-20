@@ -59,8 +59,11 @@ pub struct YamlFormatOptions {
     /// renderers recurse once per level, so the limit protects the stack; a
     /// text nested deeper comes back unchanged.  The parser's own cap
     /// (`MAX_COLLECTION_DEPTH`) holds whatever this value: it lowers the limit
-    /// and cannot raise that cap.  Not a formatting style: it has no fixture
-    /// key.  Default: `DEFAULT_MAX_NESTING_DEPTH`, the loader's default limit.
+    /// and cannot raise that cap.  For an open document the server sets the
+    /// limit its document store loaded the text with, so that the formatter
+    /// loads its output as the store loaded the input.  Not a formatting style:
+    /// it has no fixture key.  Default: `DEFAULT_MAX_NESTING_DEPTH`, the loader's
+    /// default limit.
     pub max_nesting_depth: usize,
 }
 
@@ -69,9 +72,11 @@ pub struct YamlFormatOptions {
 const MIN_INDENT_WIDTH: usize = 2;
 
 impl YamlFormatOptions {
-    /// The loader the formatter reads every text with, the input and its own
-    /// output alike: the server's loader ([`parser::loader`]) with the nesting
-    /// limit of the options.
+    /// The loader the formatter reads every text with: the server's loader
+    /// ([`parser::loader`]) with the nesting limit of the options.  The
+    /// formatter loads its own output with it, and `format_yaml` the input;
+    /// `format_loaded` gets the input's load from its caller, which for an
+    /// open document is the server's document store.
     pub(super) fn loader(&self) -> Loader {
         parser::loader(self.max_nesting_depth)
     }

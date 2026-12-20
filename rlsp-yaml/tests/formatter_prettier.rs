@@ -32,9 +32,11 @@ mod suite_cases;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_yaml};
+use rlsp_yaml::document_store::DocumentStore;
+use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_loaded, format_yaml};
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
+use tower_lsp::lsp_types::Url;
 
 // ---- The differences list -----------------------------------------------------
 
@@ -489,6 +491,34 @@ fn lines_ending_in_a_blank(text: &str) -> Vec<String> {
         start = end + 1;
     }
     found
+}
+
+/// `text` formatted the way the server formats an open document: from the load
+/// its document store makes, without a load in the formatter. A text that does
+/// not load gets no edit, so it stays as it is.
+fn format_from_the_stored_load(text: &str, options: &YamlFormatOptions) -> String {
+    let uri = Url::parse("file:///test/stored.yaml").unwrap();
+    let stored = DocumentStore::new().open(uri, text.to_string(), options.max_nesting_depth);
+    stored.loaded_documents().map_or_else(
+        || text.to_string(),
+        |documents| format_loaded(text, documents.to_vec(), options),
+    )
+}
+
+/// The server formats an open document from the load its store holds. For
+/// every comparison input that gives the text `format_yaml` gives.
+#[test]
+fn formatting_from_the_stored_load_gives_what_format_yaml_gives() {
+    let options = YamlFormatOptions::default();
+    let differing: Vec<String> = comparison_inputs()
+        .into_iter()
+        .filter(|(_, input)| {
+            format_from_the_stored_load(&input.text, &options) != format_yaml(&input.text, &options)
+        })
+        .map(|(name, _)| name)
+        .collect();
+
+    assert!(differing.is_empty(), "{differing:?}");
 }
 
 #[test]

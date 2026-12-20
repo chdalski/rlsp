@@ -76,7 +76,7 @@ longer come from different loads.
 - [x] The store keeps the load; validation reads it
 - [x] Requests share the stored load
 - [x] One loader definition
-- [ ] The formatter works on the stored load
+- [x] The formatter works on the stored load
 - [ ] Performance measurement and user review
 
 ## Tasks
@@ -262,39 +262,39 @@ limit each stored load was made with.
 
 Review path: Security-Hybrid
 
-- [ ] The formatter has a public entry that takes the text
+- [x] The formatter has a public entry that takes the text
       and its loaded documents; `format_yaml` loads and
       calls it
-- [ ] For every formatter fixture and every input of the
+- [x] For every formatter fixture and every input of the
       Prettier comparison, the entry called with the load
       the store makes for that text returns the same text
       as `format_yaml`; a test asserts it over the whole
       set
-- [ ] `formatting` and `range_formatting` call neither
+- [x] `formatting` and `range_formatting` call neither
       `format_yaml` nor a loader; both go through one
       shared helper. With that, the store is the only code
       that loads the text of an open document
-- [ ] The stored documents are unchanged after a formatting
+- [x] The stored documents are unchanged after a formatting
       request that removes a duplicate key; a test asserts
       it
-- [ ] Lifecycle tests: a comment-only document, a
+- [x] Lifecycle tests: a comment-only document, a
       blank-line-only document and `...` each get the edit
       `format_yaml` gives; a document with a syntax error
       gets no edit
-- [ ] A formatting request during a pending limit change
+- [x] A formatting request during a pending limit change
       formats with the limit of the stored load; a test
       asserts it at the level where the window can be
       produced deterministically
-- [ ] The code actions that check their own output use the
+- [x] The code actions that check their own output use the
       limit of the stored load as well; a test asserts it
       at the level where the pending limit change can be
       produced deterministically
-- [ ] The other readers of the store still see "no
+- [x] The other readers of the store still see "no
       documents" for a text that loads to zero documents
-- [ ] The lifecycle tests in `formatting_integration.rs`
+- [x] The lifecycle tests in `formatting_integration.rs`
       and `format_options.rs` and the formatting tests in
       `server.rs` pass with their assertions unchanged
-- [ ] The comments on the store and on the formatter's
+- [x] The comments on the store and on the formatter's
       loader that say which limit a load uses and who
       loads the input describe the new state
 
@@ -392,6 +392,27 @@ Review path: Security-Hybrid
   demand).** Task 5 took away its last caller outside
   tests; the Reviewer asked for its removal, and its tests
   read through `stored()`
+- **The store records whether a text loaded (Task 7, gate
+  demand).** The Security Engineer's pre-implementation
+  assessment found a case the planned syntax-error test
+  does not cover: a text the events read but the loader
+  refuses — nested deeper than the limit — has comments and
+  no documents, and formatted as "loaded, zero documents"
+  it would be replaced by its comments. `ParseResult`
+  therefore carries `loaded`, set from the loader's result,
+  the formatting helper gives no edit for a text that did
+  not load, and tests through the server pin that case. The
+  release-only stack tests ran again, since the formatter
+  now copies the stored tree in the handler; all nine
+  passed
+- **Two tests on `format_options` are replaced (Task 7).**
+  `format_options_carries_the_nesting_limit` and
+  `format_options_defaults_the_nesting_limit` in
+  `server.rs` asserted that the options carry the
+  setting's limit. Under the decision that formatting uses
+  the stored load's limit they no longer hold;
+  `format_options_carries_the_nesting_limit_of_the_stored_load`
+  replaces them
 
 ## Non-Goals
 

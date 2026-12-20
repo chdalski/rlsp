@@ -119,7 +119,22 @@ fn format_tree(
 ///
 /// Returns the formatted text. If the input fails to parse, or is nested
 /// deeper than `options.max_nesting_depth`, returns the original text
-/// unchanged so the caller never loses content.
+/// unchanged so the caller never loses content. Otherwise the text is
+/// formatted from its load, as [`format_loaded`] does.
+#[must_use]
+pub fn format_yaml(text_input: &str, options: &YamlFormatOptions) -> String {
+    options.loader().load(text_input).map_or_else(
+        |_| text_input.to_string(),
+        |documents| format_loaded(text_input, documents, options),
+    )
+}
+
+/// Format a YAML text from the documents it loaded to.
+///
+/// `documents` must be what the loader of `options` gives for `text_input`:
+/// the load of exactly this text, made with `options.max_nesting_depth`. The
+/// server hands in a copy of the load its document store holds; a text that
+/// did not load has no such documents and is not formatted.
 ///
 /// Every comment reaches the output from the AST: the loader stores the
 /// comments around a document's root in the document (before `---`, after
@@ -132,12 +147,11 @@ fn format_tree(
 /// The input is consulted for the text of tags and quoted scalars and to
 /// restore its blank lines.
 #[must_use]
-pub fn format_yaml(text_input: &str, options: &YamlFormatOptions) -> String {
-    let documents: Vec<Document<Span>> = match options.loader().load(text_input) {
-        Ok(docs) => docs,
-        Err(_) => return text_input.to_string(),
-    };
-
+pub fn format_loaded(
+    text_input: &str,
+    documents: Vec<Document<Span>>,
+    options: &YamlFormatOptions,
+) -> String {
     let documents = settle_documents(documents, options);
 
     let mut result = if documents.is_empty() {

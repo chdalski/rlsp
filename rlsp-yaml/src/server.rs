@@ -997,6 +997,22 @@ impl Backend {
                 .is_ok_and(|store| store.get(uri) == Some(text))
     }
 
+    /// The text that formatting leaves of `open`, or `None` when its text did
+    /// not load: such a text gets no edit.
+    ///
+    /// The formatter works on a copy of the load the store holds and loads
+    /// nothing of the input. It settles its copy, which the store's value must
+    /// not see.
+    fn formatted(&self, uri: &Url, open: &OpenDocument, tab_width: usize) -> Option<String> {
+        let documents = open.stored.loaded_documents()?.to_vec();
+        let options = self.format_options(uri, &open.stored, tab_width);
+        Some(crate::editing::formatter::format_loaded(
+            open.text(),
+            documents,
+            &options,
+        ))
+    }
+
     fn resolve_editor_config(
         uri: &Url,
         respect: bool,
@@ -1008,21 +1024,24 @@ impl Backend {
         }
     }
 
-    /// The formatter options for the document `text` at `uri`.
+    /// The formatter options for the open document `stored` at `uri`.
     ///
     /// Each option comes from the workspace settings first; `print_width`,
     /// `line_ending`, and `insert_final_newline` fall back to the
     /// `.editorconfig` (unless `formatRespectEditorconfig` is off), then to the
     /// default. `tab_width` is the caller's: the request's tab size for
-    /// formatting, a fixed width for the code actions.
+    /// formatting, a fixed width for the code actions. The nesting limit is
+    /// not the setting's but the one `stored` was loaded with, so that the
+    /// formatter and the code actions load the text they make with the limit
+    /// its source was loaded with.
     fn format_options(
         &self,
         uri: &Url,
-        text: &str,
+        stored: &StoredDocument,
         tab_width: usize,
     ) -> crate::editing::formatter::YamlFormatOptions {
         // Before the settings lock is taken: `get_yaml_version` locks it too.
-        let yaml_version = self.get_yaml_version(text);
+        let yaml_version = self.get_yaml_version(stored.text());
         let settings = self.settings.lock().ok();
         let respect_ec = settings
             .as_ref()
@@ -1073,9 +1092,7 @@ impl Backend {
                 .end_of_line
                 .unwrap_or(crate::editing::editor_config::LineEnding::Lf),
             insert_final_newline: ec.insert_final_newline.unwrap_or(true),
-            max_nesting_depth: settings.as_ref().map_or(DEFAULT_MAX_NESTING_DEPTH, |s| {
-                s.effective_max_nesting_depth()
-            }),
+            max_nesting_depth: stored.max_nesting_depth(),
         };
         drop(settings);
         options
@@ -1444,7 +1461,7 @@ impl LanguageServer for Backend {
 
         let diagnostics = self.get_diagnostics(uri.as_str()).unwrap_or_default();
 
-        let format_options = self.format_options(&uri, open.text(), CODE_ACTION_TAB_WIDTH);
+        let format_options = self.format_options(&uri, &open.stored, CODE_ACTION_TAB_WIDTH);
 
         let mut actions = crate::editing::code_actions::code_actions(
             open.documents(),
@@ -1526,10 +1543,9 @@ impl LanguageServer for Backend {
         let text = open.text();
 
         // Tab settings come from LSP params (editor override); other settings from workspace.
-        let tab_size = params.options.tab_size as usize;
-        let options = self.format_options(&uri, text, tab_size);
-
-        let formatted = crate::editing::formatter::format_yaml(text, &options);
+        let Some(formatted) = self.formatted(&uri, &open, params.options.tab_size as usize) else {
+            return Ok(None);
+        };
 
         // One edit replaces the entire document; none when nothing changes.
         Ok(crate::lsp_util::full_format_edit(text, &formatted)
@@ -1557,10 +1573,9 @@ impl LanguageServer for Backend {
         let text = open.text();
         let requested = params.range.to_internal(&open.converter);
 
-        let tab_size = params.options.tab_size as usize;
-        let options = self.format_options(&uri, text, tab_size);
-
-        let formatted = crate::editing::formatter::format_yaml(text, &options);
+        let Some(formatted) = self.formatted(&uri, &open, params.options.tab_size as usize) else {
+            return Ok(None);
+        };
 
         // The requested lines are the start line to the end line, both
         // inclusive; the end character is not read, so a selection that ends
@@ -2778,24 +2793,28 @@ mod tests {
         assert_eq!(service.inner().get_max_nesting_depth(), expected);
     }
 
-    #[test]
-    fn format_options_carries_the_nesting_limit() {
-        let service = backend_with_settings(&serde_json::json!({"maxNestingDepth": 7}));
+    /// The limit of the options is the one the stored text was loaded with,
+    /// also while the setting holds another: between a change of the setting
+    /// and the reload of the open documents.
+    #[rstest::rstest]
+    #[case::the_setting_agrees(7, 7)]
+    #[case::the_setting_was_lowered(7, 2)]
+    #[case::the_setting_was_raised(2, 7)]
+    fn format_options_carries_the_nesting_limit_of_the_stored_load(
+        #[case] stored_limit: usize,
+        #[case] setting_limit: usize,
+    ) {
+        let service = backend_with_settings(&serde_json::json!({"maxNestingDepth": setting_limit}));
         let uri = Url::parse("file:///test.yaml").unwrap();
+        let stored = service.inner().document_store.lock().unwrap().open(
+            uri.clone(),
+            "a: 1\n".to_string(),
+            stored_limit,
+        );
 
-        let options = service.inner().format_options(&uri, "a: 1\n", 2);
+        let options = service.inner().format_options(&uri, &stored, 2);
 
-        assert_eq!(options.max_nesting_depth, 7);
-    }
-
-    #[test]
-    fn format_options_defaults_the_nesting_limit() {
-        let service = backend_with_settings(&serde_json::json!({}));
-        let uri = Url::parse("file:///test.yaml").unwrap();
-
-        let options = service.inner().format_options(&uri, "a: 1\n", 2);
-
-        assert_eq!(options.max_nesting_depth, DEFAULT_MAX_NESTING_DEPTH);
+        assert_eq!(options.max_nesting_depth, stored_limit);
     }
 
     #[tokio::test]
@@ -3101,6 +3120,159 @@ mod tests {
             .await;
 
         assert_eq!(backend.get_diagnostics(uri.as_str()), None);
+    }
+
+    fn formatting_params(uri: &Url) -> DocumentFormattingParams {
+        DocumentFormattingParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            options: FormattingOptions {
+                tab_size: 2,
+                insert_spaces: true,
+                ..FormattingOptions::default()
+            },
+            work_done_progress_params: WorkDoneProgressParams::default(),
+        }
+    }
+
+    /// The text a formatting request leaves of `text`; `None` without an edit.
+    async fn formatted_text(backend: &Backend, uri: &Url, text: &str) -> Option<String> {
+        let edits = LanguageServer::formatting(backend, formatting_params(uri))
+            .await
+            .unwrap()?;
+        let [edit] = edits.as_slice() else {
+            panic!("formatting answers with one edit: {edits:?}");
+        };
+        assert_eq!(edit.range.start, Position::new(0, 0));
+        assert_eq!(edit.range.end.line as usize, text.lines().count());
+        Some(edit.new_text.clone())
+    }
+
+    /// Three levels, not yet formatted: loads with a limit of 3, not with 2.
+    const THREE_LEVELS_UNFORMATTED: &str = "a:\n  b:\n    c:   1\n";
+
+    /// The formatter loads its output to put the blank lines back; an output
+    /// that does not load gets none. So the blank line stays only when that
+    /// load uses the limit of the stored load, not the lower one of the setting.
+    #[tokio::test]
+    async fn formatting_during_a_lowered_limit_formats_with_the_limit_of_the_stored_load() {
+        let service = backend_with_settings(&serde_json::json!({ "maxNestingDepth": 2 }));
+        let backend = service.inner();
+        let uri = Url::parse("file:///test/pending-format.yaml").unwrap();
+        let text = "x: 0\n\na:\n  b:\n    c:   1\n";
+        if let Ok(mut store) = backend.document_store.lock() {
+            store.open(uri.clone(), text.to_string(), 3);
+        }
+
+        let formatted = formatted_text(backend, &uri, text).await;
+
+        assert_eq!(formatted.as_deref(), Some("x: 0\n\na:\n  b:\n    c: 1\n"));
+    }
+
+    #[tokio::test]
+    async fn formatting_during_a_raised_limit_gives_no_edit_for_a_stored_load_that_failed() {
+        let service = backend_with_settings(&serde_json::json!({ "maxNestingDepth": 3 }));
+        let backend = service.inner();
+        let uri = Url::parse("file:///test/pending-format.yaml").unwrap();
+        if let Ok(mut store) = backend.document_store.lock() {
+            store.open(uri.clone(), THREE_LEVELS_UNFORMATTED.to_string(), 2);
+        }
+
+        assert_eq!(
+            formatted_text(backend, &uri, THREE_LEVELS_UNFORMATTED).await,
+            None
+        );
+
+        backend.reparse_open_documents(3).await;
+        assert_eq!(
+            formatted_text(backend, &uri, THREE_LEVELS_UNFORMATTED)
+                .await
+                .as_deref(),
+            Some("a:\n  b:\n    c: 1\n")
+        );
+    }
+
+    /// A text the events read but the loader refuses has comments and no
+    /// documents. Formatting it as a text without documents would replace it
+    /// with its comments.
+    #[tokio::test]
+    async fn formatting_leaves_a_text_alone_that_is_nested_deeper_than_the_limit() {
+        let service = backend_with_settings(&serde_json::json!({ "maxNestingDepth": 2 }));
+        let backend = service.inner();
+        let uri = Url::parse("file:///test/too-deep.yaml").unwrap();
+        let text = "# keep\na:\n  b:\n    c:   1\n";
+        if let Ok(mut store) = backend.document_store.lock() {
+            store.open(uri.clone(), text.to_string(), 2);
+        }
+
+        assert_eq!(formatted_text(backend, &uri, text).await, None);
+    }
+
+    #[tokio::test]
+    async fn formatting_that_removes_a_duplicate_key_leaves_the_stored_documents_as_loaded() {
+        let service =
+            backend_with_settings(&serde_json::json!({ "formatRemoveDuplicateKeys": true }));
+        let backend = service.inner();
+        let uri = Url::parse("file:///test/duplicate.yaml").unwrap();
+        let text = "a: 1\nb: 2\na: 1\n";
+        let stored = backend.document_store.lock().unwrap().open(
+            uri.clone(),
+            text.to_string(),
+            DEFAULT_MAX_NESTING_DEPTH,
+        );
+        let entries_of_the_root = || {
+            let rlsp_yaml_parser::node::Node::Mapping { entries, .. } = &stored.documents()[0].root
+            else {
+                panic!("the root is a mapping");
+            };
+            entries.len()
+        };
+
+        let first = formatted_text(backend, &uri, text).await;
+        let second = formatted_text(backend, &uri, text).await;
+
+        // The last of the duplicates stays.
+        assert_eq!(first.as_deref(), Some("b: 2\na: 1\n"));
+        assert_eq!(second, first);
+        assert_eq!(entries_of_the_root(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_code_action_checks_its_edit_with_the_limit_of_the_stored_load() {
+        let service = backend_with_settings(&serde_json::json!({ "maxNestingDepth": 2 }));
+        let backend = service.inner();
+        let uri = Url::parse("file:///test/pending-action.yaml").unwrap();
+        let text = "a:\n  b:\n    c: \"this is a long string that exceeds forty chars\"\n";
+        if let Ok(mut store) = backend.document_store.lock() {
+            store.open(uri.clone(), text.to_string(), 3);
+        }
+        let params: CodeActionParams = serde_json::from_value(serde_json::json!({
+            "textDocument": { "uri": uri },
+            "range": { "start": { "line": 2, "character": 8 }, "end": { "line": 2, "character": 8 } },
+            "context": { "diagnostics": [] }
+        }))
+        .unwrap();
+
+        let actions = LanguageServer::code_action(backend, params)
+            .await
+            .unwrap()
+            .unwrap_or_default();
+
+        // The edit puts the value three levels deep, as before. Checked with
+        // the setting's limit it would not load, and the action would not be
+        // offered: this client takes no disabled actions.
+        let titles: Vec<&str> = actions
+            .iter()
+            .filter_map(|action| match action {
+                tower_lsp::lsp_types::CodeActionOrCommand::CodeAction(action) => {
+                    Some(action.title.as_str())
+                }
+                tower_lsp::lsp_types::CodeActionOrCommand::Command(_) => None,
+            })
+            .collect();
+        assert!(
+            titles.contains(&"Convert to block scalar (literal)"),
+            "{titles:?}"
+        );
     }
 
     #[test]
