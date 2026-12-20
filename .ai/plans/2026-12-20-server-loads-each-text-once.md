@@ -1,0 +1,352 @@
+**Repository:** root
+**Status:** NotStarted
+**Created:** 2026-12-20
+
+# The server loads each text once
+
+## Goal
+
+On every open and every change of a document, `rlsp-yaml`
+loads the text twice — once for the document store, which
+the requests read, and once for the diagnostics — and the
+formatting requests load it a third time, with a loader
+definition of their own. After this plan the server loads
+a text once: the store keeps the whole load, the
+diagnostics, the requests and the formatter all work on
+that one load, and requests share it instead of copying
+it. Diagnostics, answers and formatted text can then no
+longer come from different loads.
+
+## Context
+
+- **Load** — the result of loading one text with the
+  server's loader: `ParseResult` in
+  `rlsp-yaml/src/parser.rs` (the documents and the load's
+  diagnostics). **Stored load** — the load the document
+  store holds for an open document, together with its
+  text, behind a shared pointer. **Pending limit change** —
+  the window in which the settings already hold a new
+  `maxNestingDepth` and the store still holds the loads
+  made with the old one.
+- Today's flow, all in `rlsp-yaml/src/`:
+  `DocumentStore::open`/`change`/`reparse_all`
+  (`document_store.rs`) load and keep only the documents;
+  `Backend::parse_and_publish` (`server.rs`) loads the same
+  text again and runs the validators;
+  `did_change_watched_files` loads every open document
+  again without storing; `read_document` deep-copies the
+  stored documents for every request; `formatting` and
+  `range_formatting` call `format_yaml`, which loads the
+  text with `YamlFormatOptions::loader()`
+  (`editing/formatter/options.rs`), a second definition of
+  the loader in `parser::parse_yaml_with_limit`. Code
+  actions and on-type formatting already format from the
+  stored documents.
+- tower-lsp runs the server's handlers in one task
+  (`buffer_unordered` in its `transport.rs`), so two
+  handlers interleave only at an `await`.
+- Specification: Language Server Protocol 3.17, Text
+  Document Synchronization (`textDocument/didOpen`,
+  `didChange`, `didClose`) and `publishDiagnostics`. It
+  requires a client to open a document before it sends
+  changes for it.
+- Risk categories: untrusted input (the path on which text
+  from the client is loaded and validated changes), and the
+  `maxNestingDepth` limit, a stack guard, whose value must
+  keep reaching every load.
+- The local branch `plan/load-signature` changes
+  the `LoadError::Parse` match arms in `parser.rs`
+  (`parse_yaml_with_limit`, `message_without_position`)
+  and is rebased onto `main` after
+  this plan. No task changes those match arms.
+- Apart from the behavior changes that Decisions names,
+  every task keeps what a client observes: published diagnostics
+  and every request's answer.
+- Criteria for every task: `cargo fmt --all --check`,
+  `cargo clippy --workspace --all-targets` and
+  `cargo test --workspace` pass.
+
+## Steps
+
+- [x] Clarify the design and the behavior changes with the
+      user
+- [ ] Pin today's agreement of diagnostics and stored load
+- [ ] Add the bench case through the server
+- [ ] The store keeps the load; validation reads it
+- [ ] Requests share the stored load
+- [ ] One loader definition
+- [ ] The formatter works on the stored load
+- [ ] Performance measurement and user review
+
+## Tasks
+
+### Task 1: Pin that diagnostics and answers agree
+
+Tests through the server pin, before any change, that the
+published diagnostics and the request answers describe the
+same load. They cover the cases the later tasks touch and
+that no lifecycle test asserts today.
+
+Review path: Reviewer-only
+
+- [ ] A lifecycle test opens a text with a syntax error and
+      asserts the published syntax diagnostic and that a
+      request on the document answers as for a text that
+      did not load
+- [ ] A lifecycle test changes a valid document into one
+      with a syntax error, and back, and asserts
+      diagnostics and a request's answer after each change
+- [ ] A lifecycle test changes `maxNestingDepth` so that an
+      open document goes over the limit, and back, and
+      asserts diagnostics and a request's answer after each
+      change
+- [ ] A lifecycle test sends a watched-file event and
+      asserts that every open document gets its
+      diagnostics again, unchanged
+- [ ] All new tests pass against the code as it is, with no
+      change to production code
+
+### Task 2: A bench case measures a change through the server
+
+A durable benchmark case sends one `didChange` through
+`Backend` — store, load, validators, publish — so that
+later plans see a loss on this path. It is added before
+the store changes, so that the gain of Task 3 can be
+measured once with it. The case has no reference at the
+last release; the guard reports that and compares it from
+the next release on.
+
+Review path: Reviewer-only
+
+- [ ] `rlsp-yaml/benches/latency.rs` has a case that
+      measures one `didChange` of the `realistic` fixture
+      through `Backend`, inside `Bencher::iter`
+- [ ] The case runs on an initialized server whose client
+      side is read, so that publishing the diagnostics is
+      part of the measured work
+- [ ] The case's settings keep the measured path free of
+      network access and of schema validation: no schema
+      is associated and no schema source is consulted
+- [ ] The case is in the guard's case list in
+      `scripts/perf-guard.sh`, and
+      `bash scripts/perf-guard-test.sh` passes
+- [ ] Two measurements of the case under the guard's
+      callgrind setup give the same count; the handoff
+      states both counts
+- [ ] The handoff states the case's instruction count on
+      the code before Task 3
+
+### Task 3: The store keeps the load, and validation reads it
+
+The store keeps text and load as one stored load and
+hands it to the caller that stored it. `parse_and_publish`
+validates that stored load and loads nothing. A watched-file
+event validates the stored loads. This removes the second
+load per open, change and limit change, and every load per
+watched-file event. The unopened-document criterion rests
+on LSP 3.17, "Did Change Text Document": a client must
+open a document before it changes it.
+
+Review path: Security-Hybrid
+
+- [ ] Outside tests, no code in `server.rs` calls
+      `parse_yaml`, `parse_yaml_with_limit` or a loader;
+      the two formatting handlers still call `format_yaml`,
+      which Task 6 changes
+- [ ] `open`, `change` and the reparse after a limit change
+      return the stored load they wrote; validation
+      receives that stored load, not a text to load
+- [ ] The syntax diagnostics a client sees come from the
+      stored load; the tests of Task 1 and the lifecycle
+      tests in `validators_integration.rs`,
+      `nesting_depth.rs` and `watched_files.rs` pass with
+      their assertions unchanged
+- [ ] A `didChange` for a document that was never opened
+      publishes no diagnostics; a lifecycle test asserts it
+- [ ] A watched-file event during a pending limit change
+      publishes the diagnostics of the stored load; a test
+      asserts it at the level where the window can be
+      produced deterministically
+- [ ] The check that drops a stale validation result
+      (`load_is_current`) still compares the text
+- [ ] The handoff states the instruction count of the
+      Task 2 case after this task, next to the count before,
+      and the count after is lower
+- [ ] The comments that describe the load flow describe the
+      new one, including the comment on the
+      `parse_and_validate` case in `benches/hot_path.rs`,
+      which calls its work the path of every keystroke
+
+### Task 4: Requests share the stored load
+
+Every request that needs the documents takes the stored
+load from the store and no longer copies text and tree.
+The helper type that exists only to avoid that copy
+(`LoadedDocuments`) goes away. Behavior-preserving: the
+lifecycle tests in `rlsp-yaml/tests/lsp_lifecycle/` pin
+every request's answer.
+
+Review path: Reviewer-only
+
+- [ ] No request handler in `server.rs` clones the stored
+      documents or the stored text to read them
+- [ ] `LoadedDocuments` and its variants are removed
+- [ ] `cargo test -p rlsp-yaml` passes with the assertions
+      of the lifecycle tests unchanged
+
+### Task 5: One loader definition
+
+The loader configuration (lossless, with the nesting
+limit) exists once, in `parser.rs`; the store and the
+formatter both use it. Behavior-preserving: the formatter
+fixtures (`tests/fixtures/formatter/`), the Prettier
+comparison (`tests/formatter_prettier.rs`) and the
+nesting-depth lifecycle tests pin it.
+
+Review path: Reviewer-only
+
+- [ ] One function in `parser.rs` builds the loader from a
+      nesting limit; `parse_yaml_with_limit` and
+      `YamlFormatOptions::loader()` both use it, and no
+      other `LoaderBuilder` call configures a loader for
+      document text in `rlsp-yaml/src/` outside tests
+- [ ] The match arms of `parse_yaml_with_limit` are
+      unchanged
+- [ ] The comments that say where the loader is defined and
+      who loads with it describe the new state
+- [ ] The named tests pass with their assertions unchanged
+
+### Task 6: The formatter works on the stored load
+
+`textDocument/formatting` and `rangeFormatting` format a
+copy of the stored documents and load nothing. The
+formatter gets an entry that takes loaded documents;
+`format_yaml` becomes "load, then that entry", so every
+existing formatter test runs the code the server runs.
+The formatter still loads its own output to place blank
+lines and to check the data; that is a different text.
+
+A text that loads to zero documents — only comments, only
+blank lines, `...` — is still formatted (`"  # c\n"`
+becomes `"# c\n"`), and a text that does not load still
+gets no edit. The store therefore tells "loaded, zero
+documents" from "did not load", and keeps the nesting
+limit each stored load was made with.
+
+Review path: Security-Hybrid
+
+- [ ] The formatter has a public entry that takes the text
+      and its loaded documents; `format_yaml` loads and
+      calls it
+- [ ] For every formatter fixture and every input of the
+      Prettier comparison, the entry called with the load
+      the store makes for that text returns the same text
+      as `format_yaml`; a test asserts it over the whole
+      set
+- [ ] `formatting` and `range_formatting` call neither
+      `format_yaml` nor a loader; both go through one
+      shared helper. With that, the store is the only code
+      that loads the text of an open document
+- [ ] The stored documents are unchanged after a formatting
+      request that removes a duplicate key; a test asserts
+      it
+- [ ] Lifecycle tests: a comment-only document, a
+      blank-line-only document and `...` each get the edit
+      `format_yaml` gives; a document with a syntax error
+      gets no edit
+- [ ] A formatting request during a pending limit change
+      formats with the limit of the stored load; a test
+      asserts it at the level where the window can be
+      produced deterministically
+- [ ] The code actions that check their own output use the
+      limit of the stored load as well; a test asserts it
+      at the level where the pending limit change can be
+      produced deterministically
+- [ ] The other readers of the store still see "no
+      documents" for a text that loads to zero documents
+- [ ] The lifecycle tests in `formatting_integration.rs`
+      and `format_options.rs` and the formatting tests in
+      `server.rs` pass with their assertions unchanged
+- [ ] The comments on the store and on the formatter's
+      loader that say which limit a load uses and who
+      loads the input describe the new state
+
+## Decisions
+
+- **The store returns the stored value to its writer** —
+  validation gets the value from the call that stored it
+  and does not look it up afterwards, so nothing can
+  happen between storing and validating.
+- **`ParseResult` is reused** for the stored load; no new
+  type. Follows the pattern at `parser.rs` (`ParseResult`).
+- **Behavior change: no diagnostics for an unopened
+  document.** Today a `didChange` for a document without
+  `didOpen` stores nothing but still publishes diagnostics.
+  After Task 3 it publishes none. LSP 3.17 requires the
+  open first; every other request already answers nothing
+  there.
+- **Behavior change: no diagnostics after a poisoned store
+  lock.** When a panic left the store's lock poisoned,
+  requests already answer nothing; diagnostics now stop
+  too. No special path loads without the store.
+- **Behavior change: a watched-file event during a pending
+  limit change** publishes diagnostics of the stored load
+  (old limit) and not of a fresh load (new limit). The
+  reparse that follows the limit change publishes the new
+  state.
+- **Behavior change: formatting during a pending limit
+  change** uses the limit the stored load was made with,
+  not the new setting, so the formatter's check of its own
+  output uses the limit its tree was loaded with.
+- **Behavior change: code actions use the stored load's
+  limit too.** They
+  already work on the stored documents and check their
+  output with the limit from the settings; during a pending
+  limit change they would otherwise use another limit than
+  formatting on the same tree, and a client could be
+  offered other code actions than the formatter's limit
+  allows. Follows from the decision on formatting during a
+  pending limit change and from the pattern that both
+  handlers take their limit from `format_options` in
+  `server.rs`.
+- **`load_is_current` keeps comparing the text.** A pointer
+  comparison would be cheaper but changes how many results
+  are published in a race. Follows the pattern at
+  `server.rs` (`load_is_current`).
+- **The formatter gets a full copy of the stored
+  documents**, no copy-on-write: it mutates its tree, and a
+  second code path for the rare mutation costs more than
+  the copy. Follows from the project rule "choose the
+  simplest solution that works".
+- **No typed "loaded tree" value** that carries its limit
+  through the formatter (design-advisor proposal, declined
+  for now): the stored entry keeps the limit, which is
+  enough for this plan.
+- **Evidence for the goal:** the structural criterion of
+  Task 3 (no load in `server.rs` apart from formatting)
+  with that of Task 6 (formatting loads nothing) and the durable
+  bench case of Task 2. The bench case has no reference at
+  the last release and cannot show this plan's gain in the
+  guard; Tasks 2 and 3 state the counts before and after in
+  their handoffs.
+- **No bench case for "format from the stored load"** —
+  `formatter/realistic` stays as it is and keeps measuring
+  load plus format; the case of Task 2 guards the server
+  path.
+
+## Non-Goals
+
+- The formatter's loads of its own output
+  (`editing/formatter/blank_lines.rs`) and the code
+  actions' loads of the text they produce
+  (`editing/code_actions/same_data.rs`) stay: these are
+  other texts than the open document.
+- `parser::parse_yaml` stays for benches and tests.
+- Making the server survive a panic in a handler, so that
+  the store's lock is never poisoned (backlog entry).
+- Diagnostics published for a document closed in the
+  meantime, and code actions that briefly pair a new load
+  with old diagnostics: both exist today, this plan does
+  not change them (backlog entries).
+- The YAML 1.1 warning on keys the schema names (GitHub
+  issue 125) — the next plan, on top of this one.
