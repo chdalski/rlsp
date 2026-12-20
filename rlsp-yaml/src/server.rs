@@ -241,7 +241,9 @@ impl OpenDocument {
 
     /// The documents for a handler that answers nothing without one: `None`
     /// when there is none.
-    fn loaded(&self) -> Option<&[rlsp_yaml_parser::node::Document<rlsp_yaml_parser::Span>]> {
+    fn non_empty_documents(
+        &self,
+    ) -> Option<&[rlsp_yaml_parser::node::Document<rlsp_yaml_parser::Span>]> {
         Some(self.documents()).filter(|documents| !documents.is_empty())
     }
 }
@@ -723,7 +725,7 @@ impl Backend {
     /// Nothing is loaded here: the syntax diagnostics, the documents the
     /// validators read and the text all come from `stored`, so the diagnostics
     /// describe the load the requests answer from.
-    async fn parse_and_publish(&self, uri: Url, stored: &StoredDocument) {
+    async fn validate_and_publish(&self, uri: Url, stored: &StoredDocument) {
         let text = stored.text();
         let documents = stored.documents();
         if !self.get_validate() {
@@ -981,7 +983,7 @@ impl Backend {
         };
         for (uri, stored) in docs {
             if self.load_is_current(&uri, stored.text(), max_nesting_depth) {
-                self.parse_and_publish(uri, &stored).await;
+                self.validate_and_publish(uri, &stored).await;
             }
         }
     }
@@ -1200,7 +1202,7 @@ impl LanguageServer for Backend {
             return;
         };
         for (uri, stored) in docs {
-            self.parse_and_publish(uri, &stored).await;
+            self.validate_and_publish(uri, &stored).await;
         }
     }
 
@@ -1216,7 +1218,7 @@ impl LanguageServer for Backend {
         else {
             return;
         };
-        self.parse_and_publish(uri, &stored).await;
+        self.validate_and_publish(uri, &stored).await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -1232,7 +1234,7 @@ impl LanguageServer for Backend {
                 .ok()
                 .and_then(|mut store| store.change(&uri, change.text, max_nesting_depth));
             if let Some(stored) = stored {
-                self.parse_and_publish(uri, &stored).await;
+                self.validate_and_publish(uri, &stored).await;
             }
         }
     }
@@ -1262,7 +1264,7 @@ impl LanguageServer for Backend {
         let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
-        let Some(docs) = open.loaded() else {
+        let Some(docs) = open.non_empty_documents() else {
             return Ok(None);
         };
         let position = position.to_internal(&open.converter);
@@ -1337,7 +1339,7 @@ impl LanguageServer for Backend {
         let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
-        let Some(docs) = open.loaded() else {
+        let Some(docs) = open.non_empty_documents() else {
             return Ok(None);
         };
 
@@ -1358,7 +1360,7 @@ impl LanguageServer for Backend {
         let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
-        let Some(docs) = open.loaded() else {
+        let Some(docs) = open.non_empty_documents() else {
             return Ok(None);
         };
 
@@ -1683,7 +1685,7 @@ impl LanguageServer for Backend {
         let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
-        let Some(docs) = open.loaded() else {
+        let Some(docs) = open.non_empty_documents() else {
             return Ok(None);
         };
 
@@ -1700,7 +1702,7 @@ impl LanguageServer for Backend {
         let Some(open) = self.read_document(&uri) else {
             return Ok(None);
         };
-        let Some(docs) = open.loaded() else {
+        let Some(docs) = open.non_empty_documents() else {
             return Ok(None);
         };
 
@@ -2930,7 +2932,7 @@ mod tests {
         let open = service.inner().read_document(&uri).unwrap();
 
         assert_eq!(open.text(), "a: [\n");
-        assert!(open.loaded().is_none());
+        assert!(open.non_empty_documents().is_none());
     }
 
     #[test]

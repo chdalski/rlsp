@@ -15,7 +15,7 @@ pub enum DiagnosticCategory {
 
 /// Resolved, typed view of validation-related settings.
 ///
-/// Constructed once at the parse-and-publish boundary from raw `Settings`.
+/// Constructed once at the validate-and-publish boundary from raw `Settings`.
 /// `None` means the category is disabled ("off"); `Some(severity)` means emit
 /// diagnostics at that severity.
 #[derive(Debug, Clone)]

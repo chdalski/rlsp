@@ -80,7 +80,7 @@ function names say what the code then does.
 - [x] The formatter works on the stored load
 - [x] Performance measurement and user review of Tasks 1
       to 7
-- [ ] Name two server functions after what they do
+- [x] Name two server functions after what they do
 - [ ] Performance measurement and user review of Task 8
 
 ## Tasks
@@ -315,23 +315,23 @@ handlers pin it.
 
 Review path: Reviewer-only
 
-- [ ] `OpenDocument::loaded` is renamed to
+- [x] `OpenDocument::loaded` is renamed to
       `non_empty_documents` and `Backend::parse_and_publish`
       to `validate_and_publish`, at every reference in the
       code
-- [ ] The new names also stand in the code comments that
+- [x] The new names also stand in the code comments that
       name either function in any spelling, prose forms
       such as "parse-and-publish" included
       (`rlsp-yaml/src/validation/settings.rs`), in the
       crate's docs, and in the `.ai/backlog.md` entries
       that give either function as the place of an open
       finding
-- [ ] The old names stay in the generated
+- [x] The old names stay in the generated
       `rlsp-yaml/CHANGELOG.md`, in backlog text that
       records a past report or cites a baseline
       (`git show <sha>:…`), and in this plan's checked
       tasks, Context and Decisions
-- [ ] No other code changes; `cargo test --workspace`
+- [x] No other code changes; `cargo test --workspace`
       passes with every assertion unchanged
 
 ## Decisions
