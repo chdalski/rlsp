@@ -4,9 +4,10 @@ use std::collections::HashSet;
 use std::ptr;
 
 use rlsp_yaml_parser::node::{Document, Node};
-use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Loader, LoaderBuilder, Span};
+use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Loader, Span};
 
 use crate::editing::editor_config::LineEnding;
+use crate::parser;
 use crate::server::YamlVersion;
 
 use super::mapping_render::CommentHolders;
@@ -69,13 +70,10 @@ const MIN_INDENT_WIDTH: usize = 2;
 
 impl YamlFormatOptions {
     /// The loader the formatter reads every text with, the input and its own
-    /// output alike: lossless, with the nesting limit of the options.  One
-    /// definition for all loads, so that they cannot disagree on what a text is.
+    /// output alike: the server's loader ([`parser::loader`]) with the nesting
+    /// limit of the options.
     pub(super) fn loader(&self) -> Loader {
-        LoaderBuilder::new()
-            .lossless()
-            .max_nesting_depth(self.max_nesting_depth)
-            .build()
+        parser::loader(self.max_nesting_depth)
     }
 
     /// Spaces per indent level in the output.  `tab_width` below the width of

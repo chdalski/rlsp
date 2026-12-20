@@ -4,7 +4,7 @@ use rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH;
 use rlsp_yaml_parser::ErrorKind;
 use rlsp_yaml_parser::Pos;
 use rlsp_yaml_parser::Span;
-use rlsp_yaml_parser::loader::{LoadError, LoaderBuilder};
+use rlsp_yaml_parser::loader::{LoadError, Loader, LoaderBuilder};
 use rlsp_yaml_parser::node::Document;
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
 
@@ -16,11 +16,25 @@ pub struct ParseResult {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// The loader the server reads every document text with: lossless, with
+/// `max_nesting_depth` as the deepest nesting of collections.
+///
+/// The one definition for the document store's load, the formatter's loads
+/// of its input and of its own output, and the code actions' loads of the
+/// text they produce, so that they cannot disagree on what a text is.
+#[must_use]
+pub fn loader(max_nesting_depth: usize) -> Loader {
+    LoaderBuilder::new()
+        .lossless()
+        .max_nesting_depth(max_nesting_depth)
+        .build()
+}
+
 /// Parse YAML text at the loader's default nesting limit, returning documents
 /// and any parse diagnostics.
 ///
-/// Handlers do not call this: they load with the `maxNestingDepth` setting
-/// through [`parse_yaml_with_limit`].
+/// The server does not call this: the document store loads each text once
+/// with the `maxNestingDepth` setting, through [`parse_yaml_with_limit`].
 #[must_use]
 pub fn parse_yaml(text: &str) -> ParseResult {
     parse_yaml_with_limit(text, DEFAULT_MAX_NESTING_DEPTH)
@@ -36,12 +50,7 @@ pub fn parse_yaml(text: &str) -> ParseResult {
 /// whose position is not in `text`, has an empty range at its position.
 #[must_use]
 pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResult {
-    match LoaderBuilder::new()
-        .lossless()
-        .max_nesting_depth(max_nesting_depth)
-        .build()
-        .load(text)
-    {
+    match loader(max_nesting_depth).load(text) {
         Ok(documents) => ParseResult {
             documents,
             diagnostics: Vec::new(),

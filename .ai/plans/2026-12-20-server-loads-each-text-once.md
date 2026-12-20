@@ -75,7 +75,7 @@ longer come from different loads.
 - [x] Add the bench case through the server
 - [x] The store keeps the load; validation reads it
 - [x] Requests share the stored load
-- [ ] One loader definition
+- [x] One loader definition
 - [ ] The formatter works on the stored load
 - [ ] Performance measurement and user review
 
@@ -232,16 +232,16 @@ nesting-depth lifecycle tests pin it.
 
 Review path: Reviewer-only
 
-- [ ] One function in `parser.rs` builds the loader from a
+- [x] One function in `parser.rs` builds the loader from a
       nesting limit; `parse_yaml_with_limit` and
       `YamlFormatOptions::loader()` both use it, and no
       other `LoaderBuilder` call configures a loader for
       document text in `rlsp-yaml/src/` outside tests
-- [ ] The match arms of `parse_yaml_with_limit` are
+- [x] The match arms of `parse_yaml_with_limit` are
       unchanged
-- [ ] The comments that say where the loader is defined and
+- [x] The comments that say where the loader is defined and
       who loads with it describe the new state
-- [ ] The named tests pass with their assertions unchanged
+- [x] The named tests pass with their assertions unchanged
 
 ### Task 7: The formatter works on the stored load
 
