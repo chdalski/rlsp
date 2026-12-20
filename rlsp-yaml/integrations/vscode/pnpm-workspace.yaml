@@ -1,0 +1,3 @@
+# Wait 72 hours (in minutes) before a newly published version is installed,
+# the same window Dependabot applies when it resolves updates.
+minimumReleaseAge: 4320
