@@ -19,6 +19,7 @@ mod helpers;
 mod hover;
 mod kubernetes_detection;
 mod lifecycle;
+mod load_agreement;
 mod navigation;
 mod nesting_depth;
 mod on_type_formatting;

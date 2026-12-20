@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-20
 
 # The server loads each text once
@@ -70,7 +70,7 @@ longer come from different loads.
 
 - [x] Clarify the design and the behavior changes with the
       user
-- [ ] Pin today's agreement of diagnostics and stored load
+- [x] Pin today's agreement of diagnostics and stored load
 - [ ] Add the bench case through the server
 - [ ] The store keeps the load; validation reads it
 - [ ] Requests share the stored load
@@ -89,21 +89,21 @@ that no lifecycle test asserts today.
 
 Review path: Reviewer-only
 
-- [ ] A lifecycle test opens a text with a syntax error and
+- [x] A lifecycle test opens a text with a syntax error and
       asserts the published syntax diagnostic and that a
       request on the document answers as for a text that
       did not load
-- [ ] A lifecycle test changes a valid document into one
+- [x] A lifecycle test changes a valid document into one
       with a syntax error, and back, and asserts
       diagnostics and a request's answer after each change
-- [ ] A lifecycle test changes `maxNestingDepth` so that an
+- [x] A lifecycle test changes `maxNestingDepth` so that an
       open document goes over the limit, and back, and
       asserts diagnostics and a request's answer after each
       change
-- [ ] A lifecycle test sends a watched-file event and
+- [x] A lifecycle test sends a watched-file event and
       asserts that every open document gets its
       diagnostics again, unchanged
-- [ ] All new tests pass against the code as it is, with no
+- [x] All new tests pass against the code as it is, with no
       change to production code
 
 ### Task 2: A bench case measures a change through the server
