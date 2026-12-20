@@ -333,6 +333,7 @@ share a parent line with one sub-item each.
 
 ## Tooling & CI
 
+- Guard cases can count differently from run to run because code they measure keeps keys in a randomly seeded std hash collection: `rlsp-yaml/src/validation/validators/anchors.rs` (`HashSet<&str>`, in `validate_unused_anchors`) and `custom_tags_validation.rs` (`HashMap<&str, &CustomTag>`); `validators_individual/validate_unused_anchors/realistic` counted 60147 and 64421 in two guard runs of 2026-12-20 on unchanged code, while eight runs of one binary gave 64421 each. The root `AGENTS.md` requires a guard case to count the same. Pre-existing, Low, no defect: `git diff --quiet b2ada8da -- rlsp-yaml/src/validation/validators/anchors.rs rlsp-yaml/benches/insight.rs` succeeds. From the review of plan `2026-12-20-server-loads-each-text-once`, which fixed the same cause in the duplicate-key check.
 - The Node version comments in `.github/workflows/vscode-extension.yml` and `.github/workflows/coverage.yml` say to revisit when Node 26 becomes LTS (2026-10-28), a date that has passed; glob override plan design review.
 - `dtolnay/rust-toolchain` refs pin mutable branches; `packageManager` has no integrity hash; dependabot-followup plan.
 - The tests of the Zed extension (`rlsp-yaml/integrations/zed/src/lib.rs`) run nowhere: the crate is its own workspace, `ci.yml` runs `cargo test --workspace`, and `zed-release.yml` only builds and runs clippy; test audit.

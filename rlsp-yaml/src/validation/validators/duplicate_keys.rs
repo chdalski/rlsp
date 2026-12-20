@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{LineIndex, Span};
@@ -46,23 +47,29 @@ fn check_node_for_duplicate_keys(
 ) {
     match node {
         Node::Mapping { entries, .. } => {
-            let mut seen: HashSet<String> = HashSet::new();
+            // An ordered set, not a hash set: its work depends on the keys
+            // alone, so the same document costs the same in every process,
+            // and no choice of keys makes a lookup cost more than a
+            // logarithmic number of comparisons. Each key is ordered by its
+            // fingerprint first, so that most comparisons are of two numbers;
+            // keys that share a fingerprint are ordered by their text. The
+            // set is only added to; the order of the diagnostics is that of
+            // the entries.
+            let mut seen: BTreeSet<(u64, Cow<'_, str>)> = BTreeSet::new();
             for (key, value) in entries {
-                let key_str_and_loc: Option<(String, &Span)> = match key {
+                let key_str_and_loc: Option<(Cow<'_, str>, &Span)> = match key {
                     Node::Scalar {
                         value: key_str,
                         loc,
                         ..
-                    } => Some((key_str.clone(), loc)),
-                    Node::Alias { name, loc, .. } => Some((format!("*{name}"), loc)),
+                    } => Some((Cow::Borrowed(key_str.as_str()), loc)),
+                    Node::Alias { name, loc, .. } => Some((Cow::Owned(format!("*{name}")), loc)),
                     Node::Mapping { .. } | Node::Sequence { .. } => None,
                 };
-                if let Some((key_str, loc)) = key_str_and_loc {
-                    if seen.contains(&key_str) {
-                        push_duplicate_diagnostic(diagnostics, &key_str, *loc, severity, idx);
-                    } else {
-                        seen.insert(key_str);
-                    }
+                if let Some((key_str, loc)) = key_str_and_loc
+                    && let Some((_, duplicate)) = seen.replace((fingerprint(&key_str), key_str))
+                {
+                    push_duplicate_diagnostic(diagnostics, &duplicate, *loc, severity, idx);
                 }
                 // Recurse into the key (e.g. complex keys) and value
                 check_node_for_duplicate_keys(key, diagnostics, severity, idx);
@@ -76,6 +83,14 @@ fn check_node_for_duplicate_keys(
         }
         Node::Scalar { .. } | Node::Alias { .. } => {}
     }
+}
+
+/// A number that equal keys share (64-bit FNV-1a over the key's bytes). It
+/// only shortens comparisons: two keys count as equal by their text alone.
+fn fingerprint(key: &str) -> u64 {
+    key.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// Push an error diagnostic for a duplicate scalar key.
@@ -167,6 +182,37 @@ mod tests {
         let result = parse_duplicate(input);
 
         assert_eq!(result.len(), expected);
+    }
+
+    #[test]
+    fn duplicates_are_reported_in_the_order_of_the_entries_not_of_the_keys() {
+        let result = parse_duplicate("b: 1\na: 2\nb: 3\na: 4\n");
+
+        let reported: Vec<_> = result
+            .iter()
+            .map(|diagnostic| {
+                (
+                    diagnostic.range.start.line,
+                    diagnostic.message.contains("'b'"),
+                )
+            })
+            .collect();
+        assert_eq!(reported, [(2, true), (3, false)]);
+    }
+
+    #[test]
+    fn one_duplicate_is_found_among_many_keys_with_a_long_common_prefix() {
+        let prefix = "p".repeat(200);
+        let lines: Vec<String> = (0..3000)
+            .chain([1500])
+            .map(|i| format!("{prefix}{i}: 1\n"))
+            .collect();
+        let text = lines.concat();
+
+        let result = parse_duplicate(&text);
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].range.start.line, 3000);
     }
 
     // ---- Duplicate Key Validator: Error severity ----

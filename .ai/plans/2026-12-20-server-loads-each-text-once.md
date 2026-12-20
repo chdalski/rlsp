@@ -71,7 +71,7 @@ longer come from different loads.
 - [x] Clarify the design and the behavior changes with the
       user
 - [x] Pin today's agreement of diagnostics and stored load
-- [ ] Make the duplicate-key check count the same from run to run
+- [x] Make the duplicate-key check count the same from run to run
 - [ ] Add the bench case through the server
 - [ ] The store keeps the load; validation reads it
 - [ ] Requests share the stored load
@@ -123,13 +123,13 @@ duplicate-key lifecycle tests pin the diagnostics.
 
 Review path: Security-Hybrid
 
-- [ ] Three measurements of
+- [x] Three measurements of
       `validators_individual/validate_duplicate_keys/realistic`
       under the guard's callgrind setup give the same
       count; the handoff states them
-- [ ] The duplicate-key diagnostics are unchanged: the
+- [x] The duplicate-key diagnostics are unchanged: the
       named tests pass with their assertions unchanged
-- [ ] `scripts/perf-guard.sh` reports no case above its
+- [x] `scripts/perf-guard.sh` reports no case above its
       limit; the handoff states the ratio of the
       duplicate-key case and of `parse_and_validate/realistic`
 
