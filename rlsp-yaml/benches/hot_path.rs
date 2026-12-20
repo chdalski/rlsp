@@ -27,9 +27,9 @@ use rlsp_yaml_parser::node::Document;
 // Tier 1 — hot-path benchmarks
 // ──────────────────────────────────────────────────────────────────────────────
 
-/// Simulates the full `parse_and_publish` path: `parse_yaml` + all 5 validators.
-///
-/// This is the critical path hit on every keystroke.
+/// One load with `parse_yaml` followed by the validators that need no
+/// settings from the server: the work behind every keystroke, where the
+/// document store loads the text and `parse_and_publish` validates that load.
 fn bench_parse_and_validate(c: &mut Criterion) {
     let sizes = [
         ("tiny", fixtures::tiny()),

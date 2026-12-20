@@ -304,7 +304,7 @@ async fn should_warn_and_apply_valid_fields_when_a_configuration_change_has_a_wr
     )
     .await;
     let ordering =
-        diagnostics_after_changing(&mut service, "file:///test/order.yaml", OUT_OF_ORDER, 1).await;
+        diagnostics_after_opening(&mut service, "file:///test/order.yaml", OUT_OF_ORDER).await;
     let warnings = warnings_before_sentinel(&mut service, &mut log).await;
 
     assert_eq!(warnings.len(), 1, "{warnings:?}");

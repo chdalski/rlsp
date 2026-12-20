@@ -1,40 +1,60 @@
 // SPDX-License-Identifier: MIT
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Document;
-use tower_lsp::lsp_types::Url;
+use tower_lsp::lsp_types::{Diagnostic, Url};
 
-use crate::parser;
+use crate::parser::{self, ParseResult};
 
-struct StoredDocument {
+/// The text of an open document together with its load: the documents and the
+/// diagnostics the loader gave for exactly that text.
+///
+/// A value is built only by loading a text, and nothing changes it afterwards,
+/// so its text, its documents and its diagnostics always belong together.
+pub struct StoredDocument {
     text: String,
-    documents: Option<Vec<Document<Span>>>,
+    load: ParseResult,
 }
 
 impl StoredDocument {
-    /// Store `text` with its AST, loaded with `max_nesting_depth`; the AST is
-    /// absent when the text does not load.
+    /// Load `text` with `max_nesting_depth` and keep both.
     fn load(text: String, max_nesting_depth: usize) -> Self {
-        let parsed = parser::parse_yaml_with_limit(&text, max_nesting_depth);
-        let documents = if parsed.documents.is_empty() {
-            None
-        } else {
-            Some(parsed.documents)
-        };
-        Self { text, documents }
+        let load = parser::parse_yaml_with_limit(&text, max_nesting_depth);
+        Self { text, load }
+    }
+
+    /// The text that was loaded.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The documents of the load; empty when the text did not load, and when
+    /// it holds no document.
+    #[must_use]
+    pub fn documents(&self) -> &[Document<Span>] {
+        &self.load.documents
+    }
+
+    /// The diagnostics the loader gave for the text.
+    #[must_use]
+    pub fn load_diagnostics(&self) -> &[Diagnostic] {
+        &self.load.diagnostics
     }
 }
 
-/// In-memory store for open YAML documents and their parsed ASTs.
+/// In-memory store for open YAML documents and their loads.
 ///
-/// The store holds no nesting limit: every call that parses takes the
+/// The store holds no nesting limit: every call that loads takes the
 /// `maxNestingDepth` setting's current value, so the caller decides when a
-/// stored AST is out of date.
+/// stored load is out of date. A call that loads returns the value it stored,
+/// so that its caller validates exactly what the store holds.
 #[derive(Default)]
 pub struct DocumentStore {
-    documents: HashMap<Url, StoredDocument>,
+    documents: HashMap<Url, Arc<StoredDocument>>,
 }
 
 impl DocumentStore {
@@ -44,32 +64,45 @@ impl DocumentStore {
         Self::default()
     }
 
-    /// Open a document, parsing it immediately with `max_nesting_depth`.
-    pub fn open(&mut self, uri: Url, text: String, max_nesting_depth: usize) {
-        self.documents
-            .insert(uri, StoredDocument::load(text, max_nesting_depth));
+    /// Open a document, loading it with `max_nesting_depth`, and return what
+    /// was stored.
+    pub fn open(
+        &mut self,
+        uri: Url,
+        text: String,
+        max_nesting_depth: usize,
+    ) -> Arc<StoredDocument> {
+        let stored = Arc::new(StoredDocument::load(text, max_nesting_depth));
+        self.documents.insert(uri, Arc::clone(&stored));
+        stored
     }
 
-    /// Update an open document's text and reparse it with `max_nesting_depth`.
-    pub fn change(&mut self, uri: &Url, text: String, max_nesting_depth: usize) {
-        if let Some(doc) = self.documents.get_mut(uri) {
-            *doc = StoredDocument::load(text, max_nesting_depth);
-        }
+    /// Replace an open document's text, loading it with `max_nesting_depth`,
+    /// and return what was stored; `None`, and nothing stored, for a document
+    /// that is not open.
+    pub fn change(
+        &mut self,
+        uri: &Url,
+        text: String,
+        max_nesting_depth: usize,
+    ) -> Option<Arc<StoredDocument>> {
+        let slot = self.documents.get_mut(uri)?;
+        *slot = Arc::new(StoredDocument::load(text, max_nesting_depth));
+        Some(Arc::clone(slot))
     }
 
-    /// Parse the stored text of every open document again with
+    /// Load the stored text of every open document again with
     /// `max_nesting_depth`, leaving the texts as they are, and return each
-    /// document's URI and text.
+    /// document's URI and what was stored for it.
     ///
     /// For a change of the nesting limit: one call under one lock, so a text
     /// the client changed in the meantime is never replaced by an older one.
-    pub fn reparse_all(&mut self, max_nesting_depth: usize) -> Vec<(Url, String)> {
+    pub fn reparse_all(&mut self, max_nesting_depth: usize) -> Vec<(Url, Arc<StoredDocument>)> {
         self.documents
             .iter_mut()
-            .map(|(uri, doc)| {
-                let text = std::mem::take(&mut doc.text);
-                *doc = StoredDocument::load(text, max_nesting_depth);
-                (uri.clone(), doc.text.clone())
+            .map(|(uri, slot)| {
+                *slot = Arc::new(StoredDocument::load(slot.text.clone(), max_nesting_depth));
+                (uri.clone(), Arc::clone(slot))
             })
             .collect()
     }
@@ -85,18 +118,22 @@ impl DocumentStore {
         self.documents.get(uri).map(|doc| doc.text.as_str())
     }
 
-    /// Returns the parsed AST (`Document<Span>`) for the given URI.
+    /// Returns the parsed AST (`Document<Span>`) for the given URI; `None`
+    /// when the document is not open, did not load, or holds no document.
     #[must_use]
     pub fn get_documents(&self, uri: &Url) -> Option<&Vec<Document<Span>>> {
-        self.documents.get(uri)?.documents.as_ref()
+        self.documents
+            .get(uri)
+            .map(|doc| &doc.load.documents)
+            .filter(|documents| !documents.is_empty())
     }
 
-    /// Return all open document URIs and their raw text.
+    /// Return every open document's URI and what the store holds for it.
     #[must_use]
-    pub fn all_documents(&self) -> Vec<(Url, String)> {
+    pub fn all_documents(&self) -> Vec<(Url, Arc<StoredDocument>)> {
         self.documents
             .iter()
-            .map(|(uri, doc)| (uri.clone(), doc.text.clone()))
+            .map(|(uri, doc)| (uri.clone(), Arc::clone(doc)))
             .collect()
     }
 }
@@ -311,7 +348,7 @@ mod tests {
         docs.sort_by(|a, b| a.0.cmp(&b.0));
 
         assert_eq!(docs.len(), 2);
-        let texts: Vec<&str> = docs.iter().map(|(_, t)| t.as_str()).collect();
+        let texts: Vec<&str> = docs.iter().map(|(_, stored)| stored.text()).collect();
         assert!(texts.contains(&"alpha"));
         assert!(texts.contains(&"beta"));
     }
@@ -421,7 +458,11 @@ mod tests {
         store.open(uri_a.clone(), THREE_LEVELS.to_string(), open_limit);
         store.open(uri_b.clone(), THREE_LEVELS.to_string(), open_limit);
 
-        let mut returned = store.reparse_all(reparse_limit);
+        let mut returned: Vec<(Url, String)> = store
+            .reparse_all(reparse_limit)
+            .into_iter()
+            .map(|(uri, stored)| (uri, stored.text().to_string()))
+            .collect();
 
         returned.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(
@@ -435,6 +476,99 @@ mod tests {
         assert_eq!(store.get_documents(&uri_b).is_some(), has_ast);
         assert_eq!(store.get(&uri_a), Some(THREE_LEVELS));
         assert_eq!(store.get(&uri_b), Some(THREE_LEVELS));
+    }
+
+    /// What the store holds for `uri`, as a later reader gets it.
+    fn held(store: &DocumentStore, uri: &Url) -> Arc<StoredDocument> {
+        store
+            .all_documents()
+            .into_iter()
+            .find_map(|(held_uri, stored)| (&held_uri == uri).then_some(stored))
+            .expect("the store holds the document")
+    }
+
+    #[test]
+    fn open_returns_the_value_the_store_holds() {
+        let mut store = DocumentStore::new();
+        let uri = test_uri("doc.yaml");
+
+        let returned = store.open(uri.clone(), "key: value\n".to_string(), LIMIT);
+
+        assert!(Arc::ptr_eq(&returned, &held(&store, &uri)));
+    }
+
+    #[test]
+    fn change_returns_the_value_the_store_holds() {
+        let mut store = DocumentStore::new();
+        let uri = test_uri("doc.yaml");
+        store.open(uri.clone(), "old: 1\n".to_string(), LIMIT);
+
+        let returned = store
+            .change(&uri, "new: 2\n".to_string(), LIMIT)
+            .expect("the document is open");
+
+        assert!(Arc::ptr_eq(&returned, &held(&store, &uri)));
+        assert_eq!(returned.text(), "new: 2\n");
+    }
+
+    #[test]
+    fn change_of_a_document_that_is_not_open_returns_none_and_stores_nothing() {
+        let mut store = DocumentStore::new();
+        let uri = test_uri("unknown.yaml");
+
+        let returned = store.change(&uri, "key: value\n".to_string(), LIMIT);
+
+        assert!(returned.is_none());
+        assert!(store.all_documents().is_empty());
+    }
+
+    #[test]
+    fn reparse_all_returns_the_values_the_store_holds() {
+        let mut store = DocumentStore::new();
+        let uri_a = test_uri("a.yaml");
+        let uri_b = test_uri("b.yaml");
+        store.open(uri_a, THREE_LEVELS.to_string(), 2);
+        store.open(uri_b, THREE_LEVELS.to_string(), 2);
+
+        let returned = store.reparse_all(3);
+
+        assert_eq!(returned.len(), 2);
+        for (uri, stored) in returned {
+            assert!(Arc::ptr_eq(&stored, &held(&store, &uri)), "{uri}");
+        }
+    }
+
+    #[test]
+    fn a_stored_text_that_does_not_load_keeps_its_text_and_its_load_diagnostic() {
+        let mut store = DocumentStore::new();
+        let uri = test_uri("broken.yaml");
+
+        let stored = store.open(uri, "key: [bad".to_string(), LIMIT);
+
+        assert_eq!(stored.text(), "key: [bad");
+        assert!(stored.documents().is_empty());
+        let codes: Vec<_> = stored
+            .load_diagnostics()
+            .iter()
+            .map(|diagnostic| diagnostic.code.clone())
+            .collect();
+        assert_eq!(
+            codes,
+            [Some(tower_lsp::lsp_types::NumberOrString::String(
+                "yamlSyntax".to_string()
+            ))]
+        );
+    }
+
+    #[test]
+    fn a_stored_text_that_loads_has_its_documents_and_no_load_diagnostic() {
+        let mut store = DocumentStore::new();
+        let uri = test_uri("fine.yaml");
+
+        let stored = store.open(uri, "key: value\n".to_string(), LIMIT);
+
+        assert_eq!(stored.documents().len(), 1);
+        assert!(stored.load_diagnostics().is_empty());
     }
 
     #[test]

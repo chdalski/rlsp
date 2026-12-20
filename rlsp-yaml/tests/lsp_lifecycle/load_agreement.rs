@@ -120,3 +120,26 @@ async fn a_watched_file_event_publishes_every_open_document_again_unchanged() {
     assert_loaded(&mut service, loads).await;
     assert_not_loaded(&mut service, does_not_load).await;
 }
+
+/// LSP 3.17, "Did Change Text Document": a client opens a document before it
+/// changes it. A change of a document that was never opened is not stored and
+/// gets no diagnostics; opening it afterwards gives the usual ones.
+#[tokio::test]
+async fn a_change_of_a_document_that_was_never_opened_publishes_nothing() {
+    let uri = "file:///test/agree-never-opened.yaml";
+    let (mut service, socket) = LspService::new(Backend::new);
+    let mut published = collect_published_diagnostics(socket);
+    send(&mut service, initialize_request(1)).await;
+    send(&mut service, initialized_notification()).await;
+
+    send(&mut service, did_change_notification(uri, DOES_NOT_LOAD, 2)).await;
+
+    let after_change = publishes_before_sentinel(&mut service, &mut published, 1).await;
+    assert!(after_change.is_empty(), "{after_change:?}");
+
+    send(&mut service, did_open_notification(uri, DOES_NOT_LOAD)).await;
+
+    let after_open = publishes_before_sentinel(&mut service, &mut published, 2).await;
+    assert_eq!(after_open.len(), 1, "{after_open:?}");
+    assert_not_loaded(&mut service, uri).await;
+}

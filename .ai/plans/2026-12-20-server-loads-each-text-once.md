@@ -73,7 +73,7 @@ longer come from different loads.
 - [x] Pin today's agreement of diagnostics and stored load
 - [x] Make the duplicate-key check count the same from run to run
 - [x] Add the bench case through the server
-- [ ] The store keeps the load; validation reads it
+- [x] The store keeps the load; validation reads it
 - [ ] Requests share the stored load
 - [ ] One loader definition
 - [ ] The formatter works on the stored load
@@ -176,30 +176,30 @@ open a document before it changes it.
 
 Review path: Security-Hybrid
 
-- [ ] Outside tests, no code in `server.rs` calls
+- [x] Outside tests, no code in `server.rs` calls
       `parse_yaml`, `parse_yaml_with_limit` or a loader;
       the two formatting handlers still call `format_yaml`,
       which Task 7 changes
-- [ ] `open`, `change` and the reparse after a limit change
+- [x] `open`, `change` and the reparse after a limit change
       return the stored load they wrote; validation
       receives that stored load, not a text to load
-- [ ] The syntax diagnostics a client sees come from the
+- [x] The syntax diagnostics a client sees come from the
       stored load; the tests of Task 1 and the lifecycle
       tests in `validators_integration.rs`,
       `nesting_depth.rs` and `watched_files.rs` pass with
       their assertions unchanged
-- [ ] A `didChange` for a document that was never opened
+- [x] A `didChange` for a document that was never opened
       publishes no diagnostics; a lifecycle test asserts it
-- [ ] A watched-file event during a pending limit change
+- [x] A watched-file event during a pending limit change
       publishes the diagnostics of the stored load; a test
       asserts it at the level where the window can be
       produced deterministically
-- [ ] The check that drops a stale validation result
+- [x] The check that drops a stale validation result
       (`load_is_current`) still compares the text
-- [ ] The handoff states the instruction count of the
+- [x] The handoff states the instruction count of the
       Task 3 case after this task, next to the count before,
       and the count after is lower
-- [ ] The comments that describe the load flow describe the
+- [x] The comments that describe the load flow describe the
       new one, including the comment on the
       `parse_and_validate` case in `benches/hot_path.rs`,
       which calls its work the path of every keystroke
@@ -385,6 +385,26 @@ Review path: Security-Hybrid
   not change them (backlog entries).
 - The YAML 1.1 warning on keys the schema names (GitHub
   issue 125) — the next plan, on top of this one.
+- **The release-only stack tests run with Task 4 (gate
+  demand).** The Security Engineer's pre-implementation
+  assessment asked for the ignored 512-level cases of
+  `tests/lsp_lifecycle/stack_depth.rs` on a release build,
+  one process per case, because the task moves the load and
+  the validators into other call frames and CI does not run
+  ignored tests. All nine passed
+- **One existing test opens its document (Task 4).**
+  `should_warn_and_apply_valid_fields_when_a_configuration_change_has_a_wrong_typed_field`
+  in `tests/lsp_lifecycle/configuration.rs` changed a
+  document it had never opened and read its diagnostics.
+  Under the decision on never-opened documents there are
+  none, so the test opens the document; its assertions are
+  unchanged
+- **`reparse_all` copies each text (Task 4).** The stored
+  value is shared and never changed, so the reload after a
+  limit change copies the text where the old code moved it.
+  The Reviewer named it as a finding that is no defect and
+  left it to the lead; it stays, since a limit change is
+  rare and moving the text needs a fallback path
 
 ## Task Notes
 

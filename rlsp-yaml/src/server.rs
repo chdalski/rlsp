@@ -26,8 +26,7 @@ use tower_lsp::lsp_types::{
 };
 use tower_lsp::{Client, LanguageServer};
 
-use crate::document_store::DocumentStore;
-use crate::parser;
+use crate::document_store::{DocumentStore, StoredDocument};
 use crate::position_encoding::{ClientPositions, PositionConverter};
 use crate::schema::{self, ParseContext, SchemaCache, SchemaStoreCatalog};
 use crate::schema_validation::Completeness;
@@ -721,11 +720,15 @@ impl Backend {
         }
     }
 
-    /// Parse `text` with `max_nesting_depth` and publish its diagnostics.
+    /// Validate `stored`, what the document store holds for `uri`, and publish
+    /// the diagnostics.
     ///
-    /// The caller reads the limit once and hands the same value to the
-    /// document store, so that the stored AST and the diagnostics agree.
-    async fn parse_and_publish(&self, uri: Url, text: &str, max_nesting_depth: usize) {
+    /// Nothing is loaded here: the syntax diagnostics, the documents the
+    /// validators read and the text all come from `stored`, so the diagnostics
+    /// describe the load the requests answer from.
+    async fn parse_and_publish(&self, uri: Url, stored: &StoredDocument) {
+        let text = stored.text();
+        let documents = stored.documents();
         if !self.get_validate() {
             if let Ok(mut diags) = self.diagnostics.lock() {
                 diags.insert(uri.clone(), Vec::new());
@@ -734,12 +737,11 @@ impl Backend {
             return;
         }
 
-        let result = parser::parse_yaml_with_limit(text, max_nesting_depth);
-        let mut diagnostics = result.diagnostics.clone();
+        let mut diagnostics = stored.load_diagnostics().to_vec();
 
         // Run validators and combine diagnostics
         diagnostics.extend(crate::validation::validators::validate_unused_anchors(
-            &result.documents,
+            documents,
         ));
         let validation_settings = {
             let settings = self.settings.lock().ok();
@@ -750,11 +752,11 @@ impl Backend {
                 })
         };
         diagnostics.extend(crate::validation::validators::validate_flow_style(
-            &result.documents,
+            documents,
             &validation_settings,
         ));
         diagnostics.extend(crate::validation::validators::validate_duplicate_keys(
-            &result.documents,
+            documents,
             &validation_settings,
         ));
 
@@ -764,7 +766,7 @@ impl Backend {
         let key_ordering = self.get_key_ordering();
         if key_ordering {
             diagnostics.extend(crate::validation::validators::validate_key_ordering(
-                &result.documents,
+                documents,
             ));
         }
 
@@ -788,7 +790,7 @@ impl Backend {
         let allowed_tags: Vec<crate::validation::validators::CustomTag> =
             tag_map.into_values().collect();
         diagnostics.extend(crate::validation::validators::validate_custom_tags(
-            &result.documents,
+            documents,
             &allowed_tags,
         ));
 
@@ -799,19 +801,13 @@ impl Backend {
         let yaml_version = self.get_yaml_version(text);
         if yaml_version == YamlVersion::V1_2 {
             diagnostics.extend(crate::validation::validators::validate_yaml11_compat(
-                &result.documents,
+                documents,
             ));
         }
 
         // Schema validation — see run_schema_validation for routing logic.
-        self.run_schema_validation(
-            &uri,
-            text,
-            &result.documents,
-            &mut diagnostics,
-            yaml_version,
-        )
-        .await;
+        self.run_schema_validation(&uri, text, documents, &mut diagnostics, yaml_version)
+            .await;
 
         // Filter out suppressed diagnostics before storing and publishing.
         let suppressions = crate::validation::suppression::build_suppression_map(text);
@@ -986,9 +982,9 @@ impl Backend {
             Ok(mut store) => store.reparse_all(max_nesting_depth),
             Err(_) => return,
         };
-        for (uri, text) in docs {
-            if self.load_is_current(&uri, &text, max_nesting_depth) {
-                self.parse_and_publish(uri, &text, max_nesting_depth).await;
+        for (uri, stored) in docs {
+            if self.load_is_current(&uri, stored.text(), max_nesting_depth) {
+                self.parse_and_publish(uri, &stored).await;
             }
         }
     }
@@ -1182,15 +1178,15 @@ impl LanguageServer for Backend {
             crate::editing::editor_config::invalidate_all();
         }
 
-        // Collect open documents, releasing the lock before any async work.
-        let docs: Vec<(Url, String)> = if let Ok(store) = self.document_store.lock() {
+        // Collect what the store holds, releasing the lock before any async
+        // work. Nothing is loaded again: each document is validated as stored.
+        let docs = if let Ok(store) = self.document_store.lock() {
             store.all_documents()
         } else {
             return;
         };
-        let max_nesting_depth = self.get_max_nesting_depth();
-        for (uri, text) in docs {
-            self.parse_and_publish(uri, &text, max_nesting_depth).await;
+        for (uri, stored) in docs {
+            self.parse_and_publish(uri, &stored).await;
         }
     }
 
@@ -1199,23 +1195,31 @@ impl LanguageServer for Backend {
         let text = params.text_document.text;
         let max_nesting_depth = self.get_max_nesting_depth();
 
-        if let Ok(mut store) = self.document_store.lock() {
-            store.open(uri.clone(), text.clone(), max_nesting_depth);
-        }
-
-        self.parse_and_publish(uri, &text, max_nesting_depth).await;
+        let Ok(stored) = self
+            .document_store
+            .lock()
+            .map(|mut store| store.open(uri.clone(), text, max_nesting_depth))
+        else {
+            return;
+        };
+        self.parse_and_publish(uri, &stored).await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
         let uri = params.text_document.uri;
         if let Some(change) = params.content_changes.into_iter().last() {
             let max_nesting_depth = self.get_max_nesting_depth();
-            if let Ok(mut store) = self.document_store.lock() {
-                store.change(&uri, change.text.clone(), max_nesting_depth);
+            // A document the client never opened is not stored, and gets no
+            // diagnostics: LSP has the client open a document before it
+            // changes it.
+            let stored = self
+                .document_store
+                .lock()
+                .ok()
+                .and_then(|mut store| store.change(&uri, change.text, max_nesting_depth));
+            if let Some(stored) = stored {
+                self.parse_and_publish(uri, &stored).await;
             }
-
-            self.parse_and_publish(uri, &change.text, max_nesting_depth)
-                .await;
         }
     }
 
@@ -3032,6 +3036,118 @@ mod tests {
         backend.reparse_open_documents(3).await;
 
         assert_eq!(backend.get_diagnostics(uri.as_str()), Some(Vec::new()));
+    }
+
+    /// The codes of the diagnostics last computed for `uri`; `None` when
+    /// none were computed.
+    fn diagnostic_codes(backend: &Backend, uri: &Url) -> Option<Vec<String>> {
+        backend.get_diagnostics(uri.as_str()).map(|diagnostics| {
+            diagnostics
+                .iter()
+                .filter_map(|diagnostic| match &diagnostic.code {
+                    Some(NumberOrString::String(code)) => Some(code.clone()),
+                    Some(NumberOrString::Number(_)) | None => None,
+                })
+                .collect()
+        })
+    }
+
+    fn owned(codes: &[&str]) -> Vec<String> {
+        codes.iter().map(ToString::to_string).collect()
+    }
+
+    fn did_change_params(uri: &Url, text: &str) -> DidChangeTextDocumentParams {
+        serde_json::from_value(serde_json::json!({
+            "textDocument": { "uri": uri, "version": 2 },
+            "contentChanges": [{ "text": text }]
+        }))
+        .unwrap()
+    }
+
+    fn did_open_params(uri: &Url, text: &str) -> DidOpenTextDocumentParams {
+        serde_json::from_value(serde_json::json!({
+            "textDocument": { "uri": uri, "languageId": "yaml", "version": 1, "text": text }
+        }))
+        .unwrap()
+    }
+
+    fn watched_files_event() -> DidChangeWatchedFilesParams {
+        DidChangeWatchedFilesParams {
+            changes: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_change_of_a_document_that_was_never_opened_computes_no_diagnostics() {
+        let service = backend_with_settings(&serde_json::json!({}));
+        let backend = service.inner();
+        let uri = Url::parse("file:///test/never-opened.yaml").unwrap();
+
+        backend
+            .did_change(did_change_params(&uri, "key: [bad"))
+            .await;
+
+        assert_eq!(backend.get_diagnostics(uri.as_str()), None);
+        assert!(backend.get_document_text(uri.as_str()).is_none());
+    }
+
+    /// Three nested mappings stored with `stored_limit` while the setting
+    /// holds `setting_limit`: the state between a change of the limit and the
+    /// reload of the open documents. A watched-file event validates what the
+    /// store holds; the reload then brings the diagnostics of the new limit.
+    #[rstest]
+    #[case::limit_lowered_below_the_depth(3, 2, &[], &["yamlSyntax"])]
+    #[case::limit_raised_to_the_depth(2, 3, &["yamlSyntax"], &[])]
+    #[tokio::test]
+    async fn a_watched_file_event_during_a_pending_limit_change_validates_the_stored_load(
+        #[case] stored_limit: usize,
+        #[case] setting_limit: usize,
+        #[case] during: &[&str],
+        #[case] after_reload: &[&str],
+    ) {
+        let service =
+            backend_with_settings(&serde_json::json!({ "maxNestingDepth": setting_limit }));
+        let backend = service.inner();
+        let uri = Url::parse("file:///test/pending-limit.yaml").unwrap();
+        if let Ok(mut store) = backend.document_store.lock() {
+            store.open(
+                uri.clone(),
+                "a:\n  b:\n    c: 1\n".to_string(),
+                stored_limit,
+            );
+        }
+
+        backend
+            .did_change_watched_files(watched_files_event())
+            .await;
+        assert_eq!(diagnostic_codes(backend, &uri), Some(owned(during)));
+
+        backend.reparse_open_documents(setting_limit).await;
+        assert_eq!(diagnostic_codes(backend, &uri), Some(owned(after_reload)));
+    }
+
+    #[tokio::test]
+    async fn open_and_change_compute_no_diagnostics_when_the_store_lock_is_poisoned() {
+        let service = backend_with_settings(&serde_json::json!({}));
+        let backend = service.inner();
+        let uri = Url::parse("file:///test/poisoned.yaml").unwrap();
+        std::thread::scope(|scope| {
+            let poisoner = scope.spawn(|| {
+                let _guard = backend.document_store.lock().unwrap();
+                panic!("intentional panic to poison the store lock");
+            });
+            assert!(poisoner.join().is_err(), "thread should have panicked");
+        });
+
+        backend.did_open(did_open_params(&uri, "key: [bad")).await;
+        backend
+            .did_change(did_change_params(&uri, "key: [bad"))
+            .await;
+        backend
+            .did_change_watched_files(watched_files_event())
+            .await;
+
+        assert_eq!(backend.get_diagnostics(uri.as_str()), None);
     }
 
     #[test]
