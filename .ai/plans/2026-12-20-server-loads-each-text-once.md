@@ -72,7 +72,7 @@ longer come from different loads.
       user
 - [x] Pin today's agreement of diagnostics and stored load
 - [x] Make the duplicate-key check count the same from run to run
-- [ ] Add the bench case through the server
+- [x] Add the bench case through the server
 - [ ] The store keeps the load; validation reads it
 - [ ] Requests share the stored load
 - [ ] One loader definition
@@ -145,22 +145,22 @@ the next release on.
 
 Review path: Reviewer-only
 
-- [ ] `rlsp-yaml/benches/latency.rs` has a case that
+- [x] `rlsp-yaml/benches/latency.rs` has a case that
       measures one `didChange` of the `realistic` fixture
       through `Backend`, inside `Bencher::iter`
-- [ ] The case runs on an initialized server whose client
+- [x] The case runs on an initialized server whose client
       side is read, so that publishing the diagnostics is
       part of the measured work
-- [ ] The case's settings keep the measured path free of
+- [x] The case's settings keep the measured path free of
       network access and of schema validation: no schema
       is associated and no schema source is consulted
-- [ ] The case is in the guard's case list in
+- [x] The case is in the guard's case list in
       `scripts/perf-guard.sh`, and
       `bash scripts/perf-guard-test.sh` passes
-- [ ] Two measurements of the case under the guard's
+- [x] Two measurements of the case under the guard's
       callgrind setup give the same count; the handoff
       states both counts
-- [ ] The handoff states the case's instruction count on
+- [x] The handoff states the case's instruction count on
       the code before Task 4
 
 ### Task 4: The store keeps the load, and validation reads it
@@ -385,3 +385,10 @@ Review path: Security-Hybrid
   not change them (backlog entries).
 - The YAML 1.1 warning on keys the schema names (GitHub
   issue 125) — the next plan, on top of this one.
+
+## Task Notes
+
+- **Task 4:** The count of `server_did_change/realistic`
+  before this task is 11,471,818 instructions (guard
+  callgrind setup, repeated five times with the same
+  result)

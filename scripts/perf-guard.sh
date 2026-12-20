@@ -33,6 +33,7 @@ rlsp-yaml hot_path schema_validation/realistic
 rlsp-yaml hot_path formatter/realistic
 rlsp-yaml latency document_store_change/realistic
 rlsp-yaml latency document_store_change/medium
+rlsp-yaml latency server_did_change/realistic
 rlsp-yaml latency semantic_tokens/realistic
 rlsp-yaml latency completion/realistic
 rlsp-yaml insight hover_and_references/hover_at/realistic

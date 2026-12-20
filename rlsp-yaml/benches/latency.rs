@@ -9,11 +9,17 @@
 mod fixtures;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use futures::StreamExt;
 use rlsp_yaml::analysis::semantic_tokens::{absolute_tokens, encode_deltas};
 use rlsp_yaml::completion::complete_at;
 use rlsp_yaml::document_store::DocumentStore;
+use rlsp_yaml::server::Backend;
 use rlsp_yaml_parser::node::Document;
 use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Span};
+use serde_json::json;
+use tower::Service;
+use tower_lsp::LspService;
+use tower_lsp::jsonrpc::Request;
 use tower_lsp::lsp_types::{Position, Url};
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -116,10 +122,81 @@ fn bench_document_store_change(c: &mut Criterion) {
     group.finish();
 }
 
+/// One `textDocument/didChange` through the server: the store takes the new
+/// text, the validators run, and the diagnostics are published.
+///
+/// The server is initialized, so its notifications reach the client side.
+/// The setup's messages are read before the measurement, and each measured
+/// call hands the turn to the client side once, which reads the diagnostics
+/// that call published. No schema is associated with the
+/// document and `schemaStore` is off, so the measured path consults no schema
+/// source and reaches no network. Everything runs on one thread: the runtime
+/// polls the server and the client side in turn.
+fn bench_server_did_change(c: &mut Criterion) {
+    let uri = "file:///bench/doc.yaml";
+    let text = fixtures::realistic();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a current-thread runtime in benchmark setup");
+    let (mut service, socket) = LspService::new(Backend::new);
+    runtime.spawn(socket.for_each(|_| async {}));
+    let notification =
+        |method: &'static str, params| Request::build(method).params(params).finish();
+    let setup = [
+        Request::build("initialize")
+            .id(1)
+            .params(json!({
+                "capabilities": {},
+                "processId": null,
+                "rootUri": null,
+                "initializationOptions": { "schemaStore": false }
+            }))
+            .finish(),
+        notification("initialized", json!({})),
+        notification(
+            "textDocument/didOpen",
+            json!({ "textDocument": { "uri": uri, "languageId": "yaml", "version": 1, "text": text } }),
+        ),
+    ];
+    for request in setup {
+        runtime
+            .block_on(service.call(request))
+            .expect("the server answers the setup of the benchmark");
+    }
+    // Let the client side read what the setup sent, so that a measured call
+    // reads only its own notification.
+    runtime.block_on(tokio::task::yield_now());
+    let did_change = notification(
+        "textDocument/didChange",
+        json!({
+            "textDocument": { "uri": uri, "version": 2 },
+            "contentChanges": [{ "text": text }]
+        }),
+    );
+
+    let mut group = c.benchmark_group("server_did_change");
+    group.bench_function("realistic", |b| {
+        b.iter(|| {
+            runtime.block_on(async {
+                let answer = service
+                    .call(did_change.clone())
+                    .await
+                    .expect("the server takes the change");
+                // Hand the turn to the client side, which reads the published
+                // diagnostics before the call ends.
+                tokio::task::yield_now().await;
+                answer
+            })
+        });
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_completion,
     bench_semantic_tokens,
-    bench_document_store_change
+    bench_document_store_change,
+    bench_server_did_change
 );
 criterion_main!(benches);
