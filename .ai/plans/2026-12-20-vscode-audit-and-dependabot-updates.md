@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** InProgress
+**Status:** Completed (2026-12-20)
 **Created:** 2026-12-20
 
 ## Goal
@@ -39,7 +39,7 @@ request for the extension.
       patched release
 - [x] Apply the dependency updates of pull request #124 and
       drop the audit exception they make obsolete
-- [ ] Push, check the `VS Code Extension` workflow on every
+- [x] Push, check the `VS Code Extension` workflow on every
       job of its matrix, and confirm that pull request #124
       is closed
 
