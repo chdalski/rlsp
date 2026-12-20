@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-20
 
 ## Goal
@@ -35,7 +35,7 @@ request for the extension.
 
 ## Steps
 
-- [ ] Refresh the lockfile so `semver` resolves to the
+- [x] Refresh the lockfile so `semver` resolves to the
       patched release
 - [ ] Apply the dependency updates of pull request #124 and
       drop the audit exception they make obsolete
@@ -57,15 +57,15 @@ holds 7.8.5.
 
 Review path: Security-Hybrid
 
-- [ ] `pnpm-lock.yaml` holds no `semver` release below
+- [x] `pnpm-lock.yaml` holds no `semver` release below
       7.8.6, and `pnpm why semver` shows none
-- [ ] `package.json` is unchanged
-- [ ] The lockfile changes nothing but the `semver`
+- [x] `package.json` is unchanged
+- [x] The lockfile changes nothing but the `semver`
       resolution
-- [ ] `pnpm run audit` exits 0, and its output shows that
+- [x] `pnpm run audit` exits 0, and its output shows that
       the audit ran and reports no vulnerability other than
       the ignored one
-- [ ] The checks named in Context pass
+- [x] The checks named in Context pass
 
 ### Task 2: Apply the dependency updates of pull request #124
 
