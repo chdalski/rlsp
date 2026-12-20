@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** InProgress
+**Status:** Completed (2026-12-20)
 **Created:** 2026-12-20
 
 # The server loads each text once
@@ -81,7 +81,7 @@ function names say what the code then does.
 - [x] Performance measurement and user review of Tasks 1
       to 7
 - [x] Name two server functions after what they do
-- [ ] Performance measurement and user review of Task 8
+- [x] Performance measurement and user review of Task 8
 
 ## Tasks
 
