@@ -15,7 +15,8 @@ a text once: the store keeps the whole load, the
 diagnostics, the requests and the formatter all work on
 that one load, and requests share it instead of copying
 it. Diagnostics, answers and formatted text can then no
-longer come from different loads.
+longer come from different loads, and the server's
+function names say what the code then does.
 
 ## Context
 
@@ -77,7 +78,10 @@ longer come from different loads.
 - [x] Requests share the stored load
 - [x] One loader definition
 - [x] The formatter works on the stored load
-- [ ] Performance measurement and user review
+- [x] Performance measurement and user review of Tasks 1
+      to 7
+- [ ] Name two server functions after what they do
+- [ ] Performance measurement and user review of Task 8
 
 ## Tasks
 
@@ -298,6 +302,38 @@ Review path: Security-Hybrid
       loader that say which limit a load uses and who
       loads the input describe the new state
 
+### Task 8: Name two server functions after what they do
+
+Since Tasks 4 and 7, two names in `rlsp-yaml/src/server.rs`
+say something else than the code does.
+`OpenDocument::loaded()` gives the documents only when
+there is at least one, next to
+`StoredDocument::loaded_documents()`, which says that the
+loader accepted the text. `parse_and_publish` loads
+nothing. Behavior-preserving: the existing tests of the
+handlers pin it.
+
+Review path: Reviewer-only
+
+- [ ] `OpenDocument::loaded` is renamed to
+      `non_empty_documents` and `Backend::parse_and_publish`
+      to `validate_and_publish`, at every reference in the
+      code
+- [ ] The new names also stand in the code comments that
+      name either function in any spelling, prose forms
+      such as "parse-and-publish" included
+      (`rlsp-yaml/src/validation/settings.rs`), in the
+      crate's docs, and in the `.ai/backlog.md` entries
+      that give either function as the place of an open
+      finding
+- [ ] The old names stay in the generated
+      `rlsp-yaml/CHANGELOG.md`, in backlog text that
+      records a past report or cites a baseline
+      (`git show <sha>:…`), and in this plan's checked
+      tasks, Context and Decisions
+- [ ] No other code changes; `cargo test --workspace`
+      passes with every assertion unchanged
+
 ## Decisions
 
 - **The store returns the stored value to its writer** —
@@ -413,6 +449,9 @@ Review path: Security-Hybrid
   the stored load's limit they no longer hold;
   `format_options_carries_the_nesting_limit_of_the_stored_load`
   replaces them
+- **Task 8 is added after the user review of Tasks 1 to
+  7**, which brought up the renames; the other follow-up
+  work of that review goes to the next plan (Non-Goals)
 
 ## Non-Goals
 
@@ -429,7 +468,10 @@ Review path: Security-Hybrid
   with old diagnostics: both exist today, this plan does
   not change them (backlog entries).
 - The YAML 1.1 warning on keys the schema names (GitHub
-  issue 125) — the next plan, on top of this one.
+  issue 125) — the next plan, on top of this one. That plan
+  also takes a CI job for the release-only stack tests, a
+  second Neovim example in the README and `serverInfo` in
+  the answer to `initialize` (backlog entries).
 
 ## Task Notes
 
