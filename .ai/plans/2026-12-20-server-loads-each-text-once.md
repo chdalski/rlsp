@@ -71,6 +71,7 @@ longer come from different loads.
 - [x] Clarify the design and the behavior changes with the
       user
 - [x] Pin today's agreement of diagnostics and stored load
+- [ ] Make the duplicate-key check count the same from run to run
 - [ ] Add the bench case through the server
 - [ ] The store keeps the load; validation reads it
 - [ ] Requests share the stored load
@@ -106,12 +107,38 @@ Review path: Reviewer-only
 - [x] All new tests pass against the code as it is, with no
       change to production code
 
-### Task 2: A bench case measures a change through the server
+### Task 2: The duplicate-key check counts the same from run to run
+
+`validate_duplicate_keys` collects the keys of each mapping
+in a hash set with a random seed, so the same document
+takes a different number of instructions in every process.
+The guard case `validators_individual/validate_duplicate_keys/realistic`
+therefore does not repeat its count today, and neither
+would any case that runs the validators through the
+server, such as the one Task 3 adds. The check gets a
+collection whose work does not depend on a per-process
+seed. Behavior-preserving: the tests in
+`validation/validators/duplicate_keys.rs` and the
+duplicate-key lifecycle tests pin the diagnostics.
+
+Review path: Security-Hybrid
+
+- [ ] Three measurements of
+      `validators_individual/validate_duplicate_keys/realistic`
+      under the guard's callgrind setup give the same
+      count; the handoff states them
+- [ ] The duplicate-key diagnostics are unchanged: the
+      named tests pass with their assertions unchanged
+- [ ] `scripts/perf-guard.sh` reports no case above its
+      limit; the handoff states the ratio of the
+      duplicate-key case and of `parse_and_validate/realistic`
+
+### Task 3: A bench case measures a change through the server
 
 A durable benchmark case sends one `didChange` through
 `Backend` — store, load, validators, publish — so that
 later plans see a loss on this path. It is added before
-the store changes, so that the gain of Task 3 can be
+the store changes, so that the gain of Task 4 can be
 measured once with it. The case has no reference at the
 last release; the guard reports that and compares it from
 the next release on.
@@ -134,9 +161,9 @@ Review path: Reviewer-only
       callgrind setup give the same count; the handoff
       states both counts
 - [ ] The handoff states the case's instruction count on
-      the code before Task 3
+      the code before Task 4
 
-### Task 3: The store keeps the load, and validation reads it
+### Task 4: The store keeps the load, and validation reads it
 
 The store keeps text and load as one stored load and
 hands it to the caller that stored it. `parse_and_publish`
@@ -152,7 +179,7 @@ Review path: Security-Hybrid
 - [ ] Outside tests, no code in `server.rs` calls
       `parse_yaml`, `parse_yaml_with_limit` or a loader;
       the two formatting handlers still call `format_yaml`,
-      which Task 6 changes
+      which Task 7 changes
 - [ ] `open`, `change` and the reparse after a limit change
       return the stored load they wrote; validation
       receives that stored load, not a text to load
@@ -170,14 +197,14 @@ Review path: Security-Hybrid
 - [ ] The check that drops a stale validation result
       (`load_is_current`) still compares the text
 - [ ] The handoff states the instruction count of the
-      Task 2 case after this task, next to the count before,
+      Task 3 case after this task, next to the count before,
       and the count after is lower
 - [ ] The comments that describe the load flow describe the
       new one, including the comment on the
       `parse_and_validate` case in `benches/hot_path.rs`,
       which calls its work the path of every keystroke
 
-### Task 4: Requests share the stored load
+### Task 5: Requests share the stored load
 
 Every request that needs the documents takes the stored
 load from the store and no longer copies text and tree.
@@ -194,7 +221,7 @@ Review path: Reviewer-only
 - [ ] `cargo test -p rlsp-yaml` passes with the assertions
       of the lifecycle tests unchanged
 
-### Task 5: One loader definition
+### Task 6: One loader definition
 
 The loader configuration (lossless, with the nesting
 limit) exists once, in `parser.rs`; the store and the
@@ -216,7 +243,7 @@ Review path: Reviewer-only
       who loads with it describe the new state
 - [ ] The named tests pass with their assertions unchanged
 
-### Task 6: The formatter works on the stored load
+### Task 7: The formatter works on the stored load
 
 `textDocument/formatting` and `rangeFormatting` format a
 copy of the stored documents and load nothing. The
@@ -282,7 +309,7 @@ Review path: Security-Hybrid
 - **Behavior change: no diagnostics for an unopened
   document.** Today a `didChange` for a document without
   `didOpen` stores nothing but still publishes diagnostics.
-  After Task 3 it publishes none. LSP 3.17 requires the
+  After Task 4 it publishes none. LSP 3.17 requires the
   open first; every other request already answers nothing
   there.
 - **Behavior change: no diagnostics after a poisoned store
@@ -322,16 +349,24 @@ Review path: Security-Hybrid
   through the formatter (design-advisor proposal, declined
   for now): the stored entry keeps the limit, which is
   enough for this plan.
+- **The duplicate-key check becomes deterministic first**
+  (added after approval, while the bench case was built):
+  the new case's count differed between two runs, and the
+  difference lay in the hash set of
+  `validate_duplicate_keys`. The root `AGENTS.md` requires
+  a guard case to count the same from run to run, so the
+  cause is fixed and the criterion of the bench task is
+  not loosened.
 - **Evidence for the goal:** the structural criterion of
-  Task 3 (no load in `server.rs` apart from formatting)
-  with that of Task 6 (formatting loads nothing) and the durable
-  bench case of Task 2. The bench case has no reference at
+  Task 4 (no load in `server.rs` apart from formatting)
+  with that of Task 7 (formatting loads nothing) and the durable
+  bench case of Task 3. The bench case has no reference at
   the last release and cannot show this plan's gain in the
-  guard; Tasks 2 and 3 state the counts before and after in
+  guard; Tasks 3 and 4 state the counts before and after in
   their handoffs.
 - **No bench case for "format from the stored load"** —
   `formatter/realistic` stays as it is and keeps measuring
-  load plus format; the case of Task 2 guards the server
+  load plus format; the case of Task 3 guards the server
   path.
 
 ## Non-Goals
