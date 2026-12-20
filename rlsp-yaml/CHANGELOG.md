@@ -1,6 +1,55 @@
 # Changelog
 
 
+## [0.16.0] - 2026-12-20
+
+### Bug Fixes
+
+- Offer document keys in order of first occurrence (df4d846)
+- Restore blank lines from node and comment positions (9646825)
+- Keep a plain key that ends in `:` plain before its `:` (0bfb452)
+- Keep the comment on the `:` line of an empty value (e99af3f)
+- Resolve semver to the patched 7.8.6 in the lockfile (d3a1c42)
+- Hold new releases back for 72 hours, as Dependabot does (e450c29)
+
+### Features
+
+- Print one space before a comment at the end of a line (8e9e42f)
+- Count the rest of the line when a group fits (e8b8762)
+- Print entries without a value as Prettier does (bec780b)
+- Print explicit entries and key comments as Prettier (ee8dc55)
+- Keep the forms three obsolete guards rewrote (cc33217)
+- Keep quotes and choose their kind as Prettier does (2b47087)
+- Keep tags as written and print the directives (6de7719)
+- Lay out a broken flow collection as Prettier does (73f313f)
+- Print a flow-collection key without ? while it fits (88f9b2e)
+- Keep the written form of a single pair in a flow sequence (f2912db)
+- Print document markers as written (f6f60f8)
+- Drop ? on a flow key below a blank or comment line (33163e3)
+- Print ? before a single-pair key of only properties (14485fb)
+- Print an explicit entry without a value as `? key` alone (1ddb6f8)
+- Start an explicit entry's block value on the `:` line (1b68bcb)
+- Move properties and block header below a long key (3f3dfb1)
+- Keep the comment of a key before properties or a block scalar (62e9dc6)
+- Keep a key that is an indicator alone plain (39ccf9e)
+- Print a flow key with own properties without `?` (2872058)
+- Print `---`/`...` scalars plain off the line start (b3ef660)
+- Print first comment of explicit block value on `:` line (4536300)
+
+### Performance
+
+- Validate the stored load instead of loading again (3cd9b9a)
+- Share the stored load with requests instead of copying it (48f65e2)
+- Format open documents from the stored load (2dad804)
+
+### Refactoring
+
+- Give each duplicated formatter rule one function (90164cd)
+- Give the formatter's print functions the source text (c2e8bab)
+- Count duplicate keys without a seeded hash set (28f7fa0)
+- Define the server's loader once in parser.rs (bee9f46)
+- Name two server functions after what they do (4a82aba)
+
 ## [0.15.1] - 2026-12-15
 
 ### Bug Fixes

@@ -1,6 +1,15 @@
 # Changelog
 
 
+## [0.2.0] - 2026-12-20
+
+### Features
+
+- Count the rest of the line when a group fits (e8b8762)
+- Keep the forms three obsolete guards rewrote (cc33217)
+- Print a flow-collection key without ? while it fits (88f9b2e)
+- Mark Doc as non-exhaustive (4a4d500)
+
 ## [0.1.9] - 2026-10-11
 
 ## [0.1.8] - 2026-05-05

@@ -1161,11 +1161,11 @@ dependencies = [
 
 [[package]]
 name = "rlsp-fmt"
-version = "0.1.9"
+version = "0.2.0"
 
 [[package]]
 name = "rlsp-yaml"
-version = "0.15.1"
+version = "0.16.0"
 dependencies = [
  "criterion",
  "data-encoding",
@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "rlsp-yaml-parser"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "criterion",
  "memchr",

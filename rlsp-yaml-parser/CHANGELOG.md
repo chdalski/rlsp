@@ -1,6 +1,12 @@
 # Changelog
 
 
+## [0.12.2] - 2026-12-20
+
+### Bug Fixes
+
+- Keep the comment on the `:` line of an empty value (e99af3f)
+
 ## [0.12.1] - 2026-12-15
 
 ### Bug Fixes
