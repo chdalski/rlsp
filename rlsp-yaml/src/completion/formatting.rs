@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 
+use rlsp_yaml_parser::schema::resolve_scalar;
+use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, Schema};
+
 use crate::schema::{JsonSchema, SchemaType};
 
 use super::support::{MAX_DESCRIPTION_LEN, MAX_ENUM_LABEL_LEN};
@@ -15,6 +18,26 @@ pub(super) fn json_value_to_yaml_label(v: &serde_json::Value) -> Option<String> 
         serde_json::Value::Null => Some("null".to_string()),
         serde_json::Value::Array(_) | serde_json::Value::Object(_) => None,
     }
+}
+
+/// The text to insert for the schema value `v` where it differs from its
+/// label: a string that a plain scalar would not load as (`"0644"`, `"123"`,
+/// `"true"`, `"null"`, `""`) is inserted in double quotes.
+///
+/// The parser says what the plain spelling loads as; `None` means the label
+/// is inserted as it is.
+pub(super) fn quoted_insert_text(v: &serde_json::Value) -> Option<String> {
+    let serde_json::Value::String(s) = v else {
+        return None;
+    };
+    let plain_tag = resolve_scalar(Schema::Core, ScalarStyle::Plain, s, None)
+        .ok()
+        .flatten();
+    if plain_tag == Some(ResolvedTag::Str) {
+        return None;
+    }
+    // A JSON string is a YAML double-quoted scalar of the same value.
+    serde_json::to_string(s).ok()
 }
 
 /// Return the type label string for a schema (e.g. `"string"`, `"integer"`),
@@ -58,7 +81,13 @@ pub(super) fn truncate_enum_label(label: &str) -> String {
 mod tests {
     use crate::schema::{JsonSchema, SchemaType};
 
-    use super::{json_value_to_yaml_label, truncate_description, truncate_enum_label, type_label};
+    use rstest::rstest;
+    use serde_json::json;
+
+    use super::{
+        json_value_to_yaml_label, quoted_insert_text, truncate_description, truncate_enum_label,
+        type_label,
+    };
 
     // ── truncate_description ─────────────────────────────────────────────────
 
@@ -128,6 +157,26 @@ mod tests {
         assert_eq!(result.chars().count(), 50);
         assert!(result.ends_with('…'));
         assert!(std::str::from_utf8(result.as_bytes()).is_ok());
+    }
+
+    // ── quoted_insert_text ───────────────────────────────────────────────────
+
+    // A string value is inserted so that it loads as that string.
+    #[rstest]
+    #[case::leading_zero_number(json!("0644"), Some("\"0644\""))]
+    #[case::number(json!("123"), Some("\"123\""))]
+    #[case::float(json!("1.5"), Some("\"1.5\""))]
+    #[case::boolean(json!("true"), Some("\"true\""))]
+    #[case::null(json!("null"), Some("\"null\""))]
+    #[case::tilde(json!("~"), Some("\"~\""))]
+    #[case::empty(json!(""), Some("\"\""))]
+    #[case::word(json!("prod"), None)]
+    #[case::yaml12_string_that_looks_like_a_version(json!("1.2.3"), None)]
+    #[case::number_value(json!(123), None)]
+    #[case::boolean_value(json!(true), None)]
+    #[case::null_value(json!(null), None)]
+    fn quoted_insert_text_cases(#[case] value: serde_json::Value, #[case] expected: Option<&str>) {
+        assert_eq!(quoted_insert_text(&value).as_deref(), expected);
     }
 
     // ── json_value_to_yaml_label ─────────────────────────────────────────────

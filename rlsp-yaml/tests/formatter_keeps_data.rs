@@ -434,9 +434,19 @@ fn explicit_scalar_tag_stays_when_the_value_would_read_as_another_type(
 #[case::signed_infinity("a: \"-.INF\"\n", "a: \"-.INF\"\n")]
 #[case::decimal("a: \"123\"\n", "a: \"123\"\n")]
 #[case::float("a: '1.5e3'\n", "a: \"1.5e3\"\n")]
+// YAML 1.2.2 section 10.3.2 reads a plain `0644` as the integer 644.
+#[case::leading_zero("a: \"0644\"\n", "a: \"0644\"\n")]
+#[case::leading_zeros("a: '007'\n", "a: \"007\"\n")]
 fn quoted_string_that_reads_as_a_number_stays_quoted(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(format_default(input), expected);
     assert_data_kept_under_every_option_set(input);
+    for yaml_version in [YamlVersion::V1_2, YamlVersion::V1_1] {
+        let removing = options(|o| {
+            o.format_remove_unneeded_quotes = true;
+            o.yaml_version = yaml_version;
+        });
+        assert_eq!(format_yaml(input, &removing), expected, "{yaml_version:?}");
+    }
 }
 
 #[rstest]
@@ -2500,6 +2510,10 @@ fn comment_in_a_flow_collection_is_kept_once(#[case] input: &str) {
 #[case::int_key_and_string_key("1: a\n\"1\": b\n")]
 #[case::bool_key_and_string_key("true: a\n\"true\": b\n")]
 #[case::tagged_key_and_plain_key("!t a: 1\na: 2\n")]
+// `012` is the integer 12 and `"012"` a string.
+#[case::leading_zero_int_key_and_string_key("012: a\n\"012\": b\n")]
+// Keys are compared by tag and text, never by value: `012` and `12` are two.
+#[case::leading_zero_int_key_and_int_key_of_the_same_value("012: a\n12: b\n")]
 fn duplicate_key_removal_keeps_keys_of_another_type(#[case] input: &str) {
     let options = options(|o| o.format_remove_duplicate_keys = true);
     assert_eq!(
@@ -2670,9 +2684,12 @@ fn unwritten_null_tag_is_spelled_for_the_handle_of_the_document(
 #[case::non_specific_on_a_merge_key("a:\n  ! <<: { x: 1 }\n", "a:\n  ! <<: { x: 1 }\n")]
 #[case::str_on_a_merge_key_item("- !!str <<\n", "- !!str <<\n")]
 #[case::str_on_the_value_key("- !!str =\n", "- !!str =\n")]
-// The parser reads `012` as a string; the Core schema of YAML 1.2.2 reads it as
-// the integer 12, so the tag stays, as the quotes of `"012"` do.
+// The Core schema of YAML 1.2.2 reads a plain `012` as the integer 12 (section
+// 10.3.2): the tag that makes it a string stays, and the tag that says integer
+// says nothing.
 #[case::str_on_a_number_with_a_leading_zero("a: !!str 012\n", "a: !!str 012\n")]
+#[case::str_on_an_octal_looking_number("a: !!str 0644\n", "a: !!str 0644\n")]
+#[case::int_on_a_number_with_a_leading_zero("a: !!int 012\n", "a: 012\n")]
 fn remove_redundant_tags_drops_only_tags_that_say_nothing(
     #[case] input: &str,
     #[case] expected: &str,
@@ -2707,6 +2724,13 @@ fn remove_redundant_tags_drops_only_tags_that_say_nothing(
     YamlVersion::V1_1,
     "a:\n  !!str <<: { x: 1 }\nb: !!str =\n",
     "a:\n  !!str <<: { x: 1 }\nb: !!str =\n"
+)]
+// A YAML 1.1 reader takes a plain `012` for the octal number 10, and the Core
+// schema for 12: under YAML 1.1 the tag stays on the spelling.
+#[case::int_on_a_leading_zero_number_under_yaml_1_1(
+    YamlVersion::V1_1,
+    "a: !!int 012\nb: !!str 0644\n",
+    "a: !!int 012\nb: !!str 0644\n"
 )]
 #[case::version_of_each_document(
     YamlVersion::V1_2,

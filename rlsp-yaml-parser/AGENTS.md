@@ -32,7 +32,7 @@ The parser alone says what type and value a scalar has — see "The parser reads
 
 The schema a YAML version chooses types plain scalars only: the syntax is YAML 1.2.2 for every document.
 
-The code does not meet rules 3, 4 and 6 yet. `.ai/backlog.md` holds the known places, and a change adds no new one.
+The code does not meet rules 4 and 6 yet. `.ai/backlog.md` holds the known places, and a change adds no new one.
 
 ## Conformance Sync
 

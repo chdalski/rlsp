@@ -13,7 +13,8 @@ use crate::schema::path::composition_branches;
 use crate::schema::{JsonSchema, ParsedSchema, SchemaType};
 
 use super::formatting::{
-    json_value_to_yaml_label, truncate_description, truncate_enum_label, type_label,
+    json_value_to_yaml_label, quoted_insert_text, truncate_description, truncate_enum_label,
+    type_label,
 };
 use super::support::MAX_COMPLETION_ITEMS;
 
@@ -211,12 +212,18 @@ pub(super) fn schema_value_completions(schema: &JsonSchema) -> Vec<CompletionIte
         return enum_vals
             .iter()
             .filter_map(|v| {
-                let label = json_value_to_yaml_label(v)?;
-                let label = truncate_enum_label(&label);
+                let full_label = json_value_to_yaml_label(v)?;
+                let label = truncate_enum_label(&full_label);
+                // A shortened label is inserted as before; quoting it would
+                // not make it the value either.
+                let insert_text = (label == full_label)
+                    .then(|| quoted_insert_text(v))
+                    .flatten();
                 Some(CompletionItem {
                     label,
                     kind: Some(CompletionItemKind::VALUE),
                     detail: detail.clone(),
+                    insert_text,
                     ..CompletionItem::default()
                 })
             })

@@ -13,8 +13,9 @@ use super::context::Ctx;
 use super::formats;
 use super::support::{
     MAX_CONTENT_DEPTH, PatternUnavailable, compile_pattern, format_path, is_valid_regex_value,
-    json_equal, make_diagnostic, node_loc, reading, yaml_to_json,
+    json_equal, lists_text_of, make_diagnostic, node_loc, reading, yaml_to_json,
 };
+use super::type_validation::explain_unquoted_string;
 use super::validate_node;
 
 pub(super) fn validate_scalar_constraints(
@@ -49,6 +50,8 @@ pub(super) fn validate_scalar_constraints(
     if let Some(const_val) = &schema.const_value
         && let Some(yaml_val) = yaml_to_json(node)
         && !json_equal(&yaml_val, const_val)
+        && !(lists_text_of(std::slice::from_ref(const_val), node)
+            && explain_unquoted_string(node, path, ctx))
     {
         let range = span_to_lsp(node_loc(node), ctx.idx);
         ctx.diagnostics.push(make_diagnostic(

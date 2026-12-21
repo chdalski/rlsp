@@ -4,7 +4,13 @@
 //!
 //! `rlsp_yaml_parser` resolves the tag of a scalar and gives its value.  This
 //! module holds what the YAML 1.1 compatibility warnings ask about a text
-//! (`is_yaml11_bool`, `yaml11_bool_canonical`, `is_yaml11_octal`).
+//! (`is_yaml11_bool`, `yaml11_bool_canonical`, `is_yaml11_octal`) and about a
+//! scalar with a leading zero (`yaml11_octal_readings`,
+//! `is_leading_zero_number`).
+
+use rlsp_yaml_parser::node::Node;
+use rlsp_yaml_parser::schema::scalar_value;
+use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, ScalarValue, Schema, Span};
 
 /// Returns `true` if the value is a YAML 1.1 boolean form that is NOT a boolean in YAML 1.2.
 ///
@@ -66,11 +72,190 @@ pub fn yaml11_bool_canonical(value: &str) -> &'static str {
     }
 }
 
+/// The integer the Core schema reads in the scalar text `value`, or `None`
+/// when it reads none or one whose value is not known.
+fn core_integer(value: &str) -> Option<i64> {
+    match scalar_value(Schema::Core, ResolvedTag::Int.as_str(), value) {
+        Some(ScalarValue::Int(value)) => value,
+        _ => None,
+    }
+}
+
+/// Whether `node` is a plain scalar without a tag the author wrote.
+fn is_plain_and_untagged(node: &Node<Span>) -> bool {
+    matches!(
+        node,
+        Node::Scalar {
+            style: ScalarStyle::Plain,
+            ..
+        }
+    ) && node.tag_loc().is_none()
+}
+
+/// What the two YAML versions read in a scalar that YAML 1.1 takes for an
+/// octal number.  A value is `None` when it does not fit an `i64`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OctalReadings {
+    /// The octal number YAML 1.1 reads.
+    pub yaml11: Option<i64>,
+    /// The decimal number YAML 1.2 reads.
+    pub yaml12: Option<i64>,
+}
+
+/// The readings of `node` when it is a plain scalar without a written tag that
+/// YAML 1.1 reads as an octal number and YAML 1.2 as another number.
+///
+/// `007` is 7 in both versions and gives `None`.
+#[must_use]
+pub fn yaml11_octal_readings(node: &Node<Span>) -> Option<OctalReadings> {
+    let Node::Scalar { value, .. } = node else {
+        return None;
+    };
+    if !is_plain_and_untagged(node) || !is_yaml11_octal(value) {
+        return None;
+    }
+    let readings = OctalReadings {
+        yaml11: core_integer(&yaml12_octal_spelling(value)?),
+        yaml12: core_integer(value),
+    };
+    let same_value = readings.yaml11.is_some() && readings.yaml11 == readings.yaml12;
+    (!same_value).then_some(readings)
+}
+
+/// The YAML 1.2 spelling (`0o755`) of the octal number that YAML 1.1 reads in
+/// the scalar text `value` (`0755`), or `None` when `value` does not start
+/// with the `0` of one.
+#[must_use]
+pub fn yaml12_octal_spelling(value: &str) -> Option<String> {
+    value.strip_prefix('0').map(|digits| format!("0o{digits}"))
+}
+
+/// The spelling of the decimal number in the scalar text `value` without its
+/// leading zeros (`0755` gives `755`, `-007` gives `-7`, `000` gives `0`).
+#[must_use]
+pub fn without_leading_zeros(value: &str) -> String {
+    let digits = value.trim_start_matches(['-', '+']);
+    let sign = if value.starts_with('-') { "-" } else { "" };
+    let significant = digits.trim_start_matches('0');
+    if significant.is_empty() {
+        "0".to_string()
+    } else {
+        format!("{sign}{significant}")
+    }
+}
+
+/// Whether `node` is an integer spelled with a leading zero.
+///
+/// It is one when it is a plain scalar without a written tag that the parser
+/// reads as an integer (`0644`, `007`, `-0644`): the zero is lost when the
+/// scalar is read.
+#[must_use]
+pub fn is_leading_zero_number(node: &Node<Span>) -> bool {
+    let Node::Scalar { value, tag, .. } = node else {
+        return false;
+    };
+    // The parser has matched the text as a decimal integer, so two bytes tell
+    // a leading zero from `0`, `0o17` and `0x1F`.
+    let digits = value.strip_prefix(['-', '+']).unwrap_or(value);
+    is_plain_and_untagged(node)
+        && tag.as_deref() == Some(ResolvedTag::Int.as_str())
+        && matches!(digits.as_bytes(), [b'0', b'0'..=b'9', ..])
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::test_utils::parse_docs;
+
+    /// The value of the first entry of the mapping `yaml`.
+    fn first_value(yaml: &str) -> Node<Span> {
+        let docs = parse_docs(yaml);
+        let Node::Mapping { entries, .. } = &docs[0].root else {
+            panic!("a mapping: {yaml}");
+        };
+        entries[0].1.clone()
+    }
+
+    // ── a scalar with a leading zero ──────────────────────────────────────────
+
+    #[rstest]
+    #[case::octal_looking("a: 0755", Some((Some(493), Some(755))))]
+    #[case::many_zeros("a: 000755", Some((Some(493), Some(755))))]
+    #[case::same_value_in_both_versions("a: 007", None)]
+    #[case::zeros_only("a: 00", None)]
+    #[case::not_octal_in_yaml11("a: 0899", None)]
+    #[case::signed("a: -0755", None)]
+    #[case::zero("a: 0", None)]
+    #[case::yaml12_octal("a: 0o755", None)]
+    #[case::quoted("a: \"0755\"", None)]
+    #[case::written_int_tag("a: !!int 0755", None)]
+    #[case::written_string_tag("a: !!str 0755", None)]
+    #[case::sequence("a: [0755]", None)]
+    fn yaml11_octal_readings_cases(
+        #[case] yaml: &str,
+        #[case] expected: Option<(Option<i64>, Option<i64>)>,
+    ) {
+        let readings = yaml11_octal_readings(&first_value(yaml));
+
+        assert_eq!(readings.map(|r| (r.yaml11, r.yaml12)), expected);
+    }
+
+    #[test]
+    fn yaml11_octal_readings_of_a_number_too_large_have_no_value() {
+        let yaml = format!("a: 0{}", "7".repeat(40));
+
+        assert_eq!(
+            yaml11_octal_readings(&first_value(&yaml)),
+            Some(OctalReadings {
+                yaml11: None,
+                yaml12: None
+            })
+        );
+    }
+
+    #[rstest]
+    #[case::octal_looking("a: 0644", true)]
+    #[case::not_octal("a: 0899", true)]
+    #[case::same_value_in_both_versions("a: 007", true)]
+    #[case::negative("a: -0644", true)]
+    #[case::positive("a: +0644", true)]
+    #[case::zeros_only("a: 00", true)]
+    #[case::zero("a: 0", false)]
+    #[case::no_leading_zero("a: 644", false)]
+    #[case::yaml12_octal("a: 0o17", false)]
+    #[case::hex("a: 0x1F", false)]
+    #[case::float("a: 0.5", false)]
+    #[case::float_with_leading_zeros("a: 01.5", false)]
+    #[case::string("a: 0644x", false)]
+    #[case::quoted("a: \"0644\"", false)]
+    #[case::written_int_tag("a: !!int 0644", false)]
+    #[case::written_string_tag("a: !!str 0644", false)]
+    fn is_leading_zero_number_cases(#[case] yaml: &str, #[case] expected: bool) {
+        assert_eq!(is_leading_zero_number(&first_value(yaml)), expected);
+    }
+
+    #[rstest]
+    #[case::octal_looking("0755", "755")]
+    #[case::many_zeros("000755", "755")]
+    #[case::negative("-007", "-7")]
+    #[case::positive("+007", "7")]
+    #[case::zeros_only("000", "0")]
+    #[case::negative_zeros("-00", "0")]
+    #[case::no_leading_zero("755", "755")]
+    fn without_leading_zeros_cases(#[case] value: &str, #[case] expected: &str) {
+        assert_eq!(without_leading_zeros(value), expected);
+    }
+
+    #[rstest]
+    #[case::octal_looking("0755", Some("0o755"))]
+    #[case::many_zeros("000755", Some("0o00755"))]
+    #[case::no_leading_zero("755", None)]
+    #[case::signed("-0755", None)]
+    fn yaml12_octal_spelling_cases(#[case] value: &str, #[case] expected: Option<&str>) {
+        assert_eq!(yaml12_octal_spelling(value).as_deref(), expected);
+    }
 
     // ── is_yaml11_bool ────────────────────────────────────────────────────────
 

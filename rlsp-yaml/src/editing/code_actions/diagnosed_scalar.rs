@@ -40,12 +40,12 @@ pub(super) struct FixContext<'a> {
     pub options: &'a YamlFormatOptions,
 }
 
-/// Find the plain scalar on the line of `diag` whose text satisfies `is_form`.
+/// Find the plain scalar on the line of `diag` that satisfies `is_form`.
 pub(super) fn find_plain_scalar<'a>(
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
     locate: Locate,
-    is_form: fn(&str) -> bool,
+    is_form: fn(&Node<Span>) -> bool,
 ) -> Option<DiagnosedScalar<'a>> {
     let parser_line = diag.range.start.line as usize + 1;
     let col_match = matches!(locate, Locate::ByColumns);
@@ -81,6 +81,11 @@ pub(super) fn find_plain_scalar<'a>(
 }
 
 impl DiagnosedScalar<'_> {
+    /// The scalar itself.
+    pub(super) const fn node(&self) -> &Node<Span> {
+        self.scalar
+    }
+
     /// The scalar's text.
     pub(super) const fn value(&self) -> &str {
         self.value
@@ -164,21 +169,20 @@ impl DiagnosedScalar<'_> {
     }
 }
 
-/// Count the plain scalars on `parser_line` (1-based) under `node` whose text
-/// satisfies `is_form`.
+/// Count the plain scalars on `parser_line` (1-based) under `node` that satisfy
+/// `is_form`.
 fn count_on_line(
     node: &Node<Span>,
     parser_line: usize,
     idx: &LineIndex,
-    is_form: fn(&str) -> bool,
+    is_form: fn(&Node<Span>) -> bool,
 ) -> usize {
     let count_child = |child: &Node<Span>| match child {
         Node::Scalar {
             style: ScalarStyle::Plain,
-            value,
             loc,
             ..
-        } => usize::from(idx.line_column(loc.start).0 as usize == parser_line && is_form(value)),
+        } => usize::from(idx.line_column(loc.start).0 as usize == parser_line && is_form(child)),
         Node::Scalar { .. } | Node::Alias { .. } | Node::Mapping { .. } | Node::Sequence { .. } => {
             count_on_line(child, parser_line, idx, is_form)
         }
@@ -199,7 +203,7 @@ struct Search<'d> {
     diag: &'d Diagnostic,
     col_match: bool,
     idx: &'d LineIndex,
-    is_form: fn(&str) -> bool,
+    is_form: fn(&Node<Span>) -> bool,
 }
 
 impl Search<'_> {
@@ -207,7 +211,6 @@ impl Search<'_> {
     fn is_target(&self, node: &Node<Span>) -> bool {
         let Node::Scalar {
             style: ScalarStyle::Plain,
-            value,
             loc,
             ..
         } = node
@@ -216,7 +219,7 @@ impl Search<'_> {
         };
         let (line, start_col) = self.idx.line_column(loc.start);
         line as usize == self.parser_line
-            && (self.is_form)(value)
+            && (self.is_form)(node)
             && (!self.col_match
                 || (self.diag.range.start.character == start_col
                     && self.diag.range.end.character == self.idx.line_column(loc.end).1))

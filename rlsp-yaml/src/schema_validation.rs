@@ -27,8 +27,8 @@ mod type_validation;
 
 use context::{Budget, Ctx, MAX_DIAGNOSTICS, Mode, step_budget};
 use support::{
-    MAX_ENUM_DISPLAY, MAX_VALIDATION_DEPTH, format_path, json_equal, make_diagnostic, node_loc,
-    yaml_to_json,
+    MAX_ENUM_DISPLAY, MAX_VALIDATION_DEPTH, format_path, json_equal, lists_text_of,
+    make_diagnostic, node_loc, yaml_to_json,
 };
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -176,6 +176,8 @@ fn validate_node(
         && !enum_values
             .iter()
             .any(|listed| json_equal(&yaml_val, listed))
+        && !(lists_text_of(enum_values, node)
+            && type_validation::explain_unquoted_string(node, path, ctx))
     {
         let range = span_to_lsp(node_loc(node), ctx.idx);
         let listed: Vec<String> = enum_values

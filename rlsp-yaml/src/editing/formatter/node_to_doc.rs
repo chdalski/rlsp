@@ -203,9 +203,9 @@ impl Printed {
     /// YAML 1.1 reader takes for another type than the Core schema does
     /// (`yes`, `012`) under `yaml_version` 1.1; in every version `<<`, which
     /// many readers take for a merge key, `=`, the value key of YAML 1.1, and
-    /// a string that looks like a number (`012`, `1e3`), which the parser reads
-    /// as a string where the Core schema of YAML 1.2.2 reads a number.  The
-    /// quote decision keeps the quotes of the same strings.
+    /// a string that looks like a number to other readers although the Core
+    /// schema of YAML 1.2.2 reads none (`inf`, `nan`).  The quote decision
+    /// keeps the quotes of the same strings.
     fn resolved_tag(&self, value: &str, version: YamlVersion) -> &'static str {
         match self {
             Self::Plain(_) if matches!(value, "<<" | "=") => None,

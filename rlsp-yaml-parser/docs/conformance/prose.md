@@ -300,7 +300,7 @@ of an integer and is not the resolution rule. `-0.0` and `-0e0` match only the f
 
 ## §10.3 Core Schema (19 requirements)
 
-**Final tally:** SC: 18, ST: 1
+**Final tally:** SC: 19
 
 Core extends JSON with broader null/bool/int/float recognition and is the parser's
 default schema.
@@ -313,7 +313,7 @@ default schema.
 | 4 | Null forms `null \| Null \| NULL \| ~` (`~` alone: `~/bin` is a string; `resolve_core_plain()` in `src/schema.rs`) | SC |
 | 5 | Empty plain scalar → `!!null` | SC |
 | 6 | Bool forms (six exact strings, case-sensitive) | SC |
-| 7 | Decimal int (leading zeros REJECTED) | ST |
+| 7 | Decimal int `[-+]? [0-9]+` (leading zeros accepted: `007` is 7) | SC |
 | 8 | Octal int `0o [0-7]+` (unsigned) | SC |
 | 9 | Hex int `0x [0-9a-fA-F]+` (unsigned) | SC |
 | 10 | Decimal float regex | SC |
@@ -330,7 +330,7 @@ default schema.
 ### Implementation sites
 
 - **Core schema functions:** `is_core_int()`, `is_core_float()`, `is_core_bool()`, `is_core_null()` in `src/schema.rs`; `CoreInt::of()` and `CoreFloat::of()` define the int and float rows, for the matchers and for `scalar_value()`, which computes the value of a scalar
-- **Leading-zero rejection:** `CoreInt::of()` in `src/schema.rs` — rejects strings whose first byte is `0` and length > 1
+- **Leading zeros:** `CoreInt::of()` in `src/schema.rs` matches a decimal with leading zeros, and its value is decimal (`0644` is 644)
 - **Sign strip:** `CoreInt::of()` matches the octal and hex rows on the whole text and strips a leading `+`/`-` for the decimal row alone, so octal/hex bodies with a sign reject rather than match
 
 ### Behavioral highlights

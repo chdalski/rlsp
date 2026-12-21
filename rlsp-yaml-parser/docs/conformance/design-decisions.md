@@ -107,39 +107,24 @@ Constant definition: `src/limits.rs` — `pub const MAX_DIRECTIVES_PER_DOC: usiz
 
 ---
 
-### Phase 2: S4 — Core schema leading-zero decimal rejection
+### Phase 2: S4 — Core schema leading-zero decimal rejection (ended)
 
 **Spec behavior:** YAML 1.2.2 §10.3 Core schema int regex: `[-+]? [0-9]+`. The regex
-literally permits leading zeros: `007`, `01`, `0123` all match and would resolve to
-`!!int`.
+permits leading zeros: `007`, `01`, `0123` all match and resolve to `!!int`.
 
-**Parser behavior:** stricter. `CoreInt::of()` in `src/schema.rs`, the definition behind
-`is_core_int()`, rejects strings whose stripped body begins with `0` and has length > 1 — these resolve to `!!str` instead.
+**Parser behavior:** as the spec says. `CoreInt::of()` in `src/schema.rs`, the
+definition behind `is_core_int()`, matches a decimal with leading zeros, and
+`scalar_value()` gives its decimal value: `0644` is the integer 644.
 
-**Rationale:** two independent motivations:
+**History:** the parser was stricter and resolved a leading-zero decimal to `!!str`,
+for two reasons: a YAML 1.1 producer may have meant `007` as an octal number, and a
+language server could hint at that from the string type. The user kept the departure on
+2026-05-05.
 
-1. **YAML 1.1 octal confusion.** Many YAML 1.1 producers wrote `007` intending octal
-   (YAML 1.1's `[0-9]+` octal notation). A YAML 1.2 parser that silently resolves `007`
-   to integer 7 would silently misinterpret those documents. Rejecting leading-zero
-   decimals forces the user to fix the input rather than receiving a silent wrong answer.
-
-2. **LSP diagnostic enablement.** An LSP server consuming the parsed AST can surface a
-   precise "leading-zero decimal — did you mean octal?" diagnostic when the parser
-   rejects the token and returns it as `!!str`. This is more informative than silently
-   accepting `007` as integer 7.
-
-**User decision (2026-05-05):** keep as-is. Both motivations accepted; the rejection
-is intentional and should not be relaxed to match spec.
-
-**User decision (2026-12-20):** this departure ends. The parser is to read a
-leading-zero decimal as an integer, as §10.3.2 says. Motivation 2 no longer holds: the
-server reads the spelling from the node's text and needs no string type to hint at
-octal intent. Motivation 1 is met by the server, which explains the spelling where the
-YAML versions or the schema disagree ("The Type of a Scalar" in `rlsp-yaml/AGENTS.md`).
-The parser still behaves as described above; `.ai/backlog.md` holds the change.
-
-**Enforcement site:** `CoreInt::of()` in `src/schema.rs` — the leading-zero check after
-sign stripping.
+**User decision (2026-12-20):** the departure ends. The server reads the spelling from
+the node's text and needs no string type to hint at octal intent, and it explains the
+spelling where the YAML versions or the schema disagree ("The Type of a Scalar" in
+`rlsp-yaml/AGENTS.md`).
 
 ---
 

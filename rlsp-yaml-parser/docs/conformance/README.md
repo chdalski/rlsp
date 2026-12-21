@@ -132,8 +132,8 @@ After applying fixes to L1, L4, L5, L6, L8, L9, L10 and L12–L17:
 
 | Verdict | Count |
 |---------|-------|
-| Strict-conformant | 120 |
-| Stricter-than-spec | 4 |
+| Strict-conformant | 121 |
+| Stricter-than-spec | 3 |
 | Lenient (unfixed) | 4 |
 | Non-conformant (unfixed) | 1 |
 | Indeterminate (re-verdicted SC) | 1 |
@@ -148,9 +148,9 @@ Per-area breakdown:
 | §6.9.1 Tag Resolution | 26 | 0 | 1 | 0 | 1 | 28 |
 | §10.1 Failsafe Schema | 8 | 0 | 0 | 0 | 0 | 8 |
 | §10.2 JSON Schema | 13 | 0 | 0 | 0 | 0 | 13 |
-| §10.3 Core Schema | 18 | 1 | 0 | 0 | 0 | 19 |
+| §10.3 Core Schema | 19 | 0 | 0 | 0 | 0 | 19 |
 | Error semantics + limits | 22 | 0 | 1 | 0 | 0 | 23 |
-| **Total** | **120** | **4** | **4** | **1** | **1** | **130** |
+| **Total** | **121** | **3** | **4** | **1** | **1** | **130** |
 
 ---
 
@@ -422,7 +422,9 @@ reconciliation). Full per-requirement detail is in [prose.md](prose.md).
 | S1 | §6.8 | `%YAML` major-0 rejection (propagated from Phase 1 [86]; refined: only `major == 0` rejected) |
 | S2 | §6.8 | `%YAML` u8 digit overflow — `parse::<u8>` limits digits to [0, 255] |
 | S3 | §6.8 | `MAX_DIRECTIVES_PER_DOC = 64` hardcoded limit (spec has no limit) |
-| S4 | §10.3 | Core leading-zero decimal rejection (`007`, `01` rejected; spec regex permits) |
+
+S4, the Core schema's rejection of a decimal with leading zeros, ended on 2026-12-20:
+`007` is an integer, as §10.3.2 says (see `design-decisions.md`).
 
 ### Quick reference: Open findings (not in current fix batch)
 

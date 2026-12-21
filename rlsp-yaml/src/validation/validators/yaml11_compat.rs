@@ -4,13 +4,22 @@ use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{LineIndex, Span};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
 
+use crate::scalar_helpers::{
+    OctalReadings, without_leading_zeros, yaml11_octal_readings, yaml12_octal_spelling,
+};
+
+use super::truncate_name;
+
 /// Validate YAML 1.1 compatibility for plain scalars.
 ///
 /// Returns diagnostics for plain scalar values that have different semantics in
 /// YAML 1.1 vs YAML 1.2:
 /// - YAML 1.1 boolean forms (`yes`, `no`, `on`, `off`, `y`, `n`, and their
 ///   case variants) → `yaml11Boolean` WARNING
-/// - C-style octal literals (`0755`, `007`, etc.) → `yaml11Octal` INFORMATION
+/// - C-style octal literals that the versions read as different numbers
+///   (`0755`: 493 in YAML 1.1, 755 in YAML 1.2) → `yaml11Octal` INFORMATION;
+///   `007` is 7 in both and gets none, and neither does a scalar with a tag
+///   the author wrote
 ///
 /// Only plain (unquoted) scalars are checked. Quoted scalars are already
 /// unambiguously strings in both versions.
@@ -58,9 +67,7 @@ fn collect_yaml11_diagnostics(
                         source: Some("rlsp-yaml".to_string()),
                         ..Diagnostic::default()
                     });
-                } else if crate::scalar_helpers::is_yaml11_octal(value) {
-                    let decimal = i64::from_str_radix(&value[1..], 8).unwrap_or(0);
-                    let yaml12 = format!("0o{}", &value[1..]);
+                } else if let Some(readings) = yaml11_octal_readings(node) {
                     let (start_line_1based, start_col) = idx.line_column(loc.start);
                     let (_, end_col) = idx.line_column(loc.end);
                     let start_line = start_line_1based.saturating_sub(1);
@@ -71,11 +78,7 @@ fn collect_yaml11_diagnostics(
                         ),
                         severity: Some(DiagnosticSeverity::INFORMATION),
                         code: Some(NumberOrString::String("yaml11Octal".to_string())),
-                        message: format!(
-                            "\"{value}\" is octal {decimal} in YAML 1.1 but the string \
-                             \"{value}\" in YAML 1.2. Quote it (\"{value}\") or use \
-                             {yaml12} (YAML 1.2 only)."
-                        ),
+                        message: octal_message(value, readings),
                         source: Some("rlsp-yaml".to_string()),
                         ..Diagnostic::default()
                     });
@@ -95,6 +98,23 @@ fn collect_yaml11_diagnostics(
         }
         Node::Alias { .. } => {}
     }
+}
+
+/// The message of the `yaml11Octal` hint: what each version reads in the
+/// scalar text `value`, and the spelling for each thing the author may have
+/// meant.
+fn octal_message(value: &str, readings: OctalReadings) -> String {
+    let number = |read: Option<i64>| read.map_or_else(String::new, |read| format!(" {read}"));
+    format!(
+        "\"{}\" is the octal number{} in YAML 1.1 and the decimal number{} in YAML 1.2. \
+         Write {} for the octal number in YAML 1.2, {} for the decimal number, or quote it \
+         for the text.",
+        truncate_name(value),
+        number(readings.yaml11),
+        number(readings.yaml12),
+        truncate_name(&yaml12_octal_spelling(value).unwrap_or_default()),
+        truncate_name(&without_leading_zeros(value)),
+    )
 }
 
 #[cfg(test)]
@@ -288,36 +308,75 @@ mod tests {
         assert!(result.is_empty());
     }
 
+    // "Diagnostics" in `rlsp-yaml/AGENTS.md`: the hint says what each version
+    // reads.
     #[test]
-    fn yaml11_octal_diagnostic_message_includes_decimal_and_suggestion() {
+    fn yaml11_octal_message_says_what_each_version_reads() {
         let result = parse_yaml11("mode: 0755\n");
 
         assert_eq!(result.len(), 1);
-        let msg = &result[0].message;
-        assert!(
-            msg.contains("493"),
-            "message should include decimal value of 0755"
+        assert_eq!(
+            result[0].message,
+            "\"0755\" is the octal number 493 in YAML 1.1 and the decimal number 755 in \
+             YAML 1.2. Write 0o755 for the octal number in YAML 1.2, 755 for the decimal \
+             number, or quote it for the text."
         );
+    }
+
+    // Rule 5 of "The Type of a Scalar": a hint about the other version needs
+    // the versions to disagree.
+    #[rstest]
+    #[case::seven("file: 007\n")]
+    #[case::zero("file: 00\n")]
+    fn a_leading_zero_number_both_versions_read_alike_gets_no_hint(#[case] text: &str) {
+        assert_eq!(parse_yaml11(text), []);
+    }
+
+    // `0899` is no octal number of YAML 1.1, which reads a string there: the
+    // octal hint does not apply to it.
+    #[test]
+    fn a_leading_zero_text_that_is_no_yaml11_octal_gets_no_octal_hint() {
+        let result = parse_yaml11("file: 0899\n");
+
         assert!(
-            msg.contains("0o755"),
-            "message should include YAML 1.2 form"
+            result
+                .iter()
+                .all(|d| d.code != Some(NumberOrString::String("yaml11Octal".to_string()))),
+            "{result:?}"
+        );
+    }
+
+    // Rule 1 of "The Type of a Scalar": a written tag fixes the type, and no
+    // hint about the other version applies to it.
+    #[rstest]
+    #[case::int_tag("mode: !!int 0755\n")]
+    #[case::string_tag("mode: !!str 0755\n")]
+    #[case::local_tag("mode: !mode 0755\n")]
+    fn a_scalar_with_a_written_tag_gets_no_octal_hint(#[case] text: &str) {
+        assert_eq!(parse_yaml11(text), []);
+    }
+
+    #[test]
+    fn an_octal_too_long_for_a_value_is_named_without_one() {
+        let digits = "7".repeat(40);
+        let result = parse_yaml11(&format!("mode: 0{digits}\n"));
+
+        assert_eq!(result.len(), 1);
+        assert!(
+            result[0]
+                .message
+                .contains("is the octal number in YAML 1.1 and the decimal number in YAML 1.2."),
+            "{}",
+            result[0].message
         );
     }
 
     #[test]
-    fn yaml11_octal_007_emits_information() {
-        let result = parse_yaml11("file: 007\n");
+    fn the_octal_message_shortens_a_long_text() {
+        let result = parse_yaml11(&format!("mode: 0{}\n", "7".repeat(5000)));
 
         assert_eq!(result.len(), 1);
-        assert_eq!(
-            result[0].code,
-            Some(NumberOrString::String("yaml11Octal".to_string()))
-        );
-        assert_eq!(result[0].severity, Some(DiagnosticSeverity::INFORMATION));
-        assert!(
-            result[0].message.contains('7'),
-            "message should include decimal value 7"
-        );
+        assert!(result[0].message.len() < 600, "{}", result[0].message.len());
     }
 
     #[test]

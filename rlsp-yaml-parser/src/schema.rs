@@ -385,12 +385,8 @@ impl<'a> CoreInt<'a> {
     /// table.  Octal and hex rows are unsigned — a leading sign (`-0o10`,
     /// `+0xFF`) matches no int row.
     ///
-    /// **Leading-zero rejection:** decimal integers with more than one digit
-    /// that start with `0` (e.g., `007`) are rejected — `0` alone is the only
-    /// single-`0` decimal form.  This is stricter than the YAML 1.2.2 spec
-    /// permits but is intentional: `007` is ambiguous with YAML 1.1 octal
-    /// literals, and rejection enables the LSP to surface a targeted
-    /// diagnostic and quick-fix.
+    /// The decimal row takes leading zeros: `007` is the integer 7 and `0644`
+    /// the integer 644, not an octal number.
     fn of(text: &'a str) -> Option<Self> {
         if let Some(digits) = text.strip_prefix("0o") {
             let matched = !digits.is_empty() && digits.bytes().all(|b| matches!(b, b'0'..=b'7'));
@@ -401,9 +397,7 @@ impl<'a> CoreInt<'a> {
             return matched.then_some(Self::Hex(digits));
         }
         let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
-        let leading_zero = digits.len() > 1 && digits.starts_with('0');
-        let matched =
-            !digits.is_empty() && !leading_zero && digits.bytes().all(|b| b.is_ascii_digit());
+        let matched = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
         matched.then_some(Self::Decimal(text))
     }
 
@@ -421,7 +415,7 @@ impl<'a> CoreInt<'a> {
 }
 
 /// Decimal `[-+]?[0-9]+`, octal `0o[0-7]+`, hex `0x[0-9a-fA-F]+` (§10.3.2
-/// int rows).  Leading zeros in decimal (e.g. `007`) are rejected.
+/// int rows).  A decimal may have leading zeros (`007`).
 #[must_use]
 pub fn is_core_int(value: &str) -> bool {
     CoreInt::of(value).is_some()
@@ -690,6 +684,11 @@ mod tests {
     #[case::octal_unsigned("0o10")]
     #[case::hex_lower("0xff")]
     #[case::hex_upper("0xFF")]
+    // §10.3.2: the decimal row `[-+]? [0-9]+` takes leading zeros.
+    #[case::leading_zeros("007")]
+    #[case::double_zero("00")]
+    #[case::minus_leading_zero("-0644")]
+    #[case::plus_leading_zero("+007")]
     fn is_core_int_returns_true(#[case] input: &str) {
         assert!(is_core_int(input));
     }
@@ -697,7 +696,6 @@ mod tests {
     // is_core_int — false
 
     #[rstest]
-    #[case::leading_zeros("007")]
     #[case::empty("")]
     #[case::sign_only_plus("+")]
     #[case::sign_only_minus("-")]
@@ -900,7 +898,11 @@ mod tests {
     #[case::plain_float_inf(ScalarStyle::Plain, ".inf", None, ResolvedTag::Float)]
     #[case::plain_float_nan(ScalarStyle::Plain, ".nan", None, ResolvedTag::Float)]
     #[case::plain_unmatched_str(ScalarStyle::Plain, "hello", None, ResolvedTag::Str)]
-    #[case::plain_leading_zeros(ScalarStyle::Plain, "007", None, ResolvedTag::Str)]
+    // §10.3.2: the decimal int row takes leading zeros.
+    #[case::plain_leading_zeros(ScalarStyle::Plain, "007", None, ResolvedTag::Int)]
+    #[case::plain_leading_zero_not_octal(ScalarStyle::Plain, "0899", None, ResolvedTag::Int)]
+    #[case::plain_signed_leading_zero(ScalarStyle::Plain, "-0644", None, ResolvedTag::Int)]
+    #[case::plain_leading_zero_underscore(ScalarStyle::Plain, "0_644", None, ResolvedTag::Str)]
     // §10.3.2: signed octal/hex fall through to !!str (sign is decimal-only)
     #[case::signed_octal_is_str(ScalarStyle::Plain, "-0o10", None, ResolvedTag::Str)]
     #[case::signed_hex_is_str(ScalarStyle::Plain, "+0xFF", None, ResolvedTag::Str)]
@@ -1129,6 +1131,19 @@ mod tests {
     #[case::octal("0o17", Some(15))]
     #[case::hex_lower("0x1f", Some(31))]
     #[case::hex_upper("0x1F", Some(31))]
+    // The decimal row reads leading zeros as part of a decimal number.
+    #[case::leading_zeros("007", Some(7))]
+    #[case::leading_zero_is_decimal("0644", Some(644))]
+    #[case::leading_zero_not_octal("0899", Some(899))]
+    #[case::minus_leading_zero("-0644", Some(-644))]
+    #[case::plus_leading_zeros("+007", Some(7))]
+    #[case::double_zero("00", Some(0))]
+    #[case::minus_zero("-0", Some(0))]
+    #[case::minus_double_zero("-00", Some(0))]
+    #[case::largest_behind_zeros("0009223372036854775807", Some(i64::MAX))]
+    #[case::smallest_behind_zeros("-0009223372036854775808", Some(i64::MIN))]
+    #[case::above_largest_behind_zeros("0009223372036854775808", None)]
+    #[case::below_smallest_behind_zeros("-0009223372036854775809", None)]
     #[case::largest("9223372036854775807", Some(i64::MAX))]
     #[case::above_largest("9223372036854775808", None)]
     #[case::smallest("-9223372036854775808", Some(i64::MIN))]
@@ -1156,6 +1171,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn core_int_behind_many_zeros_has_its_value() {
+        let text = format!("{}1", "0".repeat(10_000));
+        assert_eq!(
+            scalar_value(Schema::Core, INT, &text),
+            Some(ScalarValue::Int(Some(1)))
+        );
+    }
+
     // Text that no int row of §10.3.2 matches has no value as an integer.
     #[rstest]
     #[case::empty("")]
@@ -1173,6 +1197,8 @@ mod tests {
     #[case::fullwidth_digit("\u{FF15}")]
     #[case::arabic_indic_digit("\u{0661}")]
     #[case::underscore("1_0")]
+    #[case::underscore_after_leading_zero("0_644")]
+    #[case::trailing_space("0644 ")]
     #[case::float_spelling("1.5")]
     fn core_int_tag_on_other_text_has_no_value(#[case] text: &str) {
         assert_eq!(scalar_value(Schema::Core, INT, text), None);
@@ -1265,6 +1291,8 @@ mod tests {
     #[case::int(INT, "-12", Some(ScalarValue::Int(Some(-12))))]
     #[case::int_out_of_range(INT, "9223372036854775808", Some(ScalarValue::Int(None)))]
     #[case::int_with_plus(INT, "+12", None)]
+    // §10.2.2: `-? ( 0 | [1-9] [0-9]* )` takes no leading zero.
+    #[case::int_with_leading_zeros(INT, "007", None)]
     #[case::int_hex(INT, "0x1F", None)]
     #[case::float(FLOAT, "-1.5e2", Some(ScalarValue::Float(-150.0)))]
     #[case::float_leading_dot(FLOAT, ".5", None)]

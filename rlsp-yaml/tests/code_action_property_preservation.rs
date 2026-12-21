@@ -146,11 +146,7 @@ const YAML11_BOOL_ANCHOR_AND_TAG: &str = "enabled: &a !mytag yes\n";
 
 // yaml11_octal: diagnostic with exact column range matching the octal scalar.
 // "mode: &anchor 0755" — "0755" at col 14
-// "mode: !mytag 0755"  — "0755" at col 13
-// "mode: &a !mytag 0755" — "0755" at col 16
 const YAML11_OCTAL_ANCHOR: &str = "mode: &anchor 0755\n";
-const YAML11_OCTAL_TAG: &str = "mode: !mytag 0755\n";
-const YAML11_OCTAL_ANCHOR_AND_TAG: &str = "mode: &a !mytag 0755\n";
 
 // ---- Parameterized invariant test ----
 
@@ -342,27 +338,14 @@ const YAML11_OCTAL_ANCHOR_AND_TAG: &str = "mode: &a !mytag 0755\n";
     "Quote value",
     vec!["&a", "!mytag"]
 )]
-// yaml11_octal — diagnostic-driven with exact column range; fix: clear clone props
+// yaml11_octal — diagnostic-driven with exact column range; fix: clear clone props.
+// A scalar with a written tag gets no hint and no fix, so only the anchor is covered.
 #[case::yaml11_octal_anchor(
     YAML11_OCTAL_ANCHOR,
     line_range(0),
     vec![make_diagnostic(0, 14, 18, "yaml11Octal")],
-    "Quote as string",
+    "Text: \"0755\"",
     vec!["&anchor"]
-)]
-#[case::yaml11_octal_tag(
-    YAML11_OCTAL_TAG,
-    line_range(0),
-    vec![make_diagnostic(0, 13, 17, "yaml11Octal")],
-    "Quote as string",
-    vec!["!mytag"]
-)]
-#[case::yaml11_octal_anchor_and_tag(
-    YAML11_OCTAL_ANCHOR_AND_TAG,
-    line_range(0),
-    vec![make_diagnostic(0, 16, 20, "yaml11Octal")],
-    "Quote as string",
-    vec!["&a", "!mytag"]
 )]
 fn property_preservation_invariant(
     #[case] input: &str,

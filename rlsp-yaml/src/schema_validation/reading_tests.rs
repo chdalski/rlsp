@@ -226,3 +226,140 @@ fn a_number_site_takes_integers_and_floats(#[case] text: &str) {
         Vec::<String>::new()
     );
 }
+
+// ── A leading-zero number at a string site ───────────────────────────────────
+
+/// The diagnostics that `text` gets under `schema`, as `(code, message)`.
+fn found(schema: &Value, text: &str) -> Vec<(String, String)> {
+    let schema = parse_schema(schema).expect("the schema parses");
+    validate_schema(&parse_docs(text), &schema, true, YamlVersion::V1_2)
+        .diagnostics
+        .into_iter()
+        .map(|d| (code_of(&d).to_string(), d.message))
+        .collect()
+}
+
+// YAML 1.2.2 section 10.3.2 reads a decimal with leading zeros as an integer.
+// Rule 3 of "The Type of a Scalar": where the schema wants a string and the
+// text in quotes satisfies it, the server says what the version reads.
+#[rstest]
+#[case::octal_looking("0644", "644")]
+#[case::not_octal("0899", "899")]
+#[case::same_value_in_both_versions("007", "7")]
+#[case::negative("-0644", "-644")]
+fn a_leading_zero_number_at_a_string_site_is_explained(#[case] text: &str, #[case] read: &str) {
+    let expected = [(
+        "schemaUnquotedString".to_string(),
+        format!(
+            "Value at a is the number {read} in YAML 1.2, and the schema expects a string. \
+             Quote it to keep the text \"{text}\"."
+        ),
+    )];
+    for keywords in [
+        json!({ "type": "string" }),
+        json!({ "type": ["null", "string"] }),
+        json!({ "enum": ["x", text] }),
+        json!({ "const": text }),
+        json!({ "type": "string", "enum": [text], "const": text }),
+        // Both keywords hold the text: the scalar is explained once.
+        json!({ "enum": [text], "const": text }),
+    ] {
+        assert_eq!(
+            found(&on_a(&keywords), &format!("a: {text}")),
+            expected,
+            "{keywords}"
+        );
+    }
+}
+
+#[test]
+fn a_leading_zero_number_too_large_for_a_value_is_explained_without_one() {
+    let text = format!("0{}", "9".repeat(30));
+    assert_eq!(
+        found(&on_a(&json!({ "type": "string" })), &format!("a: {text}")),
+        [(
+            "schemaUnquotedString".to_string(),
+            format!(
+                "Value at a is a number in YAML 1.2, and the schema expects a string. \
+                 Quote it to keep the text \"{text}\"."
+            ),
+        )]
+    );
+}
+
+// The table "Which code an ambiguous spelling gets where" of the plan: outside
+// its rows the ordinary code stands.
+#[rstest]
+#[case::number_without_leading_zero("a: 8080", json!({ "type": "string" }), "schemaType")]
+#[case::zero("a: 0", json!({ "type": "string" }), "schemaType")]
+#[case::octal_of_yaml12("a: 0o17", json!({ "type": "string" }), "schemaType")]
+#[case::hex("a: 0x1F", json!({ "type": "string" }), "schemaType")]
+#[case::enum_that_does_not_hold_the_text("a: 0644", json!({ "enum": ["0755"] }), "schemaEnum")]
+#[case::enum_of_numbers("a: 0644", json!({ "enum": [1, 2] }), "schemaEnum")]
+#[case::const_of_another_text("a: 0644", json!({ "const": "0755" }), "schemaConst")]
+#[case::object_site("a: 0644", json!({ "type": "object" }), "schemaType")]
+// Rule 1: a written tag fixes the type, and the server explains nothing.
+#[case::written_int_tag("a: !!int 0644", json!({ "type": "string" }), "schemaType")]
+#[case::written_int_tag_against_enum("a: !!int 0644", json!({ "enum": ["0644"] }), "schemaEnum")]
+fn a_number_outside_the_explained_cases_keeps_the_ordinary_code(
+    #[case] text: &str,
+    #[case] keywords: Value,
+    #[case] code: &str,
+) {
+    assert_eq!(codes(&on_a(&keywords), text), [code]);
+}
+
+#[rstest]
+#[case::written_string_tag("a: !!str 0644")]
+#[case::quoted("a: \"0644\"")]
+fn a_leading_zero_text_that_is_a_string_satisfies_a_string_site(#[case] text: &str) {
+    assert_eq!(
+        codes(&on_a(&json!({ "type": "string", "enum": ["0644"] })), text),
+        Vec::<String>::new()
+    );
+}
+
+#[rstest]
+#[case::at_an_integer_site(json!({ "type": "integer" }), &[])]
+#[case::at_a_number_site(json!({ "type": "number", "enum": [644] }), &[])]
+#[case::within_the_maximum(json!({ "type": "integer", "maximum": 644 }), &[])]
+// The value is the decimal 644, not the octal 420.
+#[case::above_the_maximum(json!({ "type": "integer", "maximum": 643 }), &["schemaMaximum"])]
+#[case::above_the_octal_value(json!({ "minimum": 421 }), &[])]
+fn a_leading_zero_number_is_an_integer_with_its_decimal_value(
+    #[case] keywords: Value,
+    #[case] expected: &[&str],
+) {
+    assert_eq!(codes(&on_a(&keywords), "a: 0644"), expected);
+}
+
+// A number is no string: the string keywords do not apply to it, at a string
+// site or without one.
+#[rstest]
+#[case::at_a_string_site(
+    json!({ "type": "string", "pattern": "^x", "minLength": 10, "maxLength": 1, "format": "date" }),
+    &["schemaUnquotedString"]
+)]
+#[case::without_a_type(
+    json!({ "pattern": "^x", "minLength": 10, "maxLength": 1, "format": "date" }),
+    &[]
+)]
+fn a_leading_zero_number_gets_no_string_check(#[case] keywords: Value, #[case] expected: &[&str]) {
+    let schema = parse_schema(&on_a(&keywords)).expect("the schema parses");
+    let mut codes: Vec<_> =
+        validate_schema(&parse_docs("a: 0644"), &schema, true, YamlVersion::V1_2)
+            .diagnostics
+            .iter()
+            .map(|d| code_of(d).to_string())
+            .collect();
+    codes.sort();
+    assert_eq!(codes, expected);
+}
+
+#[test]
+fn unique_items_takes_a_leading_zero_number_and_its_value_for_duplicates() {
+    assert_eq!(
+        codes(&on_a(&json!({ "uniqueItems": true })), "a: [0644, 644]"),
+        ["schemaUniqueItems"]
+    );
+}

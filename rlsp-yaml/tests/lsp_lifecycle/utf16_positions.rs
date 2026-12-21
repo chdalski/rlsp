@@ -480,7 +480,7 @@ async fn the_delete_anchor_action_edits_at_utf16_columns_and_carries_the_publish
     None
 )]
 #[case::yaml11_boolean("{A}: yes\n", "Quote value", 0, 0, None)]
-#[case::yaml11_octal("{A}: 0755\n", "Quote as string", 0, 0, None)]
+#[case::yaml11_octal("{A}: 0755\n", "Text: \"0755\"", 0, 0, None)]
 #[case::tabs("\t# {A}\nk: v\n", "Convert tabs to spaces", 0, 0, None)]
 #[case::quoted_boolean("{A}: \"true\"\n", "Convert quoted string to true", 0, 4, None)]
 #[case::block_scalar(
@@ -497,7 +497,7 @@ async fn the_delete_anchor_action_edits_at_utf16_columns_and_carries_the_publish
     0,
     Some("string")
 )]
-#[case::schema_yaml11_octal(
+#[case::schema_unquoted_string(
     "# yaml-language-server: $schema=https://schemas.test/fields.json\n{A}: 0755\n",
     "Quote as string",
     1,

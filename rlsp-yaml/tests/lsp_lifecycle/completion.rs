@@ -465,6 +465,47 @@ async fn should_complete_the_enum_values_of_a_key_of_a_job() {
     );
 }
 
+// A string of the schema is inserted so that it loads as that string: a plain
+// `0644` is a number (YAML 1.2.2 section 10.3.2), and a plain `true` a boolean.
+#[tokio::test]
+async fn should_insert_an_enum_string_in_quotes_where_the_plain_text_is_another_type() {
+    let schema = json!({
+        "properties": { "mode": { "enum": ["0644", "true", "rw"] } }
+    });
+    let text = format!("# yaml-language-server: $schema={WORKFLOW_SCHEMA_URL}\nmode: \n");
+    let result = complete_at(
+        Some((
+            WORKFLOW_SCHEMA_URL,
+            parse_schema(&schema).expect("schema parse failed"),
+        )),
+        "file:///test/completion-enum-strings.yaml",
+        &text,
+        1,
+        6,
+    )
+    .await;
+    let result = serde_json::to_value(&result).expect("serialize");
+    let items = result
+        .get("items")
+        .unwrap_or(&result)
+        .as_array()
+        .expect("completion items")
+        .clone();
+    let inserted: Vec<_> = items
+        .iter()
+        .map(|item| (item["label"].clone(), item["insertText"].clone()))
+        .collect();
+
+    assert_eq!(
+        inserted,
+        [
+            (json!("0644"), json!("\"0644\"")),
+            (json!("true"), json!("\"true\"")),
+            (json!("rw"), json!(null)),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn should_complete_the_other_keys_of_a_step_and_leave_out_the_present_one() {
     let result_str = completion_with_schema(

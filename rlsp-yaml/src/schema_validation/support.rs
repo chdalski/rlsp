@@ -5,6 +5,7 @@ use rlsp_yaml_parser::schema::scalar_value;
 use rlsp_yaml_parser::{ResolvedTag, ScalarValue, Schema, Span};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Range};
 
+use crate::scalar_helpers;
 use crate::schema::pattern::{MAX_PATTERN_LEN, compile_priced, lookup_or_compile};
 use crate::schema::{JsonSchema, ParsedSchema, SchemaType};
 
@@ -331,6 +332,22 @@ pub(super) fn display_schema_type(schema_type: &SchemaType) -> String {
         SchemaType::Single(t) => t.clone(),
         SchemaType::Multiple(ts) => ts.join(" | "),
     }
+}
+
+/// Whether `node` is a number with a leading zero whose text `values` holds as
+/// a string: whether the text in quotes would satisfy an `enum` or `const` of
+/// these values.
+///
+/// The values are walked for a leading-zero number only, and once more at
+/// most: the caller has paid for one walk over them.
+pub(super) fn lists_text_of(values: &[serde_json::Value], node: &Node<Span>) -> bool {
+    let Node::Scalar { value, .. } = node else {
+        return false;
+    };
+    scalar_helpers::is_leading_zero_number(node)
+        && values
+            .iter()
+            .any(|listed| listed.as_str() == Some(value.as_str()))
 }
 
 /// The scalar `node` as a JSON value, or `None` for a node that is no scalar

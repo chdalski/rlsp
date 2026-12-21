@@ -333,17 +333,19 @@ Controls which YAML specification version the server uses for formatting quoting
 | Diagnostic | Severity | Trigger |
 |---|---|---|
 | `yaml11Boolean` | Warning | Plain scalar matches a YAML 1.1 boolean form not in YAML 1.2 (`yes`, `no`, `on`, `off`, `y`, `n`, and case variants) |
-| `yaml11Octal` | Info | Plain scalar is a C-style octal literal (`0777`) — octal in YAML 1.1, a plain string in YAML 1.2 |
+| `yaml11Octal` | Info | Plain scalar without a tag is a C-style octal literal that the versions read as different numbers (`0777`: the octal number 511 in YAML 1.1, the decimal number 777 in YAML 1.2). The message names both readings. `007` is 7 in both versions and gets no hint |
 | `schemaYaml11Boolean` | Warning | Field is schema-typed as `string` and value is a YAML 1.1 boolean — passes the 1.2 type check but downstream 1.1 tools will corrupt it silently |
-| `schemaYaml11Octal` | Warning | Field is schema-typed as `string` and value is a C-style octal — same cross-version risk |
 | `schemaYaml11BooleanType` | Error | Field is schema-typed as `boolean` and value is a YAML 1.1 boolean form — enhanced type-mismatch error explaining that `yes` is not a boolean in YAML 1.2 |
 
-In `"1.1"` mode all five diagnostics are suppressed — the user has explicitly opted into 1.1 semantics, so these values are intentional.
+In `"1.1"` mode all four diagnostics are suppressed — the user has explicitly opted into 1.1 semantics, so these values are intentional.
 
-**Quick fixes** are available for `yaml11Boolean`, `yaml11Octal`, `schemaYaml11Boolean`, `schemaYaml11Octal`, and `schemaYaml11BooleanType`:
-- **"Quote value"** — wraps the value in double quotes (`yes` → `"yes"`). Available for `yaml11Boolean`, `yaml11Octal`, `schemaYaml11Boolean`, and `schemaYaml11Octal`. Universally safe; listed first.
+**Quick fixes** are available for all four:
+- **"Quote value"** — wraps the value in double quotes (`yes` → `"yes"`). Available for `yaml11Boolean` and `schemaYaml11Boolean`. Universally safe; listed first.
 - **"Convert to boolean"** — converts to the canonical 1.2 form (`yes` → `true`, `no` → `false`). Available for `yaml11Boolean`, `schemaYaml11Boolean`, and `schemaYaml11BooleanType`.
-- **"Convert to YAML 1.2 octal"** — converts `0777` → `0o777`. Available for `yaml11Octal` and `schemaYaml11Octal`. Appropriate only when downstream consumers use 1.2 parsers.
+- `yaml11Octal` offers one fix for each thing the number can mean, and each title shows what the fix writes:
+  - **"Octal number for YAML 1.2: 0o777"** — keeps the value a YAML 1.1 reader takes (511). A YAML 1.1 reader does not know this spelling.
+  - **"Decimal number: 777"** — keeps the value a YAML 1.2 reader takes, without the leading zeros. Not offered for a number too large for 64 bits.
+  - **"Text: "0777""** — makes the value a string in both versions.
 
 These diagnostics can be suppressed per-line or per-file:
 
@@ -354,7 +356,14 @@ enabled: yes
 # rlsp-yaml-disable-file yaml11Octal
 ```
 
-> **Parser limitation:** the underlying parser (rlsp-yaml-parser) always processes documents as YAML 1.2 regardless of this setting. Octal literals (`0644`) and sexagesimal values (`1:30:00`) are treated as plain strings, not integers. The diagnostics above bridge this gap — the server parses as 1.2 but warns when values would be interpreted differently by 1.1 parsers.
+**A number with a leading zero where the schema expects a string.** YAML 1.2 reads a plain `0644`, `0899`, `007` or `-0644` as a decimal number (644, 899, 7, -644), so the leading zero is lost when a program loads the value. Where the schema expects a string — through `type`, or through an `enum` or `const` that holds the text — the server reports the error `schemaUnquotedString` in place of `schemaType`, `schemaEnum` or `schemaConst`. Its message names the number that YAML 1.2 reads, and the quick fix **"Quote as string"** writes the text in quotes (`"0644"`). A scalar with a tag the author wrote (`!!int 0644`) keeps the ordinary error. The explanation is given in `"1.2"` mode; in `"1.1"` mode the ordinary error stands. Suppress it like every other code:
+
+```yaml
+# rlsp-yaml-disable-next-line schemaUnquotedString
+version: 0644
+```
+
+> **Parser limitation:** the underlying parser (rlsp-yaml-parser) always processes documents as YAML 1.2 regardless of this setting. A number with a leading zero (`0644`) is the decimal number 644, and sexagesimal values (`1:30:00`) are plain strings. The diagnostics above bridge this gap — the server parses as 1.2 but warns when values would be interpreted differently by 1.1 parsers.
 
 Override this setting for a single document with the `$yamlVersion` modeline (see below).
 
@@ -672,9 +681,9 @@ The comment can appear anywhere in the file. The first `# rlsp-yaml-disable-file
 | `schemaContentEncoding` | Value cannot be decoded with declared `contentEncoding` |
 | `schemaContentMediaType` | Decoded content does not match declared `contentMediaType` |
 | `yaml11Boolean` | Plain scalar matches a YAML 1.1 boolean form not in YAML 1.2 (suppressed when `yamlVersion: "1.1"`) |
-| `yaml11Octal` | Plain scalar is a C-style octal literal (`0777`) — octal in YAML 1.1, string in YAML 1.2 (suppressed when `yamlVersion: "1.1"`) |
+| `yaml11Octal` | Plain scalar is a C-style octal literal (`0777`) that YAML 1.1 reads as an octal and YAML 1.2 as a decimal number (suppressed when `yamlVersion: "1.1"`) |
 | `schemaYaml11Boolean` | Field is schema-typed as `string` and value is a YAML 1.1 boolean form (suppressed when `yamlVersion: "1.1"`) |
-| `schemaYaml11Octal` | Field is schema-typed as `string` and value is a C-style octal literal (suppressed when `yamlVersion: "1.1"`) |
+| `schemaUnquotedString` | The schema expects a string and the value is a number with a leading zero (`0644`), which YAML 1.2 reads as a decimal number |
 | `schemaYaml11BooleanType` | Boolean-typed field receives a YAML 1.1 boolean form; enhanced `schemaType` message explaining the 1.1/1.2 difference (suppressed when `yamlVersion: "1.1"`) |
 
 Codes not listed here (e.g. codes produced by future validators) can also be suppressed — the suppression comment accepts any string code.

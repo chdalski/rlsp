@@ -5,11 +5,27 @@ use tower_lsp::lsp_types::{CodeAction, Diagnostic};
 use rlsp_yaml_parser::{Document, Span};
 
 use crate::editing::formatter::YamlFormatOptions;
-use crate::scalar_helpers::is_yaml11_octal;
+use crate::scalar_helpers::{
+    is_leading_zero_number, without_leading_zeros, yaml11_octal_readings, yaml12_octal_spelling,
+};
 
 use super::diagnosed_scalar::{FixContext, Locate, find_plain_scalar};
-use super::diagnostic_code;
 
+/// Longest replacement text that a quick-fix title shows.
+const MAX_TITLE_TEXT_LEN: usize = 40;
+
+/// `intent` followed by the text the fix writes, when that text is short.
+fn title(intent: &str, new_text: &str) -> String {
+    if new_text.len() <= MAX_TITLE_TEXT_LEN {
+        format!("{intent}: {new_text}")
+    } else {
+        intent.to_string()
+    }
+}
+
+/// The quick fixes of the `yaml11Octal` hint, one for each thing the author
+/// may have meant by a number such as `0755`.  The scalar is looked up by the
+/// condition of the hint, so a diagnostic that points anywhere else gets none.
 pub(super) fn yaml11_octal_actions(
     docs: &[Document<Span>],
     text: &str,
@@ -17,13 +33,12 @@ pub(super) fn yaml11_octal_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    // Only the `yaml11Octal` diagnostic covers exactly the scalar's token.
-    let locate = if diagnostic_code(diag) == Some("yaml11Octal") {
-        Locate::ByColumns
-    } else {
-        Locate::OnlyOneOnLine
+    let Some(found) = find_plain_scalar(docs, diag, Locate::ByColumns, |node| {
+        yaml11_octal_readings(node).is_some()
+    }) else {
+        return vec![];
     };
-    let Some(found) = find_plain_scalar(docs, diag, locate, is_yaml11_octal) else {
+    let Some(readings) = yaml11_octal_readings(found.node()) else {
         return vec![];
     };
     let cx = FixContext {
@@ -32,654 +47,345 @@ pub(super) fn yaml11_octal_actions(
         uri,
         options,
     };
-    let octal = format!("0o{}", &found.value()[1..]);
-    vec![
-        found.quote_action("Quote as string", &cx),
-        found.plain_action("Convert to YAML 1.2 octal", octal, &cx),
-    ]
+    let value = found.value();
+    let octal = yaml12_octal_spelling(value)
+        .map(|octal| found.plain_action(&title("Octal number for YAML 1.2", &octal), octal, &cx));
+    // Without a value the decimal has no shorter spelling to offer.
+    let decimal = readings.yaml12.map(|_| {
+        let decimal = without_leading_zeros(value);
+        found.plain_action(&title("Decimal number", &decimal), decimal, &cx)
+    });
+    let quoted = found.quote_action(&title("Text", &format!("\"{value}\"")), &cx);
+    octal.into_iter().chain(decimal).chain([quoted]).collect()
+}
+
+/// The quick fix of `schemaUnquotedString`: the text in quotes.  The scalar is
+/// looked up by the condition of the diagnostic.
+pub(super) fn schema_unquoted_string_actions(
+    docs: &[Document<Span>],
+    text: &str,
+    diag: &Diagnostic,
+    uri: &tower_lsp::lsp_types::Url,
+    options: &YamlFormatOptions,
+) -> Vec<CodeAction> {
+    let Some(found) = find_plain_scalar(docs, diag, Locate::ByColumns, is_leading_zero_number)
+    else {
+        return vec![];
+    };
+    let cx = FixContext {
+        text,
+        diag,
+        uri,
+        options,
+    };
+    vec![found.quote_action("Quote as string", &cx)]
 }
 
 #[cfg(test)]
 mod tests {
-    use tower_lsp::lsp_types::NumberOrString;
-
     use rstest::rstest;
+    use tower_lsp::lsp_types::{CodeAction, Diagnostic, NumberOrString};
+
+    use rlsp_yaml_parser::node::Node;
 
     use super::super::code_actions;
     use super::super::test_helpers::{
-        apply_yaml11_octal_convert_edit, apply_yaml11_octal_quote_edit, docs_for,
-        every_quote_setting, line_range, make_diagnostic,
+        apply_first_action_edit, docs_for, every_quote_setting, line_range, make_diagnostic,
     };
     use crate::editing::formatter::YamlFormatOptions;
     use crate::test_utils::test_uri;
 
-    fn count(haystack: &str, needle: &str) -> usize {
-        let mut count = 0;
-        let mut start = 0;
-        while let Some(pos) = haystack[start..].find(needle) {
-            count += 1;
-            start += pos + needle.len();
-        }
-        count
-    }
+    const OCTAL: &str = "Octal number for YAML 1.2";
+    const DECIMAL: &str = "Decimal number";
+    const TEXT: &str = "Text";
 
-    // The edit range covers only the scalar token (not the preceding anchor/tag prefix).
-    // The fix clears properties from both cloned nodes before formatting, so new_text
-    // contains zero occurrences — the source buffer preserves the single occurrence.
-    // The final document therefore contains exactly one occurrence.
-
-    #[test]
-    fn yaml11_octal_actions_do_what_their_titles_say_with_every_quote_setting() {
-        let text = "mode: 0755\n";
-        for options in every_quote_setting() {
-            let diag = make_diagnostic(0, 6, 10, "yaml11Octal");
-            let actions = code_actions(
-                &docs_for(text),
-                text,
-                line_range(0),
-                &[diag],
-                &test_uri(),
-                &options,
-            );
-            let new_text = |title: &str| {
-                let action = actions.iter().find(|a| a.title == title).unwrap();
-                let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-                edits[0].new_text.clone()
-            };
-
-            assert_eq!(new_text("Quote as string"), "\"0755\"", "{options:?}");
-            assert_eq!(
-                new_text("Convert to YAML 1.2 octal"),
-                "0o755",
-                "{options:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn yaml11_octal_quote_action_new_text_does_not_duplicate_anchor() {
-        let text = "mode: &myanchor 0755\n";
-        let diag = make_diagnostic(0, 16, 20, "yaml11Octal");
-        let (result, edit) = apply_yaml11_octal_quote_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "&myanchor"),
-            0,
-            "new_text must not contain the anchor (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "&myanchor"),
-            1,
-            "final document must contain the anchor exactly once: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_quote_action_new_text_does_not_duplicate_user_tag() {
-        let text = "mode: !mytag 0755\n";
-        let diag = make_diagnostic(0, 13, 17, "yaml11Octal");
-        let (result, edit) = apply_yaml11_octal_quote_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "!mytag"),
-            0,
-            "new_text must not contain the user tag (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "!mytag"),
-            1,
-            "final document must contain the user tag exactly once: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_quote_action_new_text_does_not_duplicate_anchor_or_tag() {
-        let text = "mode: &a !mytag 0755\n";
-        let diag = make_diagnostic(0, 16, 20, "yaml11Octal");
-        let (result, edit) = apply_yaml11_octal_quote_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "&a"),
-            0,
-            "new_text must not contain the anchor (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&edit.new_text, "!mytag"),
-            0,
-            "new_text must not contain the user tag (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "&a"),
-            1,
-            "final document must contain the anchor exactly once: {result:?}"
-        );
-        assert_eq!(
-            count(&result, "!mytag"),
-            1,
-            "final document must contain the user tag exactly once: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_convert_action_new_text_does_not_duplicate_anchor() {
-        let text = "mode: &myanchor 0755\n";
-        let diag = make_diagnostic(0, 16, 20, "yaml11Octal");
-        let (result, edit) = apply_yaml11_octal_convert_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "&myanchor"),
-            0,
-            "new_text must not contain the anchor (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "&myanchor"),
-            1,
-            "final document must contain the anchor exactly once: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_convert_action_new_text_does_not_duplicate_user_tag() {
-        let text = "mode: !mytag 0755\n";
-        let diag = make_diagnostic(0, 13, 17, "yaml11Octal");
-        let (result, edit) = apply_yaml11_octal_convert_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "!mytag"),
-            0,
-            "new_text must not contain the user tag (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "!mytag"),
-            1,
-            "final document must contain the user tag exactly once: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_convert_action_new_text_does_not_duplicate_anchor_or_tag() {
-        let text = "mode: &a !mytag 0755\n";
-        let diag = make_diagnostic(0, 16, 20, "yaml11Octal");
-        let (result, edit) = apply_yaml11_octal_convert_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "&a"),
-            0,
-            "new_text must not contain the anchor (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&edit.new_text, "!mytag"),
-            0,
-            "new_text must not contain the user tag (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "&a"),
-            1,
-            "final document must contain the anchor exactly once: {result:?}"
-        );
-        assert_eq!(
-            count(&result, "!mytag"),
-            1,
-            "final document must contain the user tag exactly once: {result:?}"
-        );
-    }
-
-    #[test]
-    fn should_not_offer_yaml11_octal_quote_for_out_of_bounds_range() {
-        let text = "mode: 0755\n";
-        let diag = make_diagnostic(0, 100, 104, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
+    fn actions_with(yaml: &str, diag: Diagnostic, options: &YamlFormatOptions) -> Vec<CodeAction> {
+        code_actions(
+            &docs_for(yaml),
+            yaml,
+            line_range(diag.range.start.line),
             &[diag],
             &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-
-        assert!(actions.iter().all(|a| a.title != "Quote as string"));
+            options,
+        )
     }
 
-    #[test]
-    fn yaml11_octal_actions_attach_diagnostic() {
-        let text = "mode: 0755\n";
-        let diag = make_diagnostic(0, 6, 10, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            std::slice::from_ref(&diag),
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
+    fn actions(yaml: &str, diag: Diagnostic) -> Vec<CodeAction> {
+        actions_with(yaml, diag, &YamlFormatOptions::default())
+    }
 
-        for action in actions
-            .iter()
-            .filter(|a| a.title == "Quote as string" || a.title == "Convert to YAML 1.2 octal")
-        {
-            let attached = action.diagnostics.as_ref().unwrap();
-            assert_eq!(attached.len(), 1);
+    fn titles(actions: &[CodeAction]) -> Vec<&str> {
+        actions.iter().map(|a| a.title.as_str()).collect()
+    }
+
+    /// The tag and the text of the value of the first entry of `yaml`.
+    fn first_value(yaml: &str) -> (String, String) {
+        let docs = docs_for(yaml);
+        let Node::Mapping { entries, .. } = &docs[0].root else {
+            panic!("a mapping: {yaml}");
+        };
+        let Node::Scalar { value, tag, .. } = &entries[0].1 else {
+            panic!("a scalar value: {yaml}");
+        };
+        (
+            tag.as_deref().unwrap_or_default().to_string(),
+            value.clone(),
+        )
+    }
+
+    // ── yaml11Octal ──────────────────────────────────────────────────────────
+
+    #[test]
+    fn the_hint_offers_one_fix_for_each_thing_the_number_can_mean() {
+        let found = actions("mode: 0755\n", make_diagnostic(0, 6, 10, "yaml11Octal"));
+
+        assert_eq!(
+            titles(&found),
+            [
+                "Octal number for YAML 1.2: 0o755",
+                "Decimal number: 755",
+                "Text: \"0755\""
+            ]
+        );
+        for action in &found {
             assert_eq!(
-                attached[0].code,
+                action.diagnostics.as_ref().unwrap()[0].code,
                 Some(NumberOrString::String("yaml11Octal".to_string()))
             );
         }
     }
 
-    #[test]
-    fn yaml11_octal_on_line_other_than_zero() {
-        let text = "name: foo\nmode: 0755\n";
-        let diag = make_diagnostic(1, 6, 10, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(1),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Quote as string")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].range.start.line, 1, "edit must target line 1");
-        assert_eq!(
-            edits[0].range.start.character, 6,
-            "edit must start at scalar col"
-        );
-        assert_eq!(edits[0].new_text, "\"0755\"");
-    }
-
-    #[test]
-    fn yaml11_octal_diagnostic_not_triggered_by_other_codes() {
+    // Each fix writes what its title names, and the result loads as that: the
+    // quotes stay whatever the settings do to quotes.
+    #[rstest]
+    #[case::octal("Octal number for YAML 1.2: 0o755", "mode: 0o755\n", "int", "0o755")]
+    #[case::decimal("Decimal number: 755", "mode: 755\n", "int", "755")]
+    #[case::text("Text: \"0755\"", "mode: \"0755\"\n", "str", "0755")]
+    fn each_fix_writes_what_its_title_names(
+        #[case] title: &str,
+        #[case] result: &str,
+        #[case] tag: &str,
+        #[case] value: &str,
+    ) {
         let text = "mode: 0755\n";
-        let diag = make_diagnostic(0, 0, 10, "flowSeq");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-
-        assert!(actions.iter().all(|a| a.title != "Quote as string"));
-        assert!(
-            actions
-                .iter()
-                .all(|a| a.title != "Convert to YAML 1.2 octal")
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_quote_action_new_text_is_scalar_only() {
-        let text = "mode: 0755\n";
-        let diag = make_diagnostic(0, 6, 10, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Quote as string")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "\"0755\"");
-        assert_eq!(edits[0].range.start.character, 6);
-        assert_eq!(edits[0].range.end.character, 10);
-    }
-
-    #[test]
-    fn yaml11_octal_convert_action_new_text_is_scalar_only() {
-        let text = "mode: 0755\n";
-        let diag = make_diagnostic(0, 6, 10, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Convert to YAML 1.2 octal")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "0o755");
-        assert_eq!(edits[0].range.start.character, 6);
-        assert_eq!(edits[0].range.end.character, 10);
-    }
-
-    #[test]
-    fn yaml11_octal_quote_on_0777_produces_valid_double_quoted_yaml() {
-        let text = "perms: 0777\n";
-        let diag = make_diagnostic(0, 7, 11, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Quote as string")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "\"0777\"");
-        let start = edits[0].range.start.character as usize;
-        let end = edits[0].range.end.character as usize;
-        let line = "perms: 0777";
-        let result = format!("{}{}{}\n", &line[..start], edits[0].new_text, &line[end..]);
-        let parse_result = crate::parser::parse_yaml(&result);
-        assert!(
-            parse_result.diagnostics.is_empty(),
-            "quoted octal must produce valid YAML; got: {:?}\nresult: {result:?}",
-            parse_result.diagnostics
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_convert_on_0755_produces_0o755() {
-        let text = "mode: 0755\n";
-        let diag = make_diagnostic(0, 6, 10, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Convert to YAML 1.2 octal")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "0o755");
-    }
-
-    #[test]
-    fn yaml11_octal_convert_on_0777_produces_0o777() {
-        let text = "perms: 0777\n";
-        let diag = make_diagnostic(0, 7, 11, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Convert to YAML 1.2 octal")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "0o777");
-    }
-
-    #[test]
-    fn yaml11_octal_rejects_08_no_actions() {
-        let text = "val: 08\n";
-        let diag = make_diagnostic(0, 5, 7, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        assert!(actions.iter().all(|a| a.title != "Quote as string"));
-        assert!(
-            actions
-                .iter()
-                .all(|a| a.title != "Convert to YAML 1.2 octal")
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_rejects_09_no_actions() {
-        let text = "val: 09\n";
-        let diag = make_diagnostic(0, 5, 7, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        assert!(actions.iter().all(|a| a.title != "Quote as string"));
-        assert!(
-            actions
-                .iter()
-                .all(|a| a.title != "Convert to YAML 1.2 octal")
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_trailing_comment_preserved_quote_action() {
-        let text = "mode: 0755  # keep this\n";
-        let diag = make_diagnostic(0, 6, 10, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Quote as string")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "\"0755\"");
-        assert!(
-            edits[0].range.end.character <= 10,
-            "range must not reach into comment"
-        );
-        let start = edits[0].range.start.character as usize;
-        let end = edits[0].range.end.character as usize;
-        let line = "mode: 0755  # keep this";
-        let result = format!("{}{}{}", &line[..start], edits[0].new_text, &line[end..]);
-        assert!(
-            result.contains("# keep this"),
-            "trailing comment must survive in: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_trailing_comment_preserved_convert_action() {
-        let text = "mode: 0755  # keep this\n";
-        let diag = make_diagnostic(0, 6, 10, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Convert to YAML 1.2 octal")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "0o755");
-        assert!(
-            edits[0].range.end.character <= 10,
-            "range must not reach into comment"
-        );
-        let start = edits[0].range.start.character as usize;
-        let end = edits[0].range.end.character as usize;
-        let line = "mode: 0755  # keep this";
-        let result = format!("{}{}{}", &line[..start], edits[0].new_text, &line[end..]);
-        assert!(
-            result.contains("# keep this"),
-            "trailing comment must survive in: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_sequence_item_edit_starts_at_scalar_col() {
-        let text = "modes:\n  - 0755\n";
-        // `0755` starts at col 4 in line 1: "  - 0755"
-        let diag = make_diagnostic(1, 4, 8, "yaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(1),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Quote as string")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert!(
-            edits[0].range.start.character > 0,
-            "sequence item edit must not start at col 0"
-        );
-        assert_eq!(edits[0].new_text, "\"0755\"");
-    }
-
-    #[test]
-    fn yaml11_octal_multi_octal_per_line_schema_code_offers_no_action() {
-        let text = "{a: 0755, b: 0644}\n";
-        // schemaYaml11Octal uses line-only matching; two octals on the same line must suppress both
-        let diag = make_diagnostic(0, 4, 8, "schemaYaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        assert!(actions.iter().all(|a| a.title != "Quote as string"));
-        assert!(
-            actions
-                .iter()
-                .all(|a| a.title != "Convert to YAML 1.2 octal")
-        );
-    }
-
-    #[test]
-    fn yaml11_octal_multi_octal_per_line_direct_code_resolves_by_col() {
-        let text = "{a: 0755, b: 0644}\n";
-        let first_diag = make_diagnostic(0, 4, 8, "yaml11Octal");
-        let second_diag = make_diagnostic(0, 13, 17, "yaml11Octal");
-
-        let first_actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[first_diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let first_action = first_actions
-            .iter()
-            .find(|a| a.title == "Quote as string")
-            .unwrap();
-        let first_edits = &first_action
-            .edit
-            .as_ref()
-            .unwrap()
-            .changes
-            .as_ref()
-            .unwrap()[&test_uri()];
-        assert_eq!(first_edits[0].new_text, "\"0755\"");
-        assert_eq!(first_edits[0].range.start.character, 4);
-
-        let second_actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[second_diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let second_action = second_actions
-            .iter()
-            .find(|a| a.title == "Quote as string")
-            .unwrap();
-        let second_edits = &second_action
-            .edit
-            .as_ref()
-            .unwrap()
-            .changes
-            .as_ref()
-            .unwrap()[&test_uri()];
-        assert_eq!(second_edits[0].new_text, "\"0644\"");
-        assert_eq!(second_edits[0].range.start.character, 13);
-    }
-
-    // ════════════════════════════════════════════════════════════════════
-    // Group F: schemaYaml11Octal code actions
-    // ════════════════════════════════════════════════════════════════════
-
-    // F4: both actions attach the triggering schemaYaml11Octal diagnostic
-    #[test]
-    fn schema_yaml11_octal_actions_attach_diagnostic() {
-        let text = "mode: 0755\n";
-        let diag = make_diagnostic(0, 6, 10, "schemaYaml11Octal");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            std::slice::from_ref(&diag),
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        for action in actions
-            .iter()
-            .filter(|a| a.title == "Quote as string" || a.title == "Convert to YAML 1.2 octal")
-        {
-            let diags = action.diagnostics.as_ref().unwrap();
-            assert_eq!(diags.len(), 1);
+        for options in every_quote_setting() {
+            let found = actions_with(text, make_diagnostic(0, 6, 10, "yaml11Octal"), &options);
+            let action = found.iter().find(|a| a.title == title).unwrap();
+            let edit = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()][0];
             assert_eq!(
-                super::super::diagnostic_code(&diags[0]),
-                Some("schemaYaml11Octal"),
-                "action '{}' should attach schemaYaml11Octal diagnostic",
-                action.title
+                edit.range,
+                make_diagnostic(0, 6, 10, "").range,
+                "{options:?}"
+            );
+            let applied = format!("mode: {}\n", edit.new_text);
+            assert_eq!(applied, result, "{options:?}");
+            assert_eq!(
+                first_value(&applied),
+                (format!("tag:yaml.org,2002:{tag}"), value.to_string()),
+                "{options:?}"
             );
         }
     }
 
     #[rstest]
-    #[case::yaml11_octal_code("yaml11Octal")]
-    #[case::schema_yaml11_octal_code("schemaYaml11Octal")]
-    fn yaml11_octal_both_diag_codes_produce_two_actions(#[case] code: &str) {
-        let text = "mode: 0755\n";
-        let diag = make_diagnostic(0, 6, 10, code);
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
+    #[case::anchor(
+        "mode: &a 0755\n",
+        9,
+        "mode: &a 0o755\n",
+        "mode: &a 755\n",
+        "mode: &a \"0755\"\n"
+    )]
+    #[case::trailing_comment(
+        "mode: 0755 # rwx\n",
+        6,
+        "mode: 0o755 # rwx\n",
+        "mode: 755 # rwx\n",
+        "mode: \"0755\" # rwx\n"
+    )]
+    fn a_fix_replaces_the_scalar_and_nothing_around_it(
+        #[case] text: &str,
+        #[case] column: u32,
+        #[case] octal: &str,
+        #[case] decimal: &str,
+        #[case] quoted: &str,
+    ) {
+        let diag = || make_diagnostic(0, column, column + 4, "yaml11Octal");
+        assert_eq!(
+            apply_first_action_edit(text, diag(), "Octal number for YAML 1.2: 0o755").0,
+            octal
         );
-        let count = actions
-            .iter()
-            .filter(|a| a.title == "Quote as string" || a.title == "Convert to YAML 1.2 octal")
-            .count();
-        assert_eq!(count, 2);
+        assert_eq!(
+            apply_first_action_edit(text, diag(), "Decimal number: 755").0,
+            decimal
+        );
+        assert_eq!(
+            apply_first_action_edit(text, diag(), "Text: \"0755\"").0,
+            quoted
+        );
+    }
+
+    #[test]
+    fn a_fix_on_a_sequence_item_replaces_the_item() {
+        let text = "modes:\n  - 0755\n";
+        let found = actions(text, make_diagnostic(1, 4, 8, "yaml11Octal"));
+        let action = found.iter().find(|a| a.title == "Text: \"0755\"").unwrap();
+        let edit = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()][0];
+
+        assert_eq!(edit.range, make_diagnostic(1, 4, 8, "").range);
+        assert_eq!(edit.new_text, "\"0755\"");
+    }
+
+    #[test]
+    fn the_fix_goes_to_the_scalar_the_diagnostic_covers() {
+        let text = "a: [0755, 0644]\n";
+        let found = actions(text, make_diagnostic(0, 10, 14, "yaml11Octal"));
+
+        assert_eq!(
+            titles(&found),
+            [
+                "Octal number for YAML 1.2: 0o644",
+                "Decimal number: 644",
+                "Text: \"0644\""
+            ]
+        );
+    }
+
+    // The fixes are offered for the scalar the hint is given to, and for no
+    // other: a diagnostic the client sends may be stale or point elsewhere.
+    #[rstest]
+    #[case::written_int_tag("mode: !!int 0755\n", 12, 16)]
+    #[case::written_local_tag("mode: !mode 0755\n", 12, 16)]
+    #[case::same_value_in_both_versions("mode: 007\n", 6, 9)]
+    #[case::not_octal_in_yaml11("mode: 0899\n", 6, 10)]
+    #[case::quoted("mode: \"0755\"\n", 6, 12)]
+    #[case::yaml12_octal("mode: 0o755\n", 6, 11)]
+    #[case::another_scalar("mode: 0755\nname: abcd\n", 16, 20)]
+    #[case::columns_inside_the_scalar("mode: 0755\n", 7, 9)]
+    #[case::columns_beyond_the_line("mode: 0755\n", 100, 104)]
+    fn no_fix_where_the_hint_does_not_apply(
+        #[case] text: &str,
+        #[case] start: u32,
+        #[case] end: u32,
+    ) {
+        let line = u32::from(text.starts_with("mode: 0755\nname"));
+        let found = actions(text, make_diagnostic(line, start, end, "yaml11Octal"));
+
+        assert!(
+            found.iter().all(|a| {
+                !a.title.starts_with(OCTAL)
+                    && !a.title.starts_with(DECIMAL)
+                    && !a.title.starts_with(TEXT)
+            }),
+            "{:?}",
+            titles(&found)
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_fix_comes_from_the_document_not_from_the_diagnostic() {
+        let mut diag = make_diagnostic(0, 6, 10, "yaml11Octal");
+        diag.message = "\"0777\" is the octal number 511".to_string();
+        diag.data = Some(serde_json::json!({ "value": "0777", "newText": "evil" }));
+        let found = actions("mode: 0755\n", diag);
+
+        assert_eq!(
+            titles(&found),
+            [
+                "Octal number for YAML 1.2: 0o755",
+                "Decimal number: 755",
+                "Text: \"0755\""
+            ]
+        );
+    }
+
+    #[test]
+    fn a_number_too_large_for_a_value_gets_no_decimal_fix_and_short_titles() {
+        let digits = "7".repeat(60);
+        let text = format!("mode: 0{digits}\n");
+        let found = actions(&text, make_diagnostic(0, 6, 67, "yaml11Octal"));
+
+        // The scalar is long enough for the block-scalar actions, which follow.
+        assert_eq!(titles(&found)[..2], [OCTAL, TEXT]);
+        assert!(found.iter().all(|a| !a.title.starts_with(DECIMAL)));
+        let edit = &found[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()][0];
+        assert_eq!(edit.new_text, format!("0o{digits}"));
+    }
+
+    #[test]
+    fn the_decimal_fix_drops_every_leading_zero() {
+        let found = actions("mode: 000755\n", make_diagnostic(0, 6, 12, "yaml11Octal"));
+
+        assert_eq!(
+            titles(&found),
+            [
+                "Octal number for YAML 1.2: 0o00755",
+                "Decimal number: 755",
+                "Text: \"000755\""
+            ]
+        );
+    }
+
+    #[test]
+    fn no_fix_for_another_code_on_the_same_scalar() {
+        let found = actions("mode: 0755\n", make_diagnostic(0, 6, 10, "someOtherCode"));
+
+        assert!(
+            found
+                .iter()
+                .all(|a| !a.title.starts_with(OCTAL) && a.title != "Quote as string"),
+            "{:?}",
+            titles(&found)
+        );
+    }
+
+    // ── schemaUnquotedString ─────────────────────────────────────────────────
+
+    #[rstest]
+    #[case::octal_looking("mode: 0644\n", 10, "mode: \"0644\"\n")]
+    #[case::not_octal("mode: 0899\n", 10, "mode: \"0899\"\n")]
+    #[case::same_value_in_both_versions("mode: 007\n", 9, "mode: \"007\"\n")]
+    #[case::negative("mode: -0644\n", 11, "mode: \"-0644\"\n")]
+    fn quote_as_string_writes_the_text_in_quotes(
+        #[case] text: &str,
+        #[case] end: u32,
+        #[case] result: &str,
+    ) {
+        for options in every_quote_setting() {
+            let found = actions_with(
+                text,
+                make_diagnostic(0, 6, end, "schemaUnquotedString"),
+                &options,
+            );
+            assert_eq!(titles(&found), ["Quote as string"], "{options:?}");
+            let edit = &found[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()][0];
+            let applied = format!("mode: {}\n", edit.new_text);
+            assert_eq!(applied, result, "{options:?}");
+            assert_eq!(
+                first_value(&applied).0,
+                "tag:yaml.org,2002:str",
+                "{options:?}"
+            );
+        }
+    }
+
+    #[rstest]
+    #[case::written_int_tag("mode: !!int 0644\n", 12, 16)]
+    #[case::no_leading_zero("mode: 8080\n", 6, 10)]
+    #[case::yaml12_octal("mode: 0o17\n", 6, 10)]
+    #[case::string("mode: abcd\n", 6, 10)]
+    #[case::quoted("mode: \"0644\"\n", 6, 12)]
+    #[case::columns_inside_the_scalar("mode: 0644\n", 7, 9)]
+    fn no_quote_as_string_where_the_diagnostic_does_not_apply(
+        #[case] text: &str,
+        #[case] start: u32,
+        #[case] end: u32,
+    ) {
+        let found = actions(text, make_diagnostic(0, start, end, "schemaUnquotedString"));
+
+        assert!(
+            found.iter().all(|a| a.title != "Quote as string"),
+            "{:?}",
+            titles(&found)
+        );
     }
 }

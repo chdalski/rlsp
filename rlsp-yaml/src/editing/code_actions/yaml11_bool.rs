@@ -2,6 +2,7 @@
 
 use tower_lsp::lsp_types::{CodeAction, Diagnostic};
 
+use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Document, Span};
 
 use crate::editing::formatter::YamlFormatOptions;
@@ -70,7 +71,12 @@ fn find_yaml11_bool_scalar<'a>(
     } else {
         Locate::OnlyOneOnLine
     };
-    find_plain_scalar(docs, diag, locate, is_yaml11_bool)
+    find_plain_scalar(
+        docs,
+        diag,
+        locate,
+        |node| matches!(node, Node::Scalar { value, .. } if is_yaml11_bool(value)),
+    )
 }
 
 #[cfg(test)]

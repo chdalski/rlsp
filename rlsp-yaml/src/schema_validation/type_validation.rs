@@ -3,7 +3,7 @@
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::schema::scalar_value;
 use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, ScalarValue, Schema, Span};
-use tower_lsp::lsp_types::DiagnosticSeverity;
+use tower_lsp::lsp_types::{DiagnosticSeverity, NumberOrString};
 
 use crate::lsp_util::span_to_lsp;
 use crate::scalar_helpers;
@@ -61,6 +61,11 @@ pub(super) fn validate_type(
     let effective = effective_yaml_type(node, schema_type, yaml_type, is_plain, ctx.yaml_version);
 
     if !type_matches(effective, schema_type) {
+        if single_type_or_contains(schema_type, "string")
+            && explain_unquoted_string(node, path, ctx)
+        {
+            return false;
+        }
         let range = span_to_lsp(node_loc(node), ctx.idx);
         let (code, message) = type_mismatch_diagnostic(
             node,
@@ -90,6 +95,57 @@ pub(super) fn validate_type(
         emit_yaml11_string_warnings(node, path, ctx);
     }
 
+    true
+}
+
+/// Report `schemaUnquotedString` for `node` when it is a number with an
+/// ambiguous spelling at a site that its text, read as a string, satisfies; the
+/// caller has found that it is such a site.  Returns whether it reported.
+///
+/// The diagnostic stands in for the ordinary one of the keyword: it says what
+/// the YAML version reads, and its quick fix writes the text in quotes.
+///
+/// The parser reads every document with the Core schema, so the statement is
+/// one about YAML 1.2 and is made for a YAML 1.2 document alone.
+pub(super) fn explain_unquoted_string(
+    node: &Node<Span>,
+    path: &[String],
+    ctx: &mut Ctx<'_>,
+) -> bool {
+    const CODE: &str = "schemaUnquotedString";
+    let Node::Scalar { value, .. } = node else {
+        return false;
+    };
+    if ctx.yaml_version != YamlVersion::V1_2 || !scalar_helpers::is_leading_zero_number(node) {
+        return false;
+    }
+    // An integer too large for a value is named without one.
+    let number = match scalar_value(Schema::Core, ResolvedTag::Int.as_str(), value) {
+        Some(ScalarValue::Int(Some(number))) => format!("the number {number}"),
+        _ => "a number".to_string(),
+    };
+    let range = span_to_lsp(node_loc(node), ctx.idx);
+    // `enum` and `const` of one schema can both hold the text: the scalar is
+    // explained once.
+    let code = Some(NumberOrString::String(CODE.to_string()));
+    if ctx
+        .diagnostics
+        .iter()
+        .rev()
+        .any(|d| d.range == range && d.code == code)
+    {
+        return true;
+    }
+    ctx.diagnostics.push(make_diagnostic(
+        range,
+        DiagnosticSeverity::ERROR,
+        CODE,
+        format!(
+            "Value at {} is {number} in YAML 1.2, and the schema expects a string. \
+             Quote it to keep the text \"{value}\".",
+            format_path(path),
+        ),
+    ));
     true
 }
 
@@ -136,9 +192,8 @@ pub(super) fn type_mismatch_diagnostic(
     )
 }
 
-/// Emit `schemaYaml11Boolean` or `schemaYaml11Octal` warnings when a plain
-/// scalar that passes the `string` type check would be interpreted differently
-/// by a YAML 1.1 parser.
+/// Emit the `schemaYaml11Boolean` warning when a plain scalar that passes the
+/// `string` type check would be interpreted differently by a YAML 1.1 parser.
 pub(super) fn emit_yaml11_string_warnings(node: &Node<Span>, path: &[String], ctx: &mut Ctx<'_>) {
     let Node::Scalar { value, .. } = node else {
         return;
@@ -154,24 +209,6 @@ pub(super) fn emit_yaml11_string_warnings(node: &Node<Span>, path: &[String], ct
                 "Value at {} is a string in YAML 1.2 but a boolean in YAML 1.1. \
                  Most tools use 1.1 parsers and will interpret \"{value}\" as {canonical}. \
                  Quote it (\"{value}\") or use {canonical}.",
-                format_path(path),
-            ),
-        ));
-    } else if scalar_helpers::is_yaml11_octal(value) {
-        let yaml12 = format!("0o{}", &value[1..]);
-        // The parser reads the YAML 1.2 spelling of the same digits.
-        let decimal = match scalar_value(Schema::Core, ResolvedTag::Int.as_str(), &yaml12) {
-            Some(ScalarValue::Int(Some(decimal))) => decimal,
-            _ => 0,
-        };
-        let range = span_to_lsp(node_loc(node), ctx.idx);
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::WARNING,
-            "schemaYaml11Octal",
-            format!(
-                "Value at {} is a string in YAML 1.2 but octal {decimal} in YAML 1.1. \
-                 Quote it (\"{value}\") or use {yaml12} (YAML 1.2 only).",
                 format_path(path),
             ),
         ));
@@ -535,99 +572,6 @@ mod tests {
         assert!(
             result.is_empty(),
             "field without schema should not trigger warning: {result:?}"
-        );
-    }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // Group B: schemaYaml11Octal — string-typed field with YAML 1.1 octal value
-    // ══════════════════════════════════════════════════════════════════════════
-
-    // B1: warning emitted for representative 1.1 octal values
-    #[rstest]
-    #[case::mode_0755("0755")]
-    #[case::mode_007("007")]
-    #[case::mode_01("01")]
-    #[case::mode_077("077")]
-    fn schema_yaml11_octal_warning_for_string_field(#[case] value: &str) {
-        let schema = object_schema_with_props(vec![("mode", string_schema())]);
-        let text = format!("mode: {value}");
-        let docs = parse_docs(&text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
-        assert_eq!(
-            result.len(),
-            1,
-            "expected one diagnostic for '{value}', got: {result:?}"
-        );
-        assert_eq!(code_of(&result[0]), "schemaYaml11Octal");
-        assert_eq!(result[0].severity, Some(DiagnosticSeverity::WARNING));
-    }
-
-    // B2: warning message contains the value, decimal equivalent, and 0o prefix hint
-    #[test]
-    fn schema_yaml11_octal_message_contains_value_decimal_and_hint() {
-        let schema = object_schema_with_props(vec![("mode", string_schema())]);
-        let text = "mode: 0755";
-        let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
-        assert_eq!(result.len(), 1);
-        let msg = &result[0].message;
-        assert!(msg.contains("0755"), "message should contain '0755': {msg}");
-        assert!(
-            msg.contains("493"),
-            "message should contain decimal '493': {msg}"
-        );
-        assert!(
-            msg.contains("0o755"),
-            "message should contain '0o755': {msg}"
-        );
-    }
-
-    // B3: no diagnostic for a quoted octal-looking string
-    #[test]
-    fn schema_yaml11_octal_no_warning_for_quoted_scalar() {
-        let schema = object_schema_with_props(vec![("mode", string_schema())]);
-        let text = "mode: \"0755\"";
-        let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
-        assert!(
-            result.is_empty(),
-            "quoted scalar should not trigger warning: {result:?}"
-        );
-    }
-
-    // B4: no diagnostic for non-octal plain scalars
-    #[rstest]
-    #[case::decimal("42")]
-    #[case::zero("0")]
-    #[case::yaml12_octal("0o755")]
-    fn schema_yaml11_octal_no_warning_for_non_octal(#[case] value: &str) {
-        let schema = object_schema_with_props(vec![("mode", string_schema())]);
-        let text = format!("mode: {value}");
-        let docs = parse_docs(&text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
-        // 42 is an integer (schemaType error); 0 is an integer (schemaType error);
-        // 0o755 is an integer (schemaType error) — none should be schemaYaml11Octal
-        assert!(
-            result.iter().all(|d| code_of(d) != "schemaYaml11Octal"),
-            "should not emit schemaYaml11Octal for '{value}': {result:?}"
-        );
-    }
-
-    // B5: suppressed when yaml_version is V1_1
-    #[test]
-    fn schema_yaml11_octal_suppressed_in_v1_1_mode() {
-        let schema = object_schema_with_props(vec![("mode", string_schema())]);
-        let text = "mode: 0755";
-        let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_1).diagnostics;
-        assert!(
-            result.is_empty(),
-            "1.1 mode should suppress schema yaml11 octal warning: {result:?}"
         );
     }
 

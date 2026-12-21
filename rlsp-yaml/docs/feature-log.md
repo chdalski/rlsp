@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Number With a Leading Zero Is a Number, and a String Site Explains It [completed]
+
+**Date:** 2026-12-21
+**Description:** A plain `0644`, `007` or `-0644` is a decimal integer, as YAML 1.2.2 section 10.3.2 says; the server took it for a string before. Five things follow. (1) At an integer or number site it passes the type check, and bounds, `enum`, `const` and `uniqueItems` see its decimal value: `defaultMode: 0644` passes `type: integer` and is checked against 644. The outline shows it as a number. (2) Where the schema expects a string — through `type`, or an `enum` or `const` that holds the text — the new error `schemaUnquotedString` stands in place of `schemaType`, `schemaEnum` or `schemaConst`: it names the number YAML 1.2 reads, and its quick fix "Quote as string" writes the text in quotes. The string keywords (`pattern`, `minLength`, `maxLength`, `format`) do not apply to the number. (3) The warning `schemaYaml11Octal` is gone, without an alias: a suppression comment that names it suppresses nothing. (4) The hint `yaml11Octal` says what each version reads ("the octal number 493 in YAML 1.1 and the decimal number 755 in YAML 1.2"), is given only where the two values differ (not for `007`) and not for a scalar with a written tag, and offers three quick fixes named by what the author meant: "Octal number for YAML 1.2: 0o755", "Decimal number: 755", "Text: "0755"". They replace "Quote as string" and "Convert to YAML 1.2 octal". (5) The formatter follows the reading: with `formatRemoveRedundantTags`, `!!int 012` loses its tag under YAML 1.2 and keeps it under YAML 1.1, and duplicate-key removal keeps `012:` beside `"012":`, which are an integer and a string.
+**Complexity:** Medium
+**Comment:** User decisions of 2026-12-20. A program that loads the file gets the number 644 for `version: 0644`, whatever the schema says, so a string site gets an error that explains the spelling and not a warning; the author can switch it off with a suppression comment. Until the server reads a document in mode 1.1 with the YAML 1.1 types, it reads a leading-zero number there as YAML 1.2 does: `0644` at a string site gets the ordinary type error, `0899` (a string in YAML 1.1) gets a false type error at a string site and passes an integer site, and the bounds of `0644` are checked against 644, not against the octal value 420. Completion inserts a string value of an `enum` in double quotes where the plain text would load as another type (`"0644"`, `"123"`, `"true"`, `"null"`).
+**Tier:** 1
+
 ### Schema Checks Read a Scalar's Number From Its Tag, and Compare Numbers by Value [completed]
 
 **Date:** 2026-12-21

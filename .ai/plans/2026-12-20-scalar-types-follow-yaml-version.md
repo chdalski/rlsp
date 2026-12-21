@@ -161,7 +161,7 @@ it.
 - [x] Give the parser the value of a Core scalar, build
       every schema check on one reading, and compare
       numbers by value
-- [ ] Read a leading-zero decimal as a number; explain it
+- [x] Read a leading-zero decimal as a number; explain it
       at string sites
 - [ ] Add the YAML 1.1 schema to the parser
 - [ ] Load each document with the schema of its version
@@ -284,18 +284,18 @@ and `textDocument/codeAction`.
 
 Review path: Security-Hybrid
 
-- [ ] A plain decimal with leading zeros resolves to an
+- [x] A plain decimal with leading zeros resolves to an
       integer with its decimal value in the Core schema
-- [ ] Every conformance text that describes the
+- [x] Every conformance text that describes the
       leading-zero rule, and every count it enters, matches
       the new verdict: the decision "S4", the per-area
       tables of `docs/conformance/README.md`, and the Core
       schema rows and tally of `docs/conformance/prose.md`
-- [ ] In mode 1.2, `defaultMode: 0644` against
+- [x] In mode 1.2, `defaultMode: 0644` against
       `type: integer` gets no error and keeps the
       `yaml11Octal` hint; a `maximum` is checked against
       644
-- [ ] In mode 1.2, an ambiguous spelling that reads as a
+- [x] In mode 1.2, an ambiguous spelling that reads as a
       number at a string site gets `schemaUnquotedString`
       as the table in Context says: `0644`, `0899`, `007`
       and `-0644` against `type: string`, against an `enum`
@@ -303,39 +303,43 @@ Review path: Security-Hybrid
       of that text; the message
       says that YAML 1.2 reads the number N, and "Quote as
       string" writes the text in quotes
-- [ ] In mode 1.2 a leading-zero number at a string site
+- [x] In mode 1.2 a leading-zero number at a string site
       gets no `pattern`, `minLength`, `maxLength` or
       `format` diagnostic, and `uniqueItems` takes `0644`
       and `644` for the same value; tests pin both
-- [ ] A scalar with a written tag gets neither
+- [x] A scalar with a written tag gets neither
       `schemaUnquotedString` nor the `yaml11Octal` hint
-- [ ] The code `schemaYaml11Octal`, its dispatch and its
+- [x] The code `schemaYaml11Octal`, its dispatch and its
       mentions in code, tests and `docs/configuration.md`
       are gone, without an alias in the suppression
       comments; the backlog entry for GitHub issue 125 no
       longer names it as a live code
-- [ ] A leading-zero number that both versions read with
+- [x] A leading-zero number that both versions read with
       the same value (`007`) gets no `yaml11Octal` hint
-- [ ] The `yaml11Octal` hint says what each version reads,
+- [x] The `yaml11Octal` hint says what each version reads,
       and offers three quick fixes named by intent: octal
       for YAML 1.2 (`0o755`), decimal (`755`), text
       (`"0755"`)
-- [ ] The outline (`documentSymbol`) shows `0644` as a
+- [x] The outline (`documentSymbol`) shows `0644` as a
       number
-- [ ] With `formatRemoveRedundantTags`, `!!int 012` loses
+- [x] With `formatRemoveRedundantTags`, `!!int 012` loses
       its tag in mode 1.2, and the formatter's
       duplicate-key removal no longer merges `012:` and
       `"012":`; tests pin both; formatter comments that say
       the parser reads `012` as a string are corrected; no
       other formatter fixture or Prettier comparison output
       changes
-- [ ] The backlog entry on the type of a scalar loses the
+- [x] The backlog entry on the type of a scalar loses the
       place this task removes
-- [ ] Lifecycle tests: the integer site, the string site
+- [x] Lifecycle tests: the integer site, the string site
       with its quick fix applied, an `enum` of strings that
       holds the text, and
       a `# rlsp-yaml-disable-next-line
       schemaUnquotedString` comment that removes the error
+- [x] Completion inserts a string value of an `enum` in
+      double quotes where the plain text loads as another
+      type in YAML 1.2 (`"0644"`, `"123"`, `"true"`,
+      `"null"`); the label stays the text
 
 ### Task 4: The parser has a YAML 1.1 schema
 
@@ -777,6 +781,30 @@ Review path: Security-Hybrid
   reading as a scalar value of its own; `<<` is a key, and
   a key is text (rule 4). Schema validation keeps treating
   a merge key as an ordinary key
+- **Completion quotes a string value that a plain scalar
+  would not load as** (gate demand of the Reviewer on
+  Task 3). With `0644` a number, completing the enum string
+  `"0644"` as plain text would write a value the same task
+  flags. The same held before for `"123"`, `"true"` and
+  `"null"`, and one decision by the parser's reading covers
+  all of them. Mode 1.1 spellings (`"yes"`) are not covered
+- **Between Task 3 and Task 5, mode 1.1 reads a
+  leading-zero number as YAML 1.2 does** (interim state
+  inside this plan; decided by the lead under the user's
+  standing instruction of 2026-12-21 to decide questions
+  that come up during the work and list them for the
+  acceptance). Task 3 changes the Core reading, and a
+  document in mode 1.1 is read with the Core schema until
+  Task 5. Until then, in mode 1.1: `0899` at a string site
+  gets a false `schemaType` error and passes an integer
+  site; `0644` at an integer site passes and its bounds
+  are checked against 644, not 420; `0644` at a string
+  site gets the ordinary `schemaType`, not the explained
+  error, whose message would name a YAML 1.2 reading.
+  Before Task 3 each of these scalars was a string in mode
+  1.1, which was wrong for `0644` too. Task 5's criteria
+  on mode 1.1 end all four. Nothing is released between
+  the two tasks
 - **`0899` in mode 1.1 is a string** (no YAML 1.1 integer
   row matches it) and gets no diagnostic at a string site;
   in mode 1.2 it is the number 899 and gets one

@@ -187,7 +187,7 @@ async fn should_publish_key_ordering_diagnostic_when_enabled() {
 
 // ---- schema-aware YAML 1.1 diagnostics (integration) ----
 //
-// These tests exercise the `schemaYaml11Boolean`, `schemaYaml11Octal`, and
+// These tests exercise the `schemaYaml11Boolean` and
 // `schemaYaml11BooleanType` diagnostics through the full LSP pipeline.
 // The schema is injected into the cache via `seed_schema_cache` so no network
 // fetch is required.  A `$schema=` modeline in the document causes
@@ -324,9 +324,7 @@ async fn should_suppress_schema_yaml11_diagnostics_in_v1_1_mode() {
         matches!(
             d.code.as_ref(),
             Some(NumberOrString::String(c))
-                if c == "schemaYaml11Boolean"
-                    || c == "schemaYaml11BooleanType"
-                    || c == "schemaYaml11Octal"
+                if c == "schemaYaml11Boolean" || c == "schemaYaml11BooleanType"
         )
     });
 

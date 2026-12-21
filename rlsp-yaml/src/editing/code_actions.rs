@@ -20,7 +20,7 @@ use flow_to_block::{FlowKind, flow_to_block};
 use quoted_bool::quoted_bool_to_unquoted;
 use tab_to_spaces::tab_to_spaces;
 use yaml11_bool::{schema_yaml11_bool_type_actions, yaml11_bool_actions};
-use yaml11_octal::yaml11_octal_actions;
+use yaml11_octal::{schema_unquoted_string_actions, yaml11_octal_actions};
 
 mod block_scalar;
 mod block_to_flow;
@@ -80,8 +80,9 @@ pub fn code_actions(
             Some("yaml11Boolean" | "schemaYaml11Boolean") => {
                 yaml11_bool_actions(docs, text, diag, uri, options)
             }
-            Some("yaml11Octal" | "schemaYaml11Octal") => {
-                yaml11_octal_actions(docs, text, diag, uri, options)
+            Some("yaml11Octal") => yaml11_octal_actions(docs, text, diag, uri, options),
+            Some("schemaUnquotedString") => {
+                schema_unquoted_string_actions(docs, text, diag, uri, options)
             }
             Some("schemaYaml11BooleanType") => {
                 schema_yaml11_bool_type_actions(docs, text, diag, uri, options)
@@ -413,7 +414,11 @@ mod test_helpers {
         (result, edit)
     }
 
-    fn apply_first_action_edit(yaml: &str, diag: Diagnostic, title: &str) -> (String, TextEdit) {
+    pub(super) fn apply_first_action_edit(
+        yaml: &str,
+        diag: Diagnostic,
+        title: &str,
+    ) -> (String, TextEdit) {
         let actions = code_actions(
             &docs_for(yaml),
             yaml,
@@ -460,20 +465,6 @@ mod test_helpers {
         diag: Diagnostic,
     ) -> (String, TextEdit) {
         apply_first_action_edit(yaml, diag, "Convert to boolean")
-    }
-
-    pub(super) fn apply_yaml11_octal_quote_edit(
-        yaml: &str,
-        diag: Diagnostic,
-    ) -> (String, TextEdit) {
-        apply_first_action_edit(yaml, diag, "Quote as string")
-    }
-
-    pub(super) fn apply_yaml11_octal_convert_edit(
-        yaml: &str,
-        diag: Diagnostic,
-    ) -> (String, TextEdit) {
-        apply_first_action_edit(yaml, diag, "Convert to YAML 1.2 octal")
     }
 
     /// Apply the "Convert to block scalar (literal)" edit to `text` at the given line.
@@ -950,8 +941,8 @@ mod tests {
         vec![make_diagnostic(0, 6, 10, "yaml11Octal")]
     }
 
-    fn schema_yaml11_octal(_: &Docs) -> Vec<Diagnostic> {
-        vec![make_diagnostic(0, 6, 10, "schemaYaml11Octal")]
+    fn schema_unquoted_string(_: &Docs) -> Vec<Diagnostic> {
+        vec![make_diagnostic(0, 6, 10, "schemaUnquotedString")]
     }
 
     // One case per producer in `code_actions/` and per branch that builds an
@@ -1011,13 +1002,17 @@ mod tests {
         "mode: 0755\n",
         0,
         yaml11_octal,
-        &[("Quote as string", false), ("Convert to YAML 1.2 octal", false)]
+        &[
+            ("Octal number for YAML 1.2: 0o755", false),
+            ("Decimal number: 755", false),
+            ("Text: \"0755\"", false)
+        ]
     )]
-    #[case::schema_yaml11_octal(
+    #[case::schema_unquoted_string(
         "mode: 0755\n",
         0,
-        schema_yaml11_octal,
-        &[("Quote as string", false), ("Convert to YAML 1.2 octal", false)]
+        schema_unquoted_string,
+        &[("Quote as string", false)]
     )]
     fn every_producer_answers_actions_of_a_provided_kind(
         #[case] text: &str,

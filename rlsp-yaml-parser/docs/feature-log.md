@@ -12,6 +12,23 @@ with existing infrastructure.
 
 ---
 
+### A Decimal With Leading Zeros Is an Integer [completed]
+
+**Description:** The Core schema resolves a plain decimal with leading zeros (`007`,
+`0644`, `-0644`) to `!!int`, and `scalar_value()` gives its decimal value (7, 644, -644),
+as the row `[-+]? [0-9]+` of YAML 1.2.2 section 10.3.2 says. Before, the parser resolved
+such a scalar to `!!str`. The JSON schema is unchanged: its integer takes no leading
+zero.
+
+**Complexity:** Low
+**Comment:** Ends the conformance departure S4 by user decision of 2026-12-20
+(`docs/conformance/design-decisions.md`). The tag of the loaded node changes for these
+scalars: a caller that told `007` from `7` by the resolved tag reads the node's text for
+that now.
+**Tier:** 1
+
+---
+
 ### The Value of a Scalar [completed]
 
 **Description:** `schema::scalar_value(schema, tag, text)` gives the value of a scalar for a
