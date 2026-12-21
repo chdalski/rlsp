@@ -131,6 +131,13 @@ stripped body begins with `0` and has length > 1 — these resolve to `!!str` in
 **User decision (2026-05-05):** keep as-is. Both motivations accepted; the rejection
 is intentional and should not be relaxed to match spec.
 
+**User decision (2026-12-20):** this departure ends. The parser is to read a
+leading-zero decimal as an integer, as §10.3.2 says. Motivation 2 no longer holds: the
+server reads the spelling from the node's text and needs no string type to hint at
+octal intent. Motivation 1 is met by the server, which explains the spelling where the
+YAML versions or the schema disagree ("The Type of a Scalar" in `rlsp-yaml/AGENTS.md`).
+The parser still behaves as described above; `.ai/backlog.md` holds the change.
+
 **Enforcement site:** `is_core_int()` in `src/schema.rs` — the leading-zero check after
 sign stripping.
 

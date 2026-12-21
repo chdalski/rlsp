@@ -133,6 +133,8 @@ The parser is the authority on valid YAML. The formatter must produce output the
 
 **One parser, one AST.** No code in `rlsp-yaml/` may re-parse YAML structure from raw text. Validators, code actions, hover providers, and any other LSP feature that reads YAML structure must consume the `rlsp-yaml-parser` AST. Settings that change *interpretation* (severity, enable/disable, allowed alphabets) are fine; settings that change *parsing* belong as `rlsp-yaml-parser` options. Text-handling carve-outs: byte-range arithmetic on parser-provided spans, pre-parse lexical concerns (modelines, BOM), whitespace-preserving edits that don't touch structure.
 
+**The parser reads, the server reports.** What type and value a scalar has is the parser's answer: the tag the author wrote, else the schema of the document's YAML version. Code in `rlsp-yaml/` passes the parser a YAML version, never a reading of a single value, and never gives a scalar another type afterwards; it decides only what to report about the reading. "The Type of a Scalar" in `rlsp-yaml-parser/AGENTS.md` says what the parser reads, and the section of the same name in `rlsp-yaml/AGENTS.md` says what the server reports.
+
 `rlsp-yaml-parser` exposes two distinct APIs that must each be conformance-tested independently:
 
 | API | Function | What it produces | Conformance |
@@ -146,7 +148,9 @@ The parser is the authority on valid YAML. The formatter must produce output the
 | `rlsp-yaml` | Language server + formatter (AST → text) | Formatter output doesn't round-trip — fix the output form, not the parser. |
 | `rlsp-fmt` | Generic pretty-printer (Doc IR → text) | Must remain YAML-agnostic. |
 
-Each crate's own `AGENTS.md` holds the order of rules that settles its behavior: `rlsp-yaml-parser/AGENTS.md` ("Spec and Reference Parser") for what the parser accepts, and `rlsp-yaml/AGENTS.md` for the YAML text that the formatter and the code actions write ("Text the Server Writes") and for completion, hover and diagnostics ("What the Server Answers").
+Each crate's own `AGENTS.md` holds the order of rules that settles its behavior: `rlsp-yaml-parser/AGENTS.md` for what the parser accepts ("Spec and Reference Parser") and how it types a scalar ("The Type of a Scalar"), and `rlsp-yaml/AGENTS.md` for the YAML text that the formatter and the code actions write ("Text the Server Writes"), for completion, hover and diagnostics ("What the Server Answers"), for what the server reports about tags and YAML versions ("The Type of a Scalar"), and for what every diagnostic owes its reader ("Diagnostics").
+
+A decision of the user settles one case; the rule it follows from goes into the `AGENTS.md` of its crate, and the case with its reason into that crate's decision record (`rlsp-yaml/docs/feature-log.md`, `rlsp-yaml-parser/docs/conformance/design-decisions.md`).
 
 ### Settings Sync
 

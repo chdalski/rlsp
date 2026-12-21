@@ -75,6 +75,7 @@ it:
 |---|---|
 | How the team works | A `.claude/` change the lead proposes |
 | A project fact or pitfall | `AGENTS.md` (root or subdirectory), docs, or a code comment, per the rules above |
+| A decision of the user that later work must follow | The rule in `AGENTS.md` (root or subdirectory), the case with its reason in the decision record that file names — a plan's Decisions end with the plan |
 | A hint for a later task of a running plan | The plan's Task Notes |
 | The state of running work | Plan checkboxes and Git, nothing else |
 | An open finding or cleanup wish | `.ai/backlog.md` |

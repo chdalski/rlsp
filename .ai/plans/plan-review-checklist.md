@@ -155,6 +155,13 @@ the task, not an enumerated how-to step.
   mechanism, or leave it as an invitation to regress?
 - Are there hardcoded counts or statistics in docs that
   would become stale? If so, flag them.
+- For each Decisions entry that binds work after the plan
+  (a rule, a departure that stays): does a task carry a
+  criterion that records the rule in the project's
+  `AGENTS.md` and the case with its reason in the decision
+  record that file names, and does the last task check
+  that every such entry is found there? A finished plan is
+  frozen and no later session reads it.
 
 ## 5. Future-Agent Escape Infrastructure
 

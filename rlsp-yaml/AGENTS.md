@@ -57,3 +57,70 @@ these sources in this order; an earlier one wins over a later one.
 
 The code does not meet rules 2 and 3 everywhere yet. `.ai/backlog.md` holds
 the known places, and a change adds no new one.
+
+## The Type of a Scalar
+
+How the server treats tags and YAML versions is decided by the user (rules 4
+and 5 above). The parser reads a scalar and the server reports — see "The parser
+reads, the server reports" in the root `AGENTS.md`.
+
+Terms:
+
+- **Mode 1.1, mode 1.2** — the YAML version a document is read with: its
+  `%YAML` directive, else the `$yamlVersion` modeline of its file, else the
+  setting `yamlVersion`, else 1.2. The mode chooses the types of plain scalars
+  and nothing else.
+- **Written tag** — a tag the author wrote on the node.
+- **Reading** — the type and value the parser gives a scalar in its mode.
+- **Ambiguous spelling** — a plain scalar without a written tag that the two
+  YAML versions read with a different type or value as schema validation sees
+  them, or that is a decimal integer with a leading zero.
+- **Site** — a place where the schema accepts a type other than that of the
+  scalar's reading, through `type`, `enum` or `const`.
+
+Rules:
+
+1. **A written tag fixes the type of its scalar,** in both modes. No hint about
+   the other version applies to it.
+2. **An untagged scalar has the reading the parser gives it in the document's
+   mode** — the schema of that YAML version ("The Type of a Scalar" in
+   `rlsp-yaml-parser/AGENTS.md`), not what one program or another makes of it.
+3. **Where the schema wants another type and the spelling is ambiguous, the
+   server explains and offers a fix wherever a fix exists:** where the text in
+   quotes, or the other version's reading, satisfies the site. The diagnostic
+   says what the version reads, and a quick fix writes an unambiguous
+   spelling. Where no such spelling exists, the ordinary type error stands.
+   The schema overrides nothing; it shows what was meant.
+4. **A key is the text as written** and is compared with the schema as such,
+   in both modes.
+5. **Hints about the other version exist only in mode 1.2.**
+
+Code under `src/` takes the type and the value of a scalar from the parser
+and holds no list of spellings of its own. One exception stands: the
+formatter keeps the quotes and the tag of a scalar that some reader may type
+otherwise, which is wider than any one schema, because removing them could
+change the data for that reader (rule 1 of "Text the Server Writes").
+
+A type of YAML that JSON Schema does not know counts as a string in schema
+validation; `docs/feature-log.md` records each such type.
+
+The code and the feature log do not meet these rules everywhere yet.
+`.ai/backlog.md` holds the known places, and a change adds no new one.
+
+## Diagnostics
+
+What every diagnostic owes its reader:
+
+1. **A diagnostic that explains a spelling brings a quick fix.** Where no fix
+   exists, the ordinary diagnostic stands; a special message without a fix
+   helps nobody.
+2. **A quick fix that changes what a reader loads says so in its title.** Its
+   title names the result, not the mechanism.
+3. **Every diagnostic has a code that the suppression comments switch off,**
+   and `docs/configuration.md` describes the code.
+4. **A statement about what a program reads is measured, not remembered.**
+   Run the program and name its version with the result; other tools are a
+   second opinion, as rule 5 of "What the Server Answers" says.
+
+`docs/configuration.md` does not meet rule 3 for every code yet.
+`.ai/backlog.md` holds the known places, and a change adds no new one.

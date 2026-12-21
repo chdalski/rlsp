@@ -298,6 +298,20 @@ nor the user at approval see what the plan reverses. A
 prior plan overrode its target design with such a clause;
 an outside review found departures that no entry named.
 
+A decision that binds work after this plan — a rule later
+changes must follow, a departure that stays — must not
+live in the plan alone: a finished plan is frozen, and
+later sessions do not read it. A task carries the
+criterion that the rule is written into the project's
+`AGENTS.md` for the component it governs, and the case
+with its reason into the decision record that file names.
+A rule the plan's own tasks are reviewed against is
+written by an early task. The last task carries the
+criterion that every such Decisions entry can be found in
+the repository without the plan. A prior plan held some
+two dozen such decisions, and no criterion checked that
+they reached the repository.
+
 A known deviation the plan leaves in place — as a Non-Goal,
 as out of scope, or for a separate plan — is a departure
 too, and so is behavior the plan preserves ("behavior
