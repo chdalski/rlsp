@@ -17,7 +17,7 @@ decisions, and the fixes delivered across the conformance implementation plans.
 | `bnf-§8.md` | §8 Block style productions [162]–[201] |
 | `bnf-§9.md` | §9 Document stream productions [202]–[211] |
 | `prose.md` | Phase 2 normative prose findings (§5.2, §6.8, §6.9.1, §10.1–§10.3, error semantics) |
-| `design-decisions.md` | Stricter-than-spec rationales and BNF-trace analyses |
+| `design-decisions.md` | Stricter-than-spec rationales, the YAML 1.1 schema and the loader option that lets `%YAML` choose the schema, and BNF-trace analyses |
 
 ---
 

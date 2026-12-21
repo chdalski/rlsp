@@ -1,6 +1,7 @@
 # rlsp-yaml-parser
 
-Spec-faithful streaming YAML 1.2.2 parser. Exposes two independently
+Spec-faithful streaming YAML 1.2.2 parser; its loader can also type plain scalars
+by the YAML 1.1 schema. Exposes two independently
 conformance-tested APIs: a flat event stream (`parse_events()`) and an AST
 loader (`load()`). See `README.md` for usage and `docs/conformance/README.md`
 for full conformance status.
@@ -31,8 +32,6 @@ The parser alone says what type and value a scalar has — see "The parser reads
 6. **The `%YAML` directive chooses the schema only through an opt-in loader option.** It departs from sections 6.8, 6.8.1 and 3.3.2 of the specification by user decision, is off by default, and `docs/conformance/design-decisions.md` records it with the other departures. `parse_events()` and a `load()` without the option stay conformant.
 
 The schema a YAML version chooses types plain scalars only: the syntax is YAML 1.2.2 for every document.
-
-The code does not meet rules 4 and 6 yet. `.ai/backlog.md` holds the known places, and a change adds no new one.
 
 ## Conformance Sync
 

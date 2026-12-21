@@ -163,7 +163,7 @@ it.
       numbers by value
 - [x] Read a leading-zero decimal as a number; explain it
       at string sites
-- [ ] Add the YAML 1.1 schema to the parser
+- [x] Add the YAML 1.1 schema to the parser
 - [ ] Load each document with the schema of its version
 - [ ] Hint at every diverging spelling in mode 1.2; explain
       it at number sites
@@ -350,10 +350,10 @@ type pages; YAML 1.2.2 sections 3.3.2, 6.8, 6.8.1 and 10.4.
 
 Review path: Security-Hybrid
 
-- [ ] `Schema` has a variant for YAML 1.1; `resolve_scalar`
+- [x] `Schema` has a variant for YAML 1.1; `resolve_scalar`
       and the value function of Task 2 serve it, with one
       definition per spelling
-- [ ] Unit tests cover every row of the int, float, bool
+- [x] Unit tests cover every row of the int, float, bool
       and null pages (binary, octal, decimal, hex and
       base-60 integers with `_` and sign; decimal and
       base-60 floats, infinity, not-a-number; all boolean
@@ -364,32 +364,32 @@ Review path: Security-Hybrid
       integer with no value; `1.2.3` and a dot without a
       digit (`.`, `-.`, `+.`) are strings, the two
       departures; `=` and `<<` are strings
-- [ ] A plain scalar that matches the timestamp page (a
+- [x] A plain scalar that matches the timestamp page (a
       date; a date and time with `T`, `t` or spaces, a
       fraction, a time zone) resolves to
       `tag:yaml.org,2002:timestamp`, and the value function
       gives its text; tests cover each form of the page and
       texts next to them that are strings (`2001-12-14x`,
       `2001-1-1`)
-- [ ] Base-60 and long numbers cannot overflow or panic:
+- [x] Base-60 and long numbers cannot overflow or panic:
       tests cover a value past the range of the integer
       type
-- [ ] A loader option, off by default and named for what it
+- [x] A loader option, off by default and named for what it
       does, lets the `%YAML` directive of a document choose
       its schema: below 1.2 the YAML 1.1 schema, 1.2 or
       higher Core; without the option, and for a document
       without a directive, the loader's schema applies as
       today, and `parse_events()` is not affected
-- [ ] `Document` records the schema it was resolved with
-- [ ] `Schema`, `Document` and `LoaderOptions` are
+- [x] `Document` records the schema it was resolved with
+- [x] `Schema`, `Document` and `LoaderOptions` are
       `#[non_exhaustive]`
-- [ ] Loader tests: a multi-document text with mixed
+- [x] Loader tests: a multi-document text with mixed
       directives resolves each document with its own
       schema; a written tag is never resolved again under
       either schema
-- [ ] The conformance docs gain a section on the YAML 1.1
+- [x] The conformance docs gain a section on the YAML 1.1
       schema that names its sources and its departures
-- [ ] `design-decisions.md` gains a section on the loader
+- [x] `design-decisions.md` gains a section on the loader
       option that quotes the clauses it departs from
       (section 6.8: directives "must not be used to convey
       content information"; section 3.3.2: tag resolution
@@ -401,7 +401,7 @@ Review path: Security-Hybrid
       and so do the two places in `prose.md` that speak of
       an "adjustment"; the section 6.8 row of `prose.md`
       names the option
-- [ ] Every text in the repository that describes this
+- [x] Every text in the repository that describes this
       parser as a YAML 1.2 or YAML 1.2.2 parser says what
       it reads after this task. Today these are the
       Components row of the
@@ -410,11 +410,11 @@ Review path: Security-Hybrid
       `src/lib.rs` and the `description` in `Cargo.toml`
       there, `CONTRIBUTING.md` and
       `.github/ISSUE_TEMPLATE/bug_rlsp_yaml_parser.yml`
-- [ ] "The Type of a Scalar" in `rlsp-yaml-parser/AGENTS.md`
+- [x] "The Type of a Scalar" in `rlsp-yaml-parser/AGENTS.md`
       no longer says that the code does not meet its rules,
       and the backlog entry on the type of a scalar holds
       no parser place
-- [ ] `.ai/backlog.md` gains an entry: a `%YAML 1.1`
+- [x] `.ai/backlog.md` gains an entry: a `%YAML 1.1`
       document gets no warning on the line breaks YAML 1.1
       knows and YAML 1.2 does not (U+0085, U+2028, U+2029),
       which section 6.8.1 recommends
@@ -863,6 +863,18 @@ Review path: Security-Hybrid
   read the draft a schema declares yet. The plan that reads
   `$ref` by the declared draft changes the one function of
   Task 2; the backlog entry stays
+- **Where a YAML 1.1 type page's pattern contradicts the
+  page's own example, the example decides** (Task 4; decided
+  by the lead under the user's standing instruction of
+  2026-12-21, open for the user's review at the
+  acceptance). Two texts: `685.230_15e+03` is a float (the
+  float pattern takes no `_` after the dot), and
+  `2001-12-14 21:59:43.10 -5` is a timestamp (the pattern
+  takes blanks before `Z` only). Both are the pages' own
+  examples of their types, and PyYAML 6.0.2 reads both so;
+  libfyaml 1.0.0-rc2 reads the float and takes the
+  timestamp for a string. `design-decisions.md` lists them
+  with the two departures the user decided on 2026-12-20.
 - **The formatter keeps a safety net wider than the YAML
   1.1 schema (Tasks 7 and 8), and its quoting lists for
   every mode stay** (`always_reserved`,

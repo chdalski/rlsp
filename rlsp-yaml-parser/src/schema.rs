@@ -21,8 +21,10 @@ use crate::event::ScalarStyle;
 // Public types
 // ---------------------------------------------------------------------------
 
-/// YAML 1.2.2 §10 recommended schema selection.
+/// The schema that resolves the tags of untagged nodes: one of the
+/// recommended schemas of YAML 1.2.2 §10, or the types of YAML 1.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Schema {
     /// Failsafe schema (§10.1): scalars → `str`, sequences → `seq`,
     /// mappings → `map`.
@@ -33,12 +35,18 @@ pub enum Schema {
     /// Core schema (§10.3): superset of JSON; unmatched plain scalars fall
     /// back to `str`.
     Core,
+    /// The types of YAML 1.1, as the type pages of yaml.org define them
+    /// (`int`, `float`, `bool`, `null`, `timestamp`); unmatched plain scalars
+    /// fall back to `str`.  It types plain scalars only: the syntax of the
+    /// document is YAML 1.2.2 under every schema.
+    Yaml11,
 }
 
 /// The resolved YAML tag for a node.
 ///
 /// Each variant carries the URI constant for that tag family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ResolvedTag {
     /// `tag:yaml.org,2002:str`
     Str,
@@ -54,6 +62,8 @@ pub enum ResolvedTag {
     Seq,
     /// `tag:yaml.org,2002:map`
     Map,
+    /// `tag:yaml.org,2002:timestamp`, which [`Schema::Yaml11`] alone resolves.
+    Timestamp,
 }
 
 impl ResolvedTag {
@@ -68,6 +78,7 @@ impl ResolvedTag {
             Self::Null => "tag:yaml.org,2002:null",
             Self::Seq => "tag:yaml.org,2002:seq",
             Self::Map => "tag:yaml.org,2002:map",
+            Self::Timestamp => "tag:yaml.org,2002:timestamp",
         }
     }
 }
@@ -153,6 +164,17 @@ pub fn resolve_scalar(
             };
             Ok(Some(tag))
         }
+
+        Schema::Yaml11 => {
+            let tag = match style {
+                ScalarStyle::Plain => resolve_yaml11_plain(value),
+                ScalarStyle::SingleQuoted
+                | ScalarStyle::DoubleQuoted
+                | ScalarStyle::Literal(_)
+                | ScalarStyle::Folded(_) => ResolvedTag::Str,
+            };
+            Ok(Some(tag))
+        }
     }
 }
 
@@ -163,7 +185,7 @@ pub fn resolve_scalar(
 /// - `None` — `source_tag` is `Some`; the existing explicit tag wins.
 /// - `Some(tag)` — resolved tag (`Seq` or `Map`) according to `kind`.
 ///
-/// All three schemas resolve sequences to `!!seq` and mappings to `!!map`.
+/// Every schema resolves sequences to `!!seq` and mappings to `!!map`.
 #[must_use]
 pub const fn resolve_collection(
     schema: Schema,
@@ -213,8 +235,12 @@ pub enum ScalarValue {
 /// [`Schema::Failsafe`], which knows strings alone.
 ///
 /// Returns `None` when the schema knows the tag and does not read the text as
-/// a value of its type (`!!int abc`, `!!bool yes` under [`Schema::Core`]): the
-/// tag still names the type, and the value is unknown.
+/// a value of its type (`!!int abc`, `!!bool yes` under [`Schema::Core`],
+/// `!!int 0o17` and `!!timestamp abc` under [`Schema::Yaml11`]): the tag still
+/// names the type, and the value is unknown.
+///
+/// A timestamp of [`Schema::Yaml11`] has its text for a value
+/// ([`ScalarValue::Str`]): no date is computed.
 #[must_use]
 pub fn scalar_value(schema: Schema, tag: &str, text: &str) -> Option<ScalarValue> {
     let typed = [
@@ -226,9 +252,13 @@ pub fn scalar_value(schema: Schema, tag: &str, text: &str) -> Option<ScalarValue
     .into_iter()
     .find(|known| known.as_str() == tag);
     match (schema, typed) {
+        (Schema::Yaml11, None) if tag == ResolvedTag::Timestamp.as_str() => {
+            is_yaml11_timestamp(text).then_some(ScalarValue::Str)
+        }
         (Schema::Failsafe, _) | (_, None) => Some(ScalarValue::Str),
         (Schema::Core, Some(typed)) => core_value(typed, text),
         (Schema::Json, Some(typed)) => json_value(typed, text),
+        (Schema::Yaml11, Some(typed)) => yaml11_value(typed, text),
     }
 }
 
@@ -242,7 +272,9 @@ fn core_value(typed: ResolvedTag, text: &str) -> Option<ScalarValue> {
         ResolvedTag::Float => CoreFloat::of(text)
             .and_then(|row| row.value())
             .map(ScalarValue::Float),
-        ResolvedTag::Str | ResolvedTag::Seq | ResolvedTag::Map => Some(ScalarValue::Str),
+        ResolvedTag::Str | ResolvedTag::Seq | ResolvedTag::Map | ResolvedTag::Timestamp => {
+            Some(ScalarValue::Str)
+        }
     }
 }
 
@@ -258,8 +290,399 @@ fn json_value(typed: ResolvedTag, text: &str) -> Option<ScalarValue> {
             .then(|| text.parse().ok())
             .flatten()
             .map(ScalarValue::Float),
-        ResolvedTag::Str | ResolvedTag::Seq | ResolvedTag::Map => Some(ScalarValue::Str),
+        ResolvedTag::Str | ResolvedTag::Seq | ResolvedTag::Map | ResolvedTag::Timestamp => {
+            Some(ScalarValue::Str)
+        }
     }
+}
+
+// ---------------------------------------------------------------------------
+// YAML 1.1 schema (the type pages of yaml.org)
+// ---------------------------------------------------------------------------
+
+/// The value of `text` as the YAML 1.1 type `typed`.
+fn yaml11_value(typed: ResolvedTag, text: &str) -> Option<ScalarValue> {
+    match typed {
+        ResolvedTag::Null => is_yaml11_null(text).then_some(ScalarValue::Null),
+        ResolvedTag::Bool => yaml11_bool(text).map(ScalarValue::Bool),
+        ResolvedTag::Int => Yaml11Int::of(text).map(|int| ScalarValue::Int(int.value())),
+        ResolvedTag::Float => Yaml11Float::of(text)
+            .and_then(|float| float.value())
+            .map(ScalarValue::Float),
+        ResolvedTag::Str | ResolvedTag::Seq | ResolvedTag::Map | ResolvedTag::Timestamp => {
+            Some(ScalarValue::Str)
+        }
+    }
+}
+
+/// Resolve a plain scalar under the YAML 1.1 schema.
+///
+/// The first byte prunes the common `Str` outcome, as in
+/// [`resolve_core_plain`]: each branch names the first bytes of the patterns
+/// it tries.
+#[inline]
+fn resolve_yaml11_plain(value: &str) -> ResolvedTag {
+    let Some(&first) = value.as_bytes().first() else {
+        return ResolvedTag::Null;
+    };
+    match first {
+        b'0'..=b'9' | b'-' | b'+' | b'.' => {
+            if Yaml11Int::of(value).is_some() {
+                ResolvedTag::Int
+            } else if Yaml11Float::of(value).is_some() {
+                ResolvedTag::Float
+            } else if is_yaml11_timestamp(value) {
+                ResolvedTag::Timestamp
+            } else {
+                ResolvedTag::Str
+            }
+        }
+        b'~' | b'n' | b'N' if is_yaml11_null(value) => ResolvedTag::Null,
+        b'y' | b'Y' | b'n' | b'N' | b't' | b'T' | b'f' | b'F' | b'o' | b'O'
+            if yaml11_bool(value).is_some() =>
+        {
+            ResolvedTag::Bool
+        }
+        _ => ResolvedTag::Str,
+    }
+}
+
+/// Whether `value` is a null of the YAML 1.1 null page: `~`, `null`, `Null`,
+/// `NULL` or the empty text.
+fn is_yaml11_null(value: &str) -> bool {
+    matches!(value, "" | "~" | "null" | "Null" | "NULL")
+}
+
+/// The boolean that the YAML 1.1 bool page reads in `value`, if it is one of
+/// its words.
+fn yaml11_bool(value: &str) -> Option<bool> {
+    match value {
+        "y" | "Y" | "yes" | "Yes" | "YES" | "true" | "True" | "TRUE" | "on" | "On" | "ON" => {
+            Some(true)
+        }
+        "n" | "N" | "no" | "No" | "NO" | "false" | "False" | "FALSE" | "off" | "Off" | "OFF" => {
+            Some(false)
+        }
+        _ => None,
+    }
+}
+
+/// `text` without its sign, and whether the sign is `-`.
+fn split_sign(text: &str) -> (bool, &str) {
+    text.strip_prefix('-').map_or_else(
+        || (false, text.strip_prefix('+').unwrap_or(text)),
+        |body| (true, body),
+    )
+}
+
+/// The largest magnitude an `i64` holds: that of `i64::MIN`.
+const MAX_I64_MAGNITUDE: i128 = 1 << 63;
+
+/// `magnitude * radix + digit`, or `None` past the range of an `i64`.
+///
+/// The bound keeps the sum far inside an `i128`, whatever the text.
+fn push_digit(magnitude: i128, radix: u32, digit: u32) -> Option<i128> {
+    let next = magnitude
+        .checked_mul(i128::from(radix))?
+        .checked_add(i128::from(digit))?;
+    (next <= MAX_I64_MAGNITUDE).then_some(next)
+}
+
+/// The magnitude of the digits of `text` in `radix`, with every `_` skipped.
+///
+/// `None` when `text` holds no digit, a character that is no digit of the
+/// radix, or a number past the range of an `i64`.
+fn magnitude_of(text: &str, radix: u32) -> Option<i128> {
+    let mut digits = text.chars().filter(|&c| c != '_').peekable();
+    digits.peek()?;
+    digits.try_fold(0_i128, |magnitude, c| {
+        push_digit(magnitude, radix, c.to_digit(radix)?)
+    })
+}
+
+/// `magnitude` with its sign as an `i64`, or `None` when it does not fit.
+fn signed(negative: bool, magnitude: i128) -> Option<i64> {
+    let value = if negative {
+        magnitude.checked_neg()?
+    } else {
+        magnitude
+    };
+    i64::try_from(value).ok()
+}
+
+/// Whether every group of `groups`, split at `:`, is a base-60 digit
+/// (`[0-5]?[0-9]`).  `groups` is the text after the first `:`.
+fn are_base60_groups(groups: &str) -> bool {
+    groups
+        .split(':')
+        .all(|group| matches!(group.as_bytes(), [b'0'..=b'9'] | [b'0'..=b'5', b'0'..=b'9']))
+}
+
+/// A row of the YAML 1.1 int page.
+#[derive(Clone, Copy)]
+enum Yaml11IntRow {
+    /// `0b[0-1_]+`
+    Binary,
+    /// `0[0-7_]+`
+    Octal,
+    /// `0|[1-9][0-9_]*`
+    Decimal,
+    /// `0x[0-9a-fA-F_]+`
+    Hex,
+    /// `[1-9][0-9_]*(:[0-5]?[0-9])+`
+    Base60,
+}
+
+/// A text that the YAML 1.1 int page matches: the one definition of its rows,
+/// for [`resolve_scalar`] and for the value.
+struct Yaml11Int<'a> {
+    negative: bool,
+    row: Yaml11IntRow,
+    /// The digits of the row: the text without its sign and without the
+    /// prefix `0b` or `0x`.
+    digits: &'a str,
+}
+
+impl<'a> Yaml11Int<'a> {
+    /// The row of <https://yaml.org/type/int.html> that matches `text`.
+    ///
+    /// Every row takes a sign.  `0b_` and `0x_` match their rows without a
+    /// digit, as the patterns say.
+    fn of(text: &'a str) -> Option<Self> {
+        let (negative, body) = split_sign(text);
+        let (row, digits) = Self::row_of(body)?;
+        Some(Self {
+            negative,
+            row,
+            digits,
+        })
+    }
+
+    /// The row that matches the unsigned `body`, and the digits of the row.
+    fn row_of(body: &'a str) -> Option<(Yaml11IntRow, &'a str)> {
+        let all = |digits: &str, allowed: fn(u8) -> bool| {
+            !digits.is_empty() && digits.bytes().all(|b| b == b'_' || allowed(b))
+        };
+        if let Some(digits) = body.strip_prefix("0b") {
+            return all(digits, |b| matches!(b, b'0' | b'1'))
+                .then_some((Yaml11IntRow::Binary, digits));
+        }
+        if let Some(digits) = body.strip_prefix("0x") {
+            return all(digits, |b| b.is_ascii_hexdigit()).then_some((Yaml11IntRow::Hex, digits));
+        }
+        if body == "0" {
+            return Some((Yaml11IntRow::Decimal, body));
+        }
+        if let Some(rest) = body.strip_prefix('0') {
+            // The leading `0` is a digit of the number too: `0_` is zero.
+            return all(rest, |b| matches!(b, b'0'..=b'7')).then_some((Yaml11IntRow::Octal, body));
+        }
+        let (head, row) = match body.split_once(':') {
+            Some((head, groups)) if are_base60_groups(groups) => (head, Yaml11IntRow::Base60),
+            Some(_) => return None,
+            None => (body, Yaml11IntRow::Decimal),
+        };
+        (matches!(head.as_bytes().first(), Some(b'1'..=b'9')) && all(head, |b| b.is_ascii_digit()))
+            .then_some((row, body))
+    }
+
+    /// The integer, or `None` when it does not fit an `i64` or its row matched
+    /// without a digit.
+    fn value(&self) -> Option<i64> {
+        let magnitude = match self.row {
+            Yaml11IntRow::Binary => magnitude_of(self.digits, 2),
+            Yaml11IntRow::Octal => magnitude_of(self.digits, 8),
+            Yaml11IntRow::Decimal => magnitude_of(self.digits, 10),
+            Yaml11IntRow::Hex => magnitude_of(self.digits, 16),
+            Yaml11IntRow::Base60 => {
+                let mut groups = self.digits.split(':');
+                let head = magnitude_of(groups.next()?, 10)?;
+                groups.try_fold(head, |magnitude, group| {
+                    let digit = u32::try_from(magnitude_of(group, 10)?).ok()?;
+                    push_digit(magnitude, 60, digit)
+                })
+            }
+        }?;
+        signed(self.negative, magnitude)
+    }
+}
+
+/// A text that the YAML 1.1 float page matches: the one definition of its
+/// rows, for [`resolve_scalar`] and for the value.
+enum Yaml11Float<'a> {
+    /// `[-+]?([0-9][0-9_]*)?\.[0-9.]*([eE][-+][0-9]+)?`, with the
+    /// departures of [`Yaml11Float::of`]; holds the whole text.
+    Decimal(&'a str),
+    /// `[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*`
+    Base60 {
+        negative: bool,
+        /// The integer part: a decimal head and its base-60 groups.
+        whole: &'a str,
+        /// The digits after the `.`.
+        fraction: &'a str,
+    },
+    /// `[-+]?\.(inf|Inf|INF)`
+    Infinity { negative: bool },
+    /// `\.(nan|NaN|NAN)`
+    NotANumber,
+}
+
+impl<'a> Yaml11Float<'a> {
+    /// The row of <https://yaml.org/type/float.html> that matches `text`.
+    ///
+    /// The decimal row departs from the pattern of the page in three places
+    /// (see "YAML 1.1 schema" in `docs/conformance/design-decisions.md`).
+    /// Where the pattern matches text that is no number, the text matches no
+    /// row: more than one `.` (`1.2.3`), and no digit before the exponent
+    /// (`.`, `-.`).  And the fraction takes `_`, as the page's own example
+    /// `685.230_15e+03` writes it.
+    fn of(text: &'a str) -> Option<Self> {
+        if matches!(text, ".nan" | ".NaN" | ".NAN") {
+            return Some(Self::NotANumber);
+        }
+        let (negative, body) = split_sign(text);
+        if matches!(body, ".inf" | ".Inf" | ".INF") {
+            return Some(Self::Infinity { negative });
+        }
+        let (whole, rest) = body.split_once('.')?;
+        if let Some((head, groups)) = whole.split_once(':') {
+            let matched = is_digits_with_underscores(head)
+                && are_base60_groups(groups)
+                && rest.bytes().all(|b| b == b'_' || b.is_ascii_digit());
+            return matched.then_some(Self::Base60 {
+                negative,
+                whole,
+                fraction: rest,
+            });
+        }
+        let (fraction, exponent) = match rest.find(['e', 'E']) {
+            Some(at) => {
+                let (fraction, exponent) = rest.split_at_checked(at)?;
+                (fraction, Some(exponent))
+            }
+            None => (rest, None),
+        };
+        let has_digit = |part: &str| part.bytes().any(|b| b.is_ascii_digit());
+        let matched = (whole.is_empty() || is_digits_with_underscores(whole))
+            && fraction.bytes().all(|b| b == b'_' || b.is_ascii_digit())
+            && (has_digit(whole) || has_digit(fraction))
+            && exponent.is_none_or(is_yaml11_exponent);
+        matched.then_some(Self::Decimal(text))
+    }
+
+    /// The float.  `None` only if the standard conversion refuses a text the
+    /// row matched, which no known text does.
+    fn value(&self) -> Option<f64> {
+        match *self {
+            Self::Decimal(text) => without_underscores(text).parse().ok(),
+            Self::Base60 {
+                negative,
+                whole,
+                fraction,
+            } => {
+                let whole = whole.split(':').try_fold(0.0_f64, |sum, group| {
+                    let digit: f64 = without_underscores(group).parse().ok()?;
+                    Some(sum.mul_add(60.0, digit))
+                })?;
+                let fraction: f64 = format!("0.{}0", without_underscores(fraction))
+                    .parse()
+                    .ok()?;
+                let magnitude = whole + fraction;
+                Some(if negative { -magnitude } else { magnitude })
+            }
+            Self::Infinity { negative: false } => Some(f64::INFINITY),
+            Self::Infinity { negative: true } => Some(f64::NEG_INFINITY),
+            Self::NotANumber => Some(f64::NAN),
+        }
+    }
+}
+
+/// Whether `text` is `[0-9][0-9_]*`.
+fn is_digits_with_underscores(text: &str) -> bool {
+    matches!(text.as_bytes().first(), Some(b'0'..=b'9'))
+        && text.bytes().all(|b| b == b'_' || b.is_ascii_digit())
+}
+
+/// Whether `text` is the exponent `[eE][-+][0-9]+` of the YAML 1.1 float page:
+/// its sign is required.
+fn is_yaml11_exponent(text: &str) -> bool {
+    matches!(
+        text.as_bytes(),
+        [b'e' | b'E', b'-' | b'+', digits @ ..]
+            if !digits.is_empty() && digits.iter().all(u8::is_ascii_digit)
+    )
+}
+
+/// `text` without its `_` characters.
+fn without_underscores(text: &str) -> String {
+    text.chars().filter(|&c| c != '_').collect()
+}
+
+/// Whether `text` is a timestamp of <https://yaml.org/type/timestamp.html>: a
+/// date `YYYY-MM-DD`, or a date and a time with an optional fraction and time
+/// zone.  No calendar is consulted: `2001-13-45` matches.
+fn is_yaml11_timestamp(text: &str) -> bool {
+    /// The rest of `bytes` after `min` to `max` digits, if it starts with them.
+    fn digits(bytes: &[u8], min: usize, max: usize) -> Option<&[u8]> {
+        let count = bytes
+            .iter()
+            .take(max)
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        (count >= min).then(|| bytes.get(count..)).flatten()
+    }
+    /// The rest of `bytes` after the byte `byte`.
+    fn byte(bytes: &[u8], byte: u8) -> Option<&[u8]> {
+        bytes.strip_prefix(&[byte])
+    }
+    /// `bytes` without its leading spaces and tabs.
+    fn blanks(bytes: &[u8]) -> &[u8] {
+        let count = bytes
+            .iter()
+            .take_while(|b| matches!(b, b' ' | b'\t'))
+            .count();
+        bytes.get(count..).unwrap_or_default()
+    }
+    /// Whether `bytes` is the time of day, fraction and time zone that follow
+    /// the separator after the date.
+    fn is_time(bytes: &[u8]) -> Option<bool> {
+        let rest = digits(bytes, 1, 2)?;
+        let rest = digits(byte(rest, b':')?, 2, 2)?;
+        let rest = digits(byte(rest, b':')?, 2, 2)?;
+        let rest = match byte(rest, b'.') {
+            Some(fraction) => digits(fraction, 0, usize::MAX)?,
+            None => rest,
+        };
+        // The time zone, after blanks: `Z` or an offset `[-+]hh(:mm)?`.  The
+        // pattern takes the blanks before `Z` alone; the page's own example
+        // `2001-12-14 21:59:43.10 -5` writes one before an offset.
+        if rest.is_empty() {
+            return Some(true);
+        }
+        let zone = blanks(rest);
+        if zone == b"Z" {
+            return Some(true);
+        }
+        let offset = byte(zone, b'-').or_else(|| byte(zone, b'+'))?;
+        let rest = digits(offset, 1, 2)?;
+        Some(rest.is_empty() || digits(byte(rest, b':')?, 2, 2)?.is_empty())
+    }
+    /// What follows the date `YYYY-M-D` at the start of `bytes`, whose month
+    /// and day have `min` to two digits.
+    fn after_date(bytes: &[u8], min: usize) -> Option<&[u8]> {
+        let rest = digits(bytes, 4, 4)?;
+        let rest = digits(byte(rest, b'-')?, min, 2)?;
+        digits(byte(rest, b'-')?, min, 2)
+    }
+
+    let bytes = text.as_bytes();
+    let is_ymd = after_date(bytes, 2).is_some_and(<[u8]>::is_empty);
+    let is_date_and_time = || match after_date(bytes, 1)?.split_first()? {
+        (b'T' | b't', time) => is_time(time),
+        (b' ' | b'\t', time) => is_time(blanks(time)),
+        _ => None,
+    };
+    is_ymd || is_date_and_time().unwrap_or(false)
 }
 
 // ---------------------------------------------------------------------------

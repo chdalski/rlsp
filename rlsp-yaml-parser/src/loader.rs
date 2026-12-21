@@ -186,7 +186,11 @@ pub enum LoadMode {
 }
 
 /// Security and behaviour options for the loader.
+///
+/// Build one from [`LoaderOptions::default`] and set its fields, or use
+/// [`LoaderBuilder`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LoaderOptions {
     /// Maximum mapping/sequence nesting depth before returning
     /// [`LoadError::NestingDepthLimitExceeded`] (default:
@@ -215,6 +219,24 @@ pub struct LoaderOptions {
     /// Each node's tag is resolved according to this schema after the node is
     /// constructed.  Nodes with explicit source tags are left unchanged.
     pub schema: Schema,
+    /// Whether the `%YAML` directive of a document chooses the schema of that
+    /// document (default: `false`).
+    ///
+    /// With it, a document that declares a version below 1.2 is resolved with
+    /// [`Schema::Yaml11`], and one that declares 1.2 or higher with
+    /// [`Schema::Core`]: the directive replaces [`schema`](Self::schema) for
+    /// its document, whatever that schema is, so a document can leave the
+    /// stricter [`Schema::Json`] by declaring a version.  A document without
+    /// a directive is resolved with [`schema`](Self::schema).
+    /// [`Document::schema`] says which schema a document was resolved with.
+    ///
+    /// The option departs from YAML 1.2.2, which has a processor read a
+    /// version 1.1 document as version 1.2 (§6.8.1) and keeps directives and
+    /// presentation out of tag resolution (§6.8, §3.3.2); see "The `%YAML`
+    /// directive chooses the schema" in
+    /// `docs/conformance/design-decisions.md`.  It changes the types of plain
+    /// scalars only: the syntax is YAML 1.2.2 for every document.
+    pub schema_from_yaml_directive: bool,
 }
 
 /// The nesting depth that [`LoaderOptions::default`] allows.
@@ -237,6 +259,7 @@ impl Default for LoaderOptions {
             max_expanded_nodes: 1_000_000,
             mode: LoadMode::Lossless,
             schema: Schema::Core,
+            schema_from_yaml_directive: false,
         }
     }
 }
@@ -308,6 +331,19 @@ impl LoaderBuilder {
     #[must_use]
     pub const fn schema(mut self, s: Schema) -> Self {
         self.options.schema = s;
+        self
+    }
+
+    /// Let the `%YAML` directive of a document choose the schema of that
+    /// document: [`Schema::Yaml11`] below version 1.2, [`Schema::Core`] from
+    /// 1.2 on.
+    ///
+    /// The directive replaces the schema set with [`schema`](Self::schema) for
+    /// its document; a document without a directive keeps that schema.  See
+    /// [`LoaderOptions::schema_from_yaml_directive`].
+    #[must_use]
+    pub const fn schema_from_yaml_directive(mut self, enabled: bool) -> Self {
+        self.options.schema_from_yaml_directive = enabled;
         self
     }
 
@@ -401,6 +437,8 @@ enum AnchorTarget {
 
 struct LoadState<'opt> {
     options: &'opt LoaderOptions,
+    /// The schema that resolves the nodes of the current document.
+    schema: Schema,
     /// What each anchor name of the current document refers to at the point
     /// the loader has reached.
     anchor_map: HashMap<String, AnchorTarget>,
@@ -467,6 +505,7 @@ impl<'opt> LoadState<'opt> {
     fn new(options: &'opt LoaderOptions, input: &str) -> Self {
         Self {
             options,
+            schema: options.schema,
             anchor_map: HashMap::new(),
             anchor_count: 0,
             depth: 0,
@@ -477,7 +516,25 @@ impl<'opt> LoadState<'opt> {
         }
     }
 
-    fn reset_for_document(&mut self) {
+    /// The schema of a document that declares `version`: the loader's, or the
+    /// one its `%YAML` directive chooses where the options let it.
+    fn schema_of_document(&self, version: Option<(u8, u8)>) -> Schema {
+        match version {
+            Some(version) if self.options.schema_from_yaml_directive => {
+                if version < (1, 2) {
+                    Schema::Yaml11
+                } else {
+                    Schema::Core
+                }
+            }
+            _ => self.options.schema,
+        }
+    }
+
+    /// Start a document that declares `version`: nothing of the document
+    /// before it remains, its schema included.
+    fn reset_for_document(&mut self, version: Option<(u8, u8)>) {
+        self.schema = self.schema_of_document(version);
         self.anchor_map.clear();
         self.anchor_count = 0;
         self.expanded_nodes = 0;
@@ -517,9 +574,8 @@ impl<'opt> LoadState<'opt> {
                     start,
                 )) => {
                     let doc_explicit_start = explicit;
-                    let doc_version = version;
                     let doc_tags = tag_directives;
-                    self.reset_for_document();
+                    self.reset_for_document(version);
 
                     // Comments after `---` and before the root.
                     let doc_comments = consume_leading_comments(&mut stream)?;
@@ -574,7 +630,8 @@ impl<'opt> LoadState<'opt> {
 
                     docs.push(Document {
                         root,
-                        version: doc_version,
+                        version,
+                        schema: self.schema,
                         tags: doc_tags,
                         prefix_comments: std::mem::take(&mut outside_comments),
                         comments: doc_comments,
@@ -823,7 +880,7 @@ impl<'opt> LoadState<'opt> {
     /// Apply the schema to a node that has everything but its comments, and
     /// register its anchor.  `span` starts where the node does.
     fn complete_node(&mut self, node: &mut Node<Span>, span: Span) -> Result<()> {
-        apply_schema_to_node(node, self.options.schema, &self.line_index)?;
+        apply_schema_to_node(node, self.schema, &self.line_index)?;
         if let Some(name) = node.anchor() {
             let anchor_span = node.anchor_loc().unwrap_or(span);
             self.register_anchor(name.to_owned(), node, anchor_span)?;

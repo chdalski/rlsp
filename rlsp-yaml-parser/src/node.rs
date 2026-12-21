@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use crate::event::{CollectionStyle, ScalarStyle};
 use crate::pos::{LineIndex, Span};
+use crate::schema::Schema;
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -36,11 +37,16 @@ use crate::pos::{LineIndex, Span};
 /// A document of the loader also knows where each of these comments stands,
 /// those of its nodes included: see [`comment_spans`](Self::comment_spans).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Document<Loc = Span> {
     /// The root node of the document.
     pub root: Node<Loc>,
     /// YAML version declared by a `%YAML` directive, if present (e.g. `(1, 2)`).
     pub version: Option<(u8, u8)>,
+    /// The schema that resolved the tags of the document's untagged nodes:
+    /// the loader's, or the one the `%YAML` directive chose
+    /// ([`LoaderOptions::schema_from_yaml_directive`](crate::loader::LoaderOptions::schema_from_yaml_directive)).
+    pub schema: Schema,
     /// Tag handle/prefix pairs declared by `%TAG` directives (handle, prefix).
     pub tags: Vec<(String, String)>,
     /// Comments before the document's `---` marker, or before the content of
@@ -77,6 +83,7 @@ impl<Loc: PartialEq> PartialEq for Document<Loc> {
     fn eq(&self, other: &Self) -> bool {
         self.root == other.root
             && self.version == other.version
+            && self.schema == other.schema
             && self.tags == other.tags
             && self.prefix_comments == other.prefix_comments
             && self.comments == other.comments
@@ -96,11 +103,12 @@ impl<Loc> Document<Loc> {
     /// This constructor is intended for unit tests that synthesise AST nodes
     /// without going through the loader.  The `line_index` is set to `None`;
     /// calling `line_index()` on the resulting document will panic.  The
-    /// document has no comment spans.
+    /// document has no comment spans, and its schema is [`Schema::Core`].
     pub const fn with_root(root: Node<Loc>) -> Self {
         Self {
             root,
             version: None,
+            schema: Schema::Core,
             tags: Vec::new(),
             prefix_comments: Vec::new(),
             comments: Vec::new(),
@@ -860,6 +868,7 @@ mod tests {
         Document {
             root: plain_scalar("val"),
             version: None,
+            schema: Schema::Core,
             tags: Vec::new(),
             prefix_comments: Vec::new(),
             comments: Vec::new(),

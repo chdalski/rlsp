@@ -38,7 +38,7 @@ Templates are in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/).
 | `wontfix` | `#ffffff` | Will not be addressed |
 | `duplicate` | `#cfd3d7` | Duplicate of another issue |
 | `rlsp-yaml` | `#fbca04` | Affects the YAML language server |
-| `rlsp-yaml-parser` | `#fef2c0` | Affects the YAML 1.2 parser library |
+| `rlsp-yaml-parser` | `#fef2c0` | Affects the YAML parser library (YAML 1.2 syntax, YAML 1.2 and 1.1 scalar types) |
 | `rlsp-fmt` | `#c5def5` | Affects the pretty-printing engine |
 | `vscode-extension` | `#0052cc` | Affects the VS Code extension |
 | `zed-extension` | `#5319e7` | Affects the Zed extension |

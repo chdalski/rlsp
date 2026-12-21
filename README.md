@@ -9,7 +9,7 @@ Small, fast language server implementations written in Rust with minimal memory 
 | Crate | Description |
 |-------|-------------|
 | [rlsp-yaml](rlsp-yaml/README.md) | YAML language server |
-| [rlsp-yaml-parser](rlsp-yaml-parser/README.md) | Spec-faithful streaming YAML 1.2 parser |
+| [rlsp-yaml-parser](rlsp-yaml-parser/README.md) | Spec-faithful streaming YAML 1.2 parser; types scalars by YAML 1.2 or YAML 1.1 |
 | [rlsp-fmt](rlsp-fmt/README.md) | Generic Wadler-Lindig pretty-printing engine |
 
 ## Editor Extensions

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-//! A spec-faithful streaming YAML 1.2 parser.
+//! A spec-faithful streaming YAML 1.2 parser.  Its loader types plain scalars
+//! by a YAML 1.2 schema or by the types of YAML 1.1 ([`Schema`]).
 //!
 //! Use [`parse_events`] for a lazy event stream, or the [`loader`] module to
 //! build a full AST.
@@ -19,7 +20,7 @@ mod lines;
 pub mod loader;
 pub mod node;
 mod pos;
-/// YAML 1.2.2 §10 schema tag resolution.
+/// Schema tag resolution: YAML 1.2.2 §10 and the types of YAML 1.1.
 pub mod schema;
 #[cfg(test)]
 mod test_strings;

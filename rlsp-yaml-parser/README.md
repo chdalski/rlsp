@@ -1,6 +1,7 @@
 # rlsp-yaml-parser
 
-Spec-faithful streaming YAML 1.2 parser.
+Spec-faithful streaming YAML 1.2 parser. Its loader types plain scalars by a YAML 1.2
+schema or by the types of YAML 1.1.
 
 ## Overview
 
@@ -18,6 +19,7 @@ event stream and builds an AST when a tree representation is needed.
 - **First-class comments** — comment text and spans are preserved and attached to adjacent AST nodes by the loader
 - **Lossless spans** — every event and AST node carries a `Span` covering the exact input bytes that produced it
 - **Alias preservation** — `LoadMode::Lossless` (default) keeps alias references as `Node::Alias` nodes; `LoadMode::Resolved` expands them inline
+- **Schemas** — the loader resolves untagged nodes by the Failsafe, JSON or Core schema of YAML 1.2.2, or by the types of YAML 1.1 (`Schema::Yaml11`: `yes` is a boolean, `0644` is 420); an opt-in option lets the `%YAML` directive of each document choose
 - **Security controls** — configurable nesting depth, anchor count, and alias-expansion node limits guard against denial-of-service inputs
 
 ## Conformance

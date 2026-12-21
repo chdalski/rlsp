@@ -1,7 +1,8 @@
 # Design Decisions and Stricter-than-Spec Rationales
 
 This file documents all Stricter-than-spec entries across Phase 1 (BNF) and Phase 2
-(prose), and user design decisions confirmed post-Phase-2. It also holds the §7
+(prose), and user design decisions confirmed post-Phase-2, the YAML 1.1 schema and the
+loader option by which a `%YAML` directive chooses the schema. It also holds the §7
 BNF-trace analysis cross-reference and the "should is non-mandatory" precedent.
 
 ---
@@ -767,6 +768,99 @@ itself has no end. A caller that must read such a document loads it in lossless 
 
 ---
 
+## YAML 1.1 Schema
+
+`Schema::Yaml11` types the plain scalars of a document as YAML 1.1 does. It is no part of
+YAML 1.2.2: its sources are the YAML 1.1 type pages, [int](https://yaml.org/type/int.html),
+[float](https://yaml.org/type/float.html), [bool](https://yaml.org/type/bool.html),
+[null](https://yaml.org/type/null.html) and
+[timestamp](https://yaml.org/type/timestamp.html). The pattern of each page decides, as
+"The Type of a Scalar" in `rlsp-yaml-parser/AGENTS.md` says. The schema types plain
+scalars only; the syntax of the document is YAML 1.2.2. The enforcement site is
+`resolve_yaml11_plain()` in `src/schema.rs`, with `Yaml11Int::of` and `Yaml11Float::of`
+as the one definition of each row; the tests are `tests/yaml11_schema.rs`.
+
+**What follows from the patterns as written**
+
+- `22:22` is the base-60 integer 1342, and `1:30.5` the base-60 float 90.5.
+- `y`, `Y`, `n` and `N` are booleans.
+- `0b_` and `0x_` match their rows without a digit: the scalar is an integer, and
+  `scalar_value()` gives it no value (`ScalarValue::Int(None)`), as it does for an
+  integer outside the range of `i64`.
+- `0899`, `0o17` and `1e3` match no row and are strings.
+- A timestamp resolves to `tag:yaml.org,2002:timestamp`. Its value is its text
+  (`ScalarValue::Str`): no date is computed, and no calendar is consulted
+  (`2001-13-45` is a timestamp).
+- The pages for the value key `=` and the merge key `<<` are not read: both are strings,
+  and no merge takes place.
+
+**Departures from the patterns**
+
+Each departure is a place where the pattern of a page is defective.
+
+| Text | Pattern of the page | This schema | Reason |
+|------|---------------------|-------------|--------|
+| More than one dot (`1.2.3`) | float (`\.[0-9.]*`) | string | No number; user decision of 2026-12-20 |
+| A dot without a digit (`.`, `-.`, `+.`, `.e+5`) | float | string | No number; user decision of 2026-12-20 |
+| `_` in the fraction of a decimal float (`685.230_15e+03`) | no match | float 685230.15 | The text is the page's own example of a float |
+| Blanks before a numeric time zone (`2001-12-14 21:59:43.10 -5`) | no match (blanks before `Z` only) | timestamp | The text is the page's own example of a timestamp |
+
+The last two rows were decided during the implementation under the user's delegation of
+2026-12-21 and are open for the user's review.
+
+**Compared programs** (2026-12-21; they are compared, they decide nothing):
+
+| Text | PyYAML 6.0.2 `safe_load` | libfyaml 1.0.0-rc2 `fy-tool --generic --schema yaml1.1` | This schema |
+|------|--------------------------|--------------------------------------|-------------|
+| `1.2.3` | string | string | string |
+| `.` | string | string | string |
+| `685.230_15e+03` | float 685230.15 | float 685230.15 | float 685230.15 |
+| `2001-12-14 21:59:43.10 -5` | timestamp | string | timestamp |
+| `0_` | 0 | 0 | 0 |
+| `0b_` | error (no digit) | 0 | integer without a value |
+| `22:22` | 1342 | string | 1342 |
+| `0899` | string | string | string |
+| `y` | string | boolean | boolean |
+
+### The `%YAML` directive chooses the schema (loader option)
+
+**Spec behavior:** three clauses speak against a directive that changes the types of a
+document.
+
+- §6.8: "Directives are a presentation detail and must not be used to convey content
+  information."
+- §3.3.2: "Note that resolution must not consider presentation details such as comments,
+  indentation and node style."
+- §6.8.1: "Hence a version 1.2 processor should process version 1.1 documents as if they
+  were version 1.2, giving a warning on points of incompatibility (handling of non-ASCII
+  line breaks, as described above)."
+
+**Loader behavior:** by default the loader follows them: every document is resolved with
+the schema of `LoaderOptions::schema`, whatever its directive says, and `parse_events()`
+knows no schema at all. The default stays conformant. With the option
+`LoaderOptions::schema_from_yaml_directive` (off by default), the `%YAML` directive of a
+document chooses the schema of that document: a version below 1.2 chooses
+`Schema::Yaml11`, version 1.2 or higher `Schema::Core`. The directive replaces the
+loader's schema for its document, a stricter one such as `Schema::Json` included. A
+document without a directive keeps the loader's schema. `Document::schema` records the
+schema a document was resolved with. The option changes the types of plain scalars only:
+the syntax is YAML 1.2.2 for every document.
+
+**Rationale:** user decision of 2026-12-20. An author who writes `%YAML 1.1` says which
+reader the document is for, and that reader takes `yes` for a boolean and `0644` for
+420. A language server that reports the types of YAML 1.2 for such a document reports
+what none of its readers sees. The option is the one place where the directive reaches
+the types; a caller that wants the reading of the specification leaves it off.
+
+**Implementation site:** `LoadState::schema_of_document()` in `src/loader.rs`.
+
+**Tests:** `each_document_is_resolved_with_the_schema_of_its_directive`,
+`the_declared_version_chooses_the_schema`,
+`without_the_option_a_directive_chooses_nothing` and
+`a_directive_replaces_the_json_schema_of_the_loader` in `tests/yaml11_schema.rs`.
+
+---
+
 ## "Should is non-mandatory" Precedent
 
 **Established at:** Phase 1, `[83] ns-reserved-directive` (see
@@ -777,14 +871,17 @@ the parser's silence is Strict-conformant. The implementation need not emit a wa
 take the recommended action.
 
 **Application across Phase 2:** this precedent settled three §6.8 cases where the spec
-says "should … with appropriate warning":
+says "should":
 
 - §6.8.1: `%YAML 1.3` processed — "should be processed with an appropriate warning." The
   parser stores `version: (1, 3)` in `DocumentStart` and parses with 1.2 rules. Consumers
   may emit their own warning by reading `DocumentStart.version`.
-- §6.8.1: `%YAML 1.1` processed — "should be processed with appropriate adjustment." The
-  parser stores `version: (1, 1)` and applies 1.2 rules uniformly. Same consumer opt-in
-  as above.
+- §6.8.1: `%YAML 1.1` processed — "a version 1.2 processor should process version 1.1
+  documents as if they were version 1.2, giving a warning on points of incompatibility
+  (handling of non-ASCII line breaks, as described above)." The parser stores
+  `version: (1, 1)` and applies 1.2 rules uniformly, without the warning. Same consumer
+  opt-in as above. The loader option of "The `%YAML` directive chooses the schema" above
+  departs from this clause when a caller turns it on.
 - §6.8: Unknown directive ignored — "should ignore unknown directives with an appropriate
   warning." Silent ignore per [83] precedent.
 

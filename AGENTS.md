@@ -70,7 +70,7 @@ cargo test -p rlsp-yaml --test claude_code_stdio_smoke              # LSP initia
 | `rlsp-yaml/integrations/claude-code/` | Claude Code plugin for rlsp-yaml |
 | `rlsp-yaml/integrations/vscode/` | VS Code extension for rlsp-yaml |
 | `rlsp-yaml/integrations/zed/` | Zed extension for rlsp-yaml |
-| `rlsp-yaml-parser/` | Spec-faithful streaming YAML 1.2 parser |
+| `rlsp-yaml-parser/` | Spec-faithful streaming YAML 1.2 parser; types scalars by YAML 1.2 or YAML 1.1 |
 
 ## Language
 

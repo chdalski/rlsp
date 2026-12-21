@@ -12,6 +12,26 @@ with existing infrastructure.
 
 ---
 
+### YAML 1.1 Schema and a Schema per `%YAML` Directive [completed]
+
+**Description:** `Schema::Yaml11` resolves plain scalars by the YAML 1.1 type pages:
+binary, octal, decimal, hexadecimal and base-60 integers with `_` and a sign (`0644` is
+420, `22:22` is 1342), decimal and base-60 floats, the boolean words from `y` to `OFF`,
+the nulls, and timestamps, which get the tag `tag:yaml.org,2002:timestamp`
+(`ResolvedTag::Timestamp`) and their text for a value. The loader option
+`schema_from_yaml_directive`, off by default, lets the `%YAML` directive of each
+document choose its schema: below version 1.2 the YAML 1.1 schema, from 1.2 on Core.
+`Document::schema` says which schema resolved a document. The syntax stays YAML 1.2.2.
+
+**Complexity:** Medium
+**Comment:** User decisions of 2026-12-20; sources, departures and the specification
+clauses the option departs from are in `docs/conformance/design-decisions.md` ("YAML 1.1
+Schema"). Breaking for callers: `Schema`, `Document` and `LoaderOptions` are
+`#[non_exhaustive]`, so a match on `Schema` needs a wildcard arm and the two structs are
+no longer built with a struct literal (`LoaderOptions::default()` and its fields, or
+`LoaderBuilder`; `Document::with_root`); `ResolvedTag` has the new variant `Timestamp`.
+**Tier:** 2
+
 ### A Decimal With Leading Zeros Is an Integer [completed]
 
 **Description:** The Core schema resolves a plain decimal with leading zeros (`007`,

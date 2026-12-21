@@ -80,7 +80,7 @@ reserved directives, and document-level scoping.
 | 2 | No `%YAML` directive accepted (implicit version) | SC |
 | 3 | Higher major (`%YAML 2.0`) rejected | SC |
 | 4 | Higher minor (`%YAML 1.3`) processed (spec says "with warning") | SC |
-| 5 | Lower minor (`%YAML 1.1`) processed (spec says "with adjustment") | SC |
+| 5 | Lower minor (`%YAML 1.1`) processed as version 1.2 (spec says "should", and adds "giving a warning on points of incompatibility"; the parser gives none). The loader option `schema_from_yaml_directive`, off by default, departs from it: see "The `%YAML` directive chooses the schema" in [design-decisions.md](design-decisions.md) | SC |
 | 6 | Major version 0 rejected (`%YAML 0.x`) | ST |
 | 7 | Minor digit overflow (256+) rejected | ST |
 | 8 | Duplicate `%YAML` directive rejected | SC |
@@ -116,8 +116,9 @@ reserved directives, and document-level scoping.
 
 ### "Should is non-mandatory" precedent (items 4, 5, 15)
 
-The spec uses "should … with appropriate warning" three times in §6.8 (1.1 adjustment,
-1.3 acceptance, unknown-directive ignore). The parser has no `Event::Warning` variant;
+The spec uses "should" three times in §6.8 (a version 1.1 document processed as version
+1.2 with a warning on points of incompatibility, 1.3 acceptance, unknown-directive
+ignore). The parser has no `Event::Warning` variant;
 it silently accepts/ignores these cases. This is Strict-conformant per the precedent
 established at Phase 1 `[83] ns-reserved-directive`: "should" is non-mandatory (RFC
 2119); the parser's behavior satisfies the literal spec language. The version is surfaced

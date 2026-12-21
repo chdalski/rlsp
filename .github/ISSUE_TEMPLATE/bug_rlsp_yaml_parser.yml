@@ -1,5 +1,5 @@
 name: "Bug Report: rlsp-yaml-parser"
-description: "Report a bug in the YAML 1.2 parser library"
+description: "Report a bug in the YAML parser library (YAML 1.2 syntax, YAML 1.2 and 1.1 scalar types)"
 labels: ["bug", "rlsp-yaml-parser"]
 body:
   - type: textarea
