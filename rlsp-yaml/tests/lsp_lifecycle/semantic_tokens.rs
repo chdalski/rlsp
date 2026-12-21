@@ -139,3 +139,78 @@ async fn comments_of_a_stream_of_documents_have_tokens_over_the_server() {
         ])
     );
 }
+
+/// A plain scalar has the token type of its reading in the YAML version of its
+/// document: `yes` is a boolean in YAML 1.1 and a string in YAML 1.2, `0o17`
+/// an integer in YAML 1.2 and a string in YAML 1.1, and `0x1F` an integer in
+/// both.
+#[rstest]
+#[case::yaml_1_2("1.2", 1, 2)]
+#[case::yaml_1_1("1.1", 3, 1)]
+#[tokio::test]
+async fn a_plain_scalar_has_the_token_type_of_its_reading_over_the_server(
+    #[case] yaml_version: &str,
+    #[case] type_of_yes: u32,
+    #[case] type_of_octal: u32,
+) {
+    let (mut service, socket) = LspService::new(Backend::new);
+    tokio::spawn(socket.for_each(|_| async {}));
+
+    send(&mut service, initialize_request(1)).await;
+    send(&mut service, initialized_notification()).await;
+
+    let uri = "file:///test/reading-tokens.yaml";
+    let text =
+        format!("# yaml-language-server: $yamlVersion={yaml_version}\na: yes\nb: 0o17\nc: 0x1F\n");
+    send(&mut service, did_open_notification(uri, &text)).await;
+
+    let resp = send(&mut service, semantic_tokens_request(2, uri)).await;
+    let resp = resp.expect("semanticTokens/full should return a response");
+    let result = resp
+        .result()
+        .expect("semanticTokens/full should have result");
+
+    // Rows of delta line, delta start, length, token type, modifiers.
+    // Token types: property = 0, string = 1, number = 2, keyword = 3,
+    // comment = 6 (the legend's order).
+    assert_eq!(
+        result["data"],
+        json!([
+            0,
+            0,
+            40,
+            6,
+            0, // the modeline
+            1,
+            0,
+            1,
+            0,
+            0, // a
+            0,
+            3,
+            3,
+            type_of_yes,
+            0, // yes
+            1,
+            0,
+            1,
+            0,
+            0, // b
+            0,
+            3,
+            4,
+            type_of_octal,
+            0, // 0o17
+            1,
+            0,
+            1,
+            0,
+            0, // c
+            0,
+            3,
+            4,
+            2,
+            0, // 0x1F
+        ])
+    );
+}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use rlsp_yaml_parser::{Document, Event, LineIndex, Node, ScalarStyle, Span};
+use rlsp_yaml_parser::{Document, Event, LineIndex, Node, ResolvedTag, ScalarStyle, Span};
 use tower_lsp::lsp_types::{
     SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokensLegend,
 };
@@ -136,9 +136,9 @@ fn collect_node_tokens(node: &Node<Span>, out: &mut Vec<AbsoluteToken>, idx: &Li
 
     match node {
         Node::Scalar {
-            loc, style, value, ..
+            loc, style, tag, ..
         } => {
-            if let Some(rt) = classify_scalar_node(value, *style, *loc, idx) {
+            if let Some(rt) = classify_scalar_node(tag.as_deref(), *style, *loc, idx) {
                 out.push(rt);
             }
         }
@@ -238,10 +238,16 @@ fn key_token(loc: Span, style: ScalarStyle, idx: &LineIndex) -> Option<AbsoluteT
     })
 }
 
-/// Classifies a scalar node's value and returns an `AbsoluteToken`, or `None` if
-/// the scalar should produce no token (empty value).
+/// The token of a scalar node, or `None` if the scalar gets no token (it is
+/// empty, or it spans lines).
+///
+/// A plain scalar has the token type of its reading, which is the parser's
+/// answer in `tag`: the tag the author wrote, else the one the schema of the
+/// document's YAML version resolved.  A boolean or null is a keyword, an
+/// integer or float a number, and every other type a string.  A quoted scalar
+/// is a string whatever its tag says: the token shows how it is written.
 fn classify_scalar_node(
-    value: &str,
+    tag: Option<&str>,
     style: rlsp_yaml_parser::ScalarStyle,
     loc: Span,
     idx: &LineIndex,
@@ -267,102 +273,23 @@ fn classify_scalar_node(
         return None;
     }
 
-    // Quoted strings.
-    match style {
-        ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted => {
-            return Some(AbsoluteToken {
-                line,
-                start: start_col,
-                length,
-                token_type: TOKEN_STRING,
-                token_modifiers_bitset: 0,
-            });
-        }
-        ScalarStyle::Plain | ScalarStyle::Literal(_) | ScalarStyle::Folded(_) => {}
-    }
-
-    // Plain scalar — classify by content.
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    // Keywords: booleans and null.
-    let lower = trimmed.to_ascii_lowercase();
-    if matches!(
-        lower.as_str(),
-        "true" | "false" | "yes" | "no" | "on" | "off" | "null" | "~"
-    ) {
-        return Some(AbsoluteToken {
-            line,
-            start: start_col,
-            length,
-            token_type: TOKEN_KEYWORD,
-            token_modifiers_bitset: 0,
-        });
-    }
-
-    // Numbers.
-    if is_number(trimmed) {
-        return Some(AbsoluteToken {
-            line,
-            start: start_col,
-            length,
-            token_type: TOKEN_NUMBER,
-            token_modifiers_bitset: 0,
-        });
-    }
-
-    // Fallback: unquoted scalar → STRING.
+    let is = |resolved: ResolvedTag| tag == Some(resolved.as_str());
+    let token_type = match style {
+        ScalarStyle::Plain if is(ResolvedTag::Bool) || is(ResolvedTag::Null) => TOKEN_KEYWORD,
+        ScalarStyle::Plain if is(ResolvedTag::Int) || is(ResolvedTag::Float) => TOKEN_NUMBER,
+        ScalarStyle::Plain
+        | ScalarStyle::SingleQuoted
+        | ScalarStyle::DoubleQuoted
+        | ScalarStyle::Literal(_)
+        | ScalarStyle::Folded(_) => TOKEN_STRING,
+    };
     Some(AbsoluteToken {
         line,
         start: start_col,
         length,
-        token_type: TOKEN_STRING,
+        token_type,
         token_modifiers_bitset: 0,
     })
-}
-
-/// Returns `true` if `s` looks like a YAML number.
-fn is_number(s: &str) -> bool {
-    let s = s.trim();
-    if s.is_empty() {
-        return false;
-    }
-    let s = s.strip_prefix('-').unwrap_or(s);
-    if s.is_empty() {
-        return false;
-    }
-    let (int_part, rest) = split_digits(s);
-    if int_part.is_empty() {
-        return false;
-    }
-    let rest = if let Some(r) = rest.strip_prefix('.') {
-        let (frac, r2) = split_digits(r);
-        if frac.is_empty() {
-            return false;
-        }
-        r2
-    } else {
-        rest
-    };
-    if rest.is_empty() {
-        return true;
-    }
-    let rest = if rest.starts_with(['e', 'E']) {
-        let r = &rest[1..];
-        r.strip_prefix(['+', '-']).unwrap_or(r)
-    } else {
-        return false;
-    };
-    let (exp_digits, leftover) = split_digits(rest);
-    !exp_digits.is_empty() && leftover.is_empty()
-}
-
-/// Returns `(digit_prefix, remainder)`.
-fn split_digits(s: &str) -> (&str, &str) {
-    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
-    s.split_at(end)
 }
 
 #[cfg(test)]
@@ -370,7 +297,8 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::test_utils::parse_docs;
+    use crate::server::YamlVersion;
+    use crate::test_utils::{parse_docs, parse_docs_as};
 
     /// The tokens as `(abs_line, abs_start, length, token_type, modifiers)`.
     fn absolute(tokens: Vec<AbsoluteToken>) -> Vec<(u32, u32, u32, u32, u32)> {
@@ -586,18 +514,139 @@ mod tests {
         assert_eq!(nums[0].2, 4); // len("3.14")
     }
 
+    /// The token type of the value of the one-pair mapping `yaml`, which the
+    /// parser loads as YAML `version`.
+    fn value_token_type(yaml: &str, version: YamlVersion) -> u32 {
+        let tokens = absolute(absolute_tokens(&parse_docs_as(yaml, version), yaml));
+        let values: Vec<u32> = tokens
+            .iter()
+            .map(|t| t.3)
+            .filter(|kind| matches!(*kind, TOKEN_STRING | TOKEN_NUMBER | TOKEN_KEYWORD))
+            .collect();
+        assert_eq!(values.len(), 1, "one value token in {yaml:?}");
+        values[0]
+    }
+
+    // YAML 1.2.2 section 10.3.2, the Core schema: the booleans are `true` and
+    // `false` in three spellings, null is `null` in three spellings, `~` or
+    // nothing; integers are decimal, `0o` octal or `0x` hexadecimal; floats
+    // include `.inf` and `.nan`.  A leading-zero decimal is an integer by the
+    // decision record of the parser.
     #[rstest]
-    #[case::true_keyword("flag: true")]
-    #[case::false_keyword("flag: false")]
-    #[case::yes_keyword("flag: yes")]
-    #[case::no_keyword("flag: no")]
-    #[case::null_keyword("x: null")]
-    #[case::tilde_null("x: ~")]
-    #[case::on_keyword("flag: on")]
-    #[case::off_keyword("flag: off")]
-    fn produces_keyword_token(#[case] input: &str) {
-        let abs = absolute(absolute_tokens(&parse_docs(input), input));
-        assert!(abs.iter().any(|t| t.3 == TOKEN_KEYWORD));
+    #[case::boolean_true("a: true", TOKEN_KEYWORD)]
+    #[case::boolean_false("a: false", TOKEN_KEYWORD)]
+    #[case::boolean_title_case("a: True", TOKEN_KEYWORD)]
+    #[case::boolean_upper_case("a: FALSE", TOKEN_KEYWORD)]
+    #[case::null("a: null", TOKEN_KEYWORD)]
+    #[case::null_title_case("a: Null", TOKEN_KEYWORD)]
+    #[case::null_tilde("a: ~", TOKEN_KEYWORD)]
+    #[case::integer("a: 42", TOKEN_NUMBER)]
+    #[case::signed_integer("a: +42", TOKEN_NUMBER)]
+    #[case::hexadecimal("a: 0x1F", TOKEN_NUMBER)]
+    #[case::octal("a: 0o17", TOKEN_NUMBER)]
+    #[case::leading_zero_decimal("a: 0644", TOKEN_NUMBER)]
+    #[case::float("a: 3.14", TOKEN_NUMBER)]
+    #[case::float_without_integer_part("a: .5", TOKEN_NUMBER)]
+    #[case::exponent("a: 1e3", TOKEN_NUMBER)]
+    #[case::infinity("a: .inf", TOKEN_NUMBER)]
+    #[case::negative_infinity("a: -.Inf", TOKEN_NUMBER)]
+    #[case::not_a_number("a: .nan", TOKEN_NUMBER)]
+    #[case::yaml_1_1_boolean_yes("a: yes", TOKEN_STRING)]
+    #[case::yaml_1_1_boolean_no("a: no", TOKEN_STRING)]
+    #[case::yaml_1_1_boolean_on("a: on", TOKEN_STRING)]
+    #[case::yaml_1_1_boolean_off("a: Off", TOKEN_STRING)]
+    #[case::yaml_1_1_boolean_y("a: y", TOKEN_STRING)]
+    #[case::mixed_case_boolean("a: tRUE", TOKEN_STRING)]
+    #[case::yaml_1_1_number_with_underscore("a: 1_000", TOKEN_STRING)]
+    #[case::yaml_1_1_binary("a: 0b101", TOKEN_STRING)]
+    #[case::yaml_1_1_base_60("a: 22:22", TOKEN_STRING)]
+    #[case::date("a: 2001-12-14", TOKEN_STRING)]
+    #[case::word("a: push", TOKEN_STRING)]
+    #[case::version_with_two_dots("a: 1.2.3", TOKEN_STRING)]
+    fn a_plain_scalar_of_yaml_1_2_has_the_token_type_of_its_reading(
+        #[case] yaml: &str,
+        #[case] expected: u32,
+    ) {
+        assert_eq!(value_token_type(yaml, YamlVersion::V1_2), expected);
+    }
+
+    // The YAML 1.1 type pages (https://yaml.org/type/): `yes`, `on` and `y`
+    // are booleans; an integer may hold `_`, be binary (`0b`), octal with a
+    // leading zero, or base 60; a float needs a sign in its exponent.  The
+    // timestamp type is no number and no keyword: a date is a string token.
+    #[rstest]
+    #[case::boolean_true("a: true", TOKEN_KEYWORD)]
+    #[case::boolean_yes("a: yes", TOKEN_KEYWORD)]
+    #[case::boolean_no("a: No", TOKEN_KEYWORD)]
+    #[case::boolean_on("a: ON", TOKEN_KEYWORD)]
+    #[case::boolean_off("a: off", TOKEN_KEYWORD)]
+    #[case::boolean_y("a: y", TOKEN_KEYWORD)]
+    #[case::boolean_n("a: N", TOKEN_KEYWORD)]
+    #[case::null("a: null", TOKEN_KEYWORD)]
+    #[case::null_tilde("a: ~", TOKEN_KEYWORD)]
+    #[case::integer("a: 42", TOKEN_NUMBER)]
+    #[case::integer_with_underscore("a: 1_000", TOKEN_NUMBER)]
+    #[case::binary("a: 0b101", TOKEN_NUMBER)]
+    #[case::hexadecimal("a: 0x1F", TOKEN_NUMBER)]
+    #[case::octal("a: 0644", TOKEN_NUMBER)]
+    #[case::base_60("a: 22:22", TOKEN_NUMBER)]
+    #[case::float("a: 3.14", TOKEN_NUMBER)]
+    #[case::exponent_with_sign("a: 1.0e+3", TOKEN_NUMBER)]
+    #[case::infinity("a: .inf", TOKEN_NUMBER)]
+    #[case::exponent_without_sign("a: 1e3", TOKEN_STRING)]
+    #[case::yaml_1_2_octal("a: 0o17", TOKEN_STRING)]
+    #[case::date("a: 2001-12-14", TOKEN_STRING)]
+    #[case::date_and_time("a: 2001-12-14T21:59:43Z", TOKEN_STRING)]
+    #[case::word("a: push", TOKEN_STRING)]
+    fn a_plain_scalar_of_yaml_1_1_has_the_token_type_of_its_reading(
+        #[case] yaml: &str,
+        #[case] expected: u32,
+    ) {
+        assert_eq!(value_token_type(yaml, YamlVersion::V1_1), expected);
+    }
+
+    // A quoted scalar is a string whatever it holds and whatever tag it has.
+    #[rstest]
+    #[case::double_quoted_boolean("a: \"true\"")]
+    #[case::single_quoted_number("a: '42'")]
+    #[case::double_quoted_null("a: \"~\"")]
+    #[case::quoted_with_an_integer_tag("a: !!int \"42\"")]
+    fn a_quoted_scalar_has_a_string_token_in_both_versions(#[case] yaml: &str) {
+        assert_eq!(value_token_type(yaml, YamlVersion::V1_2), TOKEN_STRING);
+        assert_eq!(value_token_type(yaml, YamlVersion::V1_1), TOKEN_STRING);
+    }
+
+    // The tag the author wrote fixes the type of a plain scalar, in both
+    // versions.
+    #[rstest]
+    #[case::string_tag_on_a_boolean("a: !!str true", TOKEN_STRING)]
+    #[case::string_tag_on_a_number("a: !!str 42", TOKEN_STRING)]
+    #[case::boolean_tag_on_a_yaml_1_1_word("a: !!bool yes", TOKEN_KEYWORD)]
+    #[case::integer_tag("a: !!int 0x1F", TOKEN_NUMBER)]
+    #[case::float_tag_on_an_integer("a: !!float 1", TOKEN_NUMBER)]
+    #[case::local_tag("a: !mine 42", TOKEN_STRING)]
+    fn a_plain_scalar_with_a_written_tag_has_the_token_type_of_the_tag(
+        #[case] yaml: &str,
+        #[case] expected: u32,
+    ) {
+        assert_eq!(value_token_type(yaml, YamlVersion::V1_2), expected);
+        assert_eq!(value_token_type(yaml, YamlVersion::V1_1), expected);
+    }
+
+    // `%YAML 1.1` chooses the version of its own document.
+    #[test]
+    fn each_document_of_a_stream_is_coloured_by_its_own_version() {
+        let yaml = "%YAML 1.1\n---\na: yes\n...\n%YAML 1.2\n---\na: yes\n";
+        let tokens = absolute(absolute_tokens(
+            &parse_docs_as(yaml, YamlVersion::V1_2),
+            yaml,
+        ));
+        let values: Vec<(u32, u32)> = tokens
+            .iter()
+            .filter(|t| matches!(t.3, TOKEN_STRING | TOKEN_KEYWORD))
+            .map(|t| (t.0, t.3))
+            .collect();
+        assert_eq!(values, [(2, TOKEN_KEYWORD), (6, TOKEN_STRING)]);
     }
 
     #[test]

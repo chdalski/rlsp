@@ -169,7 +169,7 @@ it.
       it at number sites
 - [x] Pin the formatter's quoting in mode 1.1, then build
       its YAML 1.1 check on the parser
-- [ ] Colour scalars by their reading
+- [x] Colour scalars by their reading
 - [ ] Offer the quoted-boolean action by the parser's
       reading
 
@@ -666,16 +666,16 @@ string. Sections: LSP `textDocument/semanticTokens`; YAML
 
 Review path: Reviewer-only
 
-- [ ] A plain scalar's token type follows its reading:
+- [x] A plain scalar's token type follows its reading:
       `yes` is a string in mode 1.2 and a keyword in mode
       1.1; `0x1F`, `.inf` and `0644` are numbers
-- [ ] `semantic_tokens.rs` holds no pattern of a scalar
+- [x] `semantic_tokens.rs` holds no pattern of a scalar
       spelling
-- [ ] The semantic-token tests assert the new types; a
+- [x] The semantic-token tests assert the new types; a
       lifecycle test requests tokens for one document in
       each mode
-- [ ] A date in mode 1.1 is a string token
-- [ ] The backlog entry on the type of a scalar holds only
+- [x] A date in mode 1.1 is a string token
+- [x] The backlog entry on the type of a scalar holds only
       the place Task 10 removes
 
 ### Task 10: The quoted-boolean action follows the parser's reading

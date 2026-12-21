@@ -31,6 +31,16 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Semantic Highlighting Colours a Value by Its Type in the Document's YAML Version [completed]
+
+**Date:** 2026-12-21
+**Description:** A plain value gets its colour from the type it has in the YAML version of its document: a boolean or null is a keyword, an integer or float a number, everything else a string. In YAML 1.2, `yes`, `no`, `on` and `off` are now strings and no longer keywords, and `0x1F`, `0o17`, `.inf`, `.nan`, `+42` and `.5` are now numbers. In YAML 1.1, `yes` and `on` stay keywords, `1_000`, `0b101` and `22:22` are numbers, and `1e3` and `0o17` are strings. A tag the author wrote decides: `!!str true` is a string, `!!bool yes` a keyword. A quoted value stays a string, and a YAML 1.1 date is a string, because the token types know no date.
+**Complexity:** Low
+**Comment:** The highlighter had its own list of words and its own number pattern, which agreed with neither YAML version: it coloured `yes` as a keyword in a YAML 1.2 file, where every YAML 1.2 program reads text, and left `0x1F` as text. It now takes the type from the parser, so the colour shows what a program will load. Follows from the project rule that the parser says what type a scalar has and the server only reports it.
+**Tier:** 2
+
+---
+
 ### A YAML 1.1 Timestamp With a One-Digit Month or Day Keeps Its Quotes [completed]
 
 **Date:** 2026-12-21
