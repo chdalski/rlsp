@@ -31,6 +31,16 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A YAML 1.1 Timestamp With a One-Digit Month or Day Keeps Its Quotes [completed]
+
+**Date:** 2026-12-21
+**Description:** In a file of YAML version 1.1, a quoted string such as `"2001-1-1 1:00:00"` or `"2001-1-1T1:00:00Z"` keeps its quotes under `formatRemoveUnneededQuotes`, and `!!str 2001-1-1 1:00:00` keeps its tag under `formatRemoveRedundantTags`. The formatter removed both before, and a YAML 1.1 program then loaded a timestamp where a string stood. Every other string prints as before.
+**Complexity:** Low
+**Comment:** The formatter now asks the parser which strings YAML 1.1 reads as another type than YAML 1.2, in place of its own list of boolean words and its own binary pattern; the YAML 1.1 timestamp page lets a date with a time write its month and day with one digit, which the formatter's own date check (four digits, two, two) missed. The formatter keeps its wider safety net beside the parser's answer: a text in the alphabet of a number (`1,000`, `1e3`, `.`), a `0x` number, and a text that starts with a date keep their quotes although the YAML 1.1 schema reads some of them as text, because readers of YAML 1.1 differ. Found while rebuilding the check; a comparison of the old and the new check over generated strings showed no other difference.
+**Tier:** 2
+
+---
+
 ### Every Spelling the YAML Versions Read Differently Gets a Hint, and a Number Site Explains It [completed]
 
 **Date:** 2026-12-21

@@ -291,28 +291,23 @@ pub(super) fn needs_flow_quoting(s: &str) -> bool {
     s.contains([',', '[', ']', '{', '}'])
 }
 
-/// Whether a YAML 1.1 reader takes the plain scalar `s` for another type than
-/// a string where the Core schema may not: its boolean words and its number
-/// forms.
+/// Whether a YAML 1.1 reader may take the plain scalar `s` for a type other
+/// than a string that the Core schema does not give it, so that its quotes or
+/// its tag say something the plain text does not.
+///
+/// The parser answers for the YAML 1.1 schema: its boolean words (`yes`), its
+/// numbers that the Core schema reads as text (`1_000`, `0b101`, `22:22`) and
+/// its timestamps.  Where both schemas give the same tag the answer is no:
+/// `true` is a boolean for every reader.  [`looks_like_a_yaml_1_1_number`]
+/// adds the formatter's own safety net.
 pub(super) fn yaml_1_1_reads_as_another_type(s: &str) -> bool {
-    matches!(
-        s,
-        "y" | "Y"
-            | "n"
-            | "N"
-            | "yes"
-            | "no"
-            | "on"
-            | "off"
-            | "Yes"
-            | "No"
-            | "On"
-            | "Off"
-            | "YES"
-            | "NO"
-            | "ON"
-            | "OFF"
-    ) || reads_as_yaml_1_1_number(s)
+    let tag = |schema| resolve_scalar(schema, ScalarStyle::Plain, s, None);
+    // A reading that is not known counts as another type: the quotes stay.
+    let yaml_1_1_reads_another_type = match (tag(Schema::Yaml11), tag(Schema::Core)) {
+        (Ok(Some(yaml_1_1)), Ok(Some(core))) => yaml_1_1 != ResolvedTag::Str && yaml_1_1 != core,
+        _ => true,
+    };
+    yaml_1_1_reads_another_type || looks_like_a_yaml_1_1_number(s)
 }
 
 /// Returns true if a string value requires quoting to avoid YAML ambiguity.
@@ -439,30 +434,32 @@ pub(super) fn reads_as_another_node_on_its_own_line(
         && !(colon_follows && indicator_alone)
 }
 
-/// Whether YAML 1.1 reads the plain scalar `s` as a number or a timestamp, which
-/// the Core schema of 1.2 takes for a string: the int, float and timestamp types
-/// of <https://yaml.org/type/> allow `_` and `,` in a number, `0b` and `0x`
-/// prefixes, base 60 (`1:30`), and dates.  The check is wider than those
-/// patterns: a string it takes for one is quoted without need, which keeps its
-/// value, and one it misses would change type.
-fn reads_as_yaml_1_1_number(s: &str) -> bool {
+/// Whether the plain scalar `s` looks like a number or a date to a reader of
+/// YAML 1.1 that is more lenient than the YAML 1.1 schema.
+///
+/// This is the formatter's safety net beside the parser's answer, and it is
+/// wider than the types of <https://yaml.org/type/> on purpose: readers of
+/// YAML 1.1 differ in what they take for a number (`1,000`, `1e3`, `.`), and
+/// some take the head of a date for one.  A string it takes for one keeps
+/// quotes it would not need, which keeps its value; a string it missed would
+/// change type.  It knows three forms: a text in the alphabet of a number that
+/// starts like one, a `0x` number with `_`, and a text that starts with a date.
+/// Narrowing it changes what the formatter writes, so it is a decision of its
+/// own.
+fn looks_like_a_yaml_1_1_number(s: &str) -> bool {
     let body = s.strip_prefix(['-', '+']).unwrap_or(s);
     let starts_like_number = body.starts_with(|c: char| c.is_ascii_digit() || c == '.');
     let in_number_alphabet = |c: char| c.is_ascii_digit() || "_.:,eE+-".contains(c);
-    let prefixed = |prefix: &str, digit: fn(char) -> bool| {
-        body.strip_prefix(prefix)
-            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| digit(c) || c == '_'))
-    };
+    let hex = body.strip_prefix("0x").is_some_and(|rest| {
+        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_hexdigit() || c == '_')
+    });
     let date = body.as_bytes().get(..10).is_some_and(|head| {
         head.iter().enumerate().all(|(i, b)| match i {
             4 | 7 => *b == b'-',
             _ => b.is_ascii_digit(),
         })
     });
-    (starts_like_number && body.chars().all(in_number_alphabet))
-        || prefixed("0x", |c| c.is_ascii_hexdigit())
-        || prefixed("0b", |c| c == '0' || c == '1')
-        || date
+    (starts_like_number && body.chars().all(in_number_alphabet)) || hex || date
 }
 
 /// Returns true if the string looks like a YAML number (integer or float).
@@ -1070,5 +1067,93 @@ mod tests {
             crate::editing::formatter::format_yaml(input, &untag_in(YamlVersion::V1_1)),
             input
         );
+    }
+
+    // ---- the parser's answer in the YAML 1.1 check ----
+
+    fn kept_in_yaml_1_1(value: &str) -> (bool, bool) {
+        let quoted = format!("a: \"{value}\"\n");
+        let tagged = format!("a: !!str {value}\n");
+        (
+            crate::editing::formatter::format_yaml(&quoted, &unquote_in(YamlVersion::V1_1))
+                == quoted,
+            crate::editing::formatter::format_yaml(&tagged, &untag_in(YamlVersion::V1_1)) == tagged,
+        )
+    }
+
+    // The YAML 1.1 timestamp page (https://yaml.org/type/timestamp.html): a
+    // date with a time may write its month and day with one digit, and its
+    // own example writes a blank before the time zone.  The string keeps its
+    // quotes and its tag, or a reader of YAML 1.1 loads a timestamp.
+    #[rstest]
+    #[case::blank_before_the_time("2001-1-1 1:00:00")]
+    #[case::t_and_a_zone("2001-1-1T1:00:00Z")]
+    #[case::lower_t("2001-1-1t1:00:00")]
+    #[case::one_digit_day_fraction_and_offset("2001-12-1 21:59:43.10 -5")]
+    #[case::one_digit_month_and_an_offset_with_minutes("2001-1-14 1:00:00 +05:30")]
+    fn a_file_of_yaml_1_1_keeps_a_timestamp_with_a_short_month_or_day(#[case] value: &str) {
+        assert_eq!(kept_in_yaml_1_1(value), (true, true));
+    }
+
+    // No timestamp of that page: minutes and seconds have two digits each,
+    // and the seconds are required.
+    #[rstest]
+    #[case::one_digit_minute("2001-1-1 1:0:00")]
+    #[case::no_seconds("2001-1-1 1:00")]
+    fn a_file_of_yaml_1_1_drops_the_quotes_of_a_text_that_is_no_timestamp(#[case] value: &str) {
+        assert_eq!(kept_in_yaml_1_1(value), (false, false));
+    }
+
+    #[test]
+    fn a_timestamp_with_a_short_month_follows_the_version_of_its_document() {
+        let in_a_yaml_1_1_document = "%YAML 1.1\n---\na: \"2001-1-1 1:00:00\"\n";
+        assert_eq!(
+            crate::editing::formatter::format_yaml(
+                in_a_yaml_1_1_document,
+                &unquote_in(YamlVersion::V1_2)
+            ),
+            in_a_yaml_1_1_document
+        );
+        // YAML 1.2 has no timestamp type: the text is a string without quotes.
+        assert_eq!(
+            crate::editing::formatter::format_yaml(
+                "a: \"2001-1-1 1:00:00\"\n",
+                &unquote_in(YamlVersion::V1_2)
+            ),
+            "a: 2001-1-1 1:00:00\n"
+        );
+    }
+
+    // Both versions read these alike, so the tag says nothing new to any
+    // reader.
+    #[rstest]
+    #[case::boolean("a: !!bool true\n", "a: true\n")]
+    #[case::null("a: !!null ~\n", "a: ~\n")]
+    fn a_file_of_yaml_1_1_drops_a_tag_both_versions_read_without_it(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(
+            crate::editing::formatter::format_yaml(input, &untag_in(YamlVersion::V1_1)),
+            expected
+        );
+    }
+
+    #[test]
+    fn a_long_scalar_keeps_its_quotes_in_a_file_of_yaml_1_1() {
+        for value in [
+            format!("2001-1-1 1:00:00.{}", "5".repeat(1_000_000)),
+            "1_:".repeat(350_000),
+        ] {
+            let input = format!("a: \"{value}\"\n");
+            let options = YamlFormatOptions {
+                print_width: usize::MAX,
+                ..unquote_in(YamlVersion::V1_1)
+            };
+
+            // No `assert_eq!`: a failure would print a megabyte twice.
+            let kept = crate::editing::formatter::format_yaml(&input, &options) == input;
+            assert!(kept, "the quotes stay");
+        }
     }
 }

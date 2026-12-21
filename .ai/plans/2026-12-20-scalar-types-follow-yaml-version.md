@@ -167,7 +167,7 @@ it.
 - [x] Load each document with the schema of its version
 - [x] Hint at every diverging spelling in mode 1.2; explain
       it at number sites
-- [ ] Pin the formatter's quoting in mode 1.1, then build
+- [x] Pin the formatter's quoting in mode 1.1, then build
       its YAML 1.1 check on the parser
 - [ ] Colour scalars by their reading
 - [ ] Offer the quoted-boolean action by the parser's
@@ -632,23 +632,28 @@ Review path: Reviewer-only
 
 The check of Task 7 repeats the YAML 1.1 schema and adds a
 safety net. This task takes the schema part from the parser
-and keeps exactly the rest. Output is unchanged. Sections:
-the YAML 1.1 type pages.
+and keeps the rest. Output is unchanged except as
+Decisions records. Sections: the YAML 1.1 type pages.
 
 Review path: Security-Hybrid
 
-- [ ] The formatter asks the parser whether YAML 1.1 reads
-      a text as another type, timestamps included; what it
-      keeps of its own is today's check minus what the
-      parser's schema reads, with the reason stated at that
-      check
-- [ ] The tests of Task 7, the formatter fixtures, the
+- [x] The formatter asks the parser whether YAML 1.1 reads
+      a text as another type, timestamps included; of its
+      own check it drops the forms the parser's schema
+      reads in full (the boolean words, the binary form)
+      and keeps the rest whole, with the reason stated at
+      that check (see Decisions)
+- [x] The tests of Task 7, the formatter fixtures, the
       Prettier comparison (`tests/formatter_prettier.rs`)
       and the tests of `scalar_render.rs` pass with their
       assertions and expected outputs unchanged; which tag
       the formatter takes for redundant does not change
-- [ ] The backlog entry on the type of a scalar loses the
+- [x] The backlog entry on the type of a scalar loses the
       place this task removes
+- [x] In mode 1.1 a timestamp with a one-digit month or
+      day and a time keeps its quotes and its `!!str` tag;
+      no string that kept them before loses them (see
+      Decisions)
 
 ### Task 9: Semantic tokens colour a scalar by its reading
 
@@ -960,6 +965,27 @@ Review path: Security-Hybrid
   alone, as its title says, and is no longer offered for
   an octal too large for 64 bits. Open for the user's
   review.
+- **The formatter's check of Task 8 keeps one string more,
+  and its own part stays whole.** Two departures from the
+  wording of Task 8, both built in without a new approval;
+  open for the user's review. First, output changes for
+  one class of string: in mode 1.1 a YAML 1.1 timestamp
+  that writes its month or day with one digit and has a
+  time (`2001-1-1 1:00:00`) now keeps its quotes and its
+  `!!str` tag. The check before asked for `dddd-dd-dd`,
+  removed both, and a YAML 1.1 reader then loaded a
+  timestamp for a string: a defect at the baseline, which
+  the first criterion ("timestamps included") ends. A
+  comparison of the old and the new check over generated
+  strings found no other difference; it samples and
+  enumerates within bounds and is no proof over all
+  strings. Second, a gate demand of the Security Engineer:
+  the formatter's own part keeps its three forms unchanged
+  (number alphabet, `0x`, date head) although they overlap
+  what the parser reads, because cutting the overlap out
+  would narrow a safety net for no gain; only the boolean
+  words and the binary form go, which the parser's schema
+  reads in full
 
 ## Non-Goals
 
