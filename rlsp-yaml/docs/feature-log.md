@@ -31,6 +31,26 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Schema Checks Read a Scalar's Number From Its Tag, and Compare Numbers by Value [completed]
+
+**Date:** 2026-12-21
+**Description:** Four changes to JSON Schema validation. (1) `enum`, `const` and `uniqueItems` take two numbers for equal when their value is equal, as JSON Schema says in every draft: `1.0` passes `const: 1` and `enum: [1]`, `1` passes `const: 1.0`, and `[1, 1.0]` under `uniqueItems: true` is reported as holding a duplicate. Before, a number written with a fraction or an exponent never equalled one written without. (2) The numeric keywords (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`) apply to a scalar that the parser reads as a number, where they applied to every unquoted scalar whose text looked like one. A scalar with a written tag of another type (`!!str 5`, `!custom 5`) gets no numeric check, and a quoted scalar tagged as a number (`!!int "5"`) gets it. `-0o10` and `+0x1F` are strings in YAML 1.2 and get none; `+.inf` is a float and gets it; `!!float 5` is the number 5. (3) A tag on a text that is no value of its type (`!!int abc`, `!!bool yes`, `!!null x`) still names the type for `type`, and `enum`, `const` and `uniqueItems` skip the scalar, since its value is not known; before, `!!bool yes` counted as `false` and `!!null x` as null. (4) The string keywords (`minLength`, `maxLength`, `pattern`, `format`, `contentEncoding` and their like) apply to every scalar that counts as a string, so also to one whose tag JSON Schema does not know (`!custom abc`), which `type: string` already accepted; before, they applied only to a scalar the parser tagged as a string.
+**Complexity:** Low
+**Comment:** A tag the author wrote fixes the type of its scalar, and the type and value of every other scalar are what the parser reads; the server had a second copy of the number grammar, which read signed octal and hex numbers that YAML 1.2.2 section 10.3.2 reads as strings. An integer outside the 64-bit range has no value, as before, so the numeric keywords, `enum` and `const` do not judge it.
+**Tier:** 1
+
+---
+
+### `1.0` Is No Integer [completed]
+
+**Date:** 2026-12-21
+**Description:** A number written with a fraction or an exponent (`1.0`, `1e3`) at `type: integer` is an error ("expected integer, got number"), also where its fractional part is zero. At `type: number` it passes.
+**Complexity:** Low
+**Comment:** JSON Schema from Draft-06 on takes every number with a zero fractional part for an integer; Draft-04 takes only a number written as an integer for one. The server does not read the draft a schema declares yet, so it keeps the stricter reading for every schema until it does (user decision of 2026-12-20).
+**Tier:** 2
+
+---
+
 ### The Comment on the `:` Line of an Empty Value Stays There [completed]
 
 **Date:** 2026-12-19

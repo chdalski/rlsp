@@ -158,7 +158,7 @@ it.
 
 - [x] Share the lookup and the quote action of the
       diagnostic quick fixes
-- [ ] Give the parser the value of a Core scalar, build
+- [x] Give the parser the value of a Core scalar, build
       every schema check on one reading, and compare
       numbers by value
 - [ ] Read a leading-zero decimal as a number; explain it
@@ -221,46 +221,51 @@ JSON Schema core, instance equality.
 
 Review path: Security-Hybrid
 
-- [ ] The parser crate offers the value of a scalar for a
+- [x] The parser crate offers the value of a scalar for a
       schema, a resolved tag and the text: null, boolean,
       integer, float or string; an integer that is
       recognised but does not fit the value type is still
       an integer, with no value
-- [ ] In the parser each Core spelling of an integer and a
+- [x] In the parser each Core spelling of an integer and a
       float has one definition, used for recognising and
       for the value
-- [ ] `scalar_helpers::parse_integer` and `parse_float` are
+- [x] `scalar_helpers::parse_integer` and `parse_float` are
       gone, and no code under `schema_validation/` parses a
       YAML number from scalar text
-- [ ] Every schema check that reads a scalar's type or
+- [x] Every schema check that reads a scalar's type or
       value takes it from the one reading, `yaml_to_json`
       included, which holds no boolean word
-- [ ] Behavior changes, each with a test: a scalar with a
+- [x] Behavior changes, each with a test: a scalar with a
       written tag other than a number tag (`!!str 5`,
       `!custom 5`) gets no numeric check; a quoted scalar
       tagged `!!int` gets it; `-0o10` and `+0x1F`, which
       section 10.3.2 reads as strings, get none; `+.inf`
       gets it; `!!float 5` has the value 5 (the float row
       of section 10.3.2 matches `5`)
-- [ ] `enum`, `const` and `uniqueItems` take two numbers
+- [x] `enum`, `const` and `uniqueItems` take two numbers
       for equal when their mathematical value is equal,
       with a test for each: `1.0` passes `const: 1` and
       `enum: [1]`, `1` passes `const: 1.0`, and `[1, 1.0]`
       fails `uniqueItems`
-- [ ] One function answers whether a reading is an integer
+- [x] The string keywords apply to every scalar that counts
+      as a string, so also to one with a tag JSON Schema
+      does not know (`!custom abc` against `minLength`),
+      with a test; the feature log names it (gate demand,
+      see Decisions)
+- [x] One function answers whether a reading is an integer
       for JSON Schema, and every check that asks uses it;
       `1.0` at `type: integer` stays an error, pinned by a
       test that names its Decisions entry;
       `rlsp-yaml/docs/feature-log.md` records that `1.0` is
       no integer yet, with the reason
-- [ ] Unit tests of the parser function cover each Core
+- [x] Unit tests of the parser function cover each Core
       integer and float row of section 10.3.2, a value out
       of range, and a tag whose text the schema does not
       read as that type (no value)
-- [ ] A lifecycle test sends a document with `!!str 5`
+- [x] A lifecycle test sends a document with `!!str 5`
       against a schema with `maximum` and receives no
       diagnostic for it
-- [ ] The backlog entry on YAML that JSON Schema does not
+- [x] The backlog entry on YAML that JSON Schema does not
       know loses its clause on numeric constraints applying
       whatever the tag, and the backlog entry on the
       type of a scalar loses the places this task removes
@@ -812,6 +817,14 @@ Review path: Security-Hybrid
   value.** `!!int 0o17` in mode 1.1 computed 15 before; a
   reading that has no answer is "unknown", and the numeric
   checks are skipped
+- **The string keywords follow the reading too** (gate
+  demand of the Reviewer on Task 2). Follows from the rule
+  "A type of YAML that JSON Schema does not know counts as
+  a string in schema validation" (`rlsp-yaml/AGENTS.md`):
+  `!custom abc` passed `type: string` while `minLength`,
+  `pattern` and `format` skipped it, because that one check
+  read the tag itself. Visible: such a scalar now gets the
+  string checks
 - **`yaml11Number` is Information, like `yaml11Octal`.**
   The new forms are rarer than the boolean words, and a
   Warning on every `22:22` would bury the others

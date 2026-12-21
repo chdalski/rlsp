@@ -9,7 +9,7 @@ use crate::schema::JsonSchema;
 
 use super::context::Ctx;
 use super::support::{
-    collect_evaluated_item_count, format_path, make_diagnostic, node_loc, yaml_to_json,
+    collect_evaluated_item_count, format_path, json_equal, make_diagnostic, node_loc, yaml_to_json,
 };
 use super::{Tally, probe_passes, tally, validate_node};
 
@@ -159,7 +159,7 @@ pub(super) fn validate_array_constraints(
         let has_duplicate = json_items.iter().enumerate().any(|(i, a)| {
             json_items
                 .get(..i)
-                .is_some_and(|prev| prev.iter().any(|b| a == b))
+                .is_some_and(|prev| prev.iter().any(|b| json_equal(a, b)))
         });
         if has_duplicate {
             let range = span_to_lsp(seq_loc, ctx.idx);

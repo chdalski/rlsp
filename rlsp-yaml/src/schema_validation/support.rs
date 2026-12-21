@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
+use rlsp_yaml_parser::schema::scalar_value;
+use rlsp_yaml_parser::{ResolvedTag, ScalarValue, Schema, Span};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Range};
 
-use crate::scalar_helpers;
 use crate::schema::pattern::{MAX_PATTERN_LEN, compile_priced, lookup_or_compile};
 use crate::schema::{JsonSchema, ParsedSchema, SchemaType};
 
@@ -196,15 +196,103 @@ pub(super) fn collect_evaluated_item_count(
     Some(count)
 }
 
+/// What a scalar is for the schema checks: the type its tag names and, where
+/// the text is a value of that type, the value.
+///
+/// The tag is the parser's answer — the one the author wrote, else the one the
+/// schema of the document resolved — and the value is the parser's too.  No
+/// check reads the type or the value of a scalar from anywhere else.
+///
+/// The type costs nothing to ask.  The value is computed when it is asked for,
+/// by a scan of the text that the caller has to have paid for.
+pub(super) struct Reading<'a> {
+    tag: &'a str,
+    text: &'a str,
+}
+
+/// The reading of `node`, or `None` when it is no scalar.
+pub(super) fn reading(node: &Node<Span>) -> Option<Reading<'_>> {
+    let Node::Scalar { value, tag, .. } = node else {
+        return None;
+    };
+    Some(Reading {
+        tag: tag.as_deref().unwrap_or(ResolvedTag::Str.as_str()),
+        text: value,
+    })
+}
+
+impl Reading<'_> {
+    /// Whether the reading is an integer for JSON Schema.
+    ///
+    /// A float without a fractional part (`1.0`) is no integer here, although
+    /// JSON Schema from Draft-06 on says it is one: Draft-04 says otherwise,
+    /// and the server does not read the draft a schema declares yet
+    /// (`docs/feature-log.md`, "`1.0` is no integer").
+    pub(super) fn is_integer(&self) -> bool {
+        self.tag == ResolvedTag::Int.as_str()
+    }
+
+    /// The JSON Schema type name of the reading.  A type of YAML that JSON
+    /// Schema does not know counts as a string.
+    pub(super) fn type_name(&self) -> &'static str {
+        if self.is_integer() {
+            "integer"
+        } else if self.tag == ResolvedTag::Float.as_str() {
+            "number"
+        } else if self.tag == ResolvedTag::Bool.as_str() {
+            "boolean"
+        } else if self.tag == ResolvedTag::Null.as_str() {
+            "null"
+        } else {
+            "string"
+        }
+    }
+
+    /// The value the parser reads, or `None` when the text is no value of the
+    /// type the tag names.  Scans the text.
+    fn value(&self) -> Option<ScalarValue> {
+        scalar_value(Schema::Core, self.tag, self.text)
+    }
+
+    /// The reading as a number for the numeric keywords, or `None` when it is
+    /// no number or an integer whose value is not known.  Scans the text.
+    pub(super) fn number(&self) -> Option<f64> {
+        match self.value()? {
+            ScalarValue::Int(value) => value.map(|value| {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "integer-to-f64 for numeric comparison; precision loss acceptable here"
+                )]
+                {
+                    value as f64
+                }
+            }),
+            ScalarValue::Float(value) => Some(value),
+            ScalarValue::Null | ScalarValue::Bool(_) | ScalarValue::Str | _ => None,
+        }
+    }
+
+    /// The reading as a JSON value for `enum`, `const` and `uniqueItems`, or
+    /// `None` when its value is not known or JSON has none for it (an
+    /// infinity, not-a-number).  Scans the text.
+    pub(super) fn to_json(&self) -> Option<serde_json::Value> {
+        match self.value()? {
+            ScalarValue::Null => Some(serde_json::Value::Null),
+            ScalarValue::Bool(value) => Some(serde_json::Value::Bool(value)),
+            ScalarValue::Int(value) => value.map(|value| serde_json::Value::Number(value.into())),
+            ScalarValue::Float(value) => {
+                serde_json::Number::from_f64(value).map(serde_json::Value::Number)
+            }
+            ScalarValue::Str => Some(serde_json::Value::String(self.text.to_string())),
+            // A kind of value this code does not know yet is not known here.
+            _ => None,
+        }
+    }
+}
+
 pub(super) fn yaml_type_name(node: &Node<Span>) -> &'static str {
     match node {
-        Node::Scalar { tag, .. } => match tag.as_deref() {
-            Some("tag:yaml.org,2002:null") => "null",
-            Some("tag:yaml.org,2002:bool") => "boolean",
-            Some("tag:yaml.org,2002:int") => "integer",
-            Some("tag:yaml.org,2002:float") => "number",
-            _ => "string",
-        },
+        Node::Scalar { .. } => reading(node).map_or("string", |reading| reading.type_name()),
         Node::Mapping { .. } => "object",
         Node::Sequence { .. } => "array",
         Node::Alias { .. } => "unknown",
@@ -245,24 +333,53 @@ pub(super) fn display_schema_type(schema_type: &SchemaType) -> String {
     }
 }
 
+/// The scalar `node` as a JSON value, or `None` for a node that is no scalar
+/// and for a scalar whose value is not known.
 pub(super) fn yaml_to_json(node: &Node<Span>) -> Option<serde_json::Value> {
-    match node {
-        Node::Scalar { value, tag, .. } => match tag.as_deref() {
-            Some("tag:yaml.org,2002:null") => Some(serde_json::Value::Null),
-            Some("tag:yaml.org,2002:bool") => Some(serde_json::Value::Bool(matches!(
-                value.as_str(),
-                "true" | "True" | "TRUE"
-            ))),
-            Some("tag:yaml.org,2002:int") => {
-                scalar_helpers::parse_integer(value).map(|i| serde_json::Value::Number(i.into()))
-            }
-            Some("tag:yaml.org,2002:float") => scalar_helpers::parse_float(value)
-                .and_then(serde_json::Number::from_f64)
-                .map(serde_json::Value::Number),
-            _ => Some(serde_json::Value::String(value.clone())),
-        },
-        Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => None,
+    reading(node)?.to_json()
+}
+
+/// Whether a scalar's JSON value equals a value of the schema, as JSON Schema
+/// compares instances: two numbers are equal when their mathematical value is.
+pub(super) fn json_equal(scalar: &serde_json::Value, other: &serde_json::Value) -> bool {
+    match (scalar, other) {
+        (serde_json::Value::Number(a), serde_json::Value::Number(b)) => numbers_equal(a, b),
+        _ => scalar == other,
     }
+}
+
+/// Whether two JSON numbers have the same mathematical value.  Integers are
+/// compared as integers, so that two of them never meet in an `f64`, which
+/// cannot tell neighbours above 2^53 apart.
+fn numbers_equal(a: &serde_json::Number, b: &serde_json::Number) -> bool {
+    match (integer_of(a), integer_of(b)) {
+        (Some(a), Some(b)) => a == b,
+        (Some(integer), None) => b.as_f64().and_then(whole_float) == Some(integer),
+        (None, Some(integer)) => a.as_f64().and_then(whole_float) == Some(integer),
+        (None, None) => a.as_f64() == b.as_f64(),
+    }
+}
+
+/// The value of a JSON number that is stored as an integer.
+fn integer_of(number: &serde_json::Number) -> Option<i128> {
+    number
+        .as_i64()
+        .map(i128::from)
+        .or_else(|| number.as_u64().map(i128::from))
+}
+
+/// The integer that `float` is, when it is one that a JSON integer can hold.
+fn whole_float(float: f64) -> Option<i128> {
+    // -2^63 and 2^64 are exact as `f64`. The upper bound is exclusive, and the
+    // cast, which would give the range's end for a float outside it, counts
+    // only for a float inside.
+    const MIN: f64 = -9_223_372_036_854_775_808.0;
+    const END: f64 = 18_446_744_073_709_551_616.0;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the float is whole and inside the range checked just before"
+    )]
+    (float.fract() == 0.0 && (MIN..END).contains(&float)).then_some(float as i128)
 }
 
 pub(super) fn make_diagnostic(

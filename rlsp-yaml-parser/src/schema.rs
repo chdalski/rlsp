@@ -183,6 +183,86 @@ pub const fn resolve_collection(
 }
 
 // ---------------------------------------------------------------------------
+// Scalar values
+// ---------------------------------------------------------------------------
+
+/// The value of a scalar under a schema.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScalarValue {
+    /// The null value.
+    Null,
+    /// A boolean.
+    Bool(bool),
+    /// An integer.  `None` when the text is an integer of the schema whose
+    /// value does not fit an `i64`.
+    Int(Option<i64>),
+    /// A float; an infinity or not-a-number where the text spells one, and an
+    /// infinity where a decimal is too large for an `f64`.
+    Float(f64),
+    /// A string: the text of the scalar itself.
+    Str,
+}
+
+/// The value of a scalar with the resolved tag `tag` and the text `text`
+/// under `schema`.
+///
+/// `tag` is the tag of the loaded node: the one the author wrote, else the one
+/// the schema resolved.  A tag the schema does not know gives
+/// [`ScalarValue::Str`], whatever the text; so does every tag under
+/// [`Schema::Failsafe`], which knows strings alone.
+///
+/// Returns `None` when the schema knows the tag and does not read the text as
+/// a value of its type (`!!int abc`, `!!bool yes` under [`Schema::Core`]): the
+/// tag still names the type, and the value is unknown.
+#[must_use]
+pub fn scalar_value(schema: Schema, tag: &str, text: &str) -> Option<ScalarValue> {
+    let typed = [
+        ResolvedTag::Null,
+        ResolvedTag::Bool,
+        ResolvedTag::Int,
+        ResolvedTag::Float,
+    ]
+    .into_iter()
+    .find(|known| known.as_str() == tag);
+    match (schema, typed) {
+        (Schema::Failsafe, _) | (_, None) => Some(ScalarValue::Str),
+        (Schema::Core, Some(typed)) => core_value(typed, text),
+        (Schema::Json, Some(typed)) => json_value(typed, text),
+    }
+}
+
+/// The value of `text` as the Core type `typed` (§10.3.2).
+fn core_value(typed: ResolvedTag, text: &str) -> Option<ScalarValue> {
+    match typed {
+        ResolvedTag::Null => is_core_null(text).then_some(ScalarValue::Null),
+        ResolvedTag::Bool => is_core_bool(text)
+            .then_some(ScalarValue::Bool(matches!(text, "true" | "True" | "TRUE"))),
+        ResolvedTag::Int => CoreInt::of(text).map(|row| ScalarValue::Int(row.value())),
+        ResolvedTag::Float => CoreFloat::of(text)
+            .and_then(|row| row.value())
+            .map(ScalarValue::Float),
+        ResolvedTag::Str | ResolvedTag::Seq | ResolvedTag::Map => Some(ScalarValue::Str),
+    }
+}
+
+/// The value of `text` as the JSON type `typed` (§10.2.2).
+///
+/// The conversions see only text that the row's matcher has accepted.
+fn json_value(typed: ResolvedTag, text: &str) -> Option<ScalarValue> {
+    match typed {
+        ResolvedTag::Null => is_json_null(text).then_some(ScalarValue::Null),
+        ResolvedTag::Bool => is_json_bool(text).then(|| ScalarValue::Bool(text == "true")),
+        ResolvedTag::Int => is_json_int(text).then(|| ScalarValue::Int(text.parse().ok())),
+        ResolvedTag::Float => is_json_float(text)
+            .then(|| text.parse().ok())
+            .flatten()
+            .map(ScalarValue::Float),
+        ResolvedTag::Str | ResolvedTag::Seq | ResolvedTag::Map => Some(ScalarValue::Str),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Core schema plain-scalar dispatch (§10.3)
 // ---------------------------------------------------------------------------
 
@@ -286,80 +366,123 @@ pub fn is_core_bool(value: &str) -> bool {
     )
 }
 
+/// One int row of the §10.3.2 table, with the part of the text that holds its
+/// digits.  The one definition of each spelling: [`is_core_int`] asks whether a
+/// row matches, [`scalar_value`] computes the value of the row that matched.
+enum CoreInt<'a> {
+    /// `[-+]?[0-9]+`: the whole text, sign included.
+    Decimal(&'a str),
+    /// `0o[0-7]+`: the digits after the prefix.
+    Octal(&'a str),
+    /// `0x[0-9a-fA-F]+`: the digits after the prefix.
+    Hex(&'a str),
+}
+
+impl<'a> CoreInt<'a> {
+    /// The int row that `text` matches.
+    ///
+    /// The `[-+]?` prefix appears **only** on the decimal row of the §10.3.2
+    /// table.  Octal and hex rows are unsigned — a leading sign (`-0o10`,
+    /// `+0xFF`) matches no int row.
+    ///
+    /// **Leading-zero rejection:** decimal integers with more than one digit
+    /// that start with `0` (e.g., `007`) are rejected — `0` alone is the only
+    /// single-`0` decimal form.  This is stricter than the YAML 1.2.2 spec
+    /// permits but is intentional: `007` is ambiguous with YAML 1.1 octal
+    /// literals, and rejection enables the LSP to surface a targeted
+    /// diagnostic and quick-fix.
+    fn of(text: &'a str) -> Option<Self> {
+        if let Some(digits) = text.strip_prefix("0o") {
+            let matched = !digits.is_empty() && digits.bytes().all(|b| matches!(b, b'0'..=b'7'));
+            return matched.then_some(Self::Octal(digits));
+        }
+        if let Some(digits) = text.strip_prefix("0x") {
+            let matched = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_hexdigit());
+            return matched.then_some(Self::Hex(digits));
+        }
+        let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+        let leading_zero = digits.len() > 1 && digits.starts_with('0');
+        let matched =
+            !digits.is_empty() && !leading_zero && digits.bytes().all(|b| b.is_ascii_digit());
+        matched.then_some(Self::Decimal(text))
+    }
+
+    /// The value of the row, or `None` when it does not fit an `i64`.
+    ///
+    /// The conversions see only text that the row has matched: ASCII digits of
+    /// the row's base, and a sign on the decimal row alone.
+    fn value(&self) -> Option<i64> {
+        match self {
+            Self::Decimal(text) => text.parse().ok(),
+            Self::Octal(digits) => i64::from_str_radix(digits, 8).ok(),
+            Self::Hex(digits) => i64::from_str_radix(digits, 16).ok(),
+        }
+    }
+}
+
 /// Decimal `[-+]?[0-9]+`, octal `0o[0-7]+`, hex `0x[0-9a-fA-F]+` (§10.3.2
 /// int rows).  Leading zeros in decimal (e.g. `007`) are rejected.
-///
-/// The `[-+]?` prefix appears **only** on the decimal row of the §10.3.2 table.
-/// Octal and hex rows are unsigned — a leading sign (`-0o10`, `+0xFF`) does not
-/// match any int row and must resolve to `!!str` instead.
-///
-/// **Sign gate:** the signed-prefix check gates immediately after stripping the
-/// sign — if the rest starts with `0o` or `0x`, the sign cannot belong to an
-/// int row and returns `false` without further scanning.
-///
-/// **Leading-zero rejection:** decimal integers with more than one digit that
-/// start with `0` (e.g., `007`) are rejected — `0` alone is the only
-/// single-`0` decimal form.  This is stricter than the YAML 1.2.2 spec permits
-/// but is intentional: `007` is ambiguous with YAML 1.1 octal literals, and
-/// rejection enables the LSP to surface a targeted diagnostic and quick-fix.
 #[must_use]
 pub fn is_core_int(value: &str) -> bool {
-    // Strip optional leading sign; the sign itself is never valid.
-    let rest = value
-        .strip_prefix('-')
-        .or_else(|| value.strip_prefix('+'))
-        .unwrap_or(value);
+    CoreInt::of(value).is_some()
+}
 
-    if rest.is_empty() {
-        return false;
-    }
+/// One float row of the §10.3.2 table.  The one definition of each spelling:
+/// [`is_core_float`] asks whether a row matches, [`scalar_value`] computes the
+/// value of the row that matched.
+enum CoreFloat<'a> {
+    /// `[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?`: the whole text.
+    Decimal(&'a str),
+    /// `[-+]?(\.inf|\.Inf|\.INF)`.
+    Infinity { negative: bool },
+    /// `\.nan|\.NaN|\.NAN`.
+    NotANumber,
+}
 
-    // Per §10.3.2, the sign prefix belongs only to the decimal row.
-    // If a sign was present and the remaining body starts with `0o` or `0x`,
-    // the input matches no int row → fall through to !!str.
-    let signed = rest.len() < value.len();
-    if signed && (rest.starts_with("0o") || rest.starts_with("0x")) {
-        return false;
-    }
-
-    if let Some(oct) = rest.strip_prefix("0o") {
-        // Octal: must have at least one digit after prefix.
-        !oct.is_empty() && oct.bytes().all(|b| matches!(b, b'0'..=b'7'))
-    } else if let Some(hex) = rest.strip_prefix("0x") {
-        // Hex: must have at least one digit after prefix.
-        !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
-    } else {
-        // Decimal: no leading zeros unless the number is exactly "0".
-        if rest.len() > 1 && rest.starts_with('0') {
-            return false;
+impl<'a> CoreFloat<'a> {
+    /// The float row that `text` matches.
+    fn of(text: &'a str) -> Option<Self> {
+        if matches!(text, ".nan" | ".NaN" | ".NAN") {
+            return Some(Self::NotANumber);
         }
-        rest.bytes().all(|b| b.is_ascii_digit())
+        let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+        if matches!(unsigned, ".inf" | ".Inf" | ".INF") {
+            return Some(Self::Infinity {
+                negative: text.starts_with('-'),
+            });
+        }
+        is_core_decimal_float(unsigned).then_some(Self::Decimal(text))
+    }
+
+    /// The value of the row.  A decimal too large for an `f64` is an infinity.
+    ///
+    /// The conversion sees only text that the decimal row has matched, so it
+    /// reads none of the words (`inf`, `nan`) that `f64` parsing knows.
+    fn value(&self) -> Option<f64> {
+        match self {
+            Self::Decimal(text) => text.parse().ok(),
+            Self::Infinity { negative: false } => Some(f64::INFINITY),
+            Self::Infinity { negative: true } => Some(f64::NEG_INFINITY),
+            Self::NotANumber => Some(f64::NAN),
+        }
     }
 }
 
 /// Core float: decimal (`[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?`),
 /// infinity (`[-+]?\.inf|\.Inf|\.INF`), not-a-number (`.nan|.NaN|.NAN`)
 /// (§10.3.2 float rows).
+///
+/// A text of digits alone (`5`, `-12`) matches the decimal float row too, but
+/// the table gives it to the int rows, which come first: this function says no
+/// to it, so that it answers what an untagged plain scalar resolves to.
+/// [`scalar_value`] reads `!!float 5` by the row itself.
 #[must_use]
 pub fn is_core_float(value: &str) -> bool {
-    // Special values.
-    if matches!(value, ".nan" | ".NaN" | ".NAN") {
-        return true;
+    match CoreFloat::of(value) {
+        Some(CoreFloat::Decimal(text)) => text.contains(['.', 'e', 'E']),
+        Some(CoreFloat::Infinity { .. } | CoreFloat::NotANumber) => true,
+        None => false,
     }
-
-    // Strip optional leading sign for inf and decimal.
-    let unsigned = value
-        .strip_prefix('-')
-        .or_else(|| value.strip_prefix('+'))
-        .unwrap_or(value);
-
-    // Infinity: [+-]?.inf | .Inf | .INF
-    if matches!(unsigned, ".inf" | ".Inf" | ".INF") {
-        return true;
-    }
-
-    // Decimal float: (\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?
-    is_core_decimal_float(unsigned)
 }
 
 /// Check whether `s` (already sign-stripped) matches the Core decimal float
@@ -376,31 +499,17 @@ fn is_core_decimal_float(s: &str) -> bool {
     // Mantissa must be either:
     //   a) \.[0-9]+  — leading-dot form
     //   b) [0-9]+(\.[0-9]*)?  — digit(s) with optional fractional part
-    if let Some(after_dot) = mantissa.strip_prefix('.') {
+    mantissa.strip_prefix('.').map_or_else(
+        || {
+            // Digit-first form; the fractional part may be empty (e.g. `1.`).
+            let (int_part, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+            !int_part.is_empty()
+                && int_part.bytes().all(|b| b.is_ascii_digit())
+                && frac.bytes().all(|b| b.is_ascii_digit())
+        },
         // Leading-dot form: must have at least one digit after the dot.
-        !after_dot.is_empty() && after_dot.bytes().all(|b| b.is_ascii_digit())
-    } else {
-        // Digit-first form.
-        let (int_part, frac) = mantissa.find('.').map_or((mantissa, None), |pos| {
-            (&mantissa[..pos], Some(&mantissa[pos + 1..]))
-        });
-        if int_part.is_empty() || !int_part.bytes().all(|b| b.is_ascii_digit()) {
-            return false;
-        }
-        // If there's a fractional part it may be empty (e.g. `1.`) or digits.
-        if let Some(frac_digits) = frac {
-            if !frac_digits.bytes().all(|b| b.is_ascii_digit()) {
-                return false;
-            }
-        } else {
-            // No dot at all — only valid if there's an exponent (e.g. `1e10`).
-            // Without an exponent this is just an integer.
-            if exp_part.is_none() {
-                return false;
-            }
-        }
-        true
-    }
+        |after_dot| !after_dot.is_empty() && after_dot.bytes().all(|b| b.is_ascii_digit()),
+    )
 }
 
 /// Split `s` at the first `e` or `E`, returning `(mantissa, Some(exponent_digits))`.
@@ -1003,5 +1112,184 @@ mod tests {
         #[case] expected: Option<ResolvedTag>,
     ) {
         assert_eq!(resolve_collection(schema, kind, source_tag), expected);
+    }
+
+    // ── scalar_value ───────────────────────────────────────────────────────
+
+    const INT: &str = "tag:yaml.org,2002:int";
+    const FLOAT: &str = "tag:yaml.org,2002:float";
+
+    // YAML 1.2.2 §10.3.2, int rows: `[-+]? [0-9]+`, `0o [0-7]+`,
+    // `0x [0-9a-fA-F]+`.
+    #[rstest]
+    #[case::decimal("42", Some(42))]
+    #[case::decimal_zero("0", Some(0))]
+    #[case::decimal_minus("-17", Some(-17))]
+    #[case::decimal_plus("+17", Some(17))]
+    #[case::octal("0o17", Some(15))]
+    #[case::hex_lower("0x1f", Some(31))]
+    #[case::hex_upper("0x1F", Some(31))]
+    #[case::largest("9223372036854775807", Some(i64::MAX))]
+    #[case::above_largest("9223372036854775808", None)]
+    #[case::smallest("-9223372036854775808", Some(i64::MIN))]
+    #[case::below_smallest("-9223372036854775809", None)]
+    #[case::hex_largest("0x7FFFFFFFFFFFFFFF", Some(i64::MAX))]
+    #[case::hex_above_largest("0x8000000000000000", None)]
+    #[case::hex_all_bits("0xFFFFFFFFFFFFFFFF", None)]
+    #[case::octal_largest("0o777777777777777777777", Some(i64::MAX))]
+    #[case::octal_above_largest("0o7777777777777777777777", None)]
+    fn core_int_value(#[case] text: &str, #[case] value: Option<i64>) {
+        assert_eq!(
+            scalar_value(Schema::Core, INT, text),
+            Some(ScalarValue::Int(value))
+        );
+    }
+
+    #[rstest]
+    #[case::decimal(&"9".repeat(10_000))]
+    #[case::hex(&format!("0x{}", "f".repeat(10_000)))]
+    #[case::octal(&format!("0o{}", "7".repeat(10_000)))]
+    fn core_int_of_many_digits_is_an_integer_without_value(#[case] text: &str) {
+        assert_eq!(
+            scalar_value(Schema::Core, INT, text),
+            Some(ScalarValue::Int(None))
+        );
+    }
+
+    // Text that no int row of §10.3.2 matches has no value as an integer.
+    #[rstest]
+    #[case::empty("")]
+    #[case::word("abc")]
+    #[case::sign_alone("-")]
+    #[case::signed_octal("-0o10")]
+    #[case::plus_signed_octal("+0o7")]
+    #[case::signed_hex("+0x1F")]
+    #[case::sign_after_octal_prefix("0o+7")]
+    #[case::sign_after_hex_prefix("0x-1")]
+    #[case::octal_prefix_alone("0o")]
+    #[case::hex_prefix_alone("0x")]
+    #[case::octal_digit_out_of_base("0o8")]
+    #[case::leading_space(" 5")]
+    #[case::fullwidth_digit("\u{FF15}")]
+    #[case::arabic_indic_digit("\u{0661}")]
+    #[case::underscore("1_0")]
+    #[case::float_spelling("1.5")]
+    fn core_int_tag_on_other_text_has_no_value(#[case] text: &str) {
+        assert_eq!(scalar_value(Schema::Core, INT, text), None);
+    }
+
+    // YAML 1.2.2 §10.3.2, float rows:
+    // `[-+]? ( \. [0-9]+ | [0-9]+ ( \. [0-9]* )? ) ( [eE] [-+]? [0-9]+ )?`,
+    // `[-+]? ( \.inf | \.Inf | \.INF )`.
+    #[rstest]
+    #[case::fraction("3.25", 3.25)]
+    #[case::trailing_dot("1.", 1.0)]
+    #[case::plus_trailing_dot("+1.", 1.0)]
+    #[case::leading_dot(".5", 0.5)]
+    #[case::minus_leading_dot("-.5", -0.5)]
+    #[case::dot_then_exponent("1.e5", 100_000.0)]
+    #[case::upper_exponent_with_sign("1.E+5", 100_000.0)]
+    #[case::signed_with_negative_exponent("+1e-3", 0.001)]
+    #[case::exponent_without_dot("1e3", 1000.0)]
+    #[case::digits_alone("5", 5.0)]
+    #[case::too_large_is_infinity("1e400", f64::INFINITY)]
+    #[case::infinity(".inf", f64::INFINITY)]
+    #[case::plus_infinity("+.Inf", f64::INFINITY)]
+    #[case::minus_infinity("-.INF", f64::NEG_INFINITY)]
+    fn core_float_value(#[case] text: &str, #[case] value: f64) {
+        assert_eq!(
+            scalar_value(Schema::Core, FLOAT, text),
+            Some(ScalarValue::Float(value))
+        );
+    }
+
+    #[test]
+    fn core_float_negative_zero_keeps_its_sign() {
+        let Some(ScalarValue::Float(value)) = scalar_value(Schema::Core, FLOAT, "-0.0") else {
+            panic!("-0.0 matches the decimal float row");
+        };
+        assert!(value == 0.0 && value.is_sign_negative());
+    }
+
+    // §10.3.2: `\.nan | \.NaN | \.NAN`.
+    #[rstest]
+    #[case::lower(".nan")]
+    #[case::mixed(".NaN")]
+    #[case::upper(".NAN")]
+    fn core_float_not_a_number(#[case] text: &str) {
+        let Some(ScalarValue::Float(value)) = scalar_value(Schema::Core, FLOAT, text) else {
+            panic!("{text} matches the not-a-number row");
+        };
+        assert!(value.is_nan());
+    }
+
+    // Text that no float row of §10.3.2 matches has no value as a float; the
+    // words that `f64` parsing knows are among it.
+    #[rstest]
+    #[case::empty("")]
+    #[case::inf_word("inf")]
+    #[case::infinity_word("infinity")]
+    #[case::nan_word("nan")]
+    #[case::nan_word_mixed("NaN")]
+    #[case::signed_nan("-.nan")]
+    #[case::underscore("1_0.5")]
+    #[case::dot_alone(".")]
+    #[case::exponent_without_digits("1e")]
+    #[case::two_dots("1.2.3")]
+    #[case::octal_spelling("0o17")]
+    fn core_float_tag_on_other_text_has_no_value(#[case] text: &str) {
+        assert_eq!(scalar_value(Schema::Core, FLOAT, text), None);
+    }
+
+    #[rstest]
+    #[case::null_empty("tag:yaml.org,2002:null", "", Some(ScalarValue::Null))]
+    #[case::null_tilde("tag:yaml.org,2002:null", "~", Some(ScalarValue::Null))]
+    #[case::null_tag_on_other_text("tag:yaml.org,2002:null", "x", None)]
+    #[case::bool_true("tag:yaml.org,2002:bool", "True", Some(ScalarValue::Bool(true)))]
+    #[case::bool_false("tag:yaml.org,2002:bool", "FALSE", Some(ScalarValue::Bool(false)))]
+    #[case::bool_tag_on_yaml11_word("tag:yaml.org,2002:bool", "yes", None)]
+    #[case::string("tag:yaml.org,2002:str", "5", Some(ScalarValue::Str))]
+    #[case::tag_the_schema_does_not_know("!custom", "5", Some(ScalarValue::Str))]
+    #[case::timestamp_tag("tag:yaml.org,2002:timestamp", "2001-12-14", Some(ScalarValue::Str))]
+    fn core_value_of_other_tags(
+        #[case] tag: &str,
+        #[case] text: &str,
+        #[case] value: Option<ScalarValue>,
+    ) {
+        assert_eq!(scalar_value(Schema::Core, tag, text), value);
+    }
+
+    // YAML 1.2.2 §10.2.2: `-? ( 0 | [1-9] [0-9]* )` and
+    // `-? ( 0 | [1-9] [0-9]* ) ( \. [0-9]* )? ( [eE] [-+]? [0-9]+ )?`.
+    #[rstest]
+    #[case::int(INT, "-12", Some(ScalarValue::Int(Some(-12))))]
+    #[case::int_out_of_range(INT, "9223372036854775808", Some(ScalarValue::Int(None)))]
+    #[case::int_with_plus(INT, "+12", None)]
+    #[case::int_hex(INT, "0x1F", None)]
+    #[case::float(FLOAT, "-1.5e2", Some(ScalarValue::Float(-150.0)))]
+    #[case::float_leading_dot(FLOAT, ".5", None)]
+    #[case::float_infinity(FLOAT, ".inf", None)]
+    #[case::bool_true("tag:yaml.org,2002:bool", "true", Some(ScalarValue::Bool(true)))]
+    #[case::bool_capitalised("tag:yaml.org,2002:bool", "True", None)]
+    #[case::null("tag:yaml.org,2002:null", "null", Some(ScalarValue::Null))]
+    #[case::null_tilde("tag:yaml.org,2002:null", "~", None)]
+    #[case::string("tag:yaml.org,2002:str", "5", Some(ScalarValue::Str))]
+    fn json_value_follows_the_json_rows(
+        #[case] tag: &str,
+        #[case] text: &str,
+        #[case] value: Option<ScalarValue>,
+    ) {
+        assert_eq!(scalar_value(Schema::Json, tag, text), value);
+    }
+
+    #[rstest]
+    #[case::int(INT, "5")]
+    #[case::bool("tag:yaml.org,2002:bool", "true")]
+    #[case::string("tag:yaml.org,2002:str", "x")]
+    fn failsafe_value_is_always_a_string(#[case] tag: &str, #[case] text: &str) {
+        assert_eq!(
+            scalar_value(Schema::Failsafe, tag, text),
+            Some(ScalarValue::Str)
+        );
     }
 }

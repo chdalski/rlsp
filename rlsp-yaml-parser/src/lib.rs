@@ -31,7 +31,7 @@ pub use loader::{
 };
 pub use node::{Document, Node};
 pub use pos::{LineIndex, Pos, Span};
-pub use schema::{ResolvedTag, Schema};
+pub use schema::{ResolvedTag, ScalarValue, Schema};
 
 pub use limits::{
     MAX_ANCHOR_NAME_BYTES, MAX_COLLECTION_DEPTH, MAX_COMMENT_LEN, MAX_DIRECTIVES_PER_DOC,

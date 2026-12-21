@@ -329,9 +329,9 @@ default schema.
 
 ### Implementation sites
 
-- **Core schema functions:** `is_core_int()`, `is_core_float()`, `is_core_bool()`, `is_core_null()` in `src/schema.rs`
-- **Leading-zero rejection:** `is_core_int()` in `src/schema.rs` — rejects strings whose first byte is `0` and length > 1
-- **Sign strip:** `is_core_int()` strips leading `+`/`-` before per-base dispatch; after Phase 2 fixes, sign strip is gated so only decimal-shaped bodies receive sign treatment (octal/hex bodies with a sign now reject rather than match)
+- **Core schema functions:** `is_core_int()`, `is_core_float()`, `is_core_bool()`, `is_core_null()` in `src/schema.rs`; `CoreInt::of()` and `CoreFloat::of()` define the int and float rows, for the matchers and for `scalar_value()`, which computes the value of a scalar
+- **Leading-zero rejection:** `CoreInt::of()` in `src/schema.rs` — rejects strings whose first byte is `0` and length > 1
+- **Sign strip:** `CoreInt::of()` matches the octal and hex rows on the whole text and strips a leading `+`/`-` for the decimal row alone, so octal/hex bodies with a sign reject rather than match
 
 ### Behavioral highlights
 
@@ -354,9 +354,9 @@ octal `!!int`); `-0xFF` and `+0xFF` were stripped to `0xFF` (matched as hex `!!i
 The spec's octal and hex rows carry no sign.
 
 **Fix:** `2865a74 fix(rlsp-yaml-parser): reject signed octal and hex integers under Core schema`
-— the sign strip in `is_core_int()` is now gated: after stripping a leading sign, if the
+— the sign strip in `is_core_int()` was gated: after stripping a leading sign, if the
 remaining body begins with `0o` or `0x`, the sign is invalid for that row and the input
-falls back to `!!str`.
+falls back to `!!str`. `CoreInt::of()` holds the rule today.
 
 ---
 

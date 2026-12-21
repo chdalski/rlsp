@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-use rlsp_yaml_parser::ScalarStyle;
-use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
+use rlsp_yaml_parser::schema::scalar_value;
+use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, ScalarValue, Schema, Span};
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
 use crate::lsp_util::span_to_lsp;
@@ -158,8 +158,12 @@ pub(super) fn emit_yaml11_string_warnings(node: &Node<Span>, path: &[String], ct
             ),
         ));
     } else if scalar_helpers::is_yaml11_octal(value) {
-        let decimal = i64::from_str_radix(&value[1..], 8).unwrap_or(0);
         let yaml12 = format!("0o{}", &value[1..]);
+        // The parser reads the YAML 1.2 spelling of the same digits.
+        let decimal = match scalar_value(Schema::Core, ResolvedTag::Int.as_str(), &yaml12) {
+            Some(ScalarValue::Int(Some(decimal))) => decimal,
+            _ => 0,
+        };
         let range = span_to_lsp(node_loc(node), ctx.idx);
         ctx.diagnostics.push(make_diagnostic(
             range,

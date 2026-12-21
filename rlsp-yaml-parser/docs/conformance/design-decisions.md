@@ -113,8 +113,8 @@ Constant definition: `src/limits.rs` — `pub const MAX_DIRECTIVES_PER_DOC: usiz
 literally permits leading zeros: `007`, `01`, `0123` all match and would resolve to
 `!!int`.
 
-**Parser behavior:** stricter. `is_core_int()` in `src/schema.rs` rejects strings whose
-stripped body begins with `0` and has length > 1 — these resolve to `!!str` instead.
+**Parser behavior:** stricter. `CoreInt::of()` in `src/schema.rs`, the definition behind
+`is_core_int()`, rejects strings whose stripped body begins with `0` and has length > 1 — these resolve to `!!str` instead.
 
 **Rationale:** two independent motivations:
 
@@ -138,7 +138,7 @@ octal intent. Motivation 1 is met by the server, which explains the spelling whe
 YAML versions or the schema disagree ("The Type of a Scalar" in `rlsp-yaml/AGENTS.md`).
 The parser still behaves as described above; `.ai/backlog.md` holds the change.
 
-**Enforcement site:** `is_core_int()` in `src/schema.rs` — the leading-zero check after
+**Enforcement site:** `CoreInt::of()` in `src/schema.rs` — the leading-zero check after
 sign stripping.
 
 ---

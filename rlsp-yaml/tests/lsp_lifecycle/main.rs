@@ -24,6 +24,7 @@ mod navigation;
 mod nesting_depth;
 mod on_type_formatting;
 mod rename;
+mod scalar_reading;
 mod schema_fetch;
 mod schema_modelines;
 mod schemas_setting;

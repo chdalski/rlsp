@@ -12,6 +12,26 @@ with existing infrastructure.
 
 ---
 
+### The Value of a Scalar [completed]
+
+**Description:** `schema::scalar_value(schema, tag, text)` gives the value of a scalar for a
+schema, the tag of the loaded node and its text, as a `ScalarValue`: null, a boolean, an
+integer, a float or a string. An integer of the schema that does not fit an `i64` is an
+integer without a value (`Int(None)`). A tag the schema knows on a text that is no value of
+its type (`!!int abc`, `!!bool yes` under the Core schema) gives `None`: the tag names the
+type, and the value is unknown. `!!float 5` is the float 5, since the float row of the Core
+schema matches digits alone. `is_core_int`, `is_core_float` and what `load()` resolves do not
+change.
+
+**Complexity:** Low
+**Comment:** YAML 1.2.2 §10.3.2 gives each tag of the Core schema its spellings, and a program
+that asks for a number needs the value those spellings stand for. Each spelling has one
+definition in `src/schema.rs`, which recognises it and computes its value, so the two cannot
+drift apart. The schema checks of `rlsp-yaml` held a second copy of the grammar before.
+**Tier:** 2
+
+---
+
 ### The Comment on the `:` Line of an Empty Value Belongs to the Value [completed]
 
 **Description:** `load()` gave the comment after the `:` of an explicit entry whose value is

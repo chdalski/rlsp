@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-use rlsp_yaml_parser::ScalarStyle;
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
 use crate::lsp_util::span_to_lsp;
-use crate::scalar_helpers;
 use crate::schema::JsonSchema;
 use crate::schema::pattern::MAX_PATTERN_LEN;
 use crate::server::YamlVersion;
@@ -15,7 +13,7 @@ use super::context::Ctx;
 use super::formats;
 use super::support::{
     MAX_CONTENT_DEPTH, PatternUnavailable, compile_pattern, format_path, is_valid_regex_value,
-    make_diagnostic, node_loc, yaml_to_json,
+    json_equal, make_diagnostic, node_loc, reading, yaml_to_json,
 };
 use super::validate_node;
 
@@ -26,13 +24,8 @@ pub(super) fn validate_scalar_constraints(
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
-    if let Node::Scalar {
-        value,
-        style,
-        tag,
-        loc,
-        ..
-    } = node
+    if let Node::Scalar { value, loc, .. } = node
+        && let Some(reading) = reading(node)
     {
         // The checks below scan the text, which the step that entered the node
         // pays for only up to one block.
@@ -40,34 +33,22 @@ pub(super) fn validate_scalar_constraints(
             return;
         }
 
-        let is_plain = matches!(style, ScalarStyle::Plain);
-
-        // String constraints apply to scalars that resolve to string type.
-        // A scalar is a string when its resolved tag is str (or unrecognised).
-        if tag.as_deref() == Some("tag:yaml.org,2002:str") {
+        // String constraints apply to a scalar that counts as a string, which
+        // a type of YAML that JSON Schema does not know does too.
+        if reading.type_name() == "string" {
             validate_string_constraints(value, *loc, schema, path, ctx, depth);
         }
 
-        // Numeric constraints only apply to plain scalars.
-        if is_plain {
-            let numeric_val = scalar_helpers::parse_integer(value)
-                .map(|i| {
-                    #[expect(clippy::cast_precision_loss, reason = "integer-to-f64 for numeric comparison; precision loss acceptable here")]
-                    {
-                        i as f64
-                    }
-                })
-                .or_else(|| scalar_helpers::parse_float(value));
-            if let Some(val) = numeric_val {
-                validate_numeric_constraints(val, *loc, schema, path, ctx);
-            }
+        // Numeric constraints apply to a scalar that reads as a number.
+        if let Some(number) = reading.number() {
+            validate_numeric_constraints(number, *loc, schema, path, ctx);
         }
     }
 
     // const — compare any scalar node via yaml_to_json
     if let Some(const_val) = &schema.const_value
         && let Some(yaml_val) = yaml_to_json(node)
-        && yaml_val != *const_val
+        && !json_equal(&yaml_val, const_val)
     {
         let range = span_to_lsp(node_loc(node), ctx.idx);
         ctx.diagnostics.push(make_diagnostic(

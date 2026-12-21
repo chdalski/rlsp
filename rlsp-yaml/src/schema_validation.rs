@@ -18,6 +18,8 @@ mod false_schema_tests;
 mod formats;
 mod mapping_constraints;
 #[cfg(test)]
+mod reading_tests;
+#[cfg(test)]
 mod reference_tests;
 mod scalar_constraints;
 mod support;
@@ -25,7 +27,8 @@ mod type_validation;
 
 use context::{Budget, Ctx, MAX_DIAGNOSTICS, Mode, step_budget};
 use support::{
-    MAX_ENUM_DISPLAY, MAX_VALIDATION_DEPTH, format_path, make_diagnostic, node_loc, yaml_to_json,
+    MAX_ENUM_DISPLAY, MAX_VALIDATION_DEPTH, format_path, json_equal, make_diagnostic, node_loc,
+    yaml_to_json,
 };
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -170,7 +173,9 @@ fn validate_node(
     if let Some(enum_values) = &schema.enum_values
         && ctx.budget.spend_work(enum_values.len())
         && let Some(yaml_val) = yaml_to_json(node)
-        && !enum_values.contains(&yaml_val)
+        && !enum_values
+            .iter()
+            .any(|listed| json_equal(&yaml_val, listed))
     {
         let range = span_to_lsp(node_loc(node), ctx.idx);
         let listed: Vec<String> = enum_values

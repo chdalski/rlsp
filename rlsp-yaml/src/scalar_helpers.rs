@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-//! Value-parsing and YAML 1.1 compatibility helpers.
+//! YAML 1.1 compatibility helpers.
 //!
-//! `rlsp_yaml_parser` resolves tags and exposes them as URIs; callers use those
-//! URIs for type identification.  This module handles two remaining concerns:
-//! (1) value extraction for JSON Schema range validation (`parse_integer`,
-//! `parse_float`), and (2) YAML 1.1 compatibility warnings (`is_yaml11_bool`,
-//! `yaml11_bool_canonical`, `is_yaml11_octal`).
+//! `rlsp_yaml_parser` resolves the tag of a scalar and gives its value.  This
+//! module holds what the YAML 1.1 compatibility warnings ask about a text
+//! (`is_yaml11_bool`, `yaml11_bool_canonical`, `is_yaml11_octal`).
 
 /// Returns `true` if the value is a YAML 1.1 boolean form that is NOT a boolean in YAML 1.2.
 ///
@@ -68,129 +66,11 @@ pub fn yaml11_bool_canonical(value: &str) -> &'static str {
     }
 }
 
-/// Parse a YAML Core schema integer from a string value.
-///
-/// Supports decimal, octal (`0o`), and hex (`0x`) with optional `+`/`-` prefix.
-/// Leading zeros in decimal (e.g. `007`) are not valid.
-#[must_use]
-pub fn parse_integer(value: &str) -> Option<i64> {
-    let (neg, rest) = value.strip_prefix('-').map_or_else(
-        || (false, value.strip_prefix('+').unwrap_or(value)),
-        |r| (true, r),
-    );
-    if rest.is_empty() {
-        return None;
-    }
-    let magnitude: i64 = if let Some(oct) = rest.strip_prefix("0o") {
-        if oct.is_empty() {
-            return None;
-        }
-        i64::from_str_radix(oct, 8).ok()?
-    } else if let Some(hex) = rest.strip_prefix("0x") {
-        if hex.is_empty() {
-            return None;
-        }
-        i64::from_str_radix(hex, 16).ok()?
-    } else {
-        if rest.len() > 1 && rest.starts_with('0') {
-            return None;
-        }
-        if !rest.chars().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        rest.parse::<i64>().ok()?
-    };
-    Some(if neg { -magnitude } else { magnitude })
-}
-
-/// Parse a YAML Core schema float from a string value.
-///
-/// Supports decimal with `.`, exponent notation (`e`/`E`), and special values
-/// `.inf`/`.Inf`/`.INF`, `-.inf`/`-.Inf`/`-.INF`, `.nan`/`.NaN`/`.NAN`.
-#[must_use]
-pub fn parse_float(value: &str) -> Option<f64> {
-    match value {
-        ".inf" | ".Inf" | ".INF" => return Some(f64::INFINITY),
-        "-.inf" | "-.Inf" | "-.INF" => return Some(f64::NEG_INFINITY),
-        ".nan" | ".NaN" | ".NAN" => return Some(f64::NAN),
-        _ => {}
-    }
-    let stripped = value.strip_prefix('+').unwrap_or(value);
-    let signed = stripped.strip_prefix('-').unwrap_or(stripped);
-    if signed.contains('.') || signed.contains('e') || signed.contains('E') {
-        return value.trim_start_matches('+').parse::<f64>().ok();
-    }
-    None
-}
-
 #[cfg(test)]
-#[expect(clippy::approx_constant, reason = "test code")]
 mod tests {
     use rstest::rstest;
 
     use super::*;
-
-    // ── parse_integer ─────────────────────────────────────────────────────────
-
-    #[rstest]
-    #[case::decimal_positive("42", 42)]
-    #[case::decimal_zero("0", 0)]
-    #[case::decimal_negative("-1", -1)]
-    #[case::decimal_plus_prefix("+100", 100)]
-    #[case::octal("0o17", 15)]
-    #[case::octal_negative("-0o10", -8)]
-    #[case::hex_uppercase("0xFF", 255)]
-    #[case::hex_negative("-0x1A", -26)]
-    #[case::hex_lowercase("0xdeadbeef", 0xdead_beef)]
-    fn parse_integer_returns_some(#[case] input: &str, #[case] expected: i64) {
-        assert_eq!(parse_integer(input), Some(expected));
-    }
-
-    #[rstest]
-    #[case::leading_zeros_triple("007")]
-    #[case::leading_zeros_double("00")]
-    #[case::empty_octal_prefix("0o")]
-    #[case::empty_hex_prefix("0x")]
-    #[case::bare_plus("+")]
-    #[case::bare_minus("-")]
-    #[case::empty("")]
-    fn parse_integer_returns_none(#[case] input: &str) {
-        assert_eq!(parse_integer(input), None);
-    }
-
-    // ── parse_float ───────────────────────────────────────────────────────────
-
-    #[rstest]
-    #[case::decimal_pi("3.14", 3.14)]
-    #[case::decimal_negative("-0.5", -0.5)]
-    #[case::decimal_positive_signed("+1.0", 1.0)]
-    #[case::exponent("1e10", 1e10)]
-    #[case::exponent_negative("1.5E-3", 1.5e-3)]
-    #[case::inf_lowercase(".inf", f64::INFINITY)]
-    #[case::inf_titlecase(".Inf", f64::INFINITY)]
-    #[case::inf_uppercase(".INF", f64::INFINITY)]
-    #[case::neg_inf_lowercase("-.inf", f64::NEG_INFINITY)]
-    #[case::neg_inf_titlecase("-.Inf", f64::NEG_INFINITY)]
-    #[case::neg_inf_uppercase("-.INF", f64::NEG_INFINITY)]
-    fn parse_float_returns_value(#[case] input: &str, #[case] expected: f64) {
-        assert_eq!(parse_float(input), Some(expected));
-    }
-
-    #[rstest]
-    #[case::nan_lowercase(".nan")]
-    #[case::nan_titlecase(".NaN")]
-    #[case::nan_uppercase(".NAN")]
-    fn parse_float_returns_nan(#[case] input: &str) {
-        assert!(parse_float(input).unwrap().is_nan());
-    }
-
-    #[rstest]
-    #[case::integer("42")]
-    #[case::alpha("abc")]
-    #[case::empty("")]
-    fn parse_float_returns_none(#[case] input: &str) {
-        assert_eq!(parse_float(input), None);
-    }
 
     // ── is_yaml11_bool ────────────────────────────────────────────────────────
 
