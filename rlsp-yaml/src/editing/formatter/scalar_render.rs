@@ -953,4 +953,122 @@ mod tests {
 
         assert_eq!(output, "a: yes\nb: 0755\nc: 22:22\nd: 2001-12-14\n");
     }
+
+    // ---- the strings the YAML 1.1 check keeps apart from plain text ----
+
+    fn untag_in(yaml_version: YamlVersion) -> YamlFormatOptions {
+        YamlFormatOptions {
+            format_remove_redundant_tags: true,
+            yaml_version,
+            ..YamlFormatOptions::default()
+        }
+    }
+
+    // One string of each form that the check of a file of YAML 1.1 keeps
+    // from becoming a plain scalar without a tag: a reader of YAML 1.1 may
+    // take the plain text for another type.  The check is wider than the
+    // YAML 1.1 types (https://yaml.org/type/): it also keeps strings in the
+    // alphabet of a number that YAML 1.1 reads as text.
+    #[rstest]
+    // The boolean words of the YAML 1.1 bool type.
+    #[case::bool_y("y")]
+    #[case::bool_y_upper("Y")]
+    #[case::bool_n("n")]
+    #[case::bool_n_upper("N")]
+    #[case::bool_yes("yes")]
+    #[case::bool_yes_title("Yes")]
+    #[case::bool_yes_upper("YES")]
+    #[case::bool_no("no")]
+    #[case::bool_no_title("No")]
+    #[case::bool_no_upper("NO")]
+    #[case::bool_on("on")]
+    #[case::bool_on_title("On")]
+    #[case::bool_on_upper("ON")]
+    #[case::bool_off("off")]
+    #[case::bool_off_title("Off")]
+    #[case::bool_off_upper("OFF")]
+    // The int and float types of YAML 1.1.
+    #[case::underscore_in_an_integer("1_000")]
+    #[case::signed_underscore_integer("+1_000")]
+    #[case::underscore_in_a_float("1_0.5")]
+    #[case::binary("0b101")]
+    #[case::negative_binary_with_underscore("-0b1_0")]
+    #[case::hex_with_underscore("0x_1F")]
+    #[case::octal("0755")]
+    #[case::base_60_integer("22:22")]
+    #[case::base_60_float("1:30.5")]
+    #[case::comma_in_a_float("1,000.5")]
+    // The timestamp type of YAML 1.1.
+    #[case::date("2001-12-14")]
+    #[case::date_and_time("2001-12-14T21:59:43Z")]
+    #[case::date_and_time_with_blanks("2001-12-14 21:59:43.10 -5")]
+    // In the alphabet of a number, and text for YAML 1.1.
+    #[case::several_dots("1.2.3")]
+    #[case::digits_and_a_minus("1-2")]
+    #[case::date_with_a_one_digit_day("2001-12-1")]
+    #[case::exponent_without_digits("1e")]
+    #[case::exponent_without_sign("1e3")]
+    #[case::base_60_digit_too_large("1:60")]
+    #[case::underscore_before_no_octal_digit("0_8")]
+    #[case::comma_in_an_integer("1,000")]
+    #[case::a_dot_alone(".")]
+    #[case::starts_with_a_dot("._")]
+    #[case::capital_exponent_without_digits("1E")]
+    // The head of a date, and no timestamp of YAML 1.1.
+    #[case::date_head_with_letters("2001-12-14xyz")]
+    #[case::date_head_with_an_empty_time("2001-12-14T")]
+    fn a_file_of_yaml_1_1_keeps_the_quotes_and_the_tag_of_each_form_its_check_knows(
+        #[case] value: &str,
+    ) {
+        let quoted = format!("a: \"{value}\"\n");
+        assert_eq!(
+            crate::editing::formatter::format_yaml(&quoted, &unquote_in(YamlVersion::V1_1)),
+            quoted
+        );
+        let tagged = format!("a: !!str {value}\n");
+        assert_eq!(
+            crate::editing::formatter::format_yaml(&tagged, &untag_in(YamlVersion::V1_1)),
+            tagged
+        );
+    }
+
+    // What the check does not know loses its quotes and its tag, in a file of
+    // YAML 1.1 too.
+    #[rstest]
+    #[case::word("push")]
+    #[case::word_that_starts_like_a_boolean("yess")]
+    #[case::mixed_case_boolean_word("yEs")]
+    #[case::letters_after_digits("1abc")]
+    #[case::hex_prefix_alone("0x")]
+    #[case::letters_in_a_date("2001-12-xx")]
+    fn a_file_of_yaml_1_1_drops_the_quotes_and_the_tag_of_other_strings(#[case] value: &str) {
+        let plain = format!("a: {value}\n");
+        assert_eq!(
+            crate::editing::formatter::format_yaml(
+                &format!("a: \"{value}\"\n"),
+                &unquote_in(YamlVersion::V1_1)
+            ),
+            plain
+        );
+        assert_eq!(
+            crate::editing::formatter::format_yaml(
+                &format!("a: !!str {value}\n"),
+                &untag_in(YamlVersion::V1_1)
+            ),
+            plain
+        );
+    }
+
+    // The tag says what the plain text does not say to every reader of a
+    // file of YAML 1.1: it stays.
+    #[rstest]
+    #[case::timestamp("a: !!timestamp 2001-12-14\n")]
+    #[case::boolean_word("a: !!bool yes\n")]
+    #[case::hex_integer("a: !!int 0x1F\n")]
+    fn a_file_of_yaml_1_1_keeps_the_tag_of_a_typed_scalar(#[case] input: &str) {
+        assert_eq!(
+            crate::editing::formatter::format_yaml(input, &untag_in(YamlVersion::V1_1)),
+            input
+        );
+    }
 }

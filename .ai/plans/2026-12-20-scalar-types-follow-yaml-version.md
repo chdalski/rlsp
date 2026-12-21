@@ -614,7 +614,7 @@ can change the check without changing output.
 
 Review path: Reviewer-only
 
-- [ ] Tests assert, for mode 1.1 with
+- [x] Tests assert, for mode 1.1 with
       `formatRemoveUnneededQuotes` and with
       `formatRemoveRedundantTags`, the output for one
       string of each form today's check keeps: every
@@ -622,10 +622,10 @@ Review path: Reviewer-only
       octal and base-60 forms, a date, a comma, several
       dots, and forms the YAML 1.1 schema of Task 4 reads
       as text (`"1-2"`, `"1e"`, `"1e3"`, `"1:60"`, `"0_8"`)
-- [ ] A test pins that `!!timestamp 2001-12-14`,
+- [x] A test pins that `!!timestamp 2001-12-14`,
       `!!bool yes` and `!!int 0x1F` keep their tags in mode
       1.1 with `formatRemoveRedundantTags`
-- [ ] The tests pass on the code before this task's commit
+- [x] The tests pass on the code before this task's commit
       changes anything else
 
 ### Task 8: The formatter's YAML 1.1 check is built on the parser
