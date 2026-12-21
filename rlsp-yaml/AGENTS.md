@@ -104,9 +104,6 @@ change the data for that reader (rule 1 of "Text the Server Writes").
 A type of YAML that JSON Schema does not know counts as a string in schema
 validation; `docs/feature-log.md` records each such type.
 
-The code and the feature log do not meet these rules everywhere yet.
-`.ai/backlog.md` holds the known places, and a change adds no new one.
-
 ## Diagnostics
 
 What every diagnostic owes its reader:
@@ -121,6 +118,11 @@ What every diagnostic owes its reader:
 4. **A statement about what a program reads is measured, not remembered.**
    Run the program and name its version with the result; other tools are a
    second opinion, as rule 5 of "What the Server Answers" says.
+5. **A quick fix checks the condition of its diagnostic again.** The
+   diagnostic comes back from the client and can be stale, so the fix reads
+   the scalar and the YAML version of its document anew. A fix that writes a
+   plain scalar writes only a spelling that reads back as the value meant, in
+   every version its title speaks for.
 
 `docs/configuration.md` does not meet rule 3 for every code yet.
 `.ai/backlog.md` holds the known places, and a change adds no new one.

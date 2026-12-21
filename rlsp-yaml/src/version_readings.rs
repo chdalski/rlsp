@@ -50,6 +50,18 @@ fn boolean_or_number(schema: Schema, scalar: &str) -> Option<ScalarValue> {
     }
 }
 
+/// The boolean that `schema` reads in the plain scalar text `scalar`, or `None`
+/// when it reads another type.
+#[must_use]
+pub fn boolean(schema: Schema, scalar: &str) -> Option<bool> {
+    match boolean_or_number(schema, scalar)? {
+        ScalarValue::Bool(boolean) => Some(boolean),
+        ScalarValue::Null | ScalarValue::Int(_) | ScalarValue::Float(_) | ScalarValue::Str | _ => {
+            None
+        }
+    }
+}
+
 /// How the readings of the plain scalar text `scalar` differ between YAML 1.2 and
 /// YAML 1.1, or `None` when they do not.
 #[must_use]

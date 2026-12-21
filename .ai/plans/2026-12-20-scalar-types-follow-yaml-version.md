@@ -170,7 +170,7 @@ it.
 - [x] Pin the formatter's quoting in mode 1.1, then build
       its YAML 1.1 check on the parser
 - [x] Colour scalars by their reading
-- [ ] Offer the quoted-boolean action by the parser's
+- [x] Offer the quoted-boolean action by the parser's
       reading
 
 ## Tasks
@@ -690,26 +690,33 @@ page; LSP `textDocument/codeAction`.
 
 Review path: Security-Hybrid
 
-- [ ] The action asks the parser whether the schema of the
+- [x] The action asks the parser whether the schema of the
       document reads the quoted text as a boolean, and
       `quoted_bool.rs` holds no boolean word
-- [ ] Mode 1.2: the action is offered on `"true"`,
+- [x] Mode 1.2: the action is offered on `"true"`,
       `"True"`, `"FALSE"` and not on `"yes"`; mode 1.1: it
       is offered on `"yes"`, `"on"` and `"n"` too; tests
       pin each, and that the document read again holds a
       boolean at that place
-- [ ] The action is offered on a key as on a value, as
+- [x] The action is offered on a key as on a value, as
       today; a test pins it for `"true":` in mode 1.2 and
-      `"on":` in mode 1.1
-- [ ] The tests of `quoted_bool.rs` and the code-action
+      `"on":` in mode 1.1. It is not offered on a key whose
+      mapping has another key that reads as the same
+      boolean under a YAML 1.2 or a YAML 1.1 reader, an
+      alias key or a merge key, nor on a scalar inside a
+      key that is a collection (see Decisions)
+- [x] The tests of `quoted_bool.rs` and the code-action
       test files that cover it pass; an assertion changes
       only where it expected no action on a text the mode
-      reads as a boolean
-- [ ] The backlog entry on the type of a scalar is removed
+      reads as a boolean, or an action on a scalar with a
+      written tag (see Decisions)
+- [x] The action is not offered on a scalar with a tag the
+      author wrote (see Decisions)
+- [x] The backlog entry on the type of a scalar is removed
       from `.ai/backlog.md`, and "The Type of a Scalar" in
       `rlsp-yaml/AGENTS.md` no longer says that the code
       and the feature log do not meet its rules
-- [ ] Every Decisions entry of this plan that binds later
+- [x] Every Decisions entry of this plan that binds later
       work is found in the repository without the plan: a
       rule in an `AGENTS.md`, a case with its reason in
       `rlsp-yaml/docs/feature-log.md` or in
@@ -986,6 +993,38 @@ Review path: Security-Hybrid
   would narrow a safety net for no gain; only the boolean
   words and the binary form go, which the parser's schema
   reads in full
+- **The quoted-boolean action is not offered where its
+  result would not be that boolean and nothing more**
+  (Task 10). Two cases, both built in without a new
+  approval and open for the user's review. First, a gate
+  demand of the Security Engineer: on a key whose mapping
+  already has a key that reads as the same boolean (`yes:`
+  beside `"on":` in mode 1.1, `true:` beside `"True":`),
+  or an alias key or a merge key `<<`, whose content the
+  check does not follow. The keys are compared under the
+  YAML 1.2 reader and under the YAML 1.1 reader, whatever
+  the version of the document, as duplicate-key removal
+  compares them (gate demand of the Reviewer: `yes:`
+  beside `"True":` in a `%YAML 1.2` document is one key
+  for a YAML 1.1 program that ignores the directive). A
+  program that loads the result takes the two
+  keys for one and drops a value, and the duplicate-key
+  diagnostic compares keys as text and stays silent. For
+  the same reason the action is not offered on a scalar
+  inside a key that is a collection (`["on"]: b`): that
+  key could become equal to another key, and the check
+  compares scalar keys only. This
+  narrows "on a key it is offered as on a value" in the
+  entry on the action above. Second, decided by the lead
+  under the user's standing instruction of 2026-12-21:
+  on a scalar with a written tag (`!!str "true"`, `!mytag
+  "true"`, `!!bool "yes"`). The tag stays in the file and
+  fixes the type (rule 1), so the result is no new boolean
+  under a title that promises one; the wider set of words
+  would have offered that on new inputs. The action was
+  offered on `!mytag "true"` before, and the tests that
+  pinned it now assert no action, which departs from the
+  fourth criterion of Task 10 as approved
 
 ## Non-Goals
 

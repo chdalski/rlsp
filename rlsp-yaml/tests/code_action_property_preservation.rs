@@ -121,13 +121,10 @@ const FLOW_TO_BLOCK_SEQ_TAG: &str = "items: !mytag [a, b, c]\n";
 const FLOW_TO_BLOCK_SEQ_ANCHOR_AND_TAG: &str = "items: &a !mytag [a, b, c]\n";
 
 // quoted_bool: cursor positioned on the quoted boolean. Edit covers scalar only (not prefix).
-// Clone retains anchor/tag; fix: clear clone props before format_subtree.
+// Clone retains the anchor; fix: clear clone props before format_subtree.
 // "enabled: &anchor \"true\"" — "true" starts at col 17
-// "enabled: !mytag \"true\""  — "true" starts at col 16
-// "enabled: &a !mytag \"true\"" — "true" starts at col 19
+// A scalar with a written tag gets no such action: the tag fixes its type.
 const QUOTED_BOOL_ANCHOR: &str = "enabled: &anchor \"true\"\n";
-const QUOTED_BOOL_TAG: &str = "enabled: !mytag \"true\"\n";
-const QUOTED_BOOL_ANCHOR_AND_TAG: &str = "enabled: &a !mytag \"true\"\n";
 
 // tab_to_spaces: tab in leading position, property in value region. Text-only replacement;
 // properties are not touched. Always passes.
@@ -295,12 +292,6 @@ const YAML11_OCTAL_ANCHOR: &str = "mode: &anchor 0755\n";
 // quoted_bool — cursor on the quoted boolean; fix: clear clone props
 #[case::quoted_bool_anchor(
     QUOTED_BOOL_ANCHOR, cursor_range(0, 17), vec![], "Convert quoted", vec!["&anchor"]
-)]
-#[case::quoted_bool_tag(
-    QUOTED_BOOL_TAG, cursor_range(0, 16), vec![], "Convert quoted", vec!["!mytag"]
-)]
-#[case::quoted_bool_anchor_and_tag(
-    QUOTED_BOOL_ANCHOR_AND_TAG, cursor_range(0, 19), vec![], "Convert quoted", vec!["&a", "!mytag"]
 )]
 // tab_to_spaces — text-only replacement; always preserves properties
 #[case::tab_to_spaces_anchor(

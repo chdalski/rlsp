@@ -792,7 +792,8 @@ as the one definition of each row; the tests are `tests/yaml11_schema.rs`.
   (`ScalarValue::Str`): no date is computed, and no calendar is consulted
   (`2001-13-45` is a timestamp).
 - The pages for the value key `=` and the merge key `<<` are not read: both are strings,
-  and no merge takes place.
+  and no merge takes place. `=` marks a default value inside a mapping and has no reading
+  as a scalar value of its own; `<<` is a key, and a key is the text as written.
 
 **Departures from the patterns**
 
@@ -801,7 +802,7 @@ Each departure is a place where the pattern of a page is defective.
 | Text | Pattern of the page | This schema | Reason |
 |------|---------------------|-------------|--------|
 | More than one dot (`1.2.3`) | float (`\.[0-9.]*`) | string | No number; user decision of 2026-12-20 |
-| A dot without a digit (`.`, `-.`, `+.`, `.e+5`) | float | string | No number; user decision of 2026-12-20 |
+| A dot without a digit (`.`, `-.`, `+.`, `.e+5`) | float | string | No number; read by the pattern, every `context: .` would be a float; user decision of 2026-12-20 |
 | `_` in the fraction of a decimal float (`685.230_15e+03`) | no match | float 685230.15 | The text is the page's own example of a float |
 | Blanks before a numeric time zone (`2001-12-14 21:59:43.10 -5`) | no match (blanks before `Z` only) | timestamp | The text is the page's own example of a timestamp |
 

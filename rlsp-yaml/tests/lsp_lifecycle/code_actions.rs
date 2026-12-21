@@ -1313,3 +1313,51 @@ async fn should_offer_no_tab_action_for_a_tab_it_does_not_replace_or_a_line_off_
         );
     }
 }
+
+/// The quoted-boolean action follows the YAML version of the document: the
+/// modeline chooses YAML 1.1, where `yes` is a boolean, and a `%YAML 1.2`
+/// directive chooses YAML 1.2 for its own document, where it is text.
+#[tokio::test]
+async fn should_offer_the_quoted_boolean_action_by_the_version_of_the_document() {
+    let modeline = "# yaml-language-server: $yamlVersion=1.1\n";
+    let cursor_on_the_value = ((1, 4), (1, 4));
+    let context = json!({ "diagnostics": [] });
+
+    let yaml_1_1 = format!("{modeline}a: \"yes\"\n");
+    let result =
+        code_action_result_with_context(&json!({}), &yaml_1_1, cursor_on_the_value, &context).await;
+    let actions = result.as_array().expect("actions");
+    let action = actions
+        .iter()
+        .find(|a| a["title"] == "Convert quoted string to yes")
+        .unwrap_or_else(|| panic!("the action is expected; got: {result}"));
+    let edits = action["edit"]["changes"]
+        .as_object()
+        .and_then(|changes| changes.values().next())
+        .expect("edits");
+    assert_eq!(
+        edits,
+        &json!([{
+            "range": {
+                "start": { "line": 1, "character": 3 },
+                "end": { "line": 1, "character": 8 }
+            },
+            "newText": "yes"
+        }])
+    );
+
+    let without_modeline = "#\na: \"yes\"\n";
+    let directive = format!("{modeline}%YAML 1.2\n---\na: \"yes\"\n");
+    for (text, range) in [
+        (without_modeline, cursor_on_the_value),
+        (directive.as_str(), ((3, 4), (3, 4))),
+    ] {
+        let result = code_action_result_with_context(&json!({}), text, range, &context).await;
+        let offered = result.as_array().is_some_and(|actions| {
+            titles_of(actions)
+                .iter()
+                .any(|t| t.contains("Convert quoted"))
+        });
+        assert!(!offered, "{text:?}: {result}");
+    }
+}
