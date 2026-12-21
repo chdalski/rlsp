@@ -118,7 +118,8 @@ mod tests {
     use tower_lsp::lsp_types::{DiagnosticSeverity, NumberOrString, Position, Range};
 
     use super::*;
-    use crate::test_utils::{assert_loads, nested_flow, staircase, text_of};
+    use crate::server::YamlVersion;
+    use crate::test_utils::{assert_loads, nested_flow, parse_docs_as, staircase, text_of};
     use crate::validation::ValidationSettings;
 
     fn parse_duplicate(text: &str) -> Vec<Diagnostic> {
@@ -538,5 +539,17 @@ spec:
 
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].message, "Duplicate key: 'x'");
+    }
+
+    // Rule 4 of "The Type of a Scalar": a key is the text as written.  YAML 1.1
+    // reads `yes` and `true` as one boolean; they stay two keys.
+    #[test]
+    fn keys_are_compared_as_text_in_a_document_read_as_yaml_1_1() {
+        let settings = ValidationSettings::default();
+        let two_keys = parse_docs_as("yes: 1\ntrue: 2\n", YamlVersion::V1_1);
+        let one_key = parse_docs_as("yes: 1\nyes: 2\n", YamlVersion::V1_1);
+
+        assert_eq!(validate_duplicate_keys(&two_keys, &settings).len(), 0);
+        assert_eq!(validate_duplicate_keys(&one_key, &settings).len(), 1);
     }
 }

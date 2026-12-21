@@ -3,7 +3,7 @@
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Document, Span};
 
-use crate::parser::parse_yaml_with_limit;
+use crate::parser::ReadAs;
 
 /// Whether `after_text`, the text an edit leaves, loads to the same data and
 /// holds the same comments as the text before the edit.
@@ -13,16 +13,20 @@ use crate::parser::parse_yaml_with_limit;
 /// values and alias names, in the same order; style and position do not
 /// count.  The same comments: the same comment texts, each as often.
 ///
-/// `false` whenever that is not shown: `after_text` does not load within
-/// `max_nesting_depth`, or a comment's span does not fit its text.  The caller
-/// then offers no edit.
+/// `after_text` is loaded as `read_as` says, which is how `before_text` was
+/// loaded: with its nesting limit, and each document with the schema of its
+/// YAML version, so an edit that changes what a scalar reads as is not the
+/// same data.
+///
+/// `false` whenever that is not shown: `after_text` does not load so, or a
+/// comment's span does not fit its text.  The caller then offers no edit.
 pub(super) fn keeps_data_and_comments(
     before: &[Document<Span>],
     before_text: &str,
     after_text: &str,
-    max_nesting_depth: usize,
+    read_as: ReadAs,
 ) -> bool {
-    let after = parse_yaml_with_limit(after_text, max_nesting_depth);
+    let after = read_as.parse(after_text);
     after.diagnostics.is_empty()
         && before.len() == after.documents.len()
         && before
@@ -113,15 +117,22 @@ fn comment_texts<'t>(docs: &[Document<Span>], text: &'t str) -> Option<Vec<&'t s
 mod tests {
     use rstest::rstest;
 
-    use crate::parser::{parse_yaml, parse_yaml_with_limit};
+    use crate::parser::parse_yaml;
 
     use super::keeps_data_and_comments;
+    use crate::parser::ReadAs;
+    use crate::server::YamlVersion;
 
     /// A nesting limit no test text reaches.
     const DEEP: usize = 64;
 
     fn same(before: &str, after: &str) -> bool {
-        keeps_data_and_comments(&parse_yaml(before).documents, before, after, DEEP)
+        keeps_data_and_comments(
+            &parse_yaml(before).documents,
+            before,
+            after,
+            ReadAs::at_limit(DEEP),
+        )
     }
 
     #[rstest]
@@ -173,13 +184,28 @@ mod tests {
     fn text_nested_deeper_than_the_limit_is_not_the_same() {
         let text = "a:\n  b:\n    c: 1\n";
         let limit = (1..DEEP)
-            .find(|&limit| parse_yaml_with_limit(text, limit).diagnostics.is_empty())
+            .find(|&limit| ReadAs::at_limit(limit).parse(text).diagnostics.is_empty())
             .expect("the text loads within some limit");
         let before = parse_yaml(text).documents;
 
-        assert!(keeps_data_and_comments(&before, text, text, limit));
-        assert!(keeps_data_and_comments(&before, text, text, limit + 1));
-        assert!(!keeps_data_and_comments(&before, text, text, limit - 1));
+        assert!(keeps_data_and_comments(
+            &before,
+            text,
+            text,
+            ReadAs::at_limit(limit)
+        ));
+        assert!(keeps_data_and_comments(
+            &before,
+            text,
+            text,
+            ReadAs::at_limit(limit + 1)
+        ));
+        assert!(!keeps_data_and_comments(
+            &before,
+            text,
+            text,
+            ReadAs::at_limit(limit - 1)
+        ));
     }
 
     // The comments of the documents are read from the text they were loaded
@@ -188,6 +214,54 @@ mod tests {
     fn a_comment_span_off_its_text_is_not_the_same() {
         let before = parse_yaml("a: 1 # a long comment\n").documents;
 
-        assert!(!keeps_data_and_comments(&before, "a: 1\n", "a: 1\n", DEEP));
+        assert!(!keeps_data_and_comments(
+            &before,
+            "a: 1\n",
+            "a: 1\n",
+            ReadAs::at_limit(DEEP)
+        ));
+    }
+
+    // The edited text is loaded the way the document was: in a file of YAML
+    // 1.1, an edit that takes the quotes off `"yes"` makes a boolean of a
+    // string.
+    #[rstest]
+    #[case::yaml_1_2(YamlVersion::V1_2, true)]
+    #[case::yaml_1_1(YamlVersion::V1_1, false)]
+    fn an_edit_is_judged_by_the_version_the_document_was_read_with(
+        #[case] yaml_version: YamlVersion,
+        #[case] expected: bool,
+    ) {
+        let read_as = ReadAs {
+            max_nesting_depth: DEEP,
+            yaml_version,
+        };
+        let before = "a: \"yes\"\n";
+
+        assert_eq!(
+            keeps_data_and_comments(
+                &read_as.parse(before).documents,
+                before,
+                "a: yes\n",
+                read_as
+            ),
+            expected
+        );
+    }
+
+    #[test]
+    fn an_edit_that_keeps_the_readings_of_yaml_1_1_is_the_same() {
+        let read_as = ReadAs {
+            max_nesting_depth: DEEP,
+            yaml_version: YamlVersion::V1_1,
+        };
+        let before = "a: yes\nb: 0755\nc:\t1\n";
+
+        assert!(keeps_data_and_comments(
+            &read_as.parse(before).documents,
+            before,
+            "a: yes\nb: 0755\nc: 1\n",
+            read_as
+        ));
     }
 }

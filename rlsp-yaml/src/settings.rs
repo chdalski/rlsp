@@ -7,8 +7,9 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use crate::parser::ReadAs;
 use crate::schema::{FilePatterns, MAX_PATTERNS_PER_ENTRY};
-use crate::server::MAX_LOGGED_SETTING_CHARS;
+use crate::server::{MAX_LOGGED_SETTING_CHARS, YamlVersion};
 
 /// Most rejections [`SettingsRead`] lists; further ones are only counted, so a
 /// payload full of wrong entries cannot flood the client log.
@@ -123,6 +124,20 @@ impl Settings {
     #[must_use]
     pub fn effective_max_nesting_depth(&self) -> usize {
         self.max_nesting_depth.unwrap_or(DEFAULT_MAX_NESTING_DEPTH)
+    }
+
+    /// How documents are loaded: with [`Self::effective_max_nesting_depth`],
+    /// and a file without a `$yamlVersion` modeline as the `yamlVersion`
+    /// setting says, as YAML 1.2 when it is absent.
+    #[must_use]
+    pub fn read_as(&self) -> ReadAs {
+        ReadAs {
+            max_nesting_depth: self.effective_max_nesting_depth(),
+            yaml_version: self
+                .yaml_version
+                .as_deref()
+                .map_or(YamlVersion::V1_2, YamlVersion::named),
+        }
     }
 }
 
@@ -1666,7 +1681,7 @@ mod tests {
         use super::*;
         use crate::schema::parse_schema;
         use crate::schema_validation::{Completeness, validate_schema};
-        use crate::server::{Backend, YamlVersion};
+        use crate::server::Backend;
         use crate::test_utils::{vscode_manifest, vscode_manifest_properties};
 
         const SCHEMA_URL: &str = "https://a.test/s.json";
@@ -1689,7 +1704,7 @@ mod tests {
             let docs = rlsp_yaml_parser::load(&instance.to_string())
                 .unwrap_or_else(|error| panic!("{instance} loads as YAML: {error:?}"));
             assert_eq!(docs.len(), 1, "{instance}");
-            let validation = validate_schema(&docs, &schema, true, YamlVersion::V1_2);
+            let validation = validate_schema(&docs, &schema, true);
             assert_eq!(
                 validation.completeness,
                 Completeness::Complete,
@@ -1781,7 +1796,7 @@ mod tests {
             );
             assert_eq!(
                 declared("maxNestingDepth")["default"],
-                json!(backend.get_max_nesting_depth())
+                json!(backend.get_read_as().max_nesting_depth)
             );
             assert_eq!(declared("formatPrintWidth")["default"], json!(80));
         }

@@ -9,7 +9,7 @@
 //! `is_leading_zero_number`).
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::schema::scalar_value;
+use rlsp_yaml_parser::schema::{resolve_scalar, scalar_value};
 use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, ScalarValue, Schema, Span};
 
 /// Returns `true` if the value is a YAML 1.1 boolean form that is NOT a boolean in YAML 1.2.
@@ -141,6 +141,67 @@ pub fn without_leading_zeros(value: &str) -> String {
         "0".to_string()
     } else {
         format!("{sign}{significant}")
+    }
+}
+
+/// Whether `node` is a plain scalar without a written tag that the parser
+/// reads as a number or a boolean: quotes would make it a string.
+#[must_use]
+pub fn is_unquoted_number_or_boolean(node: &Node<Span>) -> bool {
+    let Node::Scalar { tag, .. } = node else {
+        return false;
+    };
+    is_plain_and_untagged(node)
+        && [ResolvedTag::Int, ResolvedTag::Float, ResolvedTag::Bool]
+            .iter()
+            .any(|typed| tag.as_deref() == Some(typed.as_str()))
+}
+
+/// Whether a string site explains `node`, a scalar of a document read with
+/// `schema`, and offers to quote it, where a number or boolean of another
+/// spelling gets the ordinary type error.
+///
+/// In a document read as YAML 1.2 that is a decimal integer with a leading
+/// zero (`0644`).  In one read as YAML 1.1 it is that, and every plain scalar
+/// without a written tag that YAML 1.1 reads as a number or a boolean and
+/// YAML 1.2 as another type or value: `yes`, `0755`, `1_000`, `22:22`.
+///
+/// Reads the text once more, as YAML 1.2 reads it.
+#[must_use]
+pub fn is_explained_at_string_site(node: &Node<Span>, schema: Schema) -> bool {
+    let Node::Scalar { value, tag, .. } = node else {
+        return false;
+    };
+    if is_leading_zero_number(node) {
+        return true;
+    }
+    if !matches!(schema, Schema::Yaml11) || !is_unquoted_number_or_boolean(node) {
+        return false;
+    }
+    // A schema that resolves no tag for the text reads no number in it.
+    let core_tag = resolve_scalar(Schema::Core, ScalarStyle::Plain, value, None)
+        .ok()
+        .flatten()
+        .map_or(ResolvedTag::Str.as_str(), ResolvedTag::as_str);
+    let Some(tag) = tag.as_deref() else {
+        return false;
+    };
+    tag != core_tag
+        || !same_value(
+            scalar_value(schema, tag, value),
+            scalar_value(Schema::Core, core_tag, value),
+        )
+}
+
+/// Whether two readings of one text are the same value.  Not-a-number is the
+/// same value as itself here, and a value that is not known is the same as
+/// another that is not known.
+fn same_value(a: Option<ScalarValue>, b: Option<ScalarValue>) -> bool {
+    match (a, b) {
+        (Some(ScalarValue::Float(a)), Some(ScalarValue::Float(b))) => {
+            a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+        }
+        (a, b) => a == b,
     }
 }
 

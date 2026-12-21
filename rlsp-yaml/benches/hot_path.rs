@@ -15,7 +15,6 @@ use rlsp_yaml::schema::{
     parse_schemastore_catalog,
 };
 use rlsp_yaml::schema_validation::validate_schema;
-use rlsp_yaml::server::YamlVersion;
 use rlsp_yaml::validation::ValidationSettings;
 use rlsp_yaml::validation::validators::{
     validate_duplicate_keys, validate_flow_style, validate_key_ordering, validate_unused_anchors,
@@ -87,7 +86,7 @@ fn bench_schema_validation(c: &mut Criterion) {
     // violations down to the last service.
     if let Some((_, text, docs, schema)) = parsed.last() {
         let lines = text.lines().count();
-        let deepest = validate_schema(docs, schema, false, YamlVersion::V1_2)
+        let deepest = validate_schema(docs, schema, false)
             .diagnostics
             .iter()
             .map(|diagnostic| diagnostic.range.start.line as usize)
@@ -101,7 +100,7 @@ fn bench_schema_validation(c: &mut Criterion) {
     let mut group = c.benchmark_group("schema_validation");
     for (name, text, docs, schema) in &parsed {
         group.bench_with_input(BenchmarkId::from_parameter(name), text, |b, _text| {
-            b.iter(|| validate_schema(docs, schema, false, YamlVersion::V1_2).diagnostics);
+            b.iter(|| validate_schema(docs, schema, false).diagnostics);
         });
     }
     group.finish();
@@ -146,7 +145,7 @@ fn bench_composition_validation(c: &mut Criterion) {
             continue;
         };
         group.bench_with_input(BenchmarkId::from_parameter(name), &schema, |b, schema| {
-            b.iter(|| validate_schema(&docs, schema, false, YamlVersion::V1_2).diagnostics);
+            b.iter(|| validate_schema(&docs, schema, false).diagnostics);
         });
     }
     group.finish();

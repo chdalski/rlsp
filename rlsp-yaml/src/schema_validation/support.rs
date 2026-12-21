@@ -249,16 +249,17 @@ impl Reading<'_> {
         }
     }
 
-    /// The value the parser reads, or `None` when the text is no value of the
-    /// type the tag names.  Scans the text.
-    fn value(&self) -> Option<ScalarValue> {
-        scalar_value(Schema::Core, self.tag, self.text)
+    /// The value the parser reads under `schema`, the schema of the scalar's
+    /// document, or `None` when the text is no value of the type the tag
+    /// names.  Scans the text.
+    fn value(&self, schema: Schema) -> Option<ScalarValue> {
+        scalar_value(schema, self.tag, self.text)
     }
 
     /// The reading as a number for the numeric keywords, or `None` when it is
     /// no number or an integer whose value is not known.  Scans the text.
-    pub(super) fn number(&self) -> Option<f64> {
-        match self.value()? {
+    pub(super) fn number(&self, schema: Schema) -> Option<f64> {
+        match self.value(schema)? {
             ScalarValue::Int(value) => value.map(|value| {
                 #[expect(
                     clippy::cast_precision_loss,
@@ -276,8 +277,8 @@ impl Reading<'_> {
     /// The reading as a JSON value for `enum`, `const` and `uniqueItems`, or
     /// `None` when its value is not known or JSON has none for it (an
     /// infinity, not-a-number).  Scans the text.
-    pub(super) fn to_json(&self) -> Option<serde_json::Value> {
-        match self.value()? {
+    pub(super) fn to_json(&self, schema: Schema) -> Option<serde_json::Value> {
+        match self.value(schema)? {
             ScalarValue::Null => Some(serde_json::Value::Null),
             ScalarValue::Bool(value) => Some(serde_json::Value::Bool(value)),
             ScalarValue::Int(value) => value.map(|value| serde_json::Value::Number(value.into())),
@@ -338,13 +339,21 @@ pub(super) fn display_schema_type(schema_type: &SchemaType) -> String {
 /// a string: whether the text in quotes would satisfy an `enum` or `const` of
 /// these values.
 ///
-/// The values are walked for a leading-zero number only, and once more at
-/// most: the caller has paid for one walk over them.
-pub(super) fn lists_text_of(values: &[serde_json::Value], node: &Node<Span>) -> bool {
+/// The values are walked for a number or boolean with an ambiguous spelling
+/// only, and once more at most: the caller has paid for one walk over them.
+/// Reading the scalar's text is paid for here; with no budget left the answer
+/// is `false`, and the run is marked as ended early.
+pub(super) fn lists_text_of(
+    values: &[serde_json::Value],
+    node: &Node<Span>,
+    schema: Schema,
+    budget: &Budget,
+) -> bool {
     let Node::Scalar { value, .. } = node else {
         return false;
     };
-    scalar_helpers::is_leading_zero_number(node)
+    budget.spend_work(value.len())
+        && scalar_helpers::is_explained_at_string_site(node, schema)
         && values
             .iter()
             .any(|listed| listed.as_str() == Some(value.as_str()))
@@ -352,8 +361,8 @@ pub(super) fn lists_text_of(values: &[serde_json::Value], node: &Node<Span>) -> 
 
 /// The scalar `node` as a JSON value, or `None` for a node that is no scalar
 /// and for a scalar whose value is not known.
-pub(super) fn yaml_to_json(node: &Node<Span>) -> Option<serde_json::Value> {
-    reading(node)?.to_json()
+pub(super) fn yaml_to_json(node: &Node<Span>, schema: Schema) -> Option<serde_json::Value> {
+    reading(node)?.to_json(schema)
 }
 
 /// Whether a scalar's JSON value equals a value of the schema, as JSON Schema

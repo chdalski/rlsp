@@ -262,7 +262,7 @@ fn apply_setting(options: &mut YamlFormatOptions, key: &str, value: &str, path_s
 fn format_from_the_stored_load(text: &str, options: &YamlFormatOptions) -> String {
     let uri = Url::parse("file:///test/stored.yaml")
         .unwrap_or_else(|e| panic_with_message(&format!("the test URI is valid: {e}")));
-    let stored = DocumentStore::new().open(uri, text.to_string(), options.max_nesting_depth);
+    let stored = DocumentStore::new().open(uri, text.to_string(), options.read_as());
     stored.loaded_documents().map_or_else(
         || text.to_string(),
         |documents| format_loaded(text, documents.to_vec(), options),

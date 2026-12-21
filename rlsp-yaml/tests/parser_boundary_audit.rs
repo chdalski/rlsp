@@ -97,13 +97,6 @@ const ALLOW_LIST: &[AllowEntry] = &[
         },
     },
     AllowEntry {
-        file: "parser.rs",
-        func: "parse_yaml_with_limit",
-        marker: AllowMarker::CarveOut {
-            reason: "canonical parser entry point with the maxNestingDepth setting — the one parser the handlers load with",
-        },
-    },
-    AllowEntry {
         file: "validation/suppression.rs",
         func: "build_suppression_map",
         marker: AllowMarker::CarveOut {
@@ -234,13 +227,6 @@ const ALLOW_LIST: &[AllowEntry] = &[
         func: "tab_to_spaces",
         marker: AllowMarker::CarveOut {
             reason: "pre-parse whitespace: replaces the tabs in the blanks at the start of a line, in a text that may not load (YAML forbids tabs for indentation, §6.1); reads no structure from the text and compares the loaded data before and after the edit",
-        },
-    },
-    AllowEntry {
-        file: "server.rs",
-        func: "get_yaml_version",
-        marker: AllowMarker::CarveOut {
-            reason: "pre-parse lexical: reads modeline from raw text to determine YAML version before parsing",
         },
     },
     // -----------------------------------------------------------------------

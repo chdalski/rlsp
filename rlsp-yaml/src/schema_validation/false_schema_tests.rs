@@ -16,7 +16,7 @@ fn parsed(schema: &Value) -> ParsedSchema {
 }
 
 fn diagnostics_of(schema: &Value, text: &str) -> Vec<Diagnostic> {
-    validate_schema(&parse_docs(text), &parsed(schema), true, YamlVersion::V1_2).diagnostics
+    validate_schema(&parse_docs(text), &parsed(schema), true).diagnostics
 }
 
 /// Where a diagnostic is, what it is, and a part of its text.
@@ -671,12 +671,7 @@ fn the_diagnostics_of_a_false_schema_stop_at_the_limit() {
         .collect::<Vec<_>>()
         .concat();
 
-    let result = validate_schema(
-        &parse_docs(&text),
-        &parsed(&schema),
-        true,
-        YamlVersion::V1_2,
-    );
+    let result = validate_schema(&parse_docs(&text), &parsed(&schema), true);
 
     assert_eq!(result.diagnostics.len(), MAX_DIAGNOSTICS);
     assert_eq!(result.completeness, Completeness::StoppedEarly);
@@ -690,12 +685,7 @@ fn the_keys_of_a_mapping_under_property_names_false_stop_at_the_limit() {
         .collect::<Vec<_>>()
         .concat();
 
-    let result = validate_schema(
-        &parse_docs(&text),
-        &parsed(&schema),
-        true,
-        YamlVersion::V1_2,
-    );
+    let result = validate_schema(&parse_docs(&text), &parsed(&schema), true);
 
     assert_eq!(result.diagnostics.len(), MAX_DIAGNOSTICS);
     assert_eq!(result.completeness, Completeness::StoppedEarly);
@@ -708,7 +698,7 @@ fn a_probe_that_runs_out_of_steps_does_not_read_false_as_a_pass_or_a_fail() {
     // One step for the document: the probes find none left.
     let budget = Budget::new(1);
 
-    let result = validate_documents(&docs, &schema, true, YamlVersion::V1_2, &budget);
+    let result = validate_documents(&docs, &schema, true, &budget);
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     assert_eq!(result.completeness, Completeness::StoppedEarly);
@@ -720,7 +710,7 @@ fn a_run_without_steps_left_reports_no_false_schema() {
     let docs = parse_docs("- a\n- b\n");
     let budget = Budget::new(0);
 
-    let result = validate_documents(&docs, &schema, true, YamlVersion::V1_2, &budget);
+    let result = validate_documents(&docs, &schema, true, &budget);
 
     assert!(result.diagnostics.is_empty());
     assert_eq!(result.completeness, Completeness::StoppedEarly);
@@ -767,5 +757,5 @@ fn the_always_failing_schema_decides_before_the_type() {
 }
 
 fn diagnostics_of_parsed(schema: &ParsedSchema, text: &str) -> Vec<Diagnostic> {
-    validate_schema(&parse_docs(text), schema, true, YamlVersion::V1_2).diagnostics
+    validate_schema(&parse_docs(text), schema, true).diagnostics
 }

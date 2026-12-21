@@ -7,29 +7,34 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Document;
 use tower_lsp::lsp_types::{Diagnostic, Url};
 
-use crate::parser::{self, ParseResult};
+use crate::parser::{ParseResult, ReadAs};
 
-/// The text of an open document together with its load: the documents and the
-/// diagnostics the loader gave for exactly that text, and the nesting limit
-/// the loader had.
+/// The text of an open document together with its load.
+///
+/// The load is the documents and the diagnostics the loader gave for exactly
+/// that text, and how the loader read it: its nesting limit and the YAML
+/// version of the file.
 ///
 /// A value is built only by loading a text, and nothing changes it afterwards,
-/// so its text, its documents, its diagnostics and its limit always belong
-/// together.
+/// so its text, its documents, its diagnostics and the way it was read always
+/// belong together.
 pub struct StoredDocument {
     text: String,
     load: ParseResult,
-    max_nesting_depth: usize,
+    read_as: ReadAs,
 }
 
 impl StoredDocument {
-    /// Load `text` with `max_nesting_depth` and keep both.
-    fn load(text: String, max_nesting_depth: usize) -> Self {
-        let load = parser::parse_yaml_with_limit(&text, max_nesting_depth);
+    /// Load `text` as the settings say (`settings`) and keep both.  A
+    /// `$yamlVersion` modeline in `text` goes before the settings' version, so
+    /// the version is settled here, for each text, and nowhere else.
+    fn load(text: String, settings: ReadAs) -> Self {
+        let read_as = settings.for_file(&text);
+        let load = read_as.parse(&text);
         Self {
             text,
             load,
-            max_nesting_depth,
+            read_as,
         }
     }
 
@@ -55,12 +60,14 @@ impl StoredDocument {
         self.load.loaded.then_some(self.load.documents.as_slice())
     }
 
-    /// The nesting limit the text was loaded with. Whoever loads a text made
-    /// from this one — the formatter its output, a code action its edit —
-    /// loads with this limit, so that both loads agree on what loads.
+    /// How the text was loaded: the nesting limit, and the YAML version of
+    /// the file (its modeline, else the setting at the time of the load).
+    /// Whoever loads a text made from this one — the formatter its output, a
+    /// code action its edit — loads it so, so that both loads agree on what
+    /// loads and on what each scalar is.
     #[must_use]
-    pub const fn max_nesting_depth(&self) -> usize {
-        self.max_nesting_depth
+    pub const fn read_as(&self) -> ReadAs {
+        self.read_as
     }
 
     /// The diagnostics the loader gave for the text.
@@ -72,10 +79,10 @@ impl StoredDocument {
 
 /// In-memory store for open YAML documents and their loads.
 ///
-/// The store holds no nesting limit of its own: every call that loads takes
-/// the `maxNestingDepth` setting's current value, so the caller decides when
-/// a stored load is out of date, and each stored value keeps the limit it was
-/// loaded with. A call that loads returns the value it stored, so that its
+/// The store holds no nesting limit and no YAML version of its own: every call
+/// that loads takes what the settings say at that time ([`ReadAs`]), so the
+/// caller decides when a stored load is out of date, and each stored value
+/// keeps how it was loaded. A call that loads returns the value it stored, so that its
 /// caller validates exactly what the store holds. Nothing else loads the text
 /// of an open document.
 #[derive(Default)]
@@ -90,44 +97,41 @@ impl DocumentStore {
         Self::default()
     }
 
-    /// Open a document, loading it with `max_nesting_depth`, and return what
-    /// was stored.
-    pub fn open(
-        &mut self,
-        uri: Url,
-        text: String,
-        max_nesting_depth: usize,
-    ) -> Arc<StoredDocument> {
-        let stored = Arc::new(StoredDocument::load(text, max_nesting_depth));
+    /// Open a document, loading it as the settings say (`read_as`), and
+    /// return what was stored.
+    pub fn open(&mut self, uri: Url, text: String, read_as: ReadAs) -> Arc<StoredDocument> {
+        let stored = Arc::new(StoredDocument::load(text, read_as));
         self.documents.insert(uri, Arc::clone(&stored));
         stored
     }
 
-    /// Replace an open document's text, loading it with `max_nesting_depth`,
-    /// and return what was stored; `None`, and nothing stored, for a document
-    /// that is not open.
+    /// Replace an open document's text, loading it as the settings say
+    /// (`read_as`), and return what was stored; `None`, and nothing stored,
+    /// for a document that is not open.
     pub fn change(
         &mut self,
         uri: &Url,
         text: String,
-        max_nesting_depth: usize,
+        read_as: ReadAs,
     ) -> Option<Arc<StoredDocument>> {
         let slot = self.documents.get_mut(uri)?;
-        *slot = Arc::new(StoredDocument::load(text, max_nesting_depth));
+        *slot = Arc::new(StoredDocument::load(text, read_as));
         Some(Arc::clone(slot))
     }
 
-    /// Load the stored text of every open document again with
-    /// `max_nesting_depth`, leaving the texts as they are, and return each
-    /// document's URI and what was stored for it.
+    /// Load the stored text of every open document again as the settings say
+    /// (`read_as`), leaving the texts as they are, and return each document's
+    /// URI and what was stored for it.  Each text keeps its own modeline: a
+    /// file that names its YAML version is not moved to the settings' one.
     ///
-    /// For a change of the nesting limit: one call under one lock, so a text
-    /// the client changed in the meantime is never replaced by an older one.
-    pub fn reparse_all(&mut self, max_nesting_depth: usize) -> Vec<(Url, Arc<StoredDocument>)> {
+    /// For a change of the nesting limit or of the YAML version: one call
+    /// under one lock, so a text the client changed in the meantime is never
+    /// replaced by an older one.
+    pub fn reparse_all(&mut self, read_as: ReadAs) -> Vec<(Url, Arc<StoredDocument>)> {
         self.documents
             .iter_mut()
             .map(|(uri, slot)| {
-                *slot = Arc::new(StoredDocument::load(slot.text.clone(), max_nesting_depth));
+                *slot = Arc::new(StoredDocument::load(slot.text.clone(), read_as));
                 (uri.clone(), Arc::clone(slot))
             })
             .collect()
@@ -163,11 +167,12 @@ impl DocumentStore {
 
 #[cfg(test)]
 mod tests {
-    use rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH;
     use rlsp_yaml_parser::node::Node;
+    use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Schema};
     use rstest::rstest;
 
     use super::*;
+    use crate::server::YamlVersion;
 
     /// The limit of every test that is not about the limit.
     const LIMIT: usize = DEFAULT_MAX_NESTING_DEPTH;
@@ -194,7 +199,11 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "key: value".to_string(), LIMIT);
+        store.open(
+            uri.clone(),
+            "key: value".to_string(),
+            ReadAs::at_limit(LIMIT),
+        );
 
         assert_eq!(store.get(&uri), Some("key: value"));
     }
@@ -212,8 +221,8 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "old text".to_string(), LIMIT);
-        store.change(&uri, "new text".to_string(), LIMIT);
+        store.open(uri.clone(), "old text".to_string(), ReadAs::at_limit(LIMIT));
+        store.change(&uri, "new text".to_string(), ReadAs::at_limit(LIMIT));
 
         assert_eq!(store.get(&uri), Some("new text"));
     }
@@ -223,7 +232,7 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "content".to_string(), LIMIT);
+        store.open(uri.clone(), "content".to_string(), ReadAs::at_limit(LIMIT));
         store.close(&uri);
 
         assert_eq!(store.get(&uri), None);
@@ -235,8 +244,8 @@ mod tests {
         let uri_a = test_uri("a.yaml");
         let uri_b = test_uri("b.yaml");
 
-        store.open(uri_a.clone(), "alpha".to_string(), LIMIT);
-        store.open(uri_b.clone(), "beta".to_string(), LIMIT);
+        store.open(uri_a.clone(), "alpha".to_string(), ReadAs::at_limit(LIMIT));
+        store.open(uri_b.clone(), "beta".to_string(), ReadAs::at_limit(LIMIT));
 
         assert_eq!(store.get(&uri_a), Some("alpha"));
         assert_eq!(store.get(&uri_b), Some("beta"));
@@ -248,8 +257,8 @@ mod tests {
         let uri_a = test_uri("a.yaml");
         let uri_b = test_uri("b.yaml");
 
-        store.open(uri_a.clone(), "alpha".to_string(), LIMIT);
-        store.open(uri_b.clone(), "beta".to_string(), LIMIT);
+        store.open(uri_a.clone(), "alpha".to_string(), ReadAs::at_limit(LIMIT));
+        store.open(uri_b.clone(), "beta".to_string(), ReadAs::at_limit(LIMIT));
         store.close(&uri_a);
 
         assert_eq!(store.get(&uri_a), None);
@@ -261,9 +270,9 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "first".to_string(), LIMIT);
+        store.open(uri.clone(), "first".to_string(), ReadAs::at_limit(LIMIT));
         store.close(&uri);
-        store.open(uri.clone(), "second".to_string(), LIMIT);
+        store.open(uri.clone(), "second".to_string(), ReadAs::at_limit(LIMIT));
 
         assert_eq!(store.get(&uri), Some("second"));
     }
@@ -273,7 +282,7 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("empty.yaml");
 
-        store.open(uri.clone(), String::new(), LIMIT);
+        store.open(uri.clone(), String::new(), ReadAs::at_limit(LIMIT));
 
         assert_eq!(store.get(&uri), Some(""));
     }
@@ -283,7 +292,7 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("unknown.yaml");
 
-        store.change(&uri, "new text".to_string(), LIMIT);
+        store.change(&uri, "new text".to_string(), ReadAs::at_limit(LIMIT));
 
         assert_eq!(store.get(&uri), None);
     }
@@ -303,8 +312,8 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "first".to_string(), LIMIT);
-        store.open(uri.clone(), "second".to_string(), LIMIT);
+        store.open(uri.clone(), "first".to_string(), ReadAs::at_limit(LIMIT));
+        store.open(uri.clone(), "second".to_string(), ReadAs::at_limit(LIMIT));
 
         assert_eq!(store.get(&uri), Some("second"));
     }
@@ -314,7 +323,11 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "key: value\n".to_string(), LIMIT);
+        store.open(
+            uri.clone(),
+            "key: value\n".to_string(),
+            ReadAs::at_limit(LIMIT),
+        );
 
         assert_eq!(store.get(&uri), Some("key: value\n"));
         assert_eq!(held(&store, &uri).documents().len(), 1);
@@ -333,8 +346,12 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "key: old\n".to_string(), LIMIT);
-        store.change(&uri, "key: new\n".to_string(), LIMIT);
+        store.open(
+            uri.clone(),
+            "key: old\n".to_string(),
+            ReadAs::at_limit(LIMIT),
+        );
+        store.change(&uri, "key: new\n".to_string(), ReadAs::at_limit(LIMIT));
 
         let stored = held(&store, &uri);
         let docs = stored.documents();
@@ -361,7 +378,11 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "key: value\n".to_string(), LIMIT);
+        store.open(
+            uri.clone(),
+            "key: value\n".to_string(),
+            ReadAs::at_limit(LIMIT),
+        );
         store.close(&uri);
 
         assert!(store.stored(&uri).is_none());
@@ -373,8 +394,8 @@ mod tests {
         let uri_a = test_uri("a.yaml");
         let uri_b = test_uri("b.yaml");
 
-        store.open(uri_a, "alpha".to_string(), LIMIT);
-        store.open(uri_b, "beta".to_string(), LIMIT);
+        store.open(uri_a, "alpha".to_string(), ReadAs::at_limit(LIMIT));
+        store.open(uri_b, "beta".to_string(), ReadAs::at_limit(LIMIT));
 
         let mut docs = store.all_documents();
         docs.sort_by(|a, b| a.0.cmp(&b.0));
@@ -396,7 +417,11 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("bad.yaml");
 
-        store.open(uri.clone(), "key: [bad".to_string(), LIMIT);
+        store.open(
+            uri.clone(),
+            "key: [bad".to_string(),
+            ReadAs::at_limit(LIMIT),
+        );
 
         assert_eq!(store.get(&uri), Some("key: [bad"));
         assert!(!has_documents(&store, &uri));
@@ -407,7 +432,11 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "a: 1\n---\nb: 2\n".to_string(), LIMIT);
+        store.open(
+            uri.clone(),
+            "a: 1\n---\nb: 2\n".to_string(),
+            ReadAs::at_limit(LIMIT),
+        );
 
         let stored = held(&store, &uri);
         let docs = stored.documents();
@@ -419,8 +448,8 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), "hello\n".to_string(), LIMIT);
-        store.change(&uri, "world\n".to_string(), LIMIT);
+        store.open(uri.clone(), "hello\n".to_string(), ReadAs::at_limit(LIMIT));
+        store.change(&uri, "world\n".to_string(), ReadAs::at_limit(LIMIT));
 
         let stored = held(&store, &uri);
         let docs = stored.documents();
@@ -442,7 +471,11 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        store.open(uri.clone(), THREE_LEVELS.to_string(), limit);
+        store.open(
+            uri.clone(),
+            THREE_LEVELS.to_string(),
+            ReadAs::at_limit(limit),
+        );
 
         assert_eq!(has_documents(&store, &uri), has_ast);
         assert_eq!(store.get(&uri), Some(THREE_LEVELS));
@@ -458,9 +491,17 @@ mod tests {
     ) {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
-        store.open(uri.clone(), THREE_LEVELS.to_string(), open_limit);
+        store.open(
+            uri.clone(),
+            THREE_LEVELS.to_string(),
+            ReadAs::at_limit(open_limit),
+        );
 
-        store.change(&uri, THREE_LEVELS.to_string(), change_limit);
+        store.change(
+            &uri,
+            THREE_LEVELS.to_string(),
+            ReadAs::at_limit(change_limit),
+        );
 
         assert_eq!(has_documents(&store, &uri), has_ast);
         assert_eq!(store.get(&uri), Some(THREE_LEVELS));
@@ -477,11 +518,19 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri_a = test_uri("a.yaml");
         let uri_b = test_uri("b.yaml");
-        store.open(uri_a.clone(), THREE_LEVELS.to_string(), open_limit);
-        store.open(uri_b.clone(), THREE_LEVELS.to_string(), open_limit);
+        store.open(
+            uri_a.clone(),
+            THREE_LEVELS.to_string(),
+            ReadAs::at_limit(open_limit),
+        );
+        store.open(
+            uri_b.clone(),
+            THREE_LEVELS.to_string(),
+            ReadAs::at_limit(open_limit),
+        );
 
         let mut returned: Vec<(Url, String)> = store
-            .reparse_all(reparse_limit)
+            .reparse_all(ReadAs::at_limit(reparse_limit))
             .into_iter()
             .map(|(uri, stored)| (uri, stored.text().to_string()))
             .collect();
@@ -505,7 +554,11 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        let returned = store.open(uri.clone(), "key: value\n".to_string(), LIMIT);
+        let returned = store.open(
+            uri.clone(),
+            "key: value\n".to_string(),
+            ReadAs::at_limit(LIMIT),
+        );
 
         assert!(Arc::ptr_eq(&returned, &held(&store, &uri)));
     }
@@ -514,10 +567,10 @@ mod tests {
     fn change_returns_the_value_the_store_holds() {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
-        store.open(uri.clone(), "old: 1\n".to_string(), LIMIT);
+        store.open(uri.clone(), "old: 1\n".to_string(), ReadAs::at_limit(LIMIT));
 
         let returned = store
-            .change(&uri, "new: 2\n".to_string(), LIMIT)
+            .change(&uri, "new: 2\n".to_string(), ReadAs::at_limit(LIMIT))
             .expect("the document is open");
 
         assert!(Arc::ptr_eq(&returned, &held(&store, &uri)));
@@ -529,7 +582,7 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("unknown.yaml");
 
-        let returned = store.change(&uri, "key: value\n".to_string(), LIMIT);
+        let returned = store.change(&uri, "key: value\n".to_string(), ReadAs::at_limit(LIMIT));
 
         assert!(returned.is_none());
         assert!(store.all_documents().is_empty());
@@ -540,10 +593,10 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri_a = test_uri("a.yaml");
         let uri_b = test_uri("b.yaml");
-        store.open(uri_a, THREE_LEVELS.to_string(), 2);
-        store.open(uri_b, THREE_LEVELS.to_string(), 2);
+        store.open(uri_a, THREE_LEVELS.to_string(), ReadAs::at_limit(2));
+        store.open(uri_b, THREE_LEVELS.to_string(), ReadAs::at_limit(2));
 
-        let returned = store.reparse_all(3);
+        let returned = store.reparse_all(ReadAs::at_limit(3));
 
         assert_eq!(returned.len(), 2);
         for (uri, stored) in returned {
@@ -556,7 +609,7 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("broken.yaml");
 
-        let stored = store.open(uri, "key: [bad".to_string(), LIMIT);
+        let stored = store.open(uri, "key: [bad".to_string(), ReadAs::at_limit(LIMIT));
 
         assert_eq!(stored.text(), "key: [bad");
         assert!(stored.documents().is_empty());
@@ -578,7 +631,7 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("fine.yaml");
 
-        let stored = store.open(uri, "key: value\n".to_string(), LIMIT);
+        let stored = store.open(uri, "key: value\n".to_string(), ReadAs::at_limit(LIMIT));
 
         assert_eq!(stored.documents().len(), 1);
         assert!(stored.load_diagnostics().is_empty());
@@ -592,7 +645,11 @@ mod tests {
     fn a_text_without_a_document_counts_as_loaded(#[case] text: &str) {
         let mut store = DocumentStore::new();
 
-        let stored = store.open(test_uri("doc.yaml"), text.to_string(), LIMIT);
+        let stored = store.open(
+            test_uri("doc.yaml"),
+            text.to_string(),
+            ReadAs::at_limit(LIMIT),
+        );
 
         assert!(stored.loaded_documents().is_some_and(<[_]>::is_empty));
         assert!(stored.documents().is_empty());
@@ -607,7 +664,11 @@ mod tests {
     ) {
         let mut store = DocumentStore::new();
 
-        let stored = store.open(test_uri("doc.yaml"), text.to_string(), limit);
+        let stored = store.open(
+            test_uri("doc.yaml"),
+            text.to_string(),
+            ReadAs::at_limit(limit),
+        );
 
         assert!(stored.loaded_documents().is_none());
         assert!(stored.documents().is_empty());
@@ -617,7 +678,11 @@ mod tests {
     fn a_text_that_loads_gives_its_documents_as_loaded() {
         let mut store = DocumentStore::new();
 
-        let stored = store.open(test_uri("doc.yaml"), "a: 1\n---\nb: 2\n".to_string(), LIMIT);
+        let stored = store.open(
+            test_uri("doc.yaml"),
+            "a: 1\n---\nb: 2\n".to_string(),
+            ReadAs::at_limit(LIMIT),
+        );
 
         assert_eq!(stored.loaded_documents().map(<[_]>::len), Some(2));
     }
@@ -627,26 +692,157 @@ mod tests {
         let mut store = DocumentStore::new();
         let uri = test_uri("doc.yaml");
 
-        let opened = store.open(uri.clone(), THREE_LEVELS.to_string(), 5);
+        let opened = store.open(uri.clone(), THREE_LEVELS.to_string(), ReadAs::at_limit(5));
         let changed = store
-            .change(&uri, THREE_LEVELS.to_string(), 4)
+            .change(&uri, THREE_LEVELS.to_string(), ReadAs::at_limit(4))
             .expect("the document is open");
-        let reloaded = store.reparse_all(2);
+        let reloaded = store.reparse_all(ReadAs::at_limit(2));
 
-        assert_eq!(opened.max_nesting_depth(), 5);
-        assert_eq!(changed.max_nesting_depth(), 4);
+        assert_eq!(opened.read_as().max_nesting_depth, 5);
+        assert_eq!(changed.read_as().max_nesting_depth, 4);
         let limits: Vec<usize> = reloaded
             .iter()
-            .map(|(_, stored)| stored.max_nesting_depth())
+            .map(|(_, stored)| stored.read_as().max_nesting_depth)
             .collect();
         assert_eq!(limits, [2]);
-        assert_eq!(held(&store, &uri).max_nesting_depth(), 2);
+        assert_eq!(held(&store, &uri).read_as().max_nesting_depth, 2);
     }
 
     #[test]
     fn reparse_all_returns_nothing_for_an_empty_store() {
         let mut store = DocumentStore::new();
 
-        assert!(store.reparse_all(LIMIT).is_empty());
+        assert!(store.reparse_all(ReadAs::at_limit(LIMIT)).is_empty());
+    }
+
+    // ---- the YAML version of a load ----
+
+    const MODELINE_1_1: &str = "# yaml-language-server: $yamlVersion=1.1\n";
+    const MODELINE_1_2: &str = "# yaml-language-server: $yamlVersion=1.2\n";
+
+    fn file_of(yaml_version: YamlVersion) -> ReadAs {
+        ReadAs {
+            max_nesting_depth: LIMIT,
+            yaml_version,
+        }
+    }
+
+    /// The schema each document of `stored` was read with.
+    fn schemas(stored: &StoredDocument) -> Vec<Schema> {
+        stored.documents().iter().map(|doc| doc.schema).collect()
+    }
+
+    #[rstest]
+    #[case::setting_1_2("a: yes\n".to_string(), YamlVersion::V1_2, Schema::Core)]
+    #[case::setting_1_1("a: yes\n".to_string(), YamlVersion::V1_1, Schema::Yaml11)]
+    #[case::modeline_before_setting_1_2(format!("{MODELINE_1_1}a: yes\n"), YamlVersion::V1_2, Schema::Yaml11)]
+    #[case::modeline_before_setting_1_1(format!("{MODELINE_1_2}a: yes\n"), YamlVersion::V1_1, Schema::Core)]
+    #[case::directive_before_setting("%YAML 1.2\n---\na: yes\n".to_string(), YamlVersion::V1_1, Schema::Core)]
+    #[case::directive_before_modeline(format!("{MODELINE_1_2}%YAML 1.1\n---\na: yes\n"), YamlVersion::V1_2, Schema::Yaml11)]
+    #[case::directive_below_1_1("%YAML 1.0\n---\na: yes\n".to_string(), YamlVersion::V1_2, Schema::Yaml11)]
+    #[case::directive_above_1_2("%YAML 1.3\n---\na: yes\n".to_string(), YamlVersion::V1_1, Schema::Core)]
+    fn a_document_is_read_with_the_schema_of_its_version(
+        #[case] text: String,
+        #[case] setting: YamlVersion,
+        #[case] expected: Schema,
+    ) {
+        let mut store = DocumentStore::new();
+
+        let stored = store.open(test_uri("doc.yaml"), text, file_of(setting));
+
+        assert_eq!(schemas(&stored), [expected]);
+    }
+
+    #[test]
+    fn each_document_of_a_file_follows_its_own_directive() {
+        let text = "%YAML 1.1\n---\na: yes\n...\n---\na: yes\n...\n%YAML 1.2\n---\na: yes\n";
+        let mut store = DocumentStore::new();
+
+        let in_1_2 = store.open(
+            test_uri("a.yaml"),
+            text.to_string(),
+            file_of(YamlVersion::V1_2),
+        );
+        let in_1_1 = store.open(
+            test_uri("b.yaml"),
+            text.to_string(),
+            file_of(YamlVersion::V1_1),
+        );
+
+        // The second document has no directive: it follows the file.
+        assert_eq!(
+            schemas(&in_1_2),
+            [Schema::Yaml11, Schema::Core, Schema::Core]
+        );
+        assert_eq!(
+            schemas(&in_1_1),
+            [Schema::Yaml11, Schema::Yaml11, Schema::Core]
+        );
+    }
+
+    #[test]
+    fn a_directive_that_names_no_version_is_reported_and_loads_nothing() {
+        let mut store = DocumentStore::new();
+
+        let stored = store.open(
+            test_uri("doc.yaml"),
+            "%YAML x\n---\na: yes\n".to_string(),
+            file_of(YamlVersion::V1_1),
+        );
+
+        assert!(!stored.load_diagnostics().is_empty());
+    }
+
+    // The settings carry the version of the setting alone; the modeline is read
+    // from each text, on every load.
+    #[test]
+    fn a_reload_reads_the_modeline_of_each_text_again() {
+        let mut store = DocumentStore::new();
+        let plain = test_uri("plain.yaml");
+        let pinned = test_uri("pinned.yaml");
+        store.open(
+            plain.clone(),
+            "a: yes\n".to_string(),
+            file_of(YamlVersion::V1_2),
+        );
+        store.open(
+            pinned.clone(),
+            format!("{MODELINE_1_2}a: yes\n"),
+            file_of(YamlVersion::V1_2),
+        );
+
+        store.reparse_all(file_of(YamlVersion::V1_1));
+
+        assert_eq!(schemas(&held(&store, &plain)), [Schema::Yaml11]);
+        assert_eq!(
+            held(&store, &plain).read_as().yaml_version,
+            YamlVersion::V1_1
+        );
+        assert_eq!(schemas(&held(&store, &pinned)), [Schema::Core]);
+        assert_eq!(
+            held(&store, &pinned).read_as().yaml_version,
+            YamlVersion::V1_2
+        );
+    }
+
+    #[test]
+    fn a_change_that_adds_a_modeline_follows_it() {
+        let mut store = DocumentStore::new();
+        let uri = test_uri("doc.yaml");
+        store.open(
+            uri.clone(),
+            "a: yes\n".to_string(),
+            file_of(YamlVersion::V1_2),
+        );
+
+        let changed = store
+            .change(
+                &uri,
+                format!("{MODELINE_1_1}a: yes\n"),
+                file_of(YamlVersion::V1_2),
+            )
+            .expect("the document is open");
+
+        assert_eq!(schemas(&changed), [Schema::Yaml11]);
     }
 }

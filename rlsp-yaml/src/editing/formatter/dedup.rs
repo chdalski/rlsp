@@ -3,7 +3,8 @@
 use std::collections::HashSet;
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{ScalarStyle, Span};
+use rlsp_yaml_parser::schema::resolve_scalar;
+use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, Schema, Span};
 
 use super::flow_comments::{drain_comments, leading_comments_mut};
 use crate::server::YamlVersion;
@@ -16,30 +17,45 @@ use crate::server::YamlVersion;
 ///
 /// A scalar key is its tag and its value: `a` and `"a"` are one key, but `1` and
 /// `"1"`, or the null key (`: v`) and the empty string key (`"": v`), are two.
-/// Under YAML 1.1 the quoting tells keys apart too: `y` is a boolean there and
-/// `"y"` a string.
+/// The tag is the one each reader of the text gives the key: a reader of YAML
+/// 1.2 and, where `version` says that a reader of YAML 1.1 may read the text,
+/// that reader too.  Two keys are one only when every reader takes them for
+/// one: `y` and `"y"` are two for YAML 1.1, and `1e3` and `"1e3"` are two for
+/// YAML 1.2, so neither pair loses an entry.
 fn dedup_key_str(key: &Node<Span>, version: YamlVersion) -> Option<String> {
     match key {
-        Node::Scalar {
-            value, tag, style, ..
-        } => {
-            let plain = matches!(style, ScalarStyle::Plain);
-            if plain && value == "<<" {
+        Node::Scalar { value, style, .. } => {
+            if matches!(style, ScalarStyle::Plain) && value == "<<" {
                 return None;
             }
-            let quoting = if version == YamlVersion::V1_1 {
-                if plain { "plain" } else { "quoted" }
-            } else {
-                ""
-            };
-            Some(format!(
-                "{}\0{value}\0{quoting}",
-                tag.as_deref().unwrap_or_default()
-            ))
+            let yaml_1_1 = (version == YamlVersion::V1_1).then_some(Schema::Yaml11);
+            let tags: Vec<&str> = std::iter::once(Schema::Core)
+                .chain(yaml_1_1)
+                .map(|schema| tag_for_reader(key, schema))
+                .collect();
+            Some(format!("{}\0{value}", tags.join("\0")))
         }
         Node::Alias { name, .. } => Some(format!("*{name}")),
         Node::Mapping { .. } | Node::Sequence { .. } => None,
     }
+}
+
+/// The tag a reader with `schema` gives the scalar `key`: the tag the author
+/// wrote, else the one the schema resolves for the scalar's style and text.
+fn tag_for_reader(key: &Node<Span>, schema: Schema) -> &str {
+    let Node::Scalar {
+        value, tag, style, ..
+    } = key
+    else {
+        return "";
+    };
+    if key.tag_loc().is_some() {
+        return tag.as_deref().unwrap_or_default();
+    }
+    resolve_scalar(schema, *style, value, None)
+        .ok()
+        .flatten()
+        .map_or("", ResolvedTag::as_str)
 }
 
 /// Whether `node` or a node inside it defines an anchor.  An alias further down
@@ -132,6 +148,7 @@ mod tests {
     use rstest::rstest;
 
     use super::super::{YamlFormatOptions, format_yaml};
+    use crate::server::YamlVersion;
 
     fn default_opts() -> YamlFormatOptions {
         YamlFormatOptions::default()
@@ -508,5 +525,51 @@ mod tests {
         let first = format_yaml(input, &dedup_opts());
         let second = format_yaml(&first, &dedup_opts());
         assert_eq!(first, second, "dedup not idempotent: {first:?}");
+    }
+
+    // ---- Keys that some reader of the text tells apart both stay ----
+
+    fn dedup_opts_1_1() -> YamlFormatOptions {
+        YamlFormatOptions {
+            yaml_version: YamlVersion::V1_1,
+            ..dedup_opts()
+        }
+    }
+
+    // A reader of YAML 1.2 takes `1e3` for a number and `"1e3"` for a string,
+    // though YAML 1.1 reads a string in both; a reader of YAML 1.1 tells `y`
+    // from `"y"`.  Removing one of such a pair loses an entry for that reader.
+    #[rstest]
+    #[case::leading_zero_number("0899: a\n\"0899\": b\n")]
+    #[case::exponent_of_yaml_1_2("1e3: a\n\"1e3\": b\n")]
+    #[case::octal_of_yaml_1_2("0o17: a\n\"0o17\": b\n")]
+    #[case::boolean_of_yaml_1_1("y: a\n\"y\": b\n")]
+    #[case::octal_of_yaml_1_1("0755: a\n\"0755\": b\n")]
+    #[case::two_booleans_of_yaml_1_1("yes: a\ntrue: b\n")]
+    fn keys_of_different_readings_both_stay_in_a_file_of_yaml_1_1(#[case] input: &str) {
+        assert_eq!(format_yaml(input, &dedup_opts_1_1()), input);
+    }
+
+    #[rstest]
+    #[case::file_of_yaml_1_2(dedup_opts())]
+    #[case::file_of_yaml_1_1(dedup_opts_1_1())]
+    fn a_plain_and_a_quoted_string_are_one_key(#[case] options: YamlFormatOptions) {
+        assert_eq!(format_yaml("a: 1\n\"a\": 2\n", &options), "\"a\": 2\n");
+    }
+
+    // A `%YAML 1.2` document in a file of YAML 1.1 is read as YAML 1.2; a
+    // program that reads every file as YAML 1.1 still tells the keys apart.
+    #[test]
+    fn a_yaml_1_2_document_in_a_file_of_yaml_1_1_keeps_keys_yaml_1_1_tells_apart() {
+        let input = "%YAML 1.2\n---\nyes: a\n\"yes\": b\n";
+        assert_eq!(format_yaml(input, &dedup_opts_1_1()), input);
+    }
+
+    // The `%YAML` directive of a document counts for its keys, whatever the
+    // version of the file.
+    #[test]
+    fn a_yaml_1_1_document_in_a_file_of_yaml_1_2_keeps_keys_yaml_1_1_tells_apart() {
+        let input = "%YAML 1.1\n---\nyes: a\n\"yes\": b\n";
+        assert_eq!(format_yaml(input, &dedup_opts()), input);
     }
 }

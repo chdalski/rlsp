@@ -7,11 +7,25 @@ use rlsp_yaml_parser::{LoaderBuilder, Span};
 use tower_lsp::lsp_types::{Range, Url};
 
 use crate::editing::formatter::YamlFormatOptions;
+use crate::parser::ReadAs;
+use crate::server::YamlVersion;
 
 /// Parse YAML text into documents. Returns an empty vec on parse error.
 #[must_use]
 pub fn parse_docs(text: &str) -> Vec<Document<Span>> {
     rlsp_yaml_parser::load(text).unwrap_or_default()
+}
+
+/// The documents of `yaml` as the server loads a file of `yaml_version`: each
+/// with the schema of its `%YAML` directive, else of `yaml_version`.  Empty
+/// when `yaml` does not load.
+#[must_use]
+pub fn parse_docs_as(yaml: &str, yaml_version: YamlVersion) -> Vec<Document<Span>> {
+    let read_as = ReadAs {
+        yaml_version,
+        ..ReadAs::default()
+    };
+    read_as.parse(yaml).documents
 }
 
 /// The shape of the data of `yaml`: structure, scalar values, aliases,

@@ -6,7 +6,7 @@
 use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, TextEdit, Url};
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Span};
+use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Schema, Span};
 
 use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
 use crate::lsp_util::span_to_lsp;
@@ -84,6 +84,11 @@ impl DiagnosedScalar<'_> {
     /// The scalar itself.
     pub(super) const fn node(&self) -> &Node<Span> {
         self.scalar
+    }
+
+    /// The schema the scalar's document was read with.
+    pub(super) const fn schema(&self) -> Schema {
+        self.doc.schema
     }
 
     /// The scalar's text.

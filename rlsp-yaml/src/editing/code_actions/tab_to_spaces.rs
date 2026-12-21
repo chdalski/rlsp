@@ -69,7 +69,7 @@ pub(super) fn tab_to_spaces(
             text.get(start + blanks.len()..)?,
         ]
         .concat();
-        if !keeps_data_and_comments(docs, text, &after, options.max_nesting_depth) {
+        if !keeps_data_and_comments(docs, text, &after, options.read_as()) {
             return Some(disabled_action(
                 TITLE,
                 CodeActionKind::QUICKFIX,
@@ -94,7 +94,7 @@ mod tests {
     use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Position, Range, TextEdit};
 
     use crate::editing::formatter::YamlFormatOptions;
-    use crate::parser::{parse_yaml, parse_yaml_with_limit};
+    use crate::parser::{ReadAs, parse_yaml};
     use crate::test_utils::test_uri;
 
     use super::{CHANGES_DOCUMENT_REASON, tab_to_spaces};
@@ -272,7 +272,7 @@ mod tests {
     fn a_document_deeper_than_the_nesting_limit_is_offered_disabled() {
         let yaml = "\t# c\nx:\n  y:\n    z: 1\n";
         let limit = (1..64)
-            .find(|&limit| parse_yaml_with_limit(yaml, limit).diagnostics.is_empty())
+            .find(|&limit| ReadAs::at_limit(limit).parse(yaml).diagnostics.is_empty())
             .expect("the text loads within some limit");
         let with_limit = |max_nesting_depth| YamlFormatOptions {
             max_nesting_depth,

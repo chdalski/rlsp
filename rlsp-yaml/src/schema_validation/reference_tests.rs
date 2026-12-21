@@ -11,13 +11,13 @@ use crate::schema::test_support::{on_a_small_stack, reference_to, with_targets};
 use crate::test_utils::parse_docs;
 
 fn diagnostics_of(schema: &ParsedSchema, text: &str) -> Vec<Diagnostic> {
-    validate_schema(&parse_docs(text), schema, true, YamlVersion::V1_2).diagnostics
+    validate_schema(&parse_docs(text), schema, true).diagnostics
 }
 
 /// The diagnostics and the number of steps a run against `schema` spends.
 fn outcome_of(schema: &ParsedSchema, text: &str) -> (Vec<Diagnostic>, usize) {
     let budget = Budget::new(usize::MAX);
-    let result = validate_documents(&parse_docs(text), schema, true, YamlVersion::V1_2, &budget);
+    let result = validate_documents(&parse_docs(text), schema, true, &budget);
     (result.diagnostics, budget.spent())
 }
 
@@ -406,7 +406,7 @@ fn a_recursive_schema_ends_on_a_document_nested_past_the_depth_limit() {
     text.push_str(&"  ".repeat(levels));
     text.push_str("value: 1\n");
 
-    let result = validate_schema(&parse_docs(&text), &linked_list(), true, YamlVersion::V1_2);
+    let result = validate_schema(&parse_docs(&text), &linked_list(), true);
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
 }
@@ -423,7 +423,7 @@ fn a_schema_that_composes_itself_ends_within_the_step_budget(#[case] branches: u
     let docs = parse_docs("a: 1");
     let budget = Budget::new(step_budget(&docs));
 
-    let result = validate_documents(&docs, &schema, true, YamlVersion::V1_2, &budget);
+    let result = validate_documents(&docs, &schema, true, &budget);
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     // One branch stops at the depth limit; two branches have 2^64 paths to it
@@ -472,7 +472,7 @@ fn following_a_reference_spends_no_step() {
 
     let spent = |schema: &ParsedSchema| {
         let budget = Budget::new(usize::MAX);
-        let _ = validate_documents(&docs, schema, true, YamlVersion::V1_2, &budget);
+        let _ = validate_documents(&docs, schema, true, &budget);
         budget.spent()
     };
 
@@ -502,7 +502,7 @@ fn the_evaluated_properties_scan_through_a_reference_spends_the_steps_of_the_inl
 
     let spent = |schema: &ParsedSchema| {
         let budget = Budget::new(usize::MAX);
-        let _ = validate_documents(&docs, schema, true, YamlVersion::V1_2, &budget);
+        let _ = validate_documents(&docs, schema, true, &budget);
         budget.spent()
     };
 
@@ -576,7 +576,7 @@ fn a_schema_that_applies_itself_through_a_keyword_ends(
     let schema = with_targets(reference_to(0), vec![applying_itself(reference_to(0))]);
     let text = nested_document(mapping_document, support::MAX_VALIDATION_DEPTH * 2);
 
-    let result = validate_schema(&parse_docs(&text), &schema, true, YamlVersion::V1_2);
+    let result = validate_schema(&parse_docs(&text), &schema, true);
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
 }
@@ -590,7 +590,7 @@ fn the_evaluated_properties_scan_over_a_schema_that_composes_itself_ends() {
     };
     let schema = with_targets(reference_to(0), vec![target]);
 
-    let result = validate_schema(&parse_docs("a: 1"), &schema, true, YamlVersion::V1_2);
+    let result = validate_schema(&parse_docs("a: 1"), &schema, true);
 
     // The scan never learns whether `a` is evaluated, so it reports nothing.
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -605,7 +605,7 @@ fn the_evaluated_item_scan_over_a_schema_that_composes_itself_ends() {
     };
     let schema = with_targets(reference_to(0), vec![target]);
 
-    let result = validate_schema(&parse_docs("- x"), &schema, true, YamlVersion::V1_2);
+    let result = validate_schema(&parse_docs("- x"), &schema, true);
 
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
 }
@@ -622,7 +622,7 @@ fn a_chain_of_references_ends_at_the_depth_limit() {
     targets.push(integer_schema());
     let schema = with_targets(reference_to(0), targets);
 
-    let result = validate_schema(&parse_docs("x"), &schema, true, YamlVersion::V1_2);
+    let result = validate_schema(&parse_docs("x"), &schema, true);
 
     // The integer at the end of the chain is out of reach, and the cut is not a pass.
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -666,7 +666,7 @@ fn content_schema_of(schema: JsonSchema) -> JsonSchema {
 /// The result of validating the string `a`, which parses to the string `a`
 /// again, against `schema`.
 fn validate_self_embedding_string(schema: &ParsedSchema) -> Validation {
-    validate_schema(&parse_docs("\"a\""), schema, true, YamlVersion::V1_2)
+    validate_schema(&parse_docs("\"a\""), schema, true)
 }
 
 #[test]
@@ -744,7 +744,7 @@ fn embedded_documents_nest_below_the_content_limit() {
         ..JsonSchema::default()
     })));
 
-    let result = validate_schema(&parse_docs("'\"abc\"'"), &schema, true, YamlVersion::V1_2);
+    let result = validate_schema(&parse_docs("'\"abc\"'"), &schema, true);
 
     assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
     assert!(
@@ -800,7 +800,7 @@ fn a_string_deep_in_a_document_gets_only_the_depth_that_remains_for_its_content(
     let schema = ParsedSchema::new(below_properties(levels, content_schema_of(content)));
     let docs = parse_docs(&below_mappings(levels, "'x: 1'"));
 
-    let result = validate_schema(&docs, &schema, true, YamlVersion::V1_2);
+    let result = validate_schema(&docs, &schema, true);
 
     assert_eq!(
         result.diagnostics.len(),
@@ -847,7 +847,6 @@ fn embedded_documents_that_are_each_nearly_as_deep_as_the_limit_end_on_a_small_s
             &parse_docs(&text),
             &follows_mappings_and_embedded_content(),
             true,
-            YamlVersion::V1_2,
         );
 
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -863,12 +862,7 @@ fn embedded_content_nested_past_the_depth_limit_ends_on_a_small_stack() {
             vec![additional_properties_of(reference_to(0))],
         );
 
-        let result = validate_schema(
-            &parse_docs(&format!("'{content}'")),
-            &schema,
-            true,
-            YamlVersion::V1_2,
-        );
+        let result = validate_schema(&parse_docs(&format!("'{content}'")), &schema, true);
 
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         assert_eq!(result.completeness, Completeness::Complete);
@@ -919,7 +913,7 @@ fn recursive_schema_ends_on_a_document_past_the_validation_depth_limit() {
     let docs = parse_docs(&nested_next_document(100, "x"));
 
     on_a_small_stack(move || {
-        let _ = validate_schema(&docs, &recursive_schema(), true, YamlVersion::V1_2);
+        let _ = validate_schema(&docs, &recursive_schema(), true);
     });
 }
 

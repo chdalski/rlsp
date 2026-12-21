@@ -164,7 +164,7 @@ it.
 - [x] Read a leading-zero decimal as a number; explain it
       at string sites
 - [x] Add the YAML 1.1 schema to the parser
-- [ ] Load each document with the schema of its version
+- [x] Load each document with the schema of its version
 - [ ] Hint at every diverging spelling in mode 1.2; explain
       it at number sites
 - [ ] Pin the formatter's quoting in mode 1.1, then build
@@ -431,48 +431,48 @@ keywords.
 
 Review path: Security-Hybrid
 
-- [ ] The version of a document is its `%YAML` directive,
+- [x] The version of a document is its `%YAML` directive,
       else the modeline, else the setting, else 1.2; in a
       file with several documents each follows its own
       directive
-- [ ] A change of `yamlVersion` retypes open documents at
+- [x] A change of `yamlVersion` retypes open documents at
       once, without an edit; the formatter and the code
       actions read the text they produce the way the store
       read the document
-- [ ] Validation, the formatter, duplicate-key removal and
+- [x] Validation, the formatter, duplicate-key removal and
       the code actions take the version per document from
       the loaded document, not per file from the text
-- [ ] Every text that says the server's parse ignores
+- [x] Every text that says the server's parse ignores
       `yamlVersion` or the `%YAML` directive is corrected;
       known today are the doc comment of `YamlVersion` in
       `server.rs` and the test-module comment in
       `validation/validators/yaml11_compat.rs`, which also
       calls the diagnostics version-agnostic
-- [ ] `effective_yaml_type` is gone, and so is the
+- [x] `effective_yaml_type` is gone, and so is the
       plain-or-quoted stand-in in
       `editing/formatter/dedup.rs`: duplicate-key removal
       compares the tag and the text the parser gives
-- [ ] Mode 1.1, with tests for each: `yes` passes
+- [x] Mode 1.1, with tests for each: `yes` passes
       `type: boolean` and an `enum` of booleans; `0755`
       passes `type: integer` and a `maximum` is checked
       against 493; `22:22` is the integer 1342; `!!str yes`
       against `type: boolean` is a type error
-- [ ] Mode 1.1: an ambiguous spelling that reads as a
+- [x] Mode 1.1: an ambiguous spelling that reads as a
       boolean or a number (`yes`, `0755`, `1_000`, `22:22`)
       at a string site gets `schemaUnquotedString` as the
       table in Context says, with a message that names YAML
       1.1 and the reading; `0899` at a string site gets
       nothing, and `8080` keeps `schemaType`
-- [ ] Mode 1.1: `pattern`, `minLength`, `maxLength` and
+- [x] Mode 1.1: `pattern`, `minLength`, `maxLength` and
       `format` do not apply to a scalar read as a boolean
       or a number
-- [ ] Mode 1.1: a date (`2001-12-14`, plain) is a string
+- [x] Mode 1.1: a date (`2001-12-14`, plain) is a string
       for every schema check: it passes `type: string`, and
       `pattern`, `format` and `enum` see its text; at an
       integer site it gets `schemaType`; the outline shows
       it as a string; it gets no diagnostic that it does
       not get in mode 1.2; tests pin each
-- [ ] `rlsp-yaml/docs/feature-log.md` records, as rule 4 of
+- [x] `rlsp-yaml/docs/feature-log.md` records, as rule 4 of
       "What the Server Answers" asks: every scalar tag that
       JSON Schema does not know counts as a string for
       schema validation (a YAML 1.1 timestamp read in mode
@@ -480,35 +480,52 @@ Review path: Security-Hybrid
       tag), and a merge key `<<` is an ordinary key; the
       backlog entry on YAML that JSON Schema does not know
       loses its merge-key clause
-- [ ] A scalar with a written number tag whose text its
+- [x] A scalar with a written number tag whose text its
       document's schema does not read as that type
       (`!!int 0o17` in mode 1.1) keeps the type of its tag
       and gets no numeric check
-- [ ] A `%YAML 1.2` document in a file whose modeline or
+- [x] A `%YAML 1.2` document in a file whose modeline or
       setting says 1.1 is read, validated and formatted in
       mode 1.2
-- [ ] The outline shows `yes` as a boolean in mode 1.1
-- [ ] Keys are compared as text in both modes: `yes:` and
+- [x] The outline shows `yes` as a boolean in mode 1.1
+- [x] Keys are compared as text in both modes: `yes:` and
       `true:` are no duplicate in mode 1.1, and `on:`
       matches a schema property `on`
-- [ ] Lifecycle tests: a setting change retypes an open
+- [x] Lifecycle tests: a setting change retypes an open
       document without an edit; a modeline; a multi-document
       file with one `%YAML 1.1` document; in a mode-1.1
       document that holds `yes`, a code action whose result
       `same_data` guards still applies
-- [ ] The backlog entry on duplicate-key removal taking the
+- [x] The backlog entry on duplicate-key removal taking the
       version from `yamlVersion` and not from `%YAML` is
       removed; the clause "in YAML 1.1 mode a plain `yes`
       passes `type: boolean`" leaves its entry; the backlog
       entry on the type of a scalar loses the places this
       task removes
-- [ ] `docs/configuration.md` describes `yamlVersion` by
+- [x] `docs/configuration.md` describes `yamlVersion` by
       the rule and no longer as a parser limitation, and a
       user learns from it when to set `yamlVersion` to 1.1;
       the description of `rlsp-yaml.yamlVersion` in
       `integrations/vscode/package.json` says what the
       setting decides after this task and that a `%YAML`
       directive goes before it
+- [x] Duplicate-key removal takes two keys for one only
+      when the tag and the text are equal for every reader
+      of the text: a YAML 1.2 reader, and a YAML 1.1 reader
+      where the file's version is 1.1 or the document's
+      directive is below 1.2. The tag of a key without a
+      written tag comes from the parser. Tests pin, for a
+      file of version 1.1, that `1e3:`/`"1e3":`,
+      `0o17:`/`"0o17":`, `0899:`/`"0899":` and
+      `yes:`/`true:` both stay, that a `%YAML 1.2` document
+      there keeps `yes:`/`"yes":`, and that `a:`/`"a":` are
+      one key (gate demand of the Security Engineer, see
+      Decisions)
+- [x] The settings carry the version of the setting alone
+      through a reload; the modeline is read from each text
+      at its load, and the formatter and the code actions
+      take the version the store loaded the text with
+      (gate demand of the Security Engineer, see Decisions)
 
 ### Task 6: Mode 1.2 hints at every diverging spelling, and a number site explains it
 
@@ -875,6 +892,38 @@ Review path: Security-Hybrid
   libfyaml 1.0.0-rc2 reads the float and takes the
   timestamp for a string. `design-decisions.md` lists them
   with the two departures the user decided on 2026-12-20.
+- **Duplicate-key removal compares two keys under every
+  reader of the text** (Task 5; gate demand of the Security
+  Engineer's pre-implementation assessment, taken without a
+  new approval because it tightens the task). Follows from
+  the entry "Duplicate-key removal keeps `012:` next to
+  `"012":`": removing a key that some reader takes for
+  another key loses data. The readers are a YAML 1.2
+  reader and, where the file's version is 1.1 or the
+  document's directive is below 1.2, a YAML 1.1 reader.
+  Visible: in a file of version 1.1 `1e3:` stays next to
+  `"1e3":`, and a `%YAML 1.2` document there keeps `yes:`
+  next to `"yes":`; `a:` and `"a":` are one key in both
+  versions, where version 1.1 kept them as two before
+- **The settings carry no modeline** (Task 5; gate demand
+  of the same assessment). A reload after a change of
+  `yamlVersion` passes the setting's version, and each
+  text's modeline is read at its load; the formatter and
+  the code actions take the version the store loaded the
+  text with, not the settings of the moment. Otherwise a
+  reload would give one file's modeline to every open
+  document, or a code action would compare its result
+  under another version than the document was read with
+- **A string site explains only what a quick fix can
+  mend, in mode 1.1 as in mode 1.2** (Task 5, decided by
+  the lead under the user's standing instruction, open for
+  the user's review). In mode 1.1 the explanation
+  `schemaUnquotedString` is given for a leading-zero
+  decimal and for a number or boolean that YAML 1.2 reads
+  as another type or value; its message shortens a text
+  longer than 100 characters (hardening the Security
+  Engineer recommended). `0o17` at a string site in mode
+  1.2 follows in Task 6, as planned
 - **The formatter keeps a safety net wider than the YAML
   1.1 schema (Tasks 7 and 8), and its quoting lists for
   every mode stay** (`always_reserved`,

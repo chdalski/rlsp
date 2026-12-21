@@ -13,9 +13,10 @@ use futures::StreamExt;
 use rlsp_yaml::analysis::semantic_tokens::{absolute_tokens, encode_deltas};
 use rlsp_yaml::completion::complete_at;
 use rlsp_yaml::document_store::DocumentStore;
+use rlsp_yaml::parser::ReadAs;
 use rlsp_yaml::server::Backend;
+use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Document;
-use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Span};
 use serde_json::json;
 use tower::Service;
 use tower_lsp::LspService;
@@ -113,10 +114,10 @@ fn bench_document_store_change(c: &mut Criterion) {
     for (name, text) in &sizes {
         // Pre-open the document so `change` only measures the update path.
         let mut store = DocumentStore::new();
-        store.open(uri.clone(), text.clone(), DEFAULT_MAX_NESTING_DEPTH);
+        store.open(uri.clone(), text.clone(), ReadAs::default());
 
         group.bench_with_input(BenchmarkId::from_parameter(name), text, |b, text| {
-            b.iter(|| store.change(&uri, text.clone(), DEFAULT_MAX_NESTING_DEPTH));
+            b.iter(|| store.change(&uri, text.clone(), ReadAs::default()));
         });
     }
     group.finish();

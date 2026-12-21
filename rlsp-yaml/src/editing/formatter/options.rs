@@ -7,7 +7,7 @@ use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{DEFAULT_MAX_NESTING_DEPTH, Loader, Span};
 
 use crate::editing::editor_config::LineEnding;
-use crate::parser;
+use crate::parser::ReadAs;
 use crate::server::YamlVersion;
 
 use super::mapping_render::CommentHolders;
@@ -40,7 +40,10 @@ pub struct YamlFormatOptions {
     pub format_remove_redundant_tags: bool,
     /// Add spaces inside flow braces: `{ a: 1 }` vs `{a: 1}`. Default: true.
     pub bracket_spacing: bool,
-    /// YAML specification version for quoting decisions. Default: `V1_2`.
+    /// The YAML version of the file: a document without a `%YAML` directive is
+    /// read with it, and a choice that a reader of that version would read as
+    /// another value follows it. For an open document the server sets the
+    /// version its document store loaded the text with. Default: `V1_2`.
     pub yaml_version: YamlVersion,
     /// Override all collection styles to block. When `true`, flow sequences and
     /// flow mappings are emitted in block style regardless of the source style.
@@ -73,12 +76,22 @@ const MIN_INDENT_WIDTH: usize = 2;
 
 impl YamlFormatOptions {
     /// The loader the formatter reads every text with: the server's loader
-    /// ([`parser::loader`]) with the nesting limit of the options.  The
+    /// ([`ReadAs::loader`]) with the limit and the version of the options.  The
     /// formatter loads its own output with it, and `format_yaml` the input;
     /// `format_loaded` gets the input's load from its caller, which for an
     /// open document is the server's document store.
     pub(super) fn loader(&self) -> Loader {
-        parser::loader(self.max_nesting_depth)
+        self.read_as().loader()
+    }
+
+    /// How the options have a text loaded: their nesting limit, and
+    /// `yaml_version` for a document without a `%YAML` directive.
+    #[must_use]
+    pub const fn read_as(&self) -> ReadAs {
+        ReadAs {
+            max_nesting_depth: self.max_nesting_depth,
+            yaml_version: self.yaml_version,
+        }
     }
 
     /// Spaces per indent level in the output.  `tab_width` below the width of
@@ -138,6 +151,21 @@ impl Directives {
                 SecondaryHandle::Core
             },
             declares_yaml_1_1: document.version.is_some_and(|version| version < (1, 2)),
+        }
+    }
+
+    /// The YAML version a reader of the document's text may apply: 1.1 where
+    /// the options say so for the file or the document declares it, else 1.2.
+    ///
+    /// Wider than the version the document was read with: a `%YAML 1.2`
+    /// document in a file of version 1.1 is read as YAML 1.2, and a program
+    /// that reads every file as YAML 1.1 still reads its text.  What the
+    /// formatter writes has to keep its data for both.
+    pub(super) const fn reader_version(self, options: &YamlFormatOptions) -> YamlVersion {
+        if self.declares_yaml_1_1 {
+            YamlVersion::V1_1
+        } else {
+            options.yaml_version
         }
     }
 }
@@ -222,11 +250,7 @@ impl Print<'_> {
     /// options say so or the document declares it, else 1.2.  A choice that
     /// a YAML 1.1 reader would read as another value follows it.
     pub(super) const fn yaml_version(&self) -> YamlVersion {
-        if self.directives.declares_yaml_1_1 {
-            YamlVersion::V1_1
-        } else {
-            self.options.yaml_version
-        }
+        self.directives.reader_version(self.options)
     }
 }
 

@@ -241,7 +241,8 @@ fn settle_documents(
         .into_iter()
         .map(|mut doc| {
             if options.format_remove_duplicate_keys {
-                dedup::dedup_mapping_keys(&mut doc.root, options.yaml_version);
+                let version = Directives::of(&doc).reader_version(options);
+                dedup::dedup_mapping_keys(&mut doc.root, version);
             }
             quote_block_scalars_with_indent_indicator(
                 &mut doc.root,

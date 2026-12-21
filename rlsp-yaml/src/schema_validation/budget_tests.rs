@@ -64,7 +64,6 @@ fn run(raw_schema: &serde_json::Value, text: &str, steps: usize) -> Validation {
         &parse_docs(text),
         &ParsedSchema::new(schema),
         true,
-        YamlVersion::V1_2,
         &Budget::new(steps),
     )
 }
@@ -73,13 +72,7 @@ fn run(raw_schema: &serde_json::Value, text: &str, steps: usize) -> Validation {
 fn steps_needed(raw_schema: &serde_json::Value, text: &str) -> usize {
     let schema = schema_of(raw_schema);
     let budget = Budget::new(usize::MAX);
-    let _ = validate_documents(
-        &parse_docs(text),
-        &ParsedSchema::new(schema),
-        true,
-        YamlVersion::V1_2,
-        &budget,
-    );
+    let _ = validate_documents(&parse_docs(text), &ParsedSchema::new(schema), true, &budget);
     budget.spent()
 }
 
@@ -322,7 +315,7 @@ fn evaluated_item_count_is_unknown_when_the_budget_cuts_the_scan() {
 fn run_with_no_documents_is_complete() {
     let schema = schema_of(&json!({"type": "object"}));
 
-    let result = validate_schema(&[], &ParsedSchema::new(schema), true, YamlVersion::V1_2);
+    let result = validate_schema(&[], &ParsedSchema::new(schema), true);
 
     assert_eq!(result.completeness, Completeness::Complete);
     assert!(result.diagnostics.is_empty());
@@ -636,7 +629,6 @@ fn depth_cut_inside_a_probe_is_undecided_not_a_pass(
         &parse_docs(&text),
         &ParsedSchema::new(schema),
         true,
-        YamlVersion::V1_2,
         &Budget::new(usize::MAX),
     );
 
@@ -725,13 +717,7 @@ fn hostile_nested_composition_stops_at_the_budget_without_invented_diagnostics()
     let docs = parse_docs("a: 1\nb: [1, 2]");
     let budget = Budget::new(step_budget(&docs));
 
-    let result = validate_documents(
-        &docs,
-        &ParsedSchema::new(schema),
-        true,
-        YamlVersion::V1_2,
-        &budget,
-    );
+    let result = validate_documents(&docs, &ParsedSchema::new(schema), true, &budget);
 
     assert_eq!(result.completeness, Completeness::StoppedEarly);
     assert_eq!(
@@ -753,12 +739,7 @@ fn wide_any_of_with_a_hundred_failing_branches_completes_at_the_default_budget()
         .collect();
     let schema = schema_of(&json!({"anyOf": branches}));
 
-    let result = validate_schema(
-        &parse_docs("a: 1"),
-        &ParsedSchema::new(schema),
-        true,
-        YamlVersion::V1_2,
-    );
+    let result = validate_schema(&parse_docs("a: 1"), &ParsedSchema::new(schema), true);
 
     assert_eq!(result.completeness, Completeness::Complete);
     assert_eq!(result.diagnostics.len(), 1);
@@ -780,12 +761,7 @@ fn wide_unevaluated_properties_document_completes_at_the_default_budget() {
         .flat_map(|branch| (0..5).map(move |i| format!("key_{branch}_{i}: 1\n")))
         .collect();
 
-    let result = validate_schema(
-        &parse_docs(&text),
-        &ParsedSchema::new(schema),
-        true,
-        YamlVersion::V1_2,
-    );
+    let result = validate_schema(&parse_docs(&text), &ParsedSchema::new(schema), true);
 
     assert_eq!(result.completeness, Completeness::Complete);
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -836,7 +812,7 @@ fn embedded_content_larger_than_the_budget_exhausts_it() {
     }));
     let docs = parse_docs(&text);
 
-    let result = validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2);
+    let result = validate_schema(&docs, &ParsedSchema::new(schema), true);
 
     assert_eq!(result.completeness, Completeness::StoppedEarly);
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -857,7 +833,7 @@ fn validate_string_at_depth(
     let mut ctx = Ctx::new(
         &mut diagnostics,
         true,
-        YamlVersion::V1_2,
+        docs[0].schema,
         docs[0].line_index(),
         &budget,
         &parsed,
@@ -1050,7 +1026,7 @@ fn validate_fixture_document(
 ) -> Validation {
     let docs = parse_docs(text);
     let budget = Budget::new(steps.unwrap_or_else(|| step_budget(&docs)));
-    validate_documents(&docs, schema, true, YamlVersion::V1_2, &budget)
+    validate_documents(&docs, schema, true, &budget)
 }
 
 #[test]
@@ -1154,7 +1130,6 @@ fn cloud_config_with_a_wrongly_typed_package_update_is_flagged() {
         &parse_docs("#cloud-config\npackage_update: 5\npackages:\n  - git\n"),
         &schema,
         true,
-        YamlVersion::V1_2,
     );
 
     assert_eq!(codes(&result.diagnostics), ["schemaType"]);
@@ -1199,12 +1174,7 @@ fn unique_items_check_the_budget_cannot_pay_for_reports_nothing() {
     let text = format!("{}- 0\n", items.concat());
     let schema = schema_of(&json!({"uniqueItems": true}));
 
-    let result = validate_schema(
-        &parse_docs(&text),
-        &ParsedSchema::new(schema),
-        true,
-        YamlVersion::V1_2,
-    );
+    let result = validate_schema(&parse_docs(&text), &ParsedSchema::new(schema), true);
 
     assert_eq!(result.completeness, Completeness::StoppedEarly);
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -1377,13 +1347,7 @@ fn format_regex_value_the_budget_cannot_pay_for_reports_nothing() {
     let schema = schema_of(&json!({"properties": {"a": {"format": "regex"}}}));
     let text = format!("a: '{HUGE_REGEX}'");
     let docs = parse_docs(&text);
-    let result = validate_documents(
-        &docs,
-        &ParsedSchema::new(schema),
-        true,
-        YamlVersion::V1_2,
-        &Budget::new(1_000),
-    );
+    let result = validate_documents(&docs, &ParsedSchema::new(schema), true, &Budget::new(1_000));
 
     assert_eq!(result.completeness, Completeness::StoppedEarly);
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -1501,7 +1465,6 @@ fn unknown_keys_run(count: usize) -> Validation {
         &parse_docs(&numbered_keys(count)),
         &ParsedSchema::new(schema),
         true,
-        YamlVersion::V1_2,
     )
 }
 
@@ -1533,7 +1496,6 @@ fn a_reference_to_false_under_additional_properties_is_capped_like_false_written
             &parse_docs(&numbered_keys(keys)),
             &parse_schema(schema).expect("valid schema"),
             true,
-            YamlVersion::V1_2,
         )
     };
 
@@ -1549,12 +1511,7 @@ fn reaching_the_diagnostic_limit_stops_the_remaining_documents() {
     let schema = schema_of(&json!({"additionalProperties": false}));
     let text = format!("{}---\nextra: 1\n", numbered_keys(MAX_DIAGNOSTICS));
 
-    let result = validate_schema(
-        &parse_docs(&text),
-        &ParsedSchema::new(schema),
-        true,
-        YamlVersion::V1_2,
-    );
+    let result = validate_schema(&parse_docs(&text), &ParsedSchema::new(schema), true);
 
     assert_eq!(result.diagnostics.len(), MAX_DIAGNOSTICS);
     assert_eq!(result.completeness, Completeness::StoppedEarly);
@@ -1579,13 +1536,7 @@ fn wide_mapping_under_many_branches_exhausts_the_budget() {
     let docs = parse_docs(&numbered_keys(3000));
     let budget = Budget::new(step_budget(&docs));
 
-    let result = validate_documents(
-        &docs,
-        &ParsedSchema::new(schema),
-        true,
-        YamlVersion::V1_2,
-        &budget,
-    );
+    let result = validate_documents(&docs, &ParsedSchema::new(schema), true, &budget);
 
     assert_eq!(result.completeness, Completeness::StoppedEarly);
     assert_eq!(budget.spent(), step_budget(&docs));
@@ -1641,7 +1592,7 @@ fn one_large_string_is_validated_in_full_at_the_production_budget() {
     let schema = schema_of(&json!({"type": "string", "minLength": 1, "pattern": "^x+$"}));
     let docs = parse_docs(&format!("\"{}\"", "x".repeat(100 * 1024)));
 
-    let result = validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2);
+    let result = validate_schema(&docs, &ParsedSchema::new(schema), true);
 
     assert_eq!(result.completeness, Completeness::Complete);
     assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);

@@ -9,6 +9,7 @@ use crate::scalar_helpers::{
 };
 
 use super::truncate_name;
+use crate::server::YamlVersion;
 
 /// Validate YAML 1.1 compatibility for plain scalars.
 ///
@@ -29,7 +30,11 @@ use super::truncate_name;
 #[must_use]
 pub fn validate_yaml11_compat(docs: &[Document<Span>]) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
-    for doc in docs {
+    // A hint about the other version is for a document read as YAML 1.2.
+    for doc in docs
+        .iter()
+        .filter(|doc| YamlVersion::of(doc) == YamlVersion::V1_2)
+    {
         let idx = doc.line_index();
         collect_yaml11_diagnostics(&doc.root, &mut diagnostics, idx);
     }
@@ -123,7 +128,9 @@ mod tests {
     use tower_lsp::lsp_types::{DiagnosticSeverity, NumberOrString};
 
     use super::*;
-    use crate::test_utils::{assert_loads, nested_flow, parse_docs, staircase, text_of};
+    use crate::test_utils::{
+        assert_loads, nested_flow, parse_docs, parse_docs_as, staircase, text_of,
+    };
     use crate::validation::ValidationSettings;
 
     fn parse_yaml11(text: &str) -> Vec<Diagnostic> {
@@ -427,20 +434,43 @@ mod tests {
         );
     }
 
-    // ---- YAML version agnosticism ----
-    //
-    // All validators in this module operate on raw text or on parsed
-    // Document<Span>/Node<Span> values. The parser always parses as YAML 1.2
-    // regardless of any `yamlVersion` setting, so the parsed representation
-    // is identical for all version settings. Consequently, no validator here
-    // requires a YamlVersion parameter — diagnostics are version-agnostic.
-    //
-    // The tests below confirm that inputs containing YAML 1.1-only boolean
-    // literals (`yes`, `no`, `on`, `off`) produce the same diagnostic output
-    // as equivalent inputs without them, locking down this invariant.
+    // ---- A document read as YAML 1.1 gets no hint about YAML 1.1 ----
 
     #[test]
-    fn validators_produce_same_diagnostics_regardless_of_yaml_version_setting() {
+    fn a_document_read_as_yaml_1_1_gets_no_hint() {
+        let text = "%YAML 1.1\n---\na: yes\nb: 0755\n...\n%YAML 1.2\n---\na: yes\nb: 0755\n";
+        let docs = parse_docs_as(text, YamlVersion::V1_2);
+
+        let lines: Vec<u32> = validate_yaml11_compat(&docs)
+            .iter()
+            .map(|d| d.range.start.line)
+            .collect();
+
+        // The hints are for the second document alone.
+        assert_eq!(lines, [7, 8]);
+    }
+
+    #[test]
+    fn a_yaml_1_2_document_in_a_file_of_yaml_1_1_gets_its_hints() {
+        let text = "a: yes\n...\n%YAML 1.2\n---\na: yes\n";
+        let docs = parse_docs_as(text, YamlVersion::V1_1);
+
+        let lines: Vec<u32> = validate_yaml11_compat(&docs)
+            .iter()
+            .map(|d| d.range.start.line)
+            .collect();
+
+        assert_eq!(lines, [4]);
+    }
+
+    // ---- Validators that read no scalar type ----
+    //
+    // The validators checked below compare keys as text and look at styles:
+    // what the YAML version of a document reads in a scalar does not change
+    // their diagnostics.
+
+    #[test]
+    fn validators_that_read_no_type_ignore_yaml_1_1_words() {
         let text_with_v1_1_keywords = "on: push\nyes: true\n";
         let text_plain = "push_trigger: push\nenabled: true\n";
 

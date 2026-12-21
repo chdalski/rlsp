@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::schema::scalar_value;
-use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, ScalarValue, Schema, Span};
+use rlsp_yaml_parser::{ScalarStyle, Span};
 use tower_lsp::lsp_types::{DiagnosticSeverity, NumberOrString};
 
 use crate::lsp_util::span_to_lsp;
@@ -13,32 +12,8 @@ use crate::server::YamlVersion;
 use super::context::Ctx;
 use super::support::{
     display_schema_type, format_path, make_diagnostic, node_loc, single_type_or_contains,
-    type_matches, yaml_type_name,
+    type_matches, yaml_to_json, yaml_type_name,
 };
-
-/// Compute the effective YAML type for a plain scalar under the given schema,
-/// taking YAML 1.1 boolean promotion into account.
-///
-/// In `V1_1` mode a plain scalar that matches `is_yaml11_bool` and the schema
-/// expects `boolean` is treated as `"boolean"` so the type check passes.
-pub(super) fn effective_yaml_type<'a>(
-    node: &Node<Span>,
-    schema_type: &SchemaType,
-    yaml_type: &'a str,
-    is_plain: bool,
-    yaml_version: YamlVersion,
-) -> &'a str {
-    if yaml_version == YamlVersion::V1_1
-        && is_plain
-        && yaml_type == "string"
-        && single_type_or_contains(schema_type, "boolean")
-        && let Node::Scalar { value, .. } = node
-        && scalar_helpers::is_yaml11_bool(value)
-    {
-        return "boolean";
-    }
-    yaml_type
-}
 
 /// Check the schema type constraint for `node`.
 ///
@@ -58,9 +33,8 @@ pub(super) fn validate_type(
     let yaml_type = yaml_type_name(node);
     let is_plain =
         matches!(node, Node::Scalar { style, .. } if matches!(style, ScalarStyle::Plain));
-    let effective = effective_yaml_type(node, schema_type, yaml_type, is_plain, ctx.yaml_version);
 
-    if !type_matches(effective, schema_type) {
+    if !type_matches(yaml_type, schema_type) {
         if single_type_or_contains(schema_type, "string")
             && explain_unquoted_string(node, path, ctx)
         {
@@ -71,9 +45,9 @@ pub(super) fn validate_type(
             node,
             schema_type,
             path,
-            effective,
+            yaml_type,
             is_plain,
-            ctx.yaml_version,
+            ctx.yaml_version(),
         );
         ctx.diagnostics.push(make_diagnostic(
             range,
@@ -87,9 +61,9 @@ pub(super) fn validate_type(
     // Scenario A: string-typed field with a YAML 1.1 boolean or octal value.
     // The value IS valid in YAML 1.2 (it's a string), but downstream 1.1
     // parsers will interpret it differently.
-    if ctx.yaml_version == YamlVersion::V1_2
+    if ctx.yaml_version() == YamlVersion::V1_2
         && is_plain
-        && effective == "string"
+        && yaml_type == "string"
         && single_type_or_contains(schema_type, "string")
     {
         emit_yaml11_string_warnings(node, path, ctx);
@@ -98,15 +72,21 @@ pub(super) fn validate_type(
     true
 }
 
-/// Report `schemaUnquotedString` for `node` when it is a number with an
-/// ambiguous spelling at a site that its text, read as a string, satisfies; the
-/// caller has found that it is such a site.  Returns whether it reported.
+/// Longest scalar text quoted in the message of `schemaUnquotedString`, in
+/// characters.
+const MAX_QUOTED_TEXT_CHARS: usize = 100;
+
+/// Report `schemaUnquotedString` for `node` when its spelling is one a string
+/// site explains ([`scalar_helpers::is_explained_at_string_site`]) at a site
+/// that its text, read as a string, satisfies; the caller has found that it is
+/// such a site.  Returns whether it reported.
+///
+/// Reading the scalar's text is paid for here; with no budget left nothing is
+/// reported, and the run is marked as ended early.
 ///
 /// The diagnostic stands in for the ordinary one of the keyword: it says what
-/// the YAML version reads, and its quick fix writes the text in quotes.
-///
-/// The parser reads every document with the Core schema, so the statement is
-/// one about YAML 1.2 and is made for a YAML 1.2 document alone.
+/// the YAML version of the document reads, and its quick fix writes the text
+/// in quotes.
 pub(super) fn explain_unquoted_string(
     node: &Node<Span>,
     path: &[String],
@@ -116,13 +96,21 @@ pub(super) fn explain_unquoted_string(
     let Node::Scalar { value, .. } = node else {
         return false;
     };
-    if ctx.yaml_version != YamlVersion::V1_2 || !scalar_helpers::is_leading_zero_number(node) {
+    if !ctx.budget.spend_work(value.len())
+        || !scalar_helpers::is_explained_at_string_site(node, ctx.schema)
+    {
         return false;
     }
-    // An integer too large for a value is named without one.
-    let number = match scalar_value(Schema::Core, ResolvedTag::Int.as_str(), value) {
-        Some(ScalarValue::Int(Some(number))) => format!("the number {number}"),
+    let reading = match yaml_to_json(node, ctx.schema) {
+        Some(serde_json::Value::Bool(boolean)) => format!("the boolean {boolean}"),
+        Some(serde_json::Value::Number(number)) => format!("the number {number}"),
+        // A number without a value: one too large, an infinity, not-a-number.
+        _ if yaml_type_name(node) == "boolean" => "a boolean".to_string(),
         _ => "a number".to_string(),
+    };
+    let version = match ctx.yaml_version() {
+        YamlVersion::V1_1 => "1.1",
+        YamlVersion::V1_2 => "1.2",
     };
     let range = span_to_lsp(node_loc(node), ctx.idx);
     // `enum` and `const` of one schema can both hold the text: the scalar is
@@ -136,13 +124,17 @@ pub(super) fn explain_unquoted_string(
     {
         return true;
     }
+    let text = match value.char_indices().nth(MAX_QUOTED_TEXT_CHARS) {
+        Some((cut, _)) => format!("{}...", value.get(..cut).unwrap_or_default()),
+        None => value.clone(),
+    };
     ctx.diagnostics.push(make_diagnostic(
         range,
         DiagnosticSeverity::ERROR,
         CODE,
         format!(
-            "Value at {} is {number} in YAML 1.2, and the schema expects a string. \
-             Quote it to keep the text \"{value}\".",
+            "Value at {} is {reading} in YAML {version}, and the schema expects a string. \
+             Quote it to keep the text \"{text}\".",
             format_path(path),
         ),
     ));
@@ -222,7 +214,7 @@ mod tests {
 
     use crate::schema::{JsonSchema, ParsedSchema, SchemaType};
     use crate::server::YamlVersion;
-    use crate::test_utils::parse_docs;
+    use crate::test_utils::{parse_docs, parse_docs_as};
 
     use super::super::support::test_fixtures::{
         boolean_schema, code_of, integer_schema, object_schema_with_props, string_schema,
@@ -264,8 +256,7 @@ mod tests {
     )]
     fn type_mismatch_produces_schematype_error(#[case] schema: JsonSchema, #[case] text: &str) {
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert_eq!(result[0].severity, Some(DiagnosticSeverity::ERROR));
@@ -276,8 +267,7 @@ mod tests {
     fn type_mismatch_message_names_expected_type() {
         let schema = object_schema_with_props(vec![("count", integer_schema())]);
         let docs = parse_docs("count: \"hello\"");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert!(result[0].message.contains("integer"));
     }
@@ -322,8 +312,7 @@ mod tests {
     )]
     fn type_match_produces_no_diagnostics(#[case] schema: JsonSchema, #[case] text: &str) {
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(result.is_empty());
     }
 
@@ -336,8 +325,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("replicas", integer_schema())]);
         let text = "replicas: \"hello\"";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         let msg = &result[0].message;
         assert!(
@@ -368,8 +356,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("spec", spec_schema)]);
         let text = "spec:\n  replicas: not-an-int";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         let msg = &result[0].message;
         assert!(
@@ -448,8 +435,7 @@ mod tests {
         #[case] excluded_phrase: &str,
     ) {
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         let msg = &result[0].message;
         assert!(
@@ -488,8 +474,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("flag", string_schema())]);
         let text = format!("flag: {value}");
         let docs = parse_docs(&text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(
             result.len(),
             1,
@@ -504,8 +489,7 @@ mod tests {
     fn schema_yaml11_boolean_message_contains_value_and_canonical() {
         let schema = object_schema_with_props(vec![("flag", string_schema())]);
         let docs = parse_docs("flag: yes");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         let msg = &result[0].message;
         assert!(msg.contains("yes"), "message should contain 'yes': {msg}");
@@ -525,8 +509,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("flag", string_schema())]);
         let text = "flag: \"yes\"";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(
             result.is_empty(),
             "quoted scalar should not trigger warning: {result:?}"
@@ -539,26 +522,22 @@ mod tests {
         let schema = object_schema_with_props(vec![("flag", string_schema())]);
         let text = "flag: hello";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(
             result.is_empty(),
             "ordinary string should not trigger warning: {result:?}"
         );
     }
 
-    // A5: suppressed when yaml_version is V1_1
+    // A5: a document read as YAML 1.1 gets no hint about YAML 1.1: `yes` is a
+    // boolean there, and the string site explains it.
     #[test]
-    fn schema_yaml11_boolean_suppressed_in_v1_1_mode() {
+    fn a_yaml_1_1_document_gets_no_yaml11_boolean_hint_at_a_string_site() {
         let schema = object_schema_with_props(vec![("flag", string_schema())]);
-        let text = "flag: yes";
-        let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_1).diagnostics;
-        assert!(
-            result.is_empty(),
-            "1.1 mode should suppress schema yaml11 boolean warning: {result:?}"
-        );
+        let docs = parse_docs_as("flag: yes", YamlVersion::V1_1);
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
+        let codes: Vec<&str> = result.iter().map(code_of).collect();
+        assert_eq!(codes, ["schemaUnquotedString"]);
     }
 
     // A6: no diagnostic when field has no matching schema property
@@ -567,8 +546,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("other", string_schema())]);
         let text = "flag: yes";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(
             result.is_empty(),
             "field without schema should not trigger warning: {result:?}"
@@ -601,8 +579,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("enabled", boolean_schema())]);
         let text = format!("enabled: {value}");
         let docs = parse_docs(&text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(
             result.len(),
             1,
@@ -618,8 +595,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("enabled", boolean_schema())]);
         let text = "enabled: yes";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         let msg = &result[0].message;
         assert!(msg.contains("yes"), "message should contain 'yes': {msg}");
@@ -645,8 +621,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("enabled", boolean_schema())]);
         let text = format!("enabled: {value}");
         let docs = parse_docs(&text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(
             result.is_empty(),
             "YAML 1.2 boolean should not produce error: {result:?}"
@@ -659,8 +634,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("enabled", boolean_schema())]);
         let text = "enabled: hello";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert!(
@@ -670,14 +644,12 @@ mod tests {
         );
     }
 
-    // C5: enhanced error suppressed when yaml_version is V1_1 (yes is a valid boolean)
+    // C5: in a document read as YAML 1.1, `yes` is a boolean
     #[test]
-    fn schema_yaml11_boolean_type_suppressed_in_v1_1_mode() {
+    fn yes_passes_a_boolean_site_in_a_yaml_1_1_document() {
         let schema = object_schema_with_props(vec![("enabled", boolean_schema())]);
-        let text = "enabled: yes";
-        let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_1).diagnostics;
+        let docs = parse_docs_as("enabled: yes", YamlVersion::V1_1);
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(
             result.is_empty(),
             "in 1.1 mode 'yes' is a valid boolean — no error expected: {result:?}"
@@ -694,8 +666,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("flag", string_schema())]);
         let text = "flag: yes";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(
             result.iter().all(|d| code_of(d) != "schemaType"),
             "should not emit schemaType for string field with 1.1 bool: {result:?}"
@@ -708,8 +679,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("enabled", boolean_schema())]);
         let text = "enabled: yes";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(
             result.len(),
             1,
@@ -724,8 +694,7 @@ mod tests {
         // "age" expects integer; "hello" is a string scalar at col 5–10.
         let schema = object_schema_with_props(vec![("age", integer_schema())]);
         let docs = parse_docs("age: hello");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), false, YamlVersion::V1_2)
-            .diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), false).diagnostics;
         let diag = result
             .iter()
             .find(|d| code_of(d) == "schemaType")
@@ -742,8 +711,7 @@ mod tests {
         // "yes" is a YAML 1.1 boolean but schema expects string — warning at value.
         let schema = object_schema_with_props(vec![("flag", string_schema())]);
         let docs = parse_docs("flag: yes");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), false, YamlVersion::V1_2)
-            .diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), false).diagnostics;
         let diag = result
             .iter()
             .find(|d| code_of(d) == "schemaYaml11Boolean")
@@ -766,8 +734,7 @@ mod tests {
         };
         let schema = object_schema_with_props(vec![("items", arr)]);
         let docs = parse_docs("items:\n  - hello");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), false, YamlVersion::V1_2)
-            .diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), false).diagnostics;
         let diag = result
             .iter()
             .find(|d| code_of(d) == "schemaType")
@@ -786,8 +753,7 @@ mod tests {
         let spec_schema = object_schema_with_props(vec![("port", port_schema)]);
         let schema = object_schema_with_props(vec![("spec", spec_schema)]);
         let docs = parse_docs("spec:\n  port: hello");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), false, YamlVersion::V1_2)
-            .diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), false).diagnostics;
         let diag = result
             .iter()
             .find(|d| code_of(d) == "schemaType")
@@ -805,8 +771,7 @@ mod tests {
         let a_schema = object_schema_with_props(vec![("b", b_schema)]);
         let schema = object_schema_with_props(vec![("a", a_schema)]);
         let docs = parse_docs("a:\n  b:\n    c: hello");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), false, YamlVersion::V1_2)
-            .diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), false).diagnostics;
         let diag = result
             .iter()
             .find(|d| code_of(d) == "schemaType")
@@ -821,8 +786,7 @@ mod tests {
     fn diagnostic_range_uses_zero_based_lines() {
         let schema = object_schema_with_props(vec![("x", integer_schema())]);
         let docs = parse_docs("x: bad");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), false, YamlVersion::V1_2)
-            .diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), false).diagnostics;
         let diag = result
             .iter()
             .find(|d| code_of(d) == "schemaType")
@@ -836,8 +800,7 @@ mod tests {
         let schema =
             object_schema_with_props(vec![("ok", integer_schema()), ("bad", integer_schema())]);
         let docs = parse_docs("ok: 1\nbad: hello");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), false, YamlVersion::V1_2)
-            .diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), false).diagnostics;
         let diag = result
             .iter()
             .find(|d| code_of(d) == "schemaType")
@@ -855,8 +818,7 @@ mod tests {
     fn tag_driven_null_classified_as_null_type() {
         let schema = object_schema_with_props(vec![("value", string_schema())]);
         let docs = parse_docs("value: ~");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert!(
@@ -870,8 +832,7 @@ mod tests {
     fn tag_driven_bool_classified_as_boolean_type() {
         let schema = object_schema_with_props(vec![("value", integer_schema())]);
         let docs = parse_docs("value: true");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert!(
@@ -885,8 +846,7 @@ mod tests {
     fn tag_driven_integer_classified_as_integer_type() {
         let schema = object_schema_with_props(vec![("value", string_schema())]);
         let docs = parse_docs("value: 42");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert!(
@@ -900,8 +860,7 @@ mod tests {
     fn tag_driven_float_classified_as_number_type() {
         let schema = object_schema_with_props(vec![("value", integer_schema())]);
         let docs = parse_docs("value: 3.14");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert!(
@@ -915,8 +874,7 @@ mod tests {
     fn tag_driven_string_classified_as_string_type() {
         let schema = object_schema_with_props(vec![("value", integer_schema())]);
         let docs = parse_docs("value: hello");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert!(
@@ -930,8 +888,7 @@ mod tests {
     fn tag_driven_quoted_integer_looking_value_classified_as_string() {
         let schema = object_schema_with_props(vec![("value", integer_schema())]);
         let docs = parse_docs("value: \"42\"");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert!(
@@ -945,8 +902,7 @@ mod tests {
     fn tag_driven_explicit_bool_tag_overrides_value_content() {
         let schema = object_schema_with_props(vec![("value", integer_schema())]);
         let docs = parse_docs("value: !!bool \"yes\"");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert!(
@@ -960,8 +916,7 @@ mod tests {
     fn tag_driven_explicit_str_tag_on_integer_looking_value() {
         let schema = object_schema_with_props(vec![("value", integer_schema())]);
         let docs = parse_docs("value: !!str 42");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
         assert!(

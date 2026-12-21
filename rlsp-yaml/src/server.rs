@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH;
+use rlsp_yaml_parser::node::Document;
+use rlsp_yaml_parser::{Schema, Span};
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::{
     CodeAction, CodeActionOptions, CodeActionParams, CodeActionProviderCapability,
@@ -27,22 +28,56 @@ use tower_lsp::lsp_types::{
 use tower_lsp::{Client, LanguageServer};
 
 use crate::document_store::{DocumentStore, StoredDocument};
+use crate::parser::ReadAs;
 use crate::position_encoding::{ClientPositions, PositionConverter};
 use crate::schema::{self, ParseContext, SchemaCache, SchemaStoreCatalog};
 use crate::schema_validation::Completeness;
 pub use crate::settings::Settings;
 use crate::settings::{Entry, RejectedValue, Rejection, SettingsRead};
 
-/// YAML specification version for formatting and diagnostic purposes.
+/// The YAML version a document is read with: it chooses the schema that types
+/// the document's plain scalars, and nothing of its syntax.
 ///
-/// Note: the underlying parser (rlsp-yaml-parser) always parses as YAML 1.2
-/// regardless of this setting.
+/// The version of a document is its `%YAML` directive, else the
+/// `$yamlVersion` modeline of its file, else the `yamlVersion` setting, else
+/// 1.2.  The parser reads each document with the schema of that version
+/// ([`crate::parser::ReadAs::loader`]), and [`YamlVersion::of`] reads it back
+/// from the loaded document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum YamlVersion {
-    /// YAML 1.1 (allows implicit boolean values such as `yes`/`no`).
+    /// YAML 1.1 (`yes` is a boolean, `0755` the octal number 493).
     V1_1,
-    /// YAML 1.2 (strict; recommended for Kubernetes and modern tooling).
+    /// YAML 1.2 (`yes` and `0o755` as the Core schema reads them).
     V1_2,
+}
+
+impl YamlVersion {
+    /// The version a setting or modeline value names: `"1.1"` is YAML 1.1,
+    /// every other value YAML 1.2.
+    #[must_use]
+    pub fn named(value: &str) -> Self {
+        if value == "1.1" {
+            Self::V1_1
+        } else {
+            Self::V1_2
+        }
+    }
+
+    /// The version `document` was read with.
+    #[must_use]
+    pub const fn of(document: &Document<Span>) -> Self {
+        Self::of_schema(document.schema)
+    }
+
+    /// The version whose types `schema` gives.
+    #[must_use]
+    pub const fn of_schema(schema: Schema) -> Self {
+        match schema {
+            Schema::Yaml11 => Self::V1_1,
+            // Every schema of YAML 1.2, and one this code does not know yet.
+            Schema::Failsafe | Schema::Json | Schema::Core | _ => Self::V1_2,
+        }
+    }
 }
 
 /// Kubernetes version used when `kubernetesVersion` is absent or invalid.
@@ -362,29 +397,6 @@ impl Backend {
             .is_none_or(|s| s.format_validation.unwrap_or(true))
     }
 
-    /// Return the YAML version to use for `text`.
-    ///
-    /// Priority: modeline (`$yamlVersion=`) > workspace setting > default (1.2).
-    /// Invalid version strings (neither `"1.1"` nor `"1.2"`) are treated as
-    /// absent — the next fallback in the chain is used.
-    pub(crate) fn get_yaml_version(&self, text: &str) -> YamlVersion {
-        let parse_version = |s: &str| {
-            if s == "1.1" {
-                YamlVersion::V1_1
-            } else {
-                YamlVersion::V1_2
-            }
-        };
-        if let Some(v) = schema::extract_yaml_version(text) {
-            return parse_version(&v);
-        }
-        self.settings
-            .lock()
-            .ok()
-            .and_then(|s| s.yaml_version.clone())
-            .map_or(YamlVersion::V1_2, |v| parse_version(&v))
-    }
-
     /// Return the cached `SchemaStore` catalog, fetching it on first call.
     ///
     /// On fetch failure, logs a warning and returns `None` — `SchemaStore`
@@ -536,7 +548,6 @@ impl Backend {
         schema_url: &str,
         diagnostics: &mut Vec<Diagnostic>,
         documents: &[rlsp_yaml_parser::node::Document<rlsp_yaml_parser::Span>],
-        yaml_version: YamlVersion,
         source: SchemaSource,
     ) {
         let normalised = match crate::schema::validate_and_normalize_url(schema_url) {
@@ -617,12 +628,8 @@ impl Backend {
 
             if let Some(s) = schema {
                 let format_validation = self.get_format_validation();
-                let validation = crate::schema_validation::validate_schema(
-                    documents,
-                    &s,
-                    format_validation,
-                    yaml_version,
-                );
+                let validation =
+                    crate::schema_validation::validate_schema(documents, &s, format_validation);
                 diagnostics.extend(validation.diagnostics);
                 if validation.completeness == Completeness::StoppedEarly {
                     self.log_validation_incomplete(schema_url).await;
@@ -643,7 +650,6 @@ impl Backend {
         text: &str,
         documents: &[rlsp_yaml_parser::node::Document<rlsp_yaml_parser::Span>],
         diagnostics: &mut Vec<Diagnostic>,
-        yaml_version: YamlVersion,
     ) {
         if let Some(schema_url) = crate::schema::extract_schema_url(text) {
             if schema_url.eq_ignore_ascii_case("none") {
@@ -660,7 +666,6 @@ impl Backend {
                     &schema_url,
                     diagnostics,
                     documents,
-                    yaml_version,
                     SchemaSource::Declared,
                 )
                 .await;
@@ -681,7 +686,6 @@ impl Backend {
                 &schema_url,
                 diagnostics,
                 documents,
-                yaml_version,
                 SchemaSource::Declared,
             )
             .await;
@@ -695,7 +699,6 @@ impl Backend {
                 &schema_url,
                 diagnostics,
                 documents,
-                yaml_version,
                 SchemaSource::AutoDetectedKubernetes,
             )
             .await;
@@ -711,7 +714,6 @@ impl Backend {
                     &schema_url,
                     diagnostics,
                     documents,
-                    yaml_version,
                     SchemaSource::Declared,
                 )
                 .await;
@@ -793,19 +795,14 @@ impl Backend {
             &allowed_tags,
         ));
 
-        // YAML 1.1 compatibility: only warn when the document is being treated
-        // as YAML 1.2 (the default). Users who opt into 1.1 semantics via
-        // `yamlVersion: "1.1"` or the `# $yamlVersion=1.1` modeline already
-        // expect 1.1 behaviour and should not receive these diagnostics.
-        let yaml_version = self.get_yaml_version(text);
-        if yaml_version == YamlVersion::V1_2 {
-            diagnostics.extend(crate::validation::validators::validate_yaml11_compat(
-                documents,
-            ));
-        }
+        // YAML 1.1 compatibility: the validator hints in the documents read
+        // as YAML 1.2 and in no other.
+        diagnostics.extend(crate::validation::validators::validate_yaml11_compat(
+            documents,
+        ));
 
         // Schema validation — see run_schema_validation for routing logic.
-        self.run_schema_validation(&uri, text, documents, &mut diagnostics, yaml_version)
+        self.run_schema_validation(&uri, text, documents, &mut diagnostics)
             .await;
 
         // Filter out suppressed diagnostics before storing and publishing.
@@ -922,77 +919,78 @@ impl Backend {
             .unwrap_or(5000)
     }
 
-    /// Return the nesting limit documents are loaded with (default:
-    /// `DEFAULT_MAX_NESTING_DEPTH`).
+    /// How the settings have documents loaded: the nesting limit and the YAML
+    /// version of a file without a modeline (defaults: [`ReadAs::default`]).
     ///
     /// A handler reads it once and passes the value on, so that one request
-    /// never loads with two limits.
-    pub(crate) fn get_max_nesting_depth(&self) -> usize {
+    /// never loads in two ways.
+    pub(crate) fn get_read_as(&self) -> ReadAs {
         self.settings
             .lock()
             .ok()
-            .map_or(DEFAULT_MAX_NESTING_DEPTH, |s| {
-                s.effective_max_nesting_depth()
-            })
+            .map_or_else(ReadAs::default, |s| s.read_as())
     }
 
     /// Replace the stored settings; the single store path for `initialize`
     /// and `did_change_configuration`.
     ///
-    /// Returns the new effective nesting limit when it differs from the old
-    /// one, which the caller has to load the open documents with again. Old and
-    /// new limit are compared under one settings lock, so no change is lost.
+    /// Returns how the new settings have documents loaded when that differs
+    /// from the old settings, in the nesting limit or in the YAML version: the
+    /// caller has to load the open documents again. Old and new value are
+    /// compared under one settings lock, so no change is lost.
     ///
     /// Sends one Warning to the client log per rejected setting or entry (see
     /// [`settings_warnings`]) and one for an invalid `kubernetesVersion`
     /// string. `Client::log_message` is not held back before initialization
     /// completes, so this also reaches the client from `initialize`.
-    async fn store_settings(&self, read: SettingsRead) -> Option<usize> {
+    async fn store_settings(&self, read: SettingsRead) -> Option<ReadAs> {
         let warnings = settings_warnings(&read);
-        let new_limit = read.settings.effective_max_nesting_depth();
-        let changed_limit = self.settings.lock().ok().and_then(|mut s| {
-            let old_limit = s.effective_max_nesting_depth();
+        let new = read.settings.read_as();
+        let changed = self.settings.lock().ok().and_then(|mut s| {
+            let old = s.read_as();
             *s = read.settings;
-            (old_limit != new_limit).then_some(new_limit)
+            (old != new).then_some(new)
         });
         for message in warnings {
             self.client
                 .log_message(tower_lsp::lsp_types::MessageType::WARNING, message)
                 .await;
         }
-        changed_limit
+        changed
     }
 
-    /// Load every open document again with `max_nesting_depth` and publish its
+    /// Load every open document again as `read_as` says and publish its
     /// diagnostics.
     ///
     /// The store parses the texts it already holds under one lock, so a text
     /// the client changes meanwhile is never replaced by an older one. A
     /// document whose text changed before its turn is skipped: its own change
     /// has published diagnostics for the newer text. So is every document once
-    /// the setting has moved on to another limit: the settings update that
-    /// moved it runs its own loop. The store is then left alone as well, so an
-    /// older update cannot load it with a limit the setting no longer holds.
-    async fn reparse_open_documents(&self, max_nesting_depth: usize) {
-        if self.get_max_nesting_depth() != max_nesting_depth {
+    /// the settings have moved on to another limit or version: the settings
+    /// update that moved them runs its own loop. The store is then left alone
+    /// as well, so an older update cannot load it in a way the settings no
+    /// longer ask for.
+    async fn reparse_open_documents(&self, read_as: ReadAs) {
+        if self.get_read_as() != read_as {
             return;
         }
         let docs = match self.document_store.lock() {
-            Ok(mut store) => store.reparse_all(max_nesting_depth),
+            Ok(mut store) => store.reparse_all(read_as),
             Err(_) => return,
         };
         for (uri, stored) in docs {
-            if self.load_is_current(&uri, stored.text(), max_nesting_depth) {
+            if self.load_is_current(&uri, stored.text(), read_as) {
                 self.validate_and_publish(uri, &stored).await;
             }
         }
     }
 
-    /// Whether the load of `text` at `max_nesting_depth` still describes the
-    /// open document `uri`: the setting holds that limit, and the store holds
-    /// that text. The settings lock is released before the store lock is taken.
-    fn load_is_current(&self, uri: &Url, text: &str, max_nesting_depth: usize) -> bool {
-        self.get_max_nesting_depth() == max_nesting_depth
+    /// Whether the load of `text` as `read_as`, a value of the settings, still
+    /// describes the open document `uri`: the settings still say `read_as`,
+    /// and the store holds that text. The settings lock is released before
+    /// the store lock is taken.
+    fn load_is_current(&self, uri: &Url, text: &str, read_as: ReadAs) -> bool {
+        self.get_read_as() == read_as
             && self
                 .document_store
                 .lock()
@@ -1032,18 +1030,17 @@ impl Backend {
     /// `line_ending`, and `insert_final_newline` fall back to the
     /// `.editorconfig` (unless `formatRespectEditorconfig` is off), then to the
     /// default. `tab_width` is the caller's: the request's tab size for
-    /// formatting, a fixed width for the code actions. The nesting limit is
-    /// not the setting's but the one `stored` was loaded with, so that the
-    /// formatter and the code actions load the text they make with the limit
-    /// its source was loaded with.
+    /// formatting, a fixed width for the code actions. The nesting limit and
+    /// the YAML version are not the settings' but the ones `stored` was loaded
+    /// with, so that the formatter and the code actions load the text they
+    /// make as its source was loaded.
     fn format_options(
         &self,
         uri: &Url,
         stored: &StoredDocument,
         tab_width: usize,
     ) -> crate::editing::formatter::YamlFormatOptions {
-        // Before the settings lock is taken: `get_yaml_version` locks it too.
-        let yaml_version = self.get_yaml_version(stored.text());
+        let read_as = stored.read_as();
         let settings = self.settings.lock().ok();
         let respect_ec = settings
             .as_ref()
@@ -1077,7 +1074,7 @@ impl Backend {
                 .as_ref()
                 .and_then(|s| s.format_bracket_spacing)
                 .unwrap_or(true),
-            yaml_version,
+            yaml_version: read_as.yaml_version,
             format_enforce_block_style: settings
                 .as_ref()
                 .and_then(|s| s.format_enforce_block_style)
@@ -1094,7 +1091,7 @@ impl Backend {
                 .end_of_line
                 .unwrap_or(crate::editing::editor_config::LineEnding::Lf),
             insert_final_newline: ec.insert_final_newline.unwrap_or(true),
-            max_nesting_depth: stored.max_nesting_depth(),
+            max_nesting_depth: read_as.max_nesting_depth,
         };
         drop(settings);
         options
@@ -1145,9 +1142,9 @@ impl LanguageServer for Backend {
 
     async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
         if let Some(read) = SettingsRead::from_json(&params.settings)
-            && let Some(max_nesting_depth) = self.store_settings(read).await
+            && let Some(read_as) = self.store_settings(read).await
         {
-            self.reparse_open_documents(max_nesting_depth).await;
+            self.reparse_open_documents(read_as).await;
         }
     }
 
@@ -1209,12 +1206,12 @@ impl LanguageServer for Backend {
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let uri = params.text_document.uri;
         let text = params.text_document.text;
-        let max_nesting_depth = self.get_max_nesting_depth();
+        let read_as = self.get_read_as();
 
         let Ok(stored) = self
             .document_store
             .lock()
-            .map(|mut store| store.open(uri.clone(), text, max_nesting_depth))
+            .map(|mut store| store.open(uri.clone(), text, read_as))
         else {
             return;
         };
@@ -1224,7 +1221,7 @@ impl LanguageServer for Backend {
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
         let uri = params.text_document.uri;
         if let Some(change) = params.content_changes.into_iter().last() {
-            let max_nesting_depth = self.get_max_nesting_depth();
+            let read_as = self.get_read_as();
             // A document the client never opened is not stored, and gets no
             // diagnostics: LSP has the client open a document before it
             // changes it.
@@ -1232,7 +1229,7 @@ impl LanguageServer for Backend {
                 .document_store
                 .lock()
                 .ok()
-                .and_then(|mut store| store.change(&uri, change.text, max_nesting_depth));
+                .and_then(|mut store| store.change(&uri, change.text, read_as));
             if let Some(stored) = stored {
                 self.validate_and_publish(uri, &stored).await;
             }
@@ -1748,6 +1745,7 @@ impl LanguageServer for Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH;
     use rstest::rstest;
     use tower_lsp::lsp_types::{
         FormattingOptions, HoverProviderCapability, OneOf, PartialResultParams, Position, Range,
@@ -2214,14 +2212,17 @@ mod tests {
     // ---- YAML version setting ----
 
     #[test]
-    fn get_yaml_version_returns_v1_2_when_nothing_configured() {
+    fn file_version_is_v1_2_when_nothing_configured() {
         let (service, _) = tower_lsp::LspService::new(Backend::new);
         let backend = service.inner();
-        assert_eq!(backend.get_yaml_version("key: value\n"), YamlVersion::V1_2);
+        assert_eq!(
+            backend.get_read_as().for_file("key: value\n").yaml_version,
+            YamlVersion::V1_2
+        );
     }
 
     #[test]
-    fn get_yaml_version_returns_v1_1_when_setting_is_1_1() {
+    fn file_version_is_v1_1_when_setting_is_1_1() {
         let (service, _) = tower_lsp::LspService::new(Backend::new);
         let backend = service.inner();
 
@@ -2231,11 +2232,14 @@ mod tests {
             *s = new_settings;
         }
 
-        assert_eq!(backend.get_yaml_version("key: value\n"), YamlVersion::V1_1);
+        assert_eq!(
+            backend.get_read_as().for_file("key: value\n").yaml_version,
+            YamlVersion::V1_1
+        );
     }
 
     #[test]
-    fn get_yaml_version_returns_v1_2_when_setting_is_1_2() {
+    fn file_version_is_v1_2_when_setting_is_1_2() {
         let (service, _) = tower_lsp::LspService::new(Backend::new);
         let backend = service.inner();
 
@@ -2245,11 +2249,14 @@ mod tests {
             *s = new_settings;
         }
 
-        assert_eq!(backend.get_yaml_version("key: value\n"), YamlVersion::V1_2);
+        assert_eq!(
+            backend.get_read_as().for_file("key: value\n").yaml_version,
+            YamlVersion::V1_2
+        );
     }
 
     #[test]
-    fn get_yaml_version_returns_v1_1_from_modeline_overriding_v1_2_setting() {
+    fn file_version_is_v1_1_from_modeline_overriding_v1_2_setting() {
         let (service, _) = tower_lsp::LspService::new(Backend::new);
         let backend = service.inner();
 
@@ -2260,11 +2267,14 @@ mod tests {
         }
 
         let text = "# yaml-language-server: $yamlVersion=1.1\nkey: value\n";
-        assert_eq!(backend.get_yaml_version(text), YamlVersion::V1_1);
+        assert_eq!(
+            backend.get_read_as().for_file(text).yaml_version,
+            YamlVersion::V1_1
+        );
     }
 
     #[test]
-    fn get_yaml_version_returns_v1_2_from_modeline_overriding_v1_1_setting() {
+    fn file_version_is_v1_2_from_modeline_overriding_v1_1_setting() {
         let (service, _) = tower_lsp::LspService::new(Backend::new);
         let backend = service.inner();
 
@@ -2275,11 +2285,14 @@ mod tests {
         }
 
         let text = "# yaml-language-server: $yamlVersion=1.2\nkey: value\n";
-        assert_eq!(backend.get_yaml_version(text), YamlVersion::V1_2);
+        assert_eq!(
+            backend.get_read_as().for_file(text).yaml_version,
+            YamlVersion::V1_2
+        );
     }
 
     #[test]
-    fn get_yaml_version_returns_v1_2_default_when_setting_has_invalid_value() {
+    fn file_version_is_v1_2_default_when_setting_has_invalid_value() {
         let (service, _) = tower_lsp::LspService::new(Backend::new);
         let backend = service.inner();
 
@@ -2289,11 +2302,14 @@ mod tests {
             *s = new_settings;
         }
 
-        assert_eq!(backend.get_yaml_version("key: value\n"), YamlVersion::V1_2);
+        assert_eq!(
+            backend.get_read_as().for_file("key: value\n").yaml_version,
+            YamlVersion::V1_2
+        );
     }
 
     #[test]
-    fn get_yaml_version_ignores_invalid_modeline_and_uses_setting() {
+    fn file_version_ignores_an_invalid_modeline_and_uses_the_setting() {
         let (service, _) = tower_lsp::LspService::new(Backend::new);
         let backend = service.inner();
 
@@ -2304,7 +2320,10 @@ mod tests {
         }
 
         let text = "# yaml-language-server: $yamlVersion=2.0\nkey: value\n";
-        assert_eq!(backend.get_yaml_version(text), YamlVersion::V1_1);
+        assert_eq!(
+            backend.get_read_as().for_file(text).yaml_version,
+            YamlVersion::V1_1
+        );
     }
 
     // ---- Custom tags wiring ----
@@ -2432,7 +2451,7 @@ mod tests {
             store.open(
                 uri.clone(),
                 "key: value\nother: 1\n".to_string(),
-                DEFAULT_MAX_NESTING_DEPTH,
+                ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
             );
         }
 
@@ -2475,7 +2494,11 @@ mod tests {
         // `b:  2` → `b: 2`, guaranteeing a change on exactly that line.
         let text = "a: 1\nb:  2\nc: 3\n";
         if let Ok(mut store) = backend.document_store.lock() {
-            store.open(uri.clone(), text.to_string(), DEFAULT_MAX_NESTING_DEPTH);
+            store.open(
+                uri.clone(),
+                text.to_string(),
+                ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
+            );
         }
 
         let params = DocumentRangeFormattingParams {
@@ -2529,7 +2552,11 @@ mod tests {
         // runs and produces an edit. Modeline declares V1.1 so `"yes"` must stay quoted.
         let text = "# yaml-language-server: $yamlVersion=1.1\nvalue:  \"yes\"\n";
         if let Ok(mut store) = backend.document_store.lock() {
-            store.open(uri.clone(), text.to_string(), DEFAULT_MAX_NESTING_DEPTH);
+            store.open(
+                uri.clone(),
+                text.to_string(),
+                ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
+            );
         }
 
         let params = DocumentFormattingParams {
@@ -2600,7 +2627,7 @@ mod tests {
             store.open(
                 uri.clone(),
                 "color: '#ff0000'\n".to_string(),
-                DEFAULT_MAX_NESTING_DEPTH,
+                ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
             );
         }
 
@@ -2632,7 +2659,7 @@ mod tests {
             store.open(
                 uri.clone(),
                 "color: '#ff0000'\n".to_string(),
-                DEFAULT_MAX_NESTING_DEPTH,
+                ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
             );
         }
 
@@ -2786,13 +2813,13 @@ mod tests {
     #[case::least(serde_json::json!({"maxNestingDepth": 1}), 1)]
     #[case::cap(serde_json::json!({"maxNestingDepth": 512}), 512)]
     #[case::rejected(serde_json::json!({"maxNestingDepth": 0}), DEFAULT_MAX_NESTING_DEPTH)]
-    fn get_max_nesting_depth_returns_the_configured_value_or_the_default(
+    fn the_nesting_limit_is_the_configured_value_or_the_default(
         #[case] json: serde_json::Value,
         #[case] expected: usize,
     ) {
         let service = backend_with_settings(&json);
 
-        assert_eq!(service.inner().get_max_nesting_depth(), expected);
+        assert_eq!(service.inner().get_read_as().max_nesting_depth, expected);
     }
 
     /// The limit of the options is the one the stored text was loaded with,
@@ -2811,12 +2838,47 @@ mod tests {
         let stored = service.inner().document_store.lock().unwrap().open(
             uri.clone(),
             "a: 1\n".to_string(),
-            stored_limit,
+            ReadAs::at_limit(stored_limit),
         );
 
         let options = service.inner().format_options(&uri, &stored, 2);
 
         assert_eq!(options.max_nesting_depth, stored_limit);
+    }
+
+    /// The YAML version of the options is the one the stored text was loaded
+    /// with: its modeline, else the setting at the time of the load, also
+    /// while the setting holds another.
+    #[rstest::rstest]
+    #[case::the_setting_moved_to_1_1("a: yes\n", YamlVersion::V1_2, "1.1", YamlVersion::V1_2)]
+    #[case::the_setting_moved_to_1_2("a: yes\n", YamlVersion::V1_1, "1.2", YamlVersion::V1_1)]
+    #[case::the_modeline_of_the_text(
+        "# yaml-language-server: $yamlVersion=1.1\na: yes\n",
+        YamlVersion::V1_2,
+        "1.2",
+        YamlVersion::V1_1
+    )]
+    fn format_options_carries_the_yaml_version_of_the_stored_load(
+        #[case] text: &str,
+        #[case] loaded_under: YamlVersion,
+        #[case] setting_now: &str,
+        #[case] expected: YamlVersion,
+    ) {
+        let service = backend_with_settings(&serde_json::json!({ "yamlVersion": setting_now }));
+        let uri = Url::parse("file:///test.yaml").unwrap();
+        let stored = service.inner().document_store.lock().unwrap().open(
+            uri.clone(),
+            text.to_string(),
+            ReadAs {
+                max_nesting_depth: DEFAULT_MAX_NESTING_DEPTH,
+                yaml_version: loaded_under,
+            },
+        );
+
+        let options = service.inner().format_options(&uri, &stored, 2);
+
+        assert_eq!(options.yaml_version, expected);
+        assert_eq!(options.read_as(), stored.read_as());
     }
 
     #[tokio::test]
@@ -2825,11 +2887,15 @@ mod tests {
         let backend = service.inner();
         let uri = Url::parse("file:///test/moved-on.yaml").unwrap();
         if let Ok(mut store) = backend.document_store.lock() {
-            store.open(uri.clone(), "a:\n  b:\n    c: 1\n".to_string(), 2);
+            store.open(
+                uri.clone(),
+                "a:\n  b:\n    c: 1\n".to_string(),
+                ReadAs::at_limit(2),
+            );
         }
 
         // A loop started for the limit 3 while the setting holds 2.
-        backend.reparse_open_documents(3).await;
+        backend.reparse_open_documents(ReadAs::at_limit(3)).await;
 
         assert_eq!(backend.get_diagnostics(uri.as_str()), None);
         let has_ast = backend
@@ -2842,6 +2908,32 @@ mod tests {
             !has_ast,
             "the store keeps the load of the limit the setting holds"
         );
+    }
+
+    // The load is compared with the whole of what the settings say about
+    // loading: a load made under another YAML version is as stale as one made
+    // under another limit.
+    #[rstest]
+    #[case::same_version("1.2", YamlVersion::V1_2, true)]
+    #[case::version_moved_on("1.1", YamlVersion::V1_2, false)]
+    #[case::version_moved_back("1.2", YamlVersion::V1_1, false)]
+    fn load_is_current_needs_the_yaml_version_of_the_load(
+        #[case] setting: &str,
+        #[case] loaded_with: YamlVersion,
+        #[case] expected: bool,
+    ) {
+        let service = backend_with_settings(&serde_json::json!({ "yamlVersion": setting }));
+        let backend = service.inner();
+        let uri = Url::parse("file:///test/current-version.yaml").unwrap();
+        let loaded = ReadAs {
+            max_nesting_depth: DEFAULT_MAX_NESTING_DEPTH,
+            yaml_version: loaded_with,
+        };
+        if let Ok(mut store) = backend.document_store.lock() {
+            store.open(uri.clone(), "a: yes\n".to_string(), loaded);
+        }
+
+        assert_eq!(backend.load_is_current(&uri, "a: yes\n", loaded), expected);
     }
 
     #[rstest]
@@ -2858,11 +2950,18 @@ mod tests {
         let backend = service.inner();
         let uri = Url::parse("file:///test/current.yaml").unwrap();
         if let (Some(text), Ok(mut store)) = (stored, backend.document_store.lock()) {
-            store.open(uri.clone(), text.to_string(), DEFAULT_MAX_NESTING_DEPTH);
+            store.open(
+                uri.clone(),
+                text.to_string(),
+                ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
+            );
         }
 
         // A load of the text "a: 1\n" at the limit 3.
-        assert_eq!(backend.load_is_current(&uri, "a: 1\n", 3), expected);
+        assert_eq!(
+            backend.load_is_current(&uri, "a: 1\n", ReadAs::at_limit(3)),
+            expected
+        );
     }
 
     /// The key of the first entry of the first document's root mapping.
@@ -2881,7 +2980,11 @@ mod tests {
 
     fn open_in_store(service: &tower_lsp::LspService<Backend>, uri: &Url, text: &str) {
         if let Ok(mut store) = service.inner().document_store.lock() {
-            store.open(uri.clone(), text.to_string(), DEFAULT_MAX_NESTING_DEPTH);
+            store.open(
+                uri.clone(),
+                text.to_string(),
+                ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
+            );
         }
     }
 
@@ -2941,7 +3044,11 @@ mod tests {
         let uri = Url::parse("file:///test/changed.yaml").unwrap();
         open_in_store(&service, &uri, "a: 1\n");
         if let Ok(mut store) = service.inner().document_store.lock() {
-            store.change(&uri, "b: 2\n".to_string(), DEFAULT_MAX_NESTING_DEPTH);
+            store.change(
+                &uri,
+                "b: 2\n".to_string(),
+                ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
+            );
         }
 
         let open = service.inner().read_document(&uri).unwrap();
@@ -2970,7 +3077,11 @@ mod tests {
         let uri = Url::parse("file:///test/astral-changed.yaml").unwrap();
         open_in_store(&service, &uri, "\u{1f600}: 1\n");
         if let Ok(mut store) = service.inner().document_store.lock() {
-            store.change(&uri, "a: 1\n".to_string(), DEFAULT_MAX_NESTING_DEPTH);
+            store.change(
+                &uri,
+                "a: 1\n".to_string(),
+                ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
+            );
         }
 
         let open = service.inner().read_document(&uri).unwrap();
@@ -3004,10 +3115,14 @@ mod tests {
         let backend = service.inner();
         let uri = Url::parse("file:///test/current.yaml").unwrap();
         if let Ok(mut store) = backend.document_store.lock() {
-            store.open(uri.clone(), "a:\n  b:\n    c: 1\n".to_string(), 2);
+            store.open(
+                uri.clone(),
+                "a:\n  b:\n    c: 1\n".to_string(),
+                ReadAs::at_limit(2),
+            );
         }
 
-        backend.reparse_open_documents(3).await;
+        backend.reparse_open_documents(ReadAs::at_limit(3)).await;
 
         assert_eq!(backend.get_diagnostics(uri.as_str()), Some(Vec::new()));
     }
@@ -3087,7 +3202,7 @@ mod tests {
             store.open(
                 uri.clone(),
                 "a:\n  b:\n    c: 1\n".to_string(),
-                stored_limit,
+                ReadAs::at_limit(stored_limit),
             );
         }
 
@@ -3096,7 +3211,9 @@ mod tests {
             .await;
         assert_eq!(diagnostic_codes(backend, &uri), Some(owned(during)));
 
-        backend.reparse_open_documents(setting_limit).await;
+        backend
+            .reparse_open_documents(ReadAs::at_limit(setting_limit))
+            .await;
         assert_eq!(diagnostic_codes(backend, &uri), Some(owned(after_reload)));
     }
 
@@ -3162,7 +3279,7 @@ mod tests {
         let uri = Url::parse("file:///test/pending-format.yaml").unwrap();
         let text = "x: 0\n\na:\n  b:\n    c:   1\n";
         if let Ok(mut store) = backend.document_store.lock() {
-            store.open(uri.clone(), text.to_string(), 3);
+            store.open(uri.clone(), text.to_string(), ReadAs::at_limit(3));
         }
 
         let formatted = formatted_text(backend, &uri, text).await;
@@ -3176,7 +3293,11 @@ mod tests {
         let backend = service.inner();
         let uri = Url::parse("file:///test/pending-format.yaml").unwrap();
         if let Ok(mut store) = backend.document_store.lock() {
-            store.open(uri.clone(), THREE_LEVELS_UNFORMATTED.to_string(), 2);
+            store.open(
+                uri.clone(),
+                THREE_LEVELS_UNFORMATTED.to_string(),
+                ReadAs::at_limit(2),
+            );
         }
 
         assert_eq!(
@@ -3184,7 +3305,7 @@ mod tests {
             None
         );
 
-        backend.reparse_open_documents(3).await;
+        backend.reparse_open_documents(ReadAs::at_limit(3)).await;
         assert_eq!(
             formatted_text(backend, &uri, THREE_LEVELS_UNFORMATTED)
                 .await
@@ -3203,7 +3324,7 @@ mod tests {
         let uri = Url::parse("file:///test/too-deep.yaml").unwrap();
         let text = "# keep\na:\n  b:\n    c:   1\n";
         if let Ok(mut store) = backend.document_store.lock() {
-            store.open(uri.clone(), text.to_string(), 2);
+            store.open(uri.clone(), text.to_string(), ReadAs::at_limit(2));
         }
 
         assert_eq!(formatted_text(backend, &uri, text).await, None);
@@ -3219,7 +3340,7 @@ mod tests {
         let stored = backend.document_store.lock().unwrap().open(
             uri.clone(),
             text.to_string(),
-            DEFAULT_MAX_NESTING_DEPTH,
+            ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
         );
         let entries_of_the_root = || {
             let rlsp_yaml_parser::node::Node::Mapping { entries, .. } = &stored.documents()[0].root
@@ -3245,7 +3366,7 @@ mod tests {
         let uri = Url::parse("file:///test/pending-action.yaml").unwrap();
         let text = "a:\n  b:\n    c: \"this is a long string that exceeds forty chars\"\n";
         if let Ok(mut store) = backend.document_store.lock() {
-            store.open(uri.clone(), text.to_string(), 3);
+            store.open(uri.clone(), text.to_string(), ReadAs::at_limit(3));
         }
         let params: CodeActionParams = serde_json::from_value(serde_json::json!({
             "textDocument": { "uri": uri },

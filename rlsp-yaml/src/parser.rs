@@ -3,10 +3,14 @@
 use rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH;
 use rlsp_yaml_parser::ErrorKind;
 use rlsp_yaml_parser::Pos;
+use rlsp_yaml_parser::Schema;
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::loader::{LoadError, Loader, LoaderBuilder};
 use rlsp_yaml_parser::node::Document;
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
+
+use crate::schema::extract_yaml_version;
+use crate::server::YamlVersion;
 
 /// The result of parsing a YAML text buffer.
 pub struct ParseResult {
@@ -20,41 +24,102 @@ pub struct ParseResult {
     pub loaded: bool,
 }
 
-/// The loader the server reads every document text with: lossless, with
-/// `max_nesting_depth` as the deepest nesting of collections.
+/// How the server loads a text: the deepest nesting of collections it reads,
+/// and the YAML version that types the plain scalars of a document without a
+/// `%YAML` directive.
 ///
-/// The one definition for the document store's load, the formatter's loads
-/// of its input and of its own output, and the code actions' loads of the
-/// text they produce, so that they cannot disagree on what a text is.
-#[must_use]
-pub fn loader(max_nesting_depth: usize) -> Loader {
-    LoaderBuilder::new()
-        .lossless()
-        .max_nesting_depth(max_nesting_depth)
-        .build()
+/// The version is the `yamlVersion` setting where the value comes from the
+/// settings, and the version of one file ([`ReadAs::for_file`]) where the
+/// document store keeps it with a load.  Whoever loads a text made from an
+/// open document, the formatter its output and a code action its edit, loads
+/// it as the store loaded the document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadAs {
+    /// The deepest nesting of collections the loader reads.
+    pub max_nesting_depth: usize,
+    /// The YAML version of a document that declares none.
+    pub yaml_version: YamlVersion,
+}
+
+impl Default for ReadAs {
+    fn default() -> Self {
+        Self::at_limit(DEFAULT_MAX_NESTING_DEPTH)
+    }
+}
+
+impl ReadAs {
+    /// YAML 1.2 with `max_nesting_depth`.
+    #[must_use]
+    pub const fn at_limit(max_nesting_depth: usize) -> Self {
+        Self {
+            max_nesting_depth,
+            yaml_version: YamlVersion::V1_2,
+        }
+    }
+
+    /// The same for the file with the text `yaml`: its `$yamlVersion`
+    /// modeline goes before the version of `self`.
+    #[must_use]
+    pub fn for_file(self, yaml: &str) -> Self {
+        let yaml_version = extract_yaml_version(yaml)
+            .map_or(self.yaml_version, |version| YamlVersion::named(&version));
+        Self {
+            yaml_version,
+            ..self
+        }
+    }
+
+    /// The loader the server reads every document text with: lossless, and
+    /// each document with the schema of its YAML version, which is its
+    /// `%YAML` directive, else the version of `self`.
+    ///
+    /// The one definition for the document store's load, the formatter's
+    /// loads of its input and of its own output, and the code actions' loads
+    /// of the text they produce, so that they cannot disagree on what a text
+    /// is.
+    #[must_use]
+    pub fn loader(self) -> Loader {
+        let schema = match self.yaml_version {
+            YamlVersion::V1_1 => Schema::Yaml11,
+            YamlVersion::V1_2 => Schema::Core,
+        };
+        LoaderBuilder::new()
+            .lossless()
+            .max_nesting_depth(self.max_nesting_depth)
+            .schema(schema)
+            .schema_from_yaml_directive(true)
+            .build()
+    }
+
+    /// Load `yaml`, returning its documents and any parse diagnostics.
+    ///
+    /// A document nested deeper than the limit gives one diagnostic and no
+    /// documents.
+    ///
+    /// The diagnostic of an error reaches from the error's position to the
+    /// end of its line, before the line break. An error at the end of the
+    /// input, or one whose position is not in `yaml`, has an empty range at
+    /// its position.
+    #[must_use]
+    pub fn parse(self, yaml: &str) -> ParseResult {
+        parse_with(&self.loader(), yaml)
+    }
 }
 
 /// Parse YAML text at the loader's default nesting limit, returning documents
 /// and any parse diagnostics.
 ///
 /// The server does not call this: the document store loads each text once
-/// with the `maxNestingDepth` setting, through [`parse_yaml_with_limit`].
+/// with the `maxNestingDepth` and `yamlVersion` settings, through
+/// [`ReadAs::parse`].
 #[must_use]
 pub fn parse_yaml(text: &str) -> ParseResult {
-    parse_yaml_with_limit(text, DEFAULT_MAX_NESTING_DEPTH)
+    ReadAs::default().parse(text)
 }
 
-/// Parse YAML text with `max_nesting_depth` as the deepest nesting of
-/// collections, returning documents and any parse diagnostics.
-///
-/// A document nested deeper gives one diagnostic and no documents.
-///
-/// The diagnostic of an error reaches from the error's position to the end of
-/// its line, before the line break. An error at the end of the input, or one
-/// whose position is not in `text`, has an empty range at its position.
-#[must_use]
-pub fn parse_yaml_with_limit(text: &str, max_nesting_depth: usize) -> ParseResult {
-    match loader(max_nesting_depth).load(text) {
+/// The load of `text` by `loader`, with a load error as a diagnostic.
+fn parse_with(loader: &Loader, text: &str) -> ParseResult {
+    match loader.load(text) {
         Ok(documents) => ParseResult {
             documents,
             diagnostics: Vec::new(),
@@ -513,7 +578,7 @@ mod tests {
 
     fn parse_nested_mappings_with_limit(levels: usize, max_nesting_depth: usize) -> ParseResult {
         parse_nested(levels, move |text| {
-            parse_yaml_with_limit(text, max_nesting_depth)
+            ReadAs::at_limit(max_nesting_depth).parse(text)
         })
     }
 
@@ -524,9 +589,7 @@ mod tests {
     #[rstest]
     #[case::default_limit(DEFAULT_MAX_NESTING_DEPTH)]
     #[case::the_depth_of_the_text(2)]
-    fn parse_yaml_with_limit_loads_a_thousand_line_alias_chain_without_a_diagnostic(
-        #[case] limit: usize,
-    ) {
+    fn a_thousand_line_alias_chain_loads_without_a_diagnostic(#[case] limit: usize) {
         let result = std::thread::Builder::new()
             .stack_size(2 * 1024 * 1024)
             .spawn(move || {
@@ -534,7 +597,7 @@ mod tests {
                 for k in 1..=1000 {
                     writeln!(text, "a{k}: &a{k} [*a{}]", k - 1).unwrap();
                 }
-                parse_yaml_with_limit(&text, limit)
+                ReadAs::at_limit(limit).parse(&text)
             })
             .expect("thread spawn")
             .join()
@@ -550,7 +613,7 @@ mod tests {
     #[case::default_limit(256)]
     #[case::over_the_default(300)]
     #[case::parser_cap(512)]
-    fn parse_yaml_with_limit_loads_a_document_nested_exactly_to_the_limit(#[case] limit: usize) {
+    fn a_document_nested_exactly_to_the_limit_loads(#[case] limit: usize) {
         let result = parse_nested_mappings_with_limit(limit, limit);
 
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -563,7 +626,7 @@ mod tests {
     #[case::default_limit(256)]
     #[case::over_the_default(300)]
     #[case::parser_cap(512)]
-    fn parse_yaml_with_limit_reports_one_diagnostic_over_the_limit(#[case] limit: usize) {
+    fn a_document_nested_over_the_limit_gets_one_diagnostic(#[case] limit: usize) {
         let result = parse_nested_mappings_with_limit(limit + 1, limit);
 
         assert_eq!(result.diagnostics.len(), 1);

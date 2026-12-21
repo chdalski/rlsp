@@ -319,16 +319,34 @@ See the [.editorconfig support](#editorconfig-support) section for details on wh
 - **Values:** `"1.1"` or `"1.2"`
 - **Default:** `"1.2"`
 
-Controls which YAML specification version the server uses for formatting quoting decisions and YAML 1.1 compatibility diagnostics.
+The YAML version of a file. It decides how the server reads a plain scalar without a tag: YAML 1.1 reads `yes`, `no`, `on`, `off`, `y` and `n` as booleans, `0755` as the octal number 493, `1_000` as 1000 and `22:22` as the number 1342 (base 60); YAML 1.2 reads `yes` and `22:22` as strings and `0755` as the decimal number 755.
 
-**Formatting:** the version decides which quoted strings keep their quotes under [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes), and which tags stay under [`formatRemoveRedundantTags`](#formatremoveredundanttags): in `"1.1"` mode a value like `enabled: "yes"` keeps its quotes and `enabled: !!str yes` its tag, because YAML 1.1 reads the plain `yes` as a boolean. A document that starts with `%YAML 1.1` is formatted the same way in both modes. A plain scalar stays plain in both modes (`on: push`), and without those settings every quoted string keeps its quotes and every tag stays.
+**When to set `"1.1"`:** when the program that loads your files reads them as YAML 1.1 — PyYAML and with it Ansible, go-yaml v2, SnakeYAML. The server then reads each value as that program does. Leave the default for programs that read YAML 1.2.
+
+**Which version a document has.** The first of these that applies:
+
+1. A `%YAML` directive of the document: a version below 1.2 means YAML 1.1, every other one YAML 1.2. Each document of a file with several documents follows its own directive.
+2. The `$yamlVersion` modeline of the file (see below).
+3. This setting.
+4. YAML 1.2.
+
+A change of the setting applies to open documents at once.
+
+**What follows the version.** Everything that depends on the type or the value of a scalar: schema validation (`enabled: yes` passes `type: boolean` in a YAML 1.1 document, and `mode: 0755` is checked against 493) and the outline. Two things do not follow it:
+
+- A tag the author wrote decides in both versions: `!!str yes` is a string.
+- A mapping key is the text as written in both versions: `on:` matches the schema property `on`, and `yes:` and `true:` are two keys.
+
+A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts as a string for the schema in both versions: JSON Schema has no date type.
+
+**Formatting:** the version decides which quoted strings keep their quotes under [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes), and which tags stay under [`formatRemoveRedundantTags`](#formatremoveredundanttags): in a file of version `"1.1"` a value like `enabled: "yes"` keeps its quotes and `enabled: !!str yes` its tag, because YAML 1.1 reads the plain `yes` as a boolean. The formatter is careful on both sides here. A document that starts with `%YAML 1.1` is treated so whatever the file's version is, and a `%YAML 1.2` document in a file of version `"1.1"` keeps those quotes and tags too, for a program that reads every file as YAML 1.1. A plain scalar stays plain in both versions (`on: push`), and without those settings every quoted string keeps its quotes and every tag stays. [`formatRemoveDuplicateKeys`](#formatremoveduplicatekeys) removes a key only when every reader takes it for the same key as a later one: `yes:` and `"yes":` both stay in a file of version `"1.1"`.
 
 | Version | Keywords that keep their quotes |
 |---------|-------------------------------|
 | `"1.2"` | `true`, `false`, `null` (and case variants) |
 | `"1.1"` | All of the above, plus `on`, `off`, `yes`, `no` (and case variants) |
 
-**Diagnostics:** in `"1.2"` mode (the default) the server emits compatibility warnings for plain scalars that would be interpreted differently by YAML 1.1 parsers — the ~80% of YAML-consuming tools (Kubernetes, Ansible, GitLab CI) that use 1.1 parsers such as go-yaml v2, PyYAML, and SnakeYAML.
+**Hints about YAML 1.1:** a document read as YAML 1.2 gets compatibility diagnostics for plain scalars that a YAML 1.1 program reads differently — many tools (Kubernetes, Ansible, GitLab CI) use YAML 1.1 parsers such as go-yaml v2, PyYAML, and SnakeYAML.
 
 | Diagnostic | Severity | Trigger |
 |---|---|---|
@@ -337,7 +355,7 @@ Controls which YAML specification version the server uses for formatting quoting
 | `schemaYaml11Boolean` | Warning | Field is schema-typed as `string` and value is a YAML 1.1 boolean — passes the 1.2 type check but downstream 1.1 tools will corrupt it silently |
 | `schemaYaml11BooleanType` | Error | Field is schema-typed as `boolean` and value is a YAML 1.1 boolean form — enhanced type-mismatch error explaining that `yes` is not a boolean in YAML 1.2 |
 
-In `"1.1"` mode all four diagnostics are suppressed — the user has explicitly opted into 1.1 semantics, so these values are intentional.
+A document read as YAML 1.1 gets none of the four: it is read the way they warn about.
 
 **Quick fixes** are available for all four:
 - **"Quote value"** — wraps the value in double quotes (`yes` → `"yes"`). Available for `yaml11Boolean` and `schemaYaml11Boolean`. Universally safe; listed first.
@@ -356,16 +374,19 @@ enabled: yes
 # rlsp-yaml-disable-file yaml11Octal
 ```
 
-**A number with a leading zero where the schema expects a string.** YAML 1.2 reads a plain `0644`, `0899`, `007` or `-0644` as a decimal number (644, 899, 7, -644), so the leading zero is lost when a program loads the value. Where the schema expects a string — through `type`, or through an `enum` or `const` that holds the text — the server reports the error `schemaUnquotedString` in place of `schemaType`, `schemaEnum` or `schemaConst`. Its message names the number that YAML 1.2 reads, and the quick fix **"Quote as string"** writes the text in quotes (`"0644"`). A scalar with a tag the author wrote (`!!int 0644`) keeps the ordinary error. The explanation is given in `"1.2"` mode; in `"1.1"` mode the ordinary error stands. Suppress it like every other code:
+**A number or boolean where the schema expects a string.** Some spellings look like text and are read as a number or a boolean, so the text is lost when a program loads the value. Where the schema expects a string — through `type`, or through an `enum` or `const` that holds the text — the server reports the error `schemaUnquotedString` in place of `schemaType`, `schemaEnum` or `schemaConst`. Its message names the YAML version and what it reads, and the quick fix **"Quote as string"** writes the text in quotes (`"0644"`). It is given for:
+
+- a decimal number with a leading zero, in both versions: `0644`, `0899`, `007` and `-0644` in YAML 1.2 (644, 899, 7, -644);
+- in a document read as YAML 1.1, every plain scalar that YAML 1.1 reads as a number or a boolean and YAML 1.2 does not read as the same one: `yes` (true), `0755` (493), `1_000` (1000), `22:22` (1342).
+
+A number that both versions read alike (`port: 8080`) and a scalar with a tag the author wrote (`!!int 0644`) keep the ordinary error. In YAML 1.1 `0899` is a string and gets no error at a string site. Suppress it like every other code:
 
 ```yaml
 # rlsp-yaml-disable-next-line schemaUnquotedString
 version: 0644
 ```
 
-> **Parser limitation:** the underlying parser (rlsp-yaml-parser) always processes documents as YAML 1.2 regardless of this setting. A number with a leading zero (`0644`) is the decimal number 644, and sexagesimal values (`1:30:00`) are plain strings. The diagnostics above bridge this gap — the server parses as 1.2 but warns when values would be interpreted differently by 1.1 parsers.
-
-Override this setting for a single document with the `$yamlVersion` modeline (see below).
+Override this setting for a single file with the `$yamlVersion` modeline (see below); a `%YAML` directive overrides both for its document.
 
 ```json
 { "yamlVersion": "1.1" }
@@ -602,7 +623,7 @@ These tags are merged with the workspace `customTags` setting — both sources c
 # yaml-language-server: $yamlVersion=1.1
 ```
 
-Overrides the workspace `yamlVersion` setting for this document. Accepted values: `1.1` and `1.2`. Any other value is ignored and the workspace setting applies.
+Overrides the workspace `yamlVersion` setting for this file. Accepted values: `1.1` and `1.2`. Any other value is ignored and the workspace setting applies. A `%YAML` directive of a document goes before the modeline for that document.
 
 Useful in mixed repositories where different files target different YAML versions — for example, Ansible playbooks (YAML 1.1) alongside Kubernetes manifests (YAML 1.2):
 
@@ -680,11 +701,11 @@ The comment can appear anywhere in the file. The first `# rlsp-yaml-disable-file
 | `schemaFormat` | Value does not match declared `format` (requires `formatValidation: true`) |
 | `schemaContentEncoding` | Value cannot be decoded with declared `contentEncoding` |
 | `schemaContentMediaType` | Decoded content does not match declared `contentMediaType` |
-| `yaml11Boolean` | Plain scalar matches a YAML 1.1 boolean form not in YAML 1.2 (suppressed when `yamlVersion: "1.1"`) |
-| `yaml11Octal` | Plain scalar is a C-style octal literal (`0777`) that YAML 1.1 reads as an octal and YAML 1.2 as a decimal number (suppressed when `yamlVersion: "1.1"`) |
-| `schemaYaml11Boolean` | Field is schema-typed as `string` and value is a YAML 1.1 boolean form (suppressed when `yamlVersion: "1.1"`) |
-| `schemaUnquotedString` | The schema expects a string and the value is a number with a leading zero (`0644`), which YAML 1.2 reads as a decimal number |
-| `schemaYaml11BooleanType` | Boolean-typed field receives a YAML 1.1 boolean form; enhanced `schemaType` message explaining the 1.1/1.2 difference (suppressed when `yamlVersion: "1.1"`) |
+| `yaml11Boolean` | Plain scalar matches a YAML 1.1 boolean form not in YAML 1.2 (not in a document read as YAML 1.1) |
+| `yaml11Octal` | Plain scalar is a C-style octal literal (`0777`) that YAML 1.1 reads as an octal and YAML 1.2 as a decimal number (not in a document read as YAML 1.1) |
+| `schemaYaml11Boolean` | Field is schema-typed as `string` and value is a YAML 1.1 boolean form (not in a document read as YAML 1.1) |
+| `schemaUnquotedString` | The schema expects a string and the value is a number or boolean that loses its text: a leading-zero decimal (`0644`), or in a document read as YAML 1.1 a value YAML 1.2 reads differently (`yes`, `0755`) |
+| `schemaYaml11BooleanType` | Boolean-typed field receives a YAML 1.1 boolean form; enhanced `schemaType` message explaining the 1.1/1.2 difference (not in a document read as YAML 1.1) |
 
 Codes not listed here (e.g. codes produced by future validators) can also be suppressed — the suppression comment accepts any string code.
 
@@ -702,7 +723,7 @@ Some validators are always active; others depend on settings.
 | Custom tag validation | `customTags` | off (empty = disabled) |
 | JSON Schema validation | `schemas` / modeline / K8s auto-detect / SchemaStore | off (no schema = disabled) |
 | Schema `format` keyword validation | `formatValidation` | on (when schema is active) |
-| YAML 1.1 compatibility diagnostics | `yamlVersion` | on (suppressed when `"1.1"`) |
+| YAML 1.1 compatibility diagnostics | `yamlVersion` | on (not in a document read as YAML 1.1) |
 | SchemaStore auto-association | `schemaStore` | on |
 
 ## Formatting

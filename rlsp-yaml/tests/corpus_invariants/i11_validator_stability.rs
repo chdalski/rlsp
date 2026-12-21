@@ -4,7 +4,6 @@ use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_yaml};
 use rlsp_yaml::parser::parse_yaml;
 use rlsp_yaml::schema::parse_schema;
 use rlsp_yaml::schema_validation::validate_schema;
-use rlsp_yaml::server::YamlVersion;
 use rlsp_yaml::validation::ValidationSettings;
 use rlsp_yaml::validation::validators::{
     validate_custom_tags, validate_duplicate_keys, validate_flow_style, validate_key_ordering,
@@ -34,7 +33,7 @@ pub fn i11_collect_diagnostics(
         &ValidationSettings::default(),
     ));
     all.extend(validate_yaml11_compat(docs));
-    all.extend(validate_schema(docs, schema, false, YamlVersion::V1_2).diagnostics);
+    all.extend(validate_schema(docs, schema, false).diagnostics);
     all
 }
 

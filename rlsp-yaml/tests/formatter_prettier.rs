@@ -498,7 +498,7 @@ fn lines_ending_in_a_blank(text: &str) -> Vec<String> {
 /// not load gets no edit, so it stays as it is.
 fn format_from_the_stored_load(text: &str, options: &YamlFormatOptions) -> String {
     let uri = Url::parse("file:///test/stored.yaml").unwrap();
-    let stored = DocumentStore::new().open(uri, text.to_string(), options.max_nesting_depth);
+    let stored = DocumentStore::new().open(uri, text.to_string(), options.read_as());
     stored.loaded_documents().map_or_else(
         || text.to_string(),
         |documents| format_loaded(text, documents.to_vec(), options),

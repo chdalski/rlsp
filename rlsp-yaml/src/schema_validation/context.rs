@@ -10,6 +10,7 @@ use tower_lsp::lsp_types::Diagnostic;
 use crate::schema::ParsedSchema;
 use crate::schema::pattern::WORK_PER_STEP;
 use crate::server::YamlVersion;
+use rlsp_yaml_parser::Schema;
 
 /// Steps every run may spend regardless of document size.
 pub(super) const STEP_FLOOR: usize = 40_000;
@@ -164,13 +165,15 @@ pub(super) enum Mode {
 /// Shared per-call context threaded through the validation walk.
 ///
 /// Bundles the parameters that every helper needs — the diagnostic accumulator,
-/// the `format_validation` flag, the `yaml_version` for YAML 1.1 compatibility
-/// checks, the step `budget`, the reporting `mode`, and the parsed schema that
+/// the `format_validation` flag, the `schema` the document was read with,
+/// the step `budget`, the reporting `mode`, and the parsed schema that
 /// resolves reference nodes — so individual helpers do not need many arguments.
 pub(super) struct Ctx<'a> {
     pub(super) diagnostics: &'a mut Vec<Diagnostic>,
     pub(super) format_validation: bool,
-    pub(super) yaml_version: YamlVersion,
+    /// The schema that typed the scalars of the document being validated;
+    /// it gives their values, and the YAML version the diagnostics name.
+    pub(super) schema: Schema,
     pub(super) idx: &'a LineIndex,
     pub(super) budget: &'a Budget,
     /// Resolves the reference nodes of the schema being validated against.
@@ -190,7 +193,7 @@ impl<'a> Ctx<'a> {
     pub(super) const fn new(
         diagnostics: &'a mut Vec<Diagnostic>,
         format_validation: bool,
-        yaml_version: YamlVersion,
+        schema: Schema,
         idx: &'a LineIndex,
         budget: &'a Budget,
         parsed: &'a ParsedSchema,
@@ -198,7 +201,7 @@ impl<'a> Ctx<'a> {
         Self {
             diagnostics,
             format_validation,
-            yaml_version,
+            schema,
             idx,
             budget,
             parsed,
@@ -206,6 +209,11 @@ impl<'a> Ctx<'a> {
             content_depth: 0,
             undecided: false,
         }
+    }
+
+    /// The YAML version the document being validated was read with.
+    pub(super) const fn yaml_version(&self) -> YamlVersion {
+        YamlVersion::of_schema(self.schema)
     }
 
     pub(super) const fn with_mode(mut self, mode: Mode) -> Self {

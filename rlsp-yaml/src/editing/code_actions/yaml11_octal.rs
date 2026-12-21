@@ -6,7 +6,8 @@ use rlsp_yaml_parser::{Document, Span};
 
 use crate::editing::formatter::YamlFormatOptions;
 use crate::scalar_helpers::{
-    is_leading_zero_number, without_leading_zeros, yaml11_octal_readings, yaml12_octal_spelling,
+    is_explained_at_string_site, is_unquoted_number_or_boolean, without_leading_zeros,
+    yaml11_octal_readings, yaml12_octal_spelling,
 };
 
 use super::diagnosed_scalar::{FixContext, Locate, find_plain_scalar};
@@ -68,10 +69,14 @@ pub(super) fn schema_unquoted_string_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some(found) = find_plain_scalar(docs, diag, Locate::ByColumns, is_leading_zero_number)
+    let Some(found) =
+        find_plain_scalar(docs, diag, Locate::ByColumns, is_unquoted_number_or_boolean)
     else {
         return vec![];
     };
+    if !is_explained_at_string_site(found.node(), found.schema()) {
+        return vec![];
+    }
     let cx = FixContext {
         text,
         diag,

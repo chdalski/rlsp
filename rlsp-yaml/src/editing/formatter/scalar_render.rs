@@ -904,4 +904,53 @@ mod tests {
             expected
         );
     }
+
+    // ---- quotes that some reader of the text needs ----
+
+    fn unquote_in(yaml_version: YamlVersion) -> YamlFormatOptions {
+        YamlFormatOptions {
+            format_remove_unneeded_quotes: true,
+            yaml_version,
+            ..YamlFormatOptions::default()
+        }
+    }
+
+    // In a file of YAML 1.1 a quoted string keeps its quotes where a reader of
+    // YAML 1.1 or one of YAML 1.2 reads the plain text as another type.
+    #[rstest]
+    #[case::boolean_of_yaml_1_1("a: \"yes\"\n")]
+    #[case::base_60_of_yaml_1_1("a: \"22:22\"\n")]
+    #[case::octal_of_yaml_1_1("a: \"0755\"\n")]
+    #[case::exponent_of_yaml_1_2("a: \"1e3\"\n")]
+    #[case::octal_of_yaml_1_2("a: \"0o17\"\n")]
+    #[case::leading_zero_number("a: \"0899\"\n")]
+    // A program that reads every file as YAML 1.1 still reads this document.
+    #[case::yaml_1_2_document("%YAML 1.2\n---\na: \"yes\"\n")]
+    fn a_file_of_yaml_1_1_keeps_the_quotes_a_reader_needs(#[case] input: &str) {
+        assert_eq!(
+            crate::editing::formatter::format_yaml(input, &unquote_in(YamlVersion::V1_1)),
+            input
+        );
+    }
+
+    #[test]
+    fn a_yaml_1_1_document_in_a_file_of_yaml_1_2_keeps_the_quotes_of_a_yaml_1_1_boolean() {
+        let input = "%YAML 1.1\n---\na: \"yes\"\n";
+        assert_eq!(
+            crate::editing::formatter::format_yaml(input, &unquote_in(YamlVersion::V1_2)),
+            input
+        );
+    }
+
+    // A document read as YAML 1.1 keeps its readings through the formatter:
+    // the output loads to the same types.
+    #[test]
+    fn a_yaml_1_1_document_formats_to_the_same_readings() {
+        let input = "a:   yes\nb:   0755\nc:   22:22\nd:   2001-12-14\n";
+        let options = unquote_in(YamlVersion::V1_1);
+
+        let output = crate::editing::formatter::format_yaml(input, &options);
+
+        assert_eq!(output, "a: yes\nb: 0755\nc: 22:22\nd: 2001-12-14\n");
+    }
 }

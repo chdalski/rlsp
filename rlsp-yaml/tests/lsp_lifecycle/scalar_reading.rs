@@ -9,6 +9,8 @@ use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 use rlsp_yaml::server::Backend;
 
 use super::code_actions::code_action_request_at;
+use super::configuration::did_change_configuration_notification;
+use super::formatting_integration::formatting_request_with_tab_size;
 use super::helpers::*;
 use super::navigation::document_symbol_request;
 
@@ -220,5 +222,257 @@ async fn should_show_a_leading_zero_number_as_a_number_in_the_outline() {
     assert_eq!(
         kinds,
         [(json!("mode"), json!(16)), (json!("name"), json!(15))]
+    );
+}
+
+// ---- the YAML version of a document ----
+
+const BOOLEAN_A: &str = r#"{ "properties": { "a": { "type": "boolean" } } }"#;
+
+/// A server with the settings `settings` and the schema `schema` in its cache.
+async fn server_with(
+    settings: Value,
+    schema: &Value,
+) -> (
+    LspService<Backend>,
+    tokio::sync::mpsc::UnboundedReceiver<tower_lsp::lsp_types::LogMessageParams>,
+) {
+    let (mut service, log) = start_server(json!({})).await;
+    service.inner().seed_schema_cache(
+        SCHEMA_URL,
+        rlsp_yaml::schema::parse_schema(schema).expect("test schema"),
+    );
+    send(
+        &mut service,
+        did_change_configuration_notification(&settings),
+    )
+    .await;
+    (service, log)
+}
+
+/// The published diagnostics of `uri` as line and code, without the hints.
+fn problems_of(service: &LspService<Backend>, uri: &str) -> Vec<(u32, String)> {
+    service
+        .inner()
+        .get_diagnostics(uri)
+        .expect("diagnostics should exist")
+        .iter()
+        .filter(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+        .map(|d| (d.range.start.line, code(d).to_string()))
+        .collect()
+}
+
+/// The kind of each symbol of the outline of `uri`, by name.
+async fn outline_kinds(service: &mut LspService<Backend>, uri: &str) -> Vec<(Value, Value)> {
+    let response = send(service, document_symbol_request(9, uri))
+        .await
+        .expect("documentSymbol should return a response");
+    response
+        .result()
+        .expect("a result")
+        .as_array()
+        .expect("symbols")
+        .iter()
+        .map(|symbol| (symbol["name"].clone(), symbol["kind"].clone()))
+        .collect()
+}
+
+// SymbolKind: 17 is Boolean, 16 is Number, 15 is String.
+const BOOLEAN: i64 = 17;
+const NUMBER: i64 = 16;
+const STRING: i64 = 15;
+
+#[tokio::test]
+async fn should_retype_open_documents_when_the_yaml_version_setting_changes() {
+    let schema: Value = serde_json::from_str(BOOLEAN_A).expect("json");
+    let (mut service, mut log) = server_with(json!({}), &schema).await;
+    let follows = "file:///test/follows-the-setting.yaml";
+    let pinned = "file:///test/pinned-by-modeline.yaml";
+    let body = format!("# yaml-language-server: $schema={SCHEMA_URL}\na: yes\n");
+    send(&mut service, did_open_notification(follows, &body)).await;
+    send(
+        &mut service,
+        did_open_notification(
+            pinned,
+            &format!("# yaml-language-server: $yamlVersion=1.2\n{body}"),
+        ),
+    )
+    .await;
+    warnings_before_sentinel(&mut service, &mut log).await;
+    let type_error = |line| vec![(line, "schemaYaml11BooleanType".to_string())];
+    assert_eq!(problems_of(&service, follows), type_error(1));
+    assert_eq!(problems_of(&service, pinned), type_error(2));
+    assert_eq!(
+        outline_kinds(&mut service, follows).await,
+        [(json!("a"), json!(STRING))]
+    );
+
+    // No edit follows: the change of the setting alone loads the documents again.
+    send(
+        &mut service,
+        did_change_configuration_notification(&json!({ "yamlVersion": "1.1" })),
+    )
+    .await;
+    warnings_before_sentinel(&mut service, &mut log).await;
+
+    assert_eq!(problems_of(&service, follows), []);
+    assert_eq!(
+        outline_kinds(&mut service, follows).await,
+        [(json!("a"), json!(BOOLEAN))]
+    );
+    // The modeline of a file goes before the setting, on this load too.
+    assert_eq!(problems_of(&service, pinned), type_error(2));
+    assert_eq!(
+        outline_kinds(&mut service, pinned).await,
+        [(json!("a"), json!(STRING))]
+    );
+}
+
+#[tokio::test]
+async fn should_read_a_file_as_its_yaml_version_modeline_says() {
+    let schema = json!({
+        "properties": {
+            "a": { "type": "boolean" },
+            "mode": { "type": "integer", "maximum": 492 },
+            "name": { "type": "string" }
+        }
+    });
+    let (mut service, mut log) = server_with(json!({}), &schema).await;
+    let text = format!(
+        "# yaml-language-server: $schema={SCHEMA_URL}\n\
+         # yaml-language-server: $yamlVersion=1.1\n\
+         a: yes\nmode: 0755\nname: no\nday: 2001-12-14\n"
+    );
+    send(&mut service, did_open_notification(DOC_URI, &text)).await;
+    warnings_before_sentinel(&mut service, &mut log).await;
+
+    // `0755` is 493, above the maximum; `no` is a boolean at a string site.
+    let diagnostics = published(&service);
+    let found: Vec<_> = diagnostics
+        .iter()
+        .map(|d| (d.range.start.line, code(d), d.message.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (3, "schemaMaximum", diagnostics[0].message.as_str()),
+            (
+                4,
+                "schemaUnquotedString",
+                "Value at name is the boolean false in YAML 1.1, and the schema expects a \
+                 string. Quote it to keep the text \"no\"."
+            ),
+        ]
+    );
+    assert_eq!(
+        outline_kinds(&mut service, DOC_URI).await,
+        [
+            (json!("a"), json!(BOOLEAN)),
+            (json!("mode"), json!(NUMBER)),
+            (json!("name"), json!(BOOLEAN)),
+            // A timestamp of YAML 1.1 is a string for the outline.
+            (json!("day"), json!(STRING))
+        ]
+    );
+
+    // The quick fix of the explanation quotes the text.
+    let response = send(
+        &mut service,
+        code_action_request_at(2, DOC_URI, (4, 6), (4, 8)),
+    )
+    .await
+    .expect("codeAction should return a response");
+    let actions = response.result().expect("a result").as_array().cloned();
+    let actions = actions.unwrap_or_default();
+    let quote = actions
+        .iter()
+        .find(|action| action["title"] == "Quote as string")
+        .unwrap_or_else(|| panic!("the quick fix is offered: {actions:?}"));
+    assert!(apply_action(&text, DOC_URI, quote).ends_with("name: \"no\"\nday: 2001-12-14\n"));
+}
+
+#[tokio::test]
+async fn should_read_each_document_of_a_file_as_its_own_directive_says() {
+    let schema: Value = serde_json::from_str(BOOLEAN_A).expect("json");
+    let (mut service, mut log) = server_with(json!({ "yamlVersion": "1.1" }), &schema).await;
+    let text = format!(
+        "# yaml-language-server: $schema={SCHEMA_URL}\n\
+         %YAML 1.1\n---\na: yes\n...\n---\na: yes\n...\n%YAML 1.2\n---\na: yes\n"
+    );
+    send(&mut service, did_open_notification(DOC_URI, &text)).await;
+    warnings_before_sentinel(&mut service, &mut log).await;
+
+    // The third document says YAML 1.2, in a file the setting gives to 1.1:
+    // it is validated as YAML 1.2, and it alone gets the hint about YAML 1.1.
+    assert_eq!(
+        problems_of(&service, DOC_URI),
+        [(10, "schemaYaml11BooleanType".to_string())]
+    );
+    let hints: Vec<_> = published(&service)
+        .iter()
+        .filter(|d| code(d).starts_with("yaml11"))
+        .map(|d| d.range.start.line)
+        .collect();
+    assert_eq!(hints, [10]);
+}
+
+#[tokio::test]
+async fn should_format_a_yaml_1_2_document_in_a_file_of_yaml_1_1() {
+    let schema: Value = serde_json::from_str(BOOLEAN_A).expect("json");
+    let settings = json!({ "yamlVersion": "1.1", "formatRemoveUnneededQuotes": true });
+    let (mut service, _log) = server_with(settings, &schema).await;
+    let text = "%YAML 1.2\n---\na:   \"yes\"\nb:   \"x\"\nc:   yes\n";
+    send(&mut service, did_open_notification(DOC_URI, text)).await;
+
+    let response = send(
+        &mut service,
+        formatting_request_with_tab_size(2, DOC_URI, 2),
+    )
+    .await
+    .expect("formatting should return a response");
+    let edits = response.result().expect("a result");
+
+    // The document is read as YAML 1.2, where `c: yes` is a string; `"yes"`
+    // keeps its quotes for a program that reads the file as YAML 1.1.
+    assert_eq!(
+        edits[0]["newText"],
+        "%YAML 1.2\n---\na: \"yes\"\nb: x\nc: yes\n"
+    );
+    assert_eq!(
+        outline_kinds(&mut service, DOC_URI).await,
+        [
+            (json!("a"), json!(STRING)),
+            (json!("b"), json!(STRING)),
+            (json!("c"), json!(STRING))
+        ]
+    );
+}
+
+// A code action that rewrites text loads its result the way the document was
+// loaded and offers the edit when the data stays.
+#[tokio::test]
+async fn should_offer_a_guarded_code_action_in_a_document_read_as_yaml_1_1() {
+    let (mut service, _log) = server_with(json!({ "yamlVersion": "1.1" }), &json!({})).await;
+    let long = "this is a long string that exceeds forty chars";
+    let text = format!("enabled: yes\nmode: 0755\ntext: \"{long}\"\n");
+    send(&mut service, did_open_notification(DOC_URI, &text)).await;
+
+    let response = send(
+        &mut service,
+        code_action_request_at(2, DOC_URI, (2, 8), (2, 8)),
+    )
+    .await
+    .expect("codeAction should return a response");
+    let actions = response.result().expect("a result").as_array().cloned();
+    let actions = actions.unwrap_or_default();
+    let literal = actions
+        .iter()
+        .find(|action| action["title"] == "Convert to block scalar (literal)")
+        .unwrap_or_else(|| panic!("the action is offered: {actions:?}"));
+
+    assert!(literal.get("disabled").is_none(), "{literal}");
+    assert_eq!(
+        apply_action(&text, DOC_URI, literal),
+        format!("enabled: yes\nmode: 0755\ntext: |-\n  {long}\n")
     );
 }

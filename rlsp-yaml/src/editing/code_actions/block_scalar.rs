@@ -105,7 +105,7 @@ pub(super) fn string_to_block_scalar(
             text.get(usize::try_from(edit_end).ok()?..)?,
         ]
         .concat();
-        if !keeps_data_and_comments(docs, text, &after, options.max_nesting_depth) {
+        if !keeps_data_and_comments(docs, text, &after, options.read_as()) {
             return Some(disabled(title, CHANGES_DOCUMENT_REASON));
         }
         Some(make_action(
@@ -273,7 +273,7 @@ mod tests {
     use tower_lsp::lsp_types::{Position, TextEdit};
 
     use crate::editing::formatter::YamlFormatOptions;
-    use crate::parser::{parse_yaml, parse_yaml_with_limit};
+    use crate::parser::{ReadAs, parse_yaml};
     use crate::test_utils::{parse_docs, test_uri};
 
     use super::super::test_helpers::{apply_block_scalar_edit, apply_text_edit};
@@ -1084,7 +1084,7 @@ mod tests {
     fn a_document_deeper_than_the_nesting_limit_is_offered_disabled() {
         let yaml = format!("k: \"{A}\"\nx:\n  y:\n    z: 1\n");
         let limit = (1..64)
-            .find(|&limit| parse_yaml_with_limit(&yaml, limit).diagnostics.is_empty())
+            .find(|&limit| ReadAs::at_limit(limit).parse(&yaml).diagnostics.is_empty())
             .expect("the text loads within some limit");
         let with_limit = |max_nesting_depth| YamlFormatOptions {
             max_nesting_depth,

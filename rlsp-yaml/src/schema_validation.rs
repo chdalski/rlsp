@@ -6,7 +6,6 @@ use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity};
 
 use crate::lsp_util::span_to_lsp;
 use crate::schema::{JsonSchema, ParsedSchema};
-use crate::server::YamlVersion;
 
 mod array_constraints;
 #[cfg(test)]
@@ -59,8 +58,9 @@ pub struct Validation {
 ///
 /// Each element of `docs` is one YAML document (separated by `---`).
 /// `format_validation` controls whether the `format` keyword is validated.
-/// `yaml_version` is used to suppress YAML 1.1 compatibility warnings when the
-/// user has explicitly opted into 1.1 semantics.
+/// Each document is validated as the YAML version it was read with says: its
+/// schema gives the values of its scalars, and the hints about YAML 1.1 are
+/// for a document read as YAML 1.2 alone.
 ///
 /// All documents share one step budget sized from the documents' node count, so
 /// a hostile schema cannot make the run cost more than a fixed multiple of the
@@ -71,10 +71,9 @@ pub fn validate_schema(
     docs: &[Document<Span>],
     schema: &ParsedSchema,
     format_validation: bool,
-    yaml_version: YamlVersion,
 ) -> Validation {
     let budget = Budget::new(step_budget(docs));
-    validate_documents(docs, schema, format_validation, yaml_version, &budget)
+    validate_documents(docs, schema, format_validation, &budget)
 }
 
 /// [`validate_schema`] with an explicit `budget`, so tests can pick its size and
@@ -83,7 +82,6 @@ fn validate_documents(
     docs: &[Document<Span>],
     schema: &ParsedSchema,
     format_validation: bool,
-    yaml_version: YamlVersion,
     budget: &Budget,
 ) -> Validation {
     let mut diagnostics = Vec::new();
@@ -92,7 +90,7 @@ fn validate_documents(
         let mut ctx = Ctx::new(
             &mut diagnostics,
             format_validation,
-            yaml_version,
+            doc.schema,
             doc.line_index(),
             budget,
             schema,
@@ -172,11 +170,11 @@ fn validate_node(
     // Enum check. The value is compared with each listed one.
     if let Some(enum_values) = &schema.enum_values
         && ctx.budget.spend_work(enum_values.len())
-        && let Some(yaml_val) = yaml_to_json(node)
+        && let Some(yaml_val) = yaml_to_json(node, ctx.schema)
         && !enum_values
             .iter()
             .any(|listed| json_equal(&yaml_val, listed))
-        && !(lists_text_of(enum_values, node)
+        && !(lists_text_of(enum_values, node, ctx.schema, ctx.budget)
             && type_validation::explain_unquoted_string(node, path, ctx))
     {
         let range = span_to_lsp(node_loc(node), ctx.idx);
@@ -298,7 +296,7 @@ fn probe_passes(
     let mut probe = Ctx::new(
         &mut scratch,
         ctx.format_validation,
-        ctx.yaml_version,
+        ctx.schema,
         ctx.idx,
         ctx.budget,
         ctx.parsed,
@@ -348,8 +346,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("server", server_schema)]);
         let text = "server:\n  port: not-an-int";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert_eq!(result.len(), 1);
         assert_eq!(code_of(&result[0]), "schemaType");
     }
@@ -380,8 +377,7 @@ mod tests {
         };
         let text = "a:\n  b:\n    c:\n      d: hello";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(l1), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(l1), true).diagnostics;
         assert!(result.is_empty());
     }
 
@@ -403,7 +399,7 @@ mod tests {
         let text = "x:\n".repeat(25) + "  value: leaf";
         let docs = parse_docs(&text);
         // Must complete without panic
-        let _ = validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2);
+        let _ = validate_schema(&docs, &ParsedSchema::new(schema), true);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -417,8 +413,7 @@ mod tests {
             ..JsonSchema::default()
         };
         let docs = parse_docs("age: 30");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(!result.is_empty());
         assert!(
             result
@@ -456,8 +451,7 @@ mod tests {
         #[case] expected_code: &str,
     ) {
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(!result.is_empty());
         assert_eq!(
             result[0].code,
@@ -473,8 +467,7 @@ mod tests {
             ..JsonSchema::default()
         };
         let docs = parse_docs("name: Alice\nextra: value");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         let ap_diags: Vec<_> = result
             .iter()
             .filter(|d| code_of(d) == "schemaAdditionalProperty")
@@ -510,8 +503,7 @@ mod tests {
     )]
     fn violation_produces_error_severity(#[case] schema: JsonSchema, #[case] text: &str) {
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(!result.is_empty());
         assert_eq!(result[0].severity, Some(DiagnosticSeverity::ERROR));
     }
@@ -524,8 +516,7 @@ mod tests {
             ..JsonSchema::default()
         };
         let docs = parse_docs("name: Alice\nextra: value");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         let ap = result
             .iter()
             .find(|d| code_of(d) == "schemaAdditionalProperty")
@@ -543,8 +534,7 @@ mod tests {
         let schema = object_schema_with_props(vec![("spec", spec_schema)]);
         let text = "spec:\n  other: value";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(!result.is_empty());
         let msg = &result[0].message;
         assert!(
@@ -563,8 +553,7 @@ mod tests {
             },
         )]);
         let docs = parse_docs("env: testing");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(!result.is_empty());
         let msg = &result[0].message;
         assert!(msg.contains("prod"), "message should contain 'prod'");
@@ -582,8 +571,7 @@ mod tests {
             ..JsonSchema::default()
         };
         let docs = parse_docs("");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(result.is_empty());
     }
 
@@ -593,8 +581,7 @@ mod tests {
             required: Some(vec!["name".to_string()]),
             ..JsonSchema::default()
         };
-        let result =
-            validate_schema(&[], &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&[], &ParsedSchema::new(schema), true).diagnostics;
         assert!(result.is_empty());
     }
 
@@ -602,8 +589,7 @@ mod tests {
     fn should_return_empty_for_schema_with_no_constraints() {
         let schema = JsonSchema::default();
         let docs = parse_docs("anything: value\nnested:\n  key: 123");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(result.is_empty());
     }
 
@@ -614,8 +600,7 @@ mod tests {
             ..JsonSchema::default()
         };
         // Simulate parse failure by passing empty docs slice
-        let result =
-            validate_schema(&[], &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&[], &ParsedSchema::new(schema), true).diagnostics;
         assert!(result.is_empty());
     }
 
@@ -627,8 +612,7 @@ mod tests {
         };
         let text = "name: Alice\n---\nage: 30";
         let docs = parse_docs(text);
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         // Second document is missing "name"
         assert_eq!(
             result
@@ -646,8 +630,7 @@ mod tests {
             ..JsonSchema::default()
         };
         let docs = parse_docs("anything: value");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(result.is_empty());
     }
 
@@ -678,7 +661,7 @@ mod tests {
         text.push_str(&"  ".repeat(levels));
         text.push_str("42\n");
         let docs = parse_docs(&text);
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2);
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true);
         assert_eq!(result.completeness, Completeness::Complete);
     }
 
@@ -703,7 +686,7 @@ mod tests {
             ..JsonSchema::default()
         };
         let docs = parse_docs("other: value");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2);
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true);
         assert_eq!(result.completeness, Completeness::Complete);
         assert_eq!(result.diagnostics.len(), 1);
         assert!(
@@ -721,7 +704,7 @@ mod tests {
         };
         // Only field_0 is present — the other 24 branches are unsatisfied
         let docs = parse_docs("field_0: value");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2);
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true);
         assert_eq!(result.completeness, Completeness::Complete);
         let missing: Vec<&str> = result
             .diagnostics
@@ -761,8 +744,7 @@ mod tests {
             ..JsonSchema::default()
         };
         let docs = parse_docs("age: 30");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(!result.is_empty());
         // Message must not contain the full 1000-char description
         for d in &result {
@@ -787,8 +769,7 @@ mod tests {
             },
         )]);
         let docs = parse_docs("env: invalid");
-        let result =
-            validate_schema(&docs, &ParsedSchema::new(schema), true, YamlVersion::V1_2).diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), true).diagnostics;
         assert!(!result.is_empty());
         assert_eq!(code_of(&result[0]), "schemaEnum");
         // Message must be bounded — 50 values * ~6 chars each would be ~300+
@@ -811,8 +792,7 @@ mod tests {
         };
         let schema = object_schema_with_props(vec![("env", env_schema)]);
         let docs = parse_docs("env: testing");
-        let result = validate_schema(&docs, &ParsedSchema::new(schema), false, YamlVersion::V1_2)
-            .diagnostics;
+        let result = validate_schema(&docs, &ParsedSchema::new(schema), false).diagnostics;
         let diag = result
             .iter()
             .find(|d| code_of(d) == "schemaEnum")
@@ -836,7 +816,7 @@ mod tests {
         let mut ctx = Ctx::new(
             &mut diagnostics,
             true,
-            YamlVersion::V1_2,
+            docs[0].schema,
             docs[0].line_index(),
             &budget,
             &schema,
