@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 
-use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, Position, Range, TextEdit};
+use tower_lsp::lsp_types::{CodeAction, Diagnostic};
 
-use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Span};
+use rlsp_yaml_parser::{Document, Span};
 
-use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
+use crate::editing::formatter::YamlFormatOptions;
+use crate::scalar_helpers::{is_yaml11_bool, yaml11_bool_canonical};
 
-use super::{block_to_flow::node_loc, diagnostic_code, make_action};
+use super::diagnosed_scalar::{DiagnosedScalar, FixContext, Locate, find_plain_scalar};
+use super::diagnostic_code;
 
 pub(super) fn yaml11_bool_actions(
     docs: &[Document<Span>],
@@ -16,90 +17,18 @@ pub(super) fn yaml11_bool_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some((scalar, loc, base_indent, doc)) = find_yaml11_bool_scalar(docs, diag) else {
+    let Some(found) = find_yaml11_bool_scalar(docs, diag) else {
         return vec![];
     };
-    let idx = doc.line_index();
-    let directives = Directives::of(doc);
-    let Node::Scalar { value, .. } = scalar else {
-        return vec![];
+    let cx = FixContext {
+        text,
+        diag,
+        uri,
+        options,
     };
-
-    // The edit range covers only the scalar token (not the preceding anchor/tag prefix).
-    // Clear properties from both clones so format_subtree does not re-emit them in new_text,
-    // which would double them — the source buffer already preserves the single occurrence.
-    let mut quoted = scalar.clone();
-    if let Node::Scalar {
-        style, tag, meta, ..
-    } = &mut quoted
-    {
-        *style = ScalarStyle::DoubleQuoted;
-        *tag = None;
-        if let Some(m) = meta.as_mut() {
-            m.anchor = None;
-            m.anchor_loc = None;
-            m.tag_loc = None;
-        }
-    }
-    let mut plain = scalar.clone();
-    if let Node::Scalar {
-        style,
-        value: v,
-        tag,
-        meta,
-        ..
-    } = &mut plain
-    {
-        *style = ScalarStyle::Plain;
-        *v = crate::scalar_helpers::yaml11_bool_canonical(value).to_string();
-        *tag = None;
-        if let Some(m) = meta.as_mut() {
-            m.anchor = None;
-            m.anchor_loc = None;
-            m.tag_loc = None;
-        }
-    }
-
-    // The action puts the value in quotes whatever the settings do to quotes.
-    let quote_opts = YamlFormatOptions {
-        preserve_quotes: true,
-        format_remove_unneeded_quotes: false,
-        ..options.clone()
-    };
-    let quoted_text = format_subtree(&quoted, text, directives, &quote_opts, base_indent);
-    let plain_text = format_subtree(&plain, text, directives, options, base_indent);
-    let edit_range = Range::new(
-        Position::new(
-            idx.line_column(loc.start).0.saturating_sub(1),
-            idx.line_column(loc.start).1,
-        ),
-        Position::new(
-            idx.line_column(loc.end).0.saturating_sub(1),
-            idx.line_column(loc.end).1,
-        ),
-    );
-
     vec![
-        make_action(
-            "Quote value".to_string(),
-            uri,
-            vec![TextEdit {
-                range: edit_range,
-                new_text: quoted_text,
-            }],
-            CodeActionKind::QUICKFIX,
-            Some(vec![diag.clone()]),
-        ),
-        make_action(
-            "Convert to boolean".to_string(),
-            uri,
-            vec![TextEdit {
-                range: edit_range,
-                new_text: plain_text,
-            }],
-            CodeActionKind::QUICKFIX,
-            Some(vec![diag.clone()]),
-        ),
+        found.quote_action("Quote value", &cx),
+        convert_to_boolean(&found, &cx),
     ]
 }
 
@@ -110,196 +39,38 @@ pub(super) fn schema_yaml11_bool_type_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some((scalar, loc, base_indent, doc)) = find_yaml11_bool_scalar(docs, diag) else {
+    let Some(found) = find_yaml11_bool_scalar(docs, diag) else {
         return vec![];
     };
-    let idx = doc.line_index();
-    let directives = Directives::of(doc);
-    let Node::Scalar { value, .. } = scalar else {
-        return vec![];
-    };
-
-    let mut plain = scalar.clone();
-    // The edit range covers only the scalar token; clear properties from the clone so
-    // format_subtree does not re-emit them and double the single source occurrence.
-    if let Node::Scalar {
-        style,
-        value: v,
-        tag,
-        meta,
-        ..
-    } = &mut plain
-    {
-        *style = ScalarStyle::Plain;
-        *v = crate::scalar_helpers::yaml11_bool_canonical(value).to_string();
-        *tag = None;
-        if let Some(m) = meta.as_mut() {
-            m.anchor = None;
-            m.anchor_loc = None;
-            m.tag_loc = None;
-        }
-    }
-
-    let plain_text = format_subtree(&plain, text, directives, options, base_indent);
-    let edit_range = Range::new(
-        Position::new(
-            idx.line_column(loc.start).0.saturating_sub(1),
-            idx.line_column(loc.start).1,
-        ),
-        Position::new(
-            idx.line_column(loc.end).0.saturating_sub(1),
-            idx.line_column(loc.end).1,
-        ),
-    );
-
-    vec![make_action(
-        "Convert to boolean".to_string(),
+    let cx = FixContext {
+        text,
+        diag,
         uri,
-        vec![TextEdit {
-            range: edit_range,
-            new_text: plain_text,
-        }],
-        CodeActionKind::QUICKFIX,
-        Some(vec![diag.clone()]),
-    )]
+        options,
+    };
+    vec![convert_to_boolean(&found, &cx)]
 }
 
-/// Walk the AST to find a plain YAML 1.1 boolean scalar whose span matches the diagnostic.
+fn convert_to_boolean(found: &DiagnosedScalar<'_>, cx: &FixContext<'_>) -> CodeAction {
+    found.plain_action(
+        "Convert to boolean",
+        yaml11_bool_canonical(found.value()).to_string(),
+        cx,
+    )
+}
+
+/// The plain YAML 1.1 boolean scalar that `diag` points at.  Only the
+/// `yaml11Boolean` diagnostic covers exactly the scalar's token.
 fn find_yaml11_bool_scalar<'a>(
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
-) -> Option<(&'a Node<Span>, &'a Span, usize, &'a Document<Span>)> {
-    let col_match = diagnostic_code(diag) == Some("yaml11Boolean");
-    let parser_line = diag.range.start.line as usize + 1;
-    if !col_match {
-        let count: usize = docs
-            .iter()
-            .map(|doc| count_yaml11_bool_on_line(&doc.root, parser_line, doc.line_index()))
-            .sum();
-        if count != 1 {
-            return None;
-        }
-    }
-    for doc in docs {
-        let idx = doc.line_index();
-        if let Some((node, loc, col)) =
-            find_yaml11_bool_in_node(&doc.root, parser_line, diag, col_match, idx)
-        {
-            return Some((node, loc, col, doc));
-        }
-    }
-    None
-}
-
-/// Count plain yaml11 bool scalars on `parser_line` (1-based) in the AST subtree.
-fn count_yaml11_bool_on_line(node: &Node<Span>, parser_line: usize, idx: &LineIndex) -> usize {
-    match node {
-        Node::Mapping { entries, .. } => entries
-            .iter()
-            .map(|(k, v)| {
-                let v_count = if let Node::Scalar {
-                    style: ScalarStyle::Plain,
-                    value,
-                    loc,
-                    ..
-                } = v
-                {
-                    usize::from(
-                        idx.line_column(loc.start).0 as usize == parser_line
-                            && crate::scalar_helpers::is_yaml11_bool(value),
-                    )
-                } else {
-                    count_yaml11_bool_on_line(v, parser_line, idx)
-                };
-                count_yaml11_bool_on_line(k, parser_line, idx) + v_count
-            })
-            .sum(),
-        Node::Sequence { items, .. } => items
-            .iter()
-            .map(|item| {
-                if let Node::Scalar {
-                    style: ScalarStyle::Plain,
-                    value,
-                    loc,
-                    ..
-                } = item
-                {
-                    usize::from(
-                        idx.line_column(loc.start).0 as usize == parser_line
-                            && crate::scalar_helpers::is_yaml11_bool(value),
-                    )
-                } else {
-                    count_yaml11_bool_on_line(item, parser_line, idx)
-                }
-            })
-            .sum(),
-        Node::Scalar { .. } | Node::Alias { .. } => 0,
-    }
-}
-
-fn yaml11_bool_col_matches_diag(loc: Span, diag: &Diagnostic, idx: &LineIndex) -> bool {
-    diag.range.start.character as usize == idx.line_column(loc.start).1 as usize
-        && diag.range.end.character as usize == idx.line_column(loc.end).1 as usize
-}
-
-fn find_yaml11_bool_in_node<'a>(
-    node: &'a Node<Span>,
-    parser_line: usize,
-    diag: &Diagnostic,
-    col_match: bool,
-    idx: &LineIndex,
-) -> Option<(&'a Node<Span>, &'a Span, usize)> {
-    match node {
-        Node::Mapping { entries, .. } => {
-            for (k, v) in entries {
-                if let Node::Scalar {
-                    style: ScalarStyle::Plain,
-                    value,
-                    loc,
-                    ..
-                } = v
-                    && idx.line_column(loc.start).0 as usize == parser_line
-                    && crate::scalar_helpers::is_yaml11_bool(value)
-                    && (!col_match || yaml11_bool_col_matches_diag(*loc, diag, idx))
-                {
-                    let key_col = idx.line_column(node_loc(k).start).1 as usize;
-                    return Some((v, loc, key_col));
-                }
-                if let Some(result) = find_yaml11_bool_in_node(k, parser_line, diag, col_match, idx)
-                {
-                    return Some(result);
-                }
-                if let Some(result) = find_yaml11_bool_in_node(v, parser_line, diag, col_match, idx)
-                {
-                    return Some(result);
-                }
-            }
-            None
-        }
-        Node::Sequence { items, .. } => {
-            for item in items {
-                if let Node::Scalar {
-                    style: ScalarStyle::Plain,
-                    value,
-                    loc,
-                    ..
-                } = item
-                    && idx.line_column(loc.start).0 as usize == parser_line
-                    && crate::scalar_helpers::is_yaml11_bool(value)
-                    && (!col_match || yaml11_bool_col_matches_diag(*loc, diag, idx))
-                {
-                    return Some((item, loc, idx.line_column(loc.start).1 as usize));
-                }
-                if let Some(result) =
-                    find_yaml11_bool_in_node(item, parser_line, diag, col_match, idx)
-                {
-                    return Some(result);
-                }
-            }
-            None
-        }
-        Node::Scalar { .. } | Node::Alias { .. } => None,
-    }
+) -> Option<DiagnosedScalar<'a>> {
+    let locate = if diagnostic_code(diag) == Some("yaml11Boolean") {
+        Locate::ByColumns
+    } else {
+        Locate::OnlyOneOnLine
+    };
+    find_plain_scalar(docs, diag, locate, is_yaml11_bool)
 }
 
 #[cfg(test)]

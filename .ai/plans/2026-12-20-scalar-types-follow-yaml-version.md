@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-20
 
 # The type of a scalar follows the YAML version
@@ -156,7 +156,7 @@ it.
 
 ## Steps
 
-- [ ] Share the lookup and the quote action of the
+- [x] Share the lookup and the quote action of the
       diagnostic quick fixes
 - [ ] Give the parser the value of a Core scalar, build
       every schema check on one reading, and compare
@@ -185,18 +185,18 @@ further copy. Behavior is unchanged.
 
 Review path: Reviewer-only
 
-- [ ] One function finds the plain scalar a diagnostic
+- [x] One function finds the plain scalar a diagnostic
       points at, given a predicate, and one builds the
       "quote it" action; both modules use them and hold no
       copy
-- [ ] The tests of both modules, the code-action tests in
+- [x] The tests of both modules, the code-action tests in
       `editing/code_actions.rs`,
       `tests/code_action_property_preservation.rs`,
       `tests/lsp_lifecycle/code_actions.rs` and the YAML
       1.1 cases of `tests/lsp_lifecycle/utf16_positions.rs`
       pass with their assertions unchanged; only import
       paths and helper names change
-- [ ] The backlog entry on diagnostic-driven code actions
+- [x] The backlog entry on diagnostic-driven code actions
       that search the document again names the shared
       lookup and no longer says the two modules hold
       near-copies

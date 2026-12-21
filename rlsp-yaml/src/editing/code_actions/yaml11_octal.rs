@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 
-use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, TextEdit};
+use tower_lsp::lsp_types::{CodeAction, Diagnostic};
 
-use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Span};
+use rlsp_yaml_parser::{Document, Span};
 
-use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
-use crate::lsp_util::span_to_lsp;
+use crate::editing::formatter::YamlFormatOptions;
+use crate::scalar_helpers::is_yaml11_octal;
 
-use super::{block_to_flow::node_loc, diagnostic_code, make_action};
+use super::diagnosed_scalar::{FixContext, Locate, find_plain_scalar};
+use super::diagnostic_code;
 
 pub(super) fn yaml11_octal_actions(
     docs: &[Document<Span>],
@@ -17,221 +17,26 @@ pub(super) fn yaml11_octal_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some((scalar, loc, base_indent, doc)) = find_yaml11_octal_scalar(docs, diag) else {
+    // Only the `yaml11Octal` diagnostic covers exactly the scalar's token.
+    let locate = if diagnostic_code(diag) == Some("yaml11Octal") {
+        Locate::ByColumns
+    } else {
+        Locate::OnlyOneOnLine
+    };
+    let Some(found) = find_plain_scalar(docs, diag, locate, is_yaml11_octal) else {
         return vec![];
     };
-    let idx = doc.line_index();
-    let directives = Directives::of(doc);
-    let Node::Scalar { value, .. } = scalar else {
-        return vec![];
+    let cx = FixContext {
+        text,
+        diag,
+        uri,
+        options,
     };
-
-    // The edit range covers only the scalar token (not the preceding anchor/tag prefix).
-    // Clear properties from both clones so format_subtree does not re-emit them in new_text,
-    // which would double them — the source buffer already preserves the single occurrence.
-    let mut quoted = scalar.clone();
-    if let Node::Scalar {
-        style, tag, meta, ..
-    } = &mut quoted
-    {
-        *style = ScalarStyle::DoubleQuoted;
-        *tag = None;
-        if let Some(m) = meta.as_mut() {
-            m.anchor = None;
-            m.anchor_loc = None;
-            m.tag_loc = None;
-        }
-    }
-    let mut converted = scalar.clone();
-    if let Node::Scalar {
-        style,
-        value: v,
-        tag,
-        meta,
-        ..
-    } = &mut converted
-    {
-        *style = ScalarStyle::Plain;
-        *v = format!("0o{}", &value[1..]);
-        *tag = None;
-        if let Some(m) = meta.as_mut() {
-            m.anchor = None;
-            m.anchor_loc = None;
-            m.tag_loc = None;
-        }
-    }
-
-    // The action puts the value in quotes whatever the settings do to quotes.
-    let quote_opts = YamlFormatOptions {
-        preserve_quotes: true,
-        format_remove_unneeded_quotes: false,
-        ..options.clone()
-    };
-    let quoted_text = format_subtree(&quoted, text, directives, &quote_opts, base_indent);
-    let converted_text = format_subtree(&converted, text, directives, options, base_indent);
-    let edit_range = span_to_lsp(*loc, idx);
-
+    let octal = format!("0o{}", &found.value()[1..]);
     vec![
-        make_action(
-            "Quote as string".to_string(),
-            uri,
-            vec![TextEdit {
-                range: edit_range,
-                new_text: quoted_text,
-            }],
-            CodeActionKind::QUICKFIX,
-            Some(vec![diag.clone()]),
-        ),
-        make_action(
-            "Convert to YAML 1.2 octal".to_string(),
-            uri,
-            vec![TextEdit {
-                range: edit_range,
-                new_text: converted_text,
-            }],
-            CodeActionKind::QUICKFIX,
-            Some(vec![diag.clone()]),
-        ),
+        found.quote_action("Quote as string", &cx),
+        found.plain_action("Convert to YAML 1.2 octal", octal, &cx),
     ]
-}
-
-fn find_yaml11_octal_scalar<'a>(
-    docs: &'a [Document<Span>],
-    diag: &Diagnostic,
-) -> Option<(&'a Node<Span>, &'a Span, usize, &'a Document<Span>)> {
-    let col_match = diagnostic_code(diag) == Some("yaml11Octal");
-    let parser_line = diag.range.start.line as usize + 1;
-    if !col_match {
-        let count: usize = docs
-            .iter()
-            .map(|doc| count_yaml11_octal_on_line(&doc.root, parser_line, doc.line_index()))
-            .sum();
-        if count != 1 {
-            return None;
-        }
-    }
-    for doc in docs {
-        let idx = doc.line_index();
-        if let Some((node, loc, col)) =
-            find_yaml11_octal_in_node(&doc.root, parser_line, diag, col_match, idx)
-        {
-            return Some((node, loc, col, doc));
-        }
-    }
-    None
-}
-
-fn count_yaml11_octal_on_line(node: &Node<Span>, parser_line: usize, idx: &LineIndex) -> usize {
-    match node {
-        Node::Mapping { entries, .. } => entries
-            .iter()
-            .map(|(k, v)| {
-                let v_count = if let Node::Scalar {
-                    style: ScalarStyle::Plain,
-                    value,
-                    loc,
-                    ..
-                } = v
-                {
-                    usize::from(
-                        idx.line_column(loc.start).0 as usize == parser_line
-                            && crate::scalar_helpers::is_yaml11_octal(value),
-                    )
-                } else {
-                    count_yaml11_octal_on_line(v, parser_line, idx)
-                };
-                count_yaml11_octal_on_line(k, parser_line, idx) + v_count
-            })
-            .sum(),
-        Node::Sequence { items, .. } => items
-            .iter()
-            .map(|item| {
-                if let Node::Scalar {
-                    style: ScalarStyle::Plain,
-                    value,
-                    loc,
-                    ..
-                } = item
-                {
-                    usize::from(
-                        idx.line_column(loc.start).0 as usize == parser_line
-                            && crate::scalar_helpers::is_yaml11_octal(value),
-                    )
-                } else {
-                    count_yaml11_octal_on_line(item, parser_line, idx)
-                }
-            })
-            .sum(),
-        Node::Scalar { .. } | Node::Alias { .. } => 0,
-    }
-}
-
-fn yaml11_octal_col_matches_diag(loc: Span, diag: &Diagnostic, idx: &LineIndex) -> bool {
-    let (_, start_col) = idx.line_column(loc.start);
-    let (_, end_col) = idx.line_column(loc.end);
-    diag.range.start.character == start_col && diag.range.end.character == end_col
-}
-
-fn find_yaml11_octal_in_node<'a>(
-    node: &'a Node<Span>,
-    parser_line: usize,
-    diag: &Diagnostic,
-    col_match: bool,
-    idx: &LineIndex,
-) -> Option<(&'a Node<Span>, &'a Span, usize)> {
-    match node {
-        Node::Mapping { entries, .. } => {
-            for (k, v) in entries {
-                if let Node::Scalar {
-                    style: ScalarStyle::Plain,
-                    value,
-                    loc,
-                    ..
-                } = v
-                    && idx.line_column(loc.start).0 as usize == parser_line
-                    && crate::scalar_helpers::is_yaml11_octal(value)
-                    && (!col_match || yaml11_octal_col_matches_diag(*loc, diag, idx))
-                {
-                    let key_col = idx.line_column(node_loc(k).start).1 as usize;
-                    return Some((v, loc, key_col));
-                }
-                if let Some(result) =
-                    find_yaml11_octal_in_node(k, parser_line, diag, col_match, idx)
-                {
-                    return Some(result);
-                }
-                if let Some(result) =
-                    find_yaml11_octal_in_node(v, parser_line, diag, col_match, idx)
-                {
-                    return Some(result);
-                }
-            }
-            None
-        }
-        Node::Sequence { items, .. } => {
-            for item in items {
-                if let Node::Scalar {
-                    style: ScalarStyle::Plain,
-                    value,
-                    loc,
-                    ..
-                } = item
-                    && idx.line_column(loc.start).0 as usize == parser_line
-                    && crate::scalar_helpers::is_yaml11_octal(value)
-                    && (!col_match || yaml11_octal_col_matches_diag(*loc, diag, idx))
-                {
-                    return Some((item, loc, idx.line_column(loc.start).1 as usize));
-                }
-                if let Some(result) =
-                    find_yaml11_octal_in_node(item, parser_line, diag, col_match, idx)
-                {
-                    return Some(result);
-                }
-            }
-            None
-        }
-        Node::Scalar { .. } | Node::Alias { .. } => None,
-    }
 }
 
 #[cfg(test)]

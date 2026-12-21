@@ -25,6 +25,7 @@ use yaml11_octal::yaml11_octal_actions;
 mod block_scalar;
 mod block_to_flow;
 mod delete_anchor;
+mod diagnosed_scalar;
 mod flow_to_block;
 mod quoted_bool;
 mod same_data;
