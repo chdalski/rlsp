@@ -26,8 +26,6 @@ pub mod navigation;
 pub mod parser;
 /// Position conversion at the server boundary.
 pub mod position_encoding;
-/// Scalar type inference helpers for YAML 1.2 Core schema.
-pub mod scalar_helpers;
 /// JSON Schema loading, resolution, and completion data.
 pub mod schema;
 /// JSON Schema validation against loaded schemas.
@@ -38,6 +36,8 @@ pub mod server;
 pub mod settings;
 /// Diagnostic validation: suppression and validators.
 pub mod validation;
+/// How YAML 1.2 and YAML 1.1 read one plain scalar.
+pub mod version_readings;
 
 /// Shared test helpers (parse, test URIs) used across crate-internal test modules.
 #[cfg(test)]

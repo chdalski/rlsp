@@ -6,10 +6,11 @@
 use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, TextEdit, Url};
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Schema, Span};
+use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Span};
 
 use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
 use crate::lsp_util::span_to_lsp;
+use crate::server::YamlVersion;
 
 use super::{block_to_flow::node_loc, make_action};
 
@@ -40,7 +41,23 @@ pub(super) struct FixContext<'a> {
     pub options: &'a YamlFormatOptions,
 }
 
+/// Longest replacement text that a quick-fix title shows.
+const MAX_TITLE_TEXT_LEN: usize = 40;
+
+/// `intent` followed by the text the fix writes, when that text is short.
+pub(super) fn title(intent: &str, new_text: &str) -> String {
+    if new_text.len() <= MAX_TITLE_TEXT_LEN {
+        format!("{intent}: {new_text}")
+    } else {
+        intent.to_string()
+    }
+}
+
 /// Find the plain scalar on the line of `diag` that satisfies `is_form`.
+///
+/// A diagnostic comes from the client and can be stale or made up: `is_form`
+/// is the condition of the diagnostic checked anew on the scalar, and the
+/// caller checks what it does not see, the version of the scalar's document.
 pub(super) fn find_plain_scalar<'a>(
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
@@ -86,9 +103,9 @@ impl DiagnosedScalar<'_> {
         self.scalar
     }
 
-    /// The schema the scalar's document was read with.
-    pub(super) const fn schema(&self) -> Schema {
-        self.doc.schema
+    /// The YAML version the scalar's document was read as.
+    pub(super) const fn yaml_version(&self) -> YamlVersion {
+        YamlVersion::of(self.doc)
     }
 
     /// The scalar's text.

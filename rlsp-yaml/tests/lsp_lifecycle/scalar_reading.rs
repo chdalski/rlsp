@@ -126,9 +126,12 @@ async fn should_explain_a_leading_zero_number_at_a_string_site_and_quote_it() {
     let (mut service, text) = open_under(&schema, "名前: 0899 # the build\n").await;
 
     let diagnostics = published(&service);
-    let [diagnostic] = diagnostics.as_slice() else {
-        panic!("one diagnostic: {diagnostics:?}");
+    // The hint at the other version, which reads text in `0899`, stands
+    // beside the error.
+    let [hint, diagnostic] = diagnostics.as_slice() else {
+        panic!("a hint and an error: {diagnostics:?}");
     };
+    assert_eq!(code(hint), "yaml11Number");
     assert_eq!(code(diagnostic), "schemaUnquotedString");
     assert_eq!(diagnostic.severity, Some(DiagnosticSeverity::ERROR));
     assert_eq!(
@@ -475,4 +478,246 @@ async fn should_offer_a_guarded_code_action_in_a_document_read_as_yaml_1_1() {
         apply_action(&text, DOC_URI, literal),
         format!("enabled: yes\nmode: 0755\ntext: |-\n  {long}\n")
     );
+}
+
+// ---- a number that one YAML version alone reads ----
+
+/// A server with `settings`, and `body` open under the schema `schema`; the
+/// text it holds.
+async fn open_with(settings: Value, schema: &Value, body: &str) -> (LspService<Backend>, String) {
+    let (mut service, mut log) = server_with(settings, schema).await;
+    let text = format!("# yaml-language-server: $schema={SCHEMA_URL}\n{body}");
+    send(&mut service, did_open_notification(DOC_URI, &text)).await;
+    warnings_before_sentinel(&mut service, &mut log).await;
+    (service, text)
+}
+
+/// The published diagnostics as code and severity.
+fn codes_and_severities(
+    service: &LspService<Backend>,
+) -> Vec<(String, Option<DiagnosticSeverity>)> {
+    published(service)
+        .iter()
+        .map(|d| (code(d).to_string(), d.severity))
+        .collect()
+}
+
+/// `text` with the quick fix titled `title` applied, which the server offers
+/// for the diagnostic `diagnostic_code` it published on the second line.
+async fn apply_fix(
+    service: &mut LspService<Backend>,
+    text: &str,
+    diagnostic_code: &str,
+    title: &str,
+) -> String {
+    let diagnostics = published(service);
+    let diagnostic = diagnostics
+        .iter()
+        .find(|d| code(d) == diagnostic_code)
+        .expect("the diagnostic is published");
+    let (start, end) = (diagnostic.range.start, diagnostic.range.end);
+    let response = send(
+        service,
+        code_action_request_at(
+            2,
+            DOC_URI,
+            (start.line, start.character),
+            (end.line, end.character),
+        ),
+    )
+    .await
+    .expect("codeAction should return a response");
+    let actions = response.result().expect("a result").as_array().cloned();
+    let actions = actions.unwrap_or_default();
+    let action = actions
+        .iter()
+        .find(|action| action["title"] == title)
+        .expect("the quick fix is offered");
+    apply_action(text, DOC_URI, action)
+}
+
+// The YAML 1.1 type page for int reads `1_000` as 1000 and `22:22` as 1342;
+// YAML 1.2.2 section 10.3.2 reads `0o17` as 15.  The fix keeps what YAML 1.2
+// reads.
+#[rstest]
+#[case::number_of_yaml_1_1("size: 1_000 # rows\n", "Text: \"1_000\"", "size: \"1_000\" # rows\n")]
+#[case::base_60("名前: 22:22\n", "Text: \"22:22\"", "名前: \"22:22\"\n")]
+#[case::number_of_yaml_1_2("mode: 0o17 # rwx\n", "Decimal number: 15", "mode: 15 # rwx\n")]
+#[tokio::test]
+async fn should_hint_at_a_number_of_one_yaml_version_and_fix_it(
+    #[case] body: &str,
+    #[case] title: &str,
+    #[case] fixed_body: &str,
+) {
+    let (mut service, text) = open_under(&json!({}), body).await;
+
+    assert_eq!(
+        codes_and_severities(&service),
+        [(
+            "yaml11Number".to_string(),
+            Some(DiagnosticSeverity::INFORMATION)
+        )]
+    );
+
+    let fixed = apply_fix(&mut service, &text, "yaml11Number", title).await;
+    assert_eq!(
+        fixed,
+        format!("# yaml-language-server: $schema={SCHEMA_URL}\n{fixed_body}")
+    );
+
+    let (service, _) = open_under(&json!({}), fixed_body).await;
+    assert_eq!(published(&service), []);
+}
+
+#[tokio::test]
+async fn should_not_hint_at_a_number_of_one_yaml_version_in_a_yaml_1_1_document() {
+    let (service, _) = open_with(
+        json!({ "yamlVersion": "1.1" }),
+        &json!({}),
+        "size: 1_000\nmode: 0o17\n",
+    )
+    .await;
+
+    assert_eq!(published(&service), []);
+}
+
+// Rule 3 of "The Type of a Scalar": where the schema wants a number and the
+// other version reads one, the error says so and its fix writes the number
+// for both versions.
+#[rstest]
+#[case::yaml_1_2(
+    "1.2",
+    "size: 1_000 # rows\n",
+    "1.1",
+    "Write as 1000",
+    "size: 1000 # rows\n"
+)]
+#[case::yaml_1_1("1.1", "size: 0o17 # rwx\n", "1.2", "Write as 15", "size: 15 # rwx\n")]
+#[tokio::test]
+async fn should_explain_a_number_of_the_other_version_at_a_number_site_and_fix_it(
+    #[case] version: &str,
+    #[case] body: &str,
+    #[case] reads: &str,
+    #[case] title: &str,
+    #[case] fixed_body: &str,
+) {
+    let schema = json!({ "properties": { "size": { "type": "integer", "maximum": 2000 } } });
+    let settings = json!({ "yamlVersion": version });
+    let (mut service, text) = open_with(settings.clone(), &schema, body).await;
+
+    let errors: Vec<_> = published(&service)
+        .into_iter()
+        .filter(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+        .collect();
+    let [error] = errors.as_slice() else {
+        panic!("one error: {errors:?}");
+    };
+    assert_eq!(code(error), "schemaYaml11NumberType");
+    let number = title.trim_start_matches("Write as ");
+    assert_eq!(
+        error.message,
+        format!(
+            "Value at size is the number {number} in YAML {reads} and a string in YAML \
+             {version}, which the schema does not accept. Write {number} for the number in \
+             both versions."
+        )
+    );
+    assert_eq!(
+        (error.range.start.character, error.range.end.character),
+        (
+            6,
+            6 + u32::try_from(body.split(' ').nth(1).unwrap().len()).unwrap()
+        )
+    );
+
+    let fixed = apply_fix(&mut service, &text, "schemaYaml11NumberType", title).await;
+    assert_eq!(
+        fixed,
+        format!("# yaml-language-server: $schema={SCHEMA_URL}\n{fixed_body}")
+    );
+
+    // Both versions read the number now.
+    for version in ["1.1", "1.2"] {
+        let settings = json!({ "yamlVersion": version });
+        let (service, _) = open_with(settings, &schema, fixed_body).await;
+        assert_eq!(published(&service), [], "YAML {version}");
+    }
+}
+
+#[rstest]
+#[case::listed_number(json!({ "enum": [1000, 2000] }), "size: 1_000\n", "schemaYaml11NumberType")]
+#[case::named_number(json!({ "const": 1000 }), "size: 1_000\n", "schemaYaml11NumberType")]
+#[case::listed_boolean(json!({ "enum": [true, false] }), "size: yes\n", "schemaYaml11BooleanType")]
+#[case::named_boolean(json!({ "const": false }), "size: off\n", "schemaYaml11BooleanType")]
+// Outside the explained cases the ordinary code stands.
+#[case::enum_without_the_number(json!({ "enum": [1, 2] }), "size: 1_000\n", "schemaEnum")]
+#[case::tagged(json!({ "type": "boolean" }), "size: !!str yes\n", "schemaType")]
+#[tokio::test]
+async fn should_explain_what_yaml_1_1_reads_against_listed_values(
+    #[case] keywords: Value,
+    #[case] body: &str,
+    #[case] expected: &str,
+) {
+    let schema = json!({ "properties": { "size": keywords } });
+    let (service, _) = open_under(&schema, body).await;
+
+    let errors: Vec<_> = published(&service)
+        .iter()
+        .filter(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+        .map(|d| code(d).to_string())
+        .collect();
+    assert_eq!(errors, [expected]);
+}
+
+#[tokio::test]
+async fn should_convert_a_yaml_1_1_boolean_that_an_enum_of_booleans_wants() {
+    let schema = json!({ "properties": { "debug": { "enum": [true, false] } } });
+    let (mut service, text) = open_under(&schema, "debug: yes\n").await;
+
+    let fixed = apply_fix(
+        &mut service,
+        &text,
+        "schemaYaml11BooleanType",
+        "Convert to boolean",
+    )
+    .await;
+
+    assert_eq!(
+        fixed,
+        format!("# yaml-language-server: $schema={SCHEMA_URL}\ndebug: true\n")
+    );
+}
+
+// "Diagnostics" in `rlsp-yaml/AGENTS.md`: every code can be suppressed.
+#[rstest]
+#[case::hint_next_line("# rlsp-yaml-disable-next-line yaml11Number\nsize: 1_000\n", &["schemaYaml11NumberType"])]
+#[case::hint_file("# rlsp-yaml-disable-file yaml11Number\nsize: 1_000\n", &["schemaYaml11NumberType"])]
+#[case::error_next_line("# rlsp-yaml-disable-next-line schemaYaml11NumberType\nsize: 1_000\n", &["yaml11Number"])]
+#[case::error_file("# rlsp-yaml-disable-file schemaYaml11NumberType\nsize: 1_000\n", &["yaml11Number"])]
+#[case::neither("size: 1_000\n", &["schemaYaml11NumberType", "yaml11Number"])]
+#[tokio::test]
+async fn should_suppress_the_number_diagnostics_by_their_codes(
+    #[case] body: &str,
+    #[case] expected: &[&str],
+) {
+    let schema = json!({ "properties": { "size": { "type": "integer" } } });
+    let (service, _) = open_under(&schema, body).await;
+
+    let mut codes: Vec<_> = published(&service)
+        .iter()
+        .map(|d| code(d).to_string())
+        .collect();
+    codes.sort();
+    assert_eq!(codes, expected);
+}
+
+// Rule 1 of "The Type of a Scalar": a written tag fixes the type, and no
+// hint about the other version applies.
+#[tokio::test]
+async fn should_not_hint_at_a_scalar_with_a_written_tag() {
+    let body = "a: !!str yes\nb: !mytag yes\nc: !!str 1_000\nd: !!int 0755\ne: !!str 0o17\n";
+    let schema = json!({ "properties": { "a": { "type": "string" } } });
+    let (service, _) = open_under(&schema, body).await;
+
+    assert_eq!(published(&service), []);
 }

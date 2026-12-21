@@ -20,6 +20,7 @@ use flow_to_block::{FlowKind, flow_to_block};
 use quoted_bool::quoted_bool_to_unquoted;
 use tab_to_spaces::tab_to_spaces;
 use yaml11_bool::{schema_yaml11_bool_type_actions, yaml11_bool_actions};
+use yaml11_number::{schema_yaml11_number_type_actions, yaml11_number_actions};
 use yaml11_octal::{schema_unquoted_string_actions, yaml11_octal_actions};
 
 mod block_scalar;
@@ -31,6 +32,7 @@ mod quoted_bool;
 mod same_data;
 mod tab_to_spaces;
 mod yaml11_bool;
+mod yaml11_number;
 mod yaml11_octal;
 
 /// What YAML calls separation space: the only characters that may sit between a
@@ -83,6 +85,10 @@ pub fn code_actions(
             Some("yaml11Octal") => yaml11_octal_actions(docs, text, diag, uri, options),
             Some("schemaUnquotedString") => {
                 schema_unquoted_string_actions(docs, text, diag, uri, options)
+            }
+            Some("yaml11Number") => yaml11_number_actions(docs, text, diag, uri, options),
+            Some("schemaYaml11NumberType") => {
+                schema_yaml11_number_type_actions(docs, text, diag, uri, options)
             }
             Some("schemaYaml11BooleanType") => {
                 schema_yaml11_bool_type_actions(docs, text, diag, uri, options)

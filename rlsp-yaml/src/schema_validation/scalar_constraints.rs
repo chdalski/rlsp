@@ -14,7 +14,7 @@ use super::support::{
     MAX_CONTENT_DEPTH, PatternUnavailable, compile_pattern, format_path, is_valid_regex_value,
     json_equal, lists_text_of, make_diagnostic, node_loc, reading, yaml_to_json,
 };
-use super::type_validation::explain_unquoted_string;
+use super::type_validation::{Site, explain_other_version, explain_unquoted_string};
 use super::validate_node;
 
 pub(super) fn validate_scalar_constraints(
@@ -49,12 +49,14 @@ pub(super) fn validate_scalar_constraints(
     if let Some(const_val) = &schema.const_value
         && let Some(yaml_val) = yaml_to_json(node, ctx.schema)
         && !json_equal(&yaml_val, const_val)
-        && !(lists_text_of(
-            std::slice::from_ref(const_val),
+        && !(lists_text_of(std::slice::from_ref(const_val), node, ctx.budget)
+            && explain_unquoted_string(node, path, ctx))
+        && !explain_other_version(
             node,
-            ctx.schema,
-            ctx.budget,
-        ) && explain_unquoted_string(node, path, ctx))
+            Site::Values(std::slice::from_ref(const_val)),
+            path,
+            ctx,
+        )
     {
         let range = span_to_lsp(node_loc(node), ctx.idx);
         ctx.diagnostics.push(make_diagnostic(

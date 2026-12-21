@@ -370,6 +370,34 @@ fn documents_share_one_budget() {
     );
 }
 
+// A scalar that the other YAML version reads differently is compared with
+// the values of `enum` once more.  The walk is paid for: with the steps for it
+// the scalar is explained, and without them the run ends early with the
+// ordinary diagnostic.
+#[rstest]
+#[case::boolean_of_yaml_1_1("yes", json!(true), "schemaYaml11BooleanType")]
+#[case::number_of_yaml_1_1("1_000", json!(1000), "schemaYaml11NumberType")]
+#[case::text_of_a_number_of_yaml_1_2("0o17", json!("0o17"), "schemaUnquotedString")]
+fn the_second_walk_over_enum_values_is_paid_for(
+    #[case] scalar: &str,
+    #[case] listed: serde_json::Value,
+    #[case] explained: &str,
+) {
+    let mut values = vec![json!("other"); 100_000];
+    values.push(listed);
+    let schema = json!({ "properties": { "a": { "enum": values } } });
+    let text = format!("a: {scalar}");
+    let needed = steps_needed(&schema, &text);
+
+    let full = run(&schema, &text, needed);
+    assert_eq!(full.completeness, Completeness::Complete);
+    assert_eq!(codes(&full.diagnostics), [explained]);
+
+    let short = run(&schema, &text, needed - 1);
+    assert_eq!(short.completeness, Completeness::StoppedEarly);
+    assert_eq!(codes(&short.diagnostics), ["schemaEnum"]);
+}
+
 // ══════════════════════════════════════════════════════════════════════════
 // Soundness under every budget
 // ══════════════════════════════════════════════════════════════════════════

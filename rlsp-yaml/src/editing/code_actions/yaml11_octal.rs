@@ -5,24 +5,13 @@ use tower_lsp::lsp_types::{CodeAction, Diagnostic};
 use rlsp_yaml_parser::{Document, Span};
 
 use crate::editing::formatter::YamlFormatOptions;
-use crate::scalar_helpers::{
-    is_explained_at_string_site, is_unquoted_number_or_boolean, without_leading_zeros,
-    yaml11_octal_readings, yaml12_octal_spelling,
+use crate::server::YamlVersion;
+use crate::version_readings::{
+    Difference, diverging, is_ambiguous_number_or_boolean, reads_in_both_versions_as,
+    without_leading_zeros, yaml12_octal_spelling,
 };
 
-use super::diagnosed_scalar::{FixContext, Locate, find_plain_scalar};
-
-/// Longest replacement text that a quick-fix title shows.
-const MAX_TITLE_TEXT_LEN: usize = 40;
-
-/// `intent` followed by the text the fix writes, when that text is short.
-fn title(intent: &str, new_text: &str) -> String {
-    if new_text.len() <= MAX_TITLE_TEXT_LEN {
-        format!("{intent}: {new_text}")
-    } else {
-        intent.to_string()
-    }
-}
+use super::diagnosed_scalar::{FixContext, Locate, find_plain_scalar, title};
 
 /// The quick fixes of the `yaml11Octal` hint, one for each thing the author
 /// may have meant by a number such as `0755`.  The scalar is looked up by the
@@ -35,13 +24,17 @@ pub(super) fn yaml11_octal_actions(
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
     let Some(found) = find_plain_scalar(docs, diag, Locate::ByColumns, |node| {
-        yaml11_octal_readings(node).is_some()
+        matches!(diverging(node), Some(Difference::NumberInBoth { .. }))
     }) else {
         return vec![];
     };
-    let Some(readings) = yaml11_octal_readings(found.node()) else {
+    let Some(Difference::NumberInBoth { yaml12, yaml11 }) = diverging(found.node()) else {
         return vec![];
     };
+    // The hint is for a document read as YAML 1.2.
+    if found.yaml_version() != YamlVersion::V1_2 {
+        return vec![];
+    }
     let cx = FixContext {
         text,
         diag,
@@ -49,13 +42,13 @@ pub(super) fn yaml11_octal_actions(
         options,
     };
     let value = found.value();
-    let octal = yaml12_octal_spelling(value)
+    // YAML 1.1 reads this spelling as text: the title names the version.
+    let octal = yaml12_octal_spelling(value, yaml11)
         .map(|octal| found.plain_action(&title("Octal number for YAML 1.2", &octal), octal, &cx));
-    // Without a value the decimal has no shorter spelling to offer.
-    let decimal = readings.yaml12.map(|_| {
-        let decimal = without_leading_zeros(value);
-        found.plain_action(&title("Decimal number", &decimal), decimal, &cx)
-    });
+    // Offered when both versions read the shorter spelling as the decimal.
+    let decimal = Some(without_leading_zeros(value))
+        .filter(|decimal| reads_in_both_versions_as(decimal, yaml12))
+        .map(|decimal| found.plain_action(&title("Decimal number", &decimal), decimal, &cx));
     let quoted = found.quote_action(&title("Text", &format!("\"{value}\"")), &cx);
     octal.into_iter().chain(decimal).chain([quoted]).collect()
 }
@@ -69,14 +62,14 @@ pub(super) fn schema_unquoted_string_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some(found) =
-        find_plain_scalar(docs, diag, Locate::ByColumns, is_unquoted_number_or_boolean)
-    else {
+    let Some(found) = find_plain_scalar(
+        docs,
+        diag,
+        Locate::ByColumns,
+        is_ambiguous_number_or_boolean,
+    ) else {
         return vec![];
     };
-    if !is_explained_at_string_site(found.node(), found.schema()) {
-        return vec![];
-    }
     let cx = FixContext {
         text,
         diag,
@@ -304,16 +297,19 @@ mod tests {
     }
 
     #[test]
-    fn a_number_too_large_for_a_value_gets_no_decimal_fix_and_short_titles() {
+    fn a_number_too_large_for_a_value_gets_the_text_fix_alone_with_a_short_title() {
         let digits = "7".repeat(60);
         let text = format!("mode: 0{digits}\n");
         let found = actions(&text, make_diagnostic(0, 6, 67, "yaml11Octal"));
 
-        // The scalar is long enough for the block-scalar actions, which follow.
-        assert_eq!(titles(&found)[..2], [OCTAL, TEXT]);
-        assert!(found.iter().all(|a| !a.title.starts_with(DECIMAL)));
-        let edit = &found[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()][0];
-        assert_eq!(edit.new_text, format!("0o{digits}"));
+        // No number is written that cannot be read back as the one meant.  The
+        // scalar is long enough for the block-scalar actions, which follow.
+        assert_eq!(titles(&found)[..1], [TEXT]);
+        assert!(
+            found
+                .iter()
+                .all(|a| !a.title.starts_with(DECIMAL) && !a.title.starts_with(OCTAL))
+        );
     }
 
     #[test]
@@ -350,6 +346,8 @@ mod tests {
     #[case::not_octal("mode: 0899\n", 10, "mode: \"0899\"\n")]
     #[case::same_value_in_both_versions("mode: 007\n", 9, "mode: \"007\"\n")]
     #[case::negative("mode: -0644\n", 11, "mode: \"-0644\"\n")]
+    #[case::octal_of_yaml_1_2("mode: 0o17\n", 10, "mode: \"0o17\"\n")]
+    #[case::exponent_without_dot("mode: 1e3\n", 9, "mode: \"1e3\"\n")]
     fn quote_as_string_writes_the_text_in_quotes(
         #[case] text: &str,
         #[case] end: u32,
@@ -376,8 +374,12 @@ mod tests {
     #[rstest]
     #[case::written_int_tag("mode: !!int 0644\n", 12, 16)]
     #[case::no_leading_zero("mode: 8080\n", 6, 10)]
-    #[case::yaml12_octal("mode: 0o17\n", 6, 10)]
+    #[case::hex("mode: 0x1F\n", 6, 10)]
+    #[case::boolean("mode: true\n", 6, 10)]
     #[case::string("mode: abcd\n", 6, 10)]
+    // A string in YAML 1.2: quotes change nothing there.
+    #[case::boolean_of_yaml_1_1("mode: yes\n", 6, 9)]
+    #[case::number_of_yaml_1_1("mode: 1_000\n", 6, 11)]
     #[case::quoted("mode: \"0644\"\n", 6, 12)]
     #[case::columns_inside_the_scalar("mode: 0644\n", 7, 9)]
     fn no_quote_as_string_where_the_diagnostic_does_not_apply(

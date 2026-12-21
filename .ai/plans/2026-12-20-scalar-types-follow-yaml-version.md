@@ -165,7 +165,7 @@ it.
       at string sites
 - [x] Add the YAML 1.1 schema to the parser
 - [x] Load each document with the schema of its version
-- [ ] Hint at every diverging spelling in mode 1.2; explain
+- [x] Hint at every diverging spelling in mode 1.2; explain
       it at number sites
 - [ ] Pin the formatter's quoting in mode 1.1, then build
       its YAML 1.1 check on the parser
@@ -539,58 +539,68 @@ pages; LSP `textDocument/publishDiagnostics` and
 
 Review path: Security-Hybrid
 
-- [ ] One function gives, for a text, how its YAML 1.2 and
+- [x] One function gives, for a text, how its YAML 1.2 and
       YAML 1.1 readings differ: a boolean in 1.1 only, a
       number in both with different values, a number in
       exactly one version; a date differs in nothing
-- [ ] In mode 1.2 a diverging spelling gets a hint:
+- [x] In mode 1.2 a diverging spelling gets a hint:
       `yaml11Boolean` (Warning) and `yaml11Octal`
       (Information) as today, and the new `yaml11Number`
       (Information) for a number in exactly one version
       (`1_000`, `0b101`, `22:22`, `0o17`); mode 1.1 gets
       none of them
-- [ ] A plain scalar with a written tag gets none of
+- [x] A plain scalar with a written tag gets none of
       `yaml11Boolean`, `yaml11Octal`, `yaml11Number` and
       `schemaYaml11Boolean`, and at a boolean site
       `schemaType` in place of `schemaYaml11BooleanType`;
       the tests that expect a hint or a quick fix on
       `!mytag yes` or `!!str yes`, wherever they are, assert
       the new outcome
-- [ ] `yaml11Number` offers a quick fix that writes a
+- [x] `yaml11Number` offers a quick fix that writes a
       spelling both versions read alike and that keeps the
       YAML 1.2 reading: quotes where YAML 1.2 reads text,
       the decimal where it reads a number
-- [ ] `schemaYaml11NumberType` as the table in Context
+- [x] `schemaYaml11NumberType` as the table in Context
       says, for `type`, `enum` and `const`: `1_000` or
       `22:22` at a number site in mode 1.2, `0o17` or `1e3`
       at a number site in mode 1.1; the message says what
       each
       version reads, and "Write as N" writes the decimal of
       the other version's value
-- [ ] `yes` against an `enum` or `const` of booleans in
+- [x] `yes` against an `enum` or `const` of booleans in
       mode 1.2 gets `schemaYaml11BooleanType`, as against
       `type: boolean`
-- [ ] `0o17` at a string site in mode 1.2 gets
+- [x] `0o17` at a string site in mode 1.2 gets
       `schemaUnquotedString`
-- [ ] An ambiguous spelling outside the rows of the table
+- [x] An ambiguous spelling outside the rows of the table
       keeps the ordinary code, with a test for each: `yes`
       at an integer site in mode 1.1 gets `schemaType`
       whose message names boolean, and `0644` against an
       `enum` of strings that does not hold `0644` gets
       `schemaEnum`
-- [ ] For an untagged scalar `schemaYaml11Boolean`,
+- [x] For an untagged scalar `schemaYaml11Boolean`,
       `schemaYaml11BooleanType` and their quick fixes
       behave as before
-- [ ] `scalar_helpers.rs` is gone; `yaml11_compat.rs`, the
+- [x] `scalar_helpers.rs` is gone; `yaml11_compat.rs`, the
       schema checks and the code actions for these codes
       hold no list of YAML 1.1 words or patterns; the backlog
       entry on the type of a scalar loses the places this
       task removes
-- [ ] Unit tests cover each kind of difference and a text
+- [x] Unit tests cover each kind of difference and a text
       both versions read alike; lifecycle tests cover the
       new hint with its fix applied, the number-site error
       with its fix applied in each mode, and a disable
       comment for each new code
+- [x] A quick fix of these codes is offered only where the
+      condition of its diagnostic holds for the scalar in
+      the document as the server read it, the document's
+      version included (gate demand of the security
+      pre-implementation assessment)
+- [x] A quick fix writes a plain number only when both YAML
+      versions read it back as the number meant; where no
+      such spelling exists the scalar gets the ordinary
+      code and no `yaml11Number` hint (gate demand of the
+      security pre-implementation assessment)
 
 ### Task 7: Tests pin the formatter's quoting in mode 1.1
 
@@ -931,6 +941,25 @@ Review path: Security-Hybrid
   They answer "may some reader type this", not "what does
   this version read"; unquoting `"2001-12-14"` or `"inf"`
   would put data at risk
+- **A quick fix holds its diagnostic's condition, and a
+  written number reads back in both versions.** Gate
+  demand of the Security Engineer on Task 6, built in
+  without a new approval because it only tightens the
+  task. A diagnostic comes from the client and can be
+  stale: each quick fix of the YAML 1.1 codes checks the
+  condition of its diagnostic again on the scalar and on
+  the version of its document. A fix writes a plain number
+  only when both versions read it back as the number
+  meant. Where no such spelling exists (`1e20`, an integer
+  beyond 64 bits) the number site keeps the ordinary code
+  and a number of YAML 1.2 alone gets no `yaml11Number`
+  hint, which narrows the second criterion of Task 6: rule
+  1 of "Diagnostics" in `rlsp-yaml/AGENTS.md` wants a fix
+  with every explained diagnostic. The `yaml11Octal` fix
+  "Octal number for YAML 1.2" is read back by YAML 1.2
+  alone, as its title says, and is no longer offered for
+  an octal too large for 64 bits. Open for the user's
+  review.
 
 ## Non-Goals
 

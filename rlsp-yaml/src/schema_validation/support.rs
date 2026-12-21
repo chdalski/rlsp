@@ -5,9 +5,9 @@ use rlsp_yaml_parser::schema::scalar_value;
 use rlsp_yaml_parser::{ResolvedTag, ScalarValue, Schema, Span};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Range};
 
-use crate::scalar_helpers;
 use crate::schema::pattern::{MAX_PATTERN_LEN, compile_priced, lookup_or_compile};
 use crate::schema::{JsonSchema, ParsedSchema, SchemaType};
+use crate::version_readings;
 
 use super::context::Budget;
 
@@ -335,25 +335,24 @@ pub(super) fn display_schema_type(schema_type: &SchemaType) -> String {
     }
 }
 
-/// Whether `node` is a number with a leading zero whose text `values` holds as
-/// a string: whether the text in quotes would satisfy an `enum` or `const` of
-/// these values.
+/// Whether `node` is a number or boolean with an ambiguous spelling whose text
+/// `values` holds as a string: whether the text in quotes would satisfy an
+/// `enum` or `const` of these values.
 ///
-/// The values are walked for a number or boolean with an ambiguous spelling
-/// only, and once more at most: the caller has paid for one walk over them.
-/// Reading the scalar's text is paid for here; with no budget left the answer
+/// Reading the scalar's text and walking the values are paid for here, the
+/// walk for a scalar with such a spelling only; with no budget left the answer
 /// is `false`, and the run is marked as ended early.
 pub(super) fn lists_text_of(
     values: &[serde_json::Value],
     node: &Node<Span>,
-    schema: Schema,
     budget: &Budget,
 ) -> bool {
     let Node::Scalar { value, .. } = node else {
         return false;
     };
     budget.spend_work(value.len())
-        && scalar_helpers::is_explained_at_string_site(node, schema)
+        && version_readings::is_ambiguous_number_or_boolean(node)
+        && budget.spend_work(values.len())
         && values
             .iter()
             .any(|listed| listed.as_str() == Some(value.as_str()))

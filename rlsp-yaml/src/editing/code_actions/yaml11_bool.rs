@@ -2,11 +2,11 @@
 
 use tower_lsp::lsp_types::{CodeAction, Diagnostic};
 
-use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Document, Span};
 
 use crate::editing::formatter::YamlFormatOptions;
-use crate::scalar_helpers::{is_yaml11_bool, yaml11_bool_canonical};
+use crate::server::YamlVersion;
+use crate::version_readings::{Difference, diverging};
 
 use super::diagnosed_scalar::{DiagnosedScalar, FixContext, Locate, find_plain_scalar};
 use super::diagnostic_code;
@@ -18,7 +18,7 @@ pub(super) fn yaml11_bool_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some(found) = find_yaml11_bool_scalar(docs, diag) else {
+    let Some((found, boolean)) = find_yaml11_bool_scalar(docs, diag) else {
         return vec![];
     };
     let cx = FixContext {
@@ -29,7 +29,7 @@ pub(super) fn yaml11_bool_actions(
     };
     vec![
         found.quote_action("Quote value", &cx),
-        convert_to_boolean(&found, &cx),
+        convert_to_boolean(&found, boolean, &cx),
     ]
 }
 
@@ -40,7 +40,7 @@ pub(super) fn schema_yaml11_bool_type_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some(found) = find_yaml11_bool_scalar(docs, diag) else {
+    let Some((found, boolean)) = find_yaml11_bool_scalar(docs, diag) else {
         return vec![];
     };
     let cx = FixContext {
@@ -49,34 +49,40 @@ pub(super) fn schema_yaml11_bool_type_actions(
         uri,
         options,
     };
-    vec![convert_to_boolean(&found, &cx)]
+    vec![convert_to_boolean(&found, boolean, &cx)]
 }
 
-fn convert_to_boolean(found: &DiagnosedScalar<'_>, cx: &FixContext<'_>) -> CodeAction {
-    found.plain_action(
-        "Convert to boolean",
-        yaml11_bool_canonical(found.value()).to_string(),
-        cx,
-    )
+fn convert_to_boolean(
+    found: &DiagnosedScalar<'_>,
+    boolean: bool,
+    cx: &FixContext<'_>,
+) -> CodeAction {
+    found.plain_action("Convert to boolean", boolean.to_string(), cx)
 }
 
-/// The plain YAML 1.1 boolean scalar that `diag` points at.  Only the
-/// `yaml11Boolean` diagnostic covers exactly the scalar's token.
+/// The scalar that `diag` points at, with the boolean YAML 1.1 reads in it,
+/// when the diagnostic's condition holds for it: a plain scalar without a
+/// written tag, in a document read as YAML 1.2, that YAML 1.1 alone reads as a
+/// boolean.  Only the `yaml11Boolean` diagnostic covers exactly the scalar's
+/// token.
 fn find_yaml11_bool_scalar<'a>(
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
-) -> Option<DiagnosedScalar<'a>> {
+) -> Option<(DiagnosedScalar<'a>, bool)> {
     let locate = if diagnostic_code(diag) == Some("yaml11Boolean") {
         Locate::ByColumns
     } else {
         Locate::OnlyOneOnLine
     };
-    find_plain_scalar(
-        docs,
-        diag,
-        locate,
-        |node| matches!(node, Node::Scalar { value, .. } if is_yaml11_bool(value)),
-    )
+    let found = find_plain_scalar(docs, diag, locate, |node| {
+        matches!(diverging(node), Some(Difference::BooleanInYaml11(_)))
+    })?;
+    match diverging(found.node()) {
+        Some(Difference::BooleanInYaml11(boolean)) if found.yaml_version() == YamlVersion::V1_2 => {
+            Some((found, boolean))
+        }
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -128,53 +134,6 @@ mod tests {
     }
 
     #[test]
-    fn yaml11_bool_quote_action_new_text_does_not_duplicate_user_tag() {
-        let text = "enabled: !mytag yes\n";
-        let diag = make_diagnostic(0, 16, 19, "yaml11Boolean");
-        let (result, edit) = apply_yaml11_bool_quote_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "!mytag"),
-            0,
-            "new_text must not contain the user tag (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "!mytag"),
-            1,
-            "final document must contain the user tag exactly once: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_bool_quote_action_new_text_does_not_duplicate_anchor_or_tag() {
-        let text = "enabled: &a !mytag yes\n";
-        let diag = make_diagnostic(0, 19, 22, "yaml11Boolean");
-        let (result, edit) = apply_yaml11_bool_quote_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "&a"),
-            0,
-            "new_text must not contain the anchor (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&edit.new_text, "!mytag"),
-            0,
-            "new_text must not contain the user tag (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "&a"),
-            1,
-            "final document must contain the anchor exactly once: {result:?}"
-        );
-        assert_eq!(
-            count(&result, "!mytag"),
-            1,
-            "final document must contain the user tag exactly once: {result:?}"
-        );
-    }
-
-    #[test]
     fn yaml11_bool_convert_action_new_text_does_not_duplicate_anchor() {
         let text = "enabled: &myanchor yes\n";
         let diag = make_diagnostic(0, 19, 22, "yaml11Boolean");
@@ -189,53 +148,6 @@ mod tests {
             count(&result, "&myanchor"),
             1,
             "final document must contain the anchor exactly once: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_bool_convert_action_new_text_does_not_duplicate_user_tag() {
-        let text = "enabled: !mytag yes\n";
-        let diag = make_diagnostic(0, 16, 19, "yaml11Boolean");
-        let (result, edit) = apply_yaml11_bool_convert_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "!mytag"),
-            0,
-            "new_text must not contain the user tag (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "!mytag"),
-            1,
-            "final document must contain the user tag exactly once: {result:?}"
-        );
-    }
-
-    #[test]
-    fn yaml11_bool_convert_action_new_text_does_not_duplicate_anchor_or_tag() {
-        let text = "enabled: &a !mytag yes\n";
-        let diag = make_diagnostic(0, 19, 22, "yaml11Boolean");
-        let (result, edit) = apply_yaml11_bool_convert_edit(text, diag);
-        assert_eq!(
-            count(&edit.new_text, "&a"),
-            0,
-            "new_text must not contain the anchor (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&edit.new_text, "!mytag"),
-            0,
-            "new_text must not contain the user tag (source buffer preserves it): {:?}",
-            edit.new_text
-        );
-        assert_eq!(
-            count(&result, "&a"),
-            1,
-            "final document must contain the anchor exactly once: {result:?}"
-        );
-        assert_eq!(
-            count(&result, "!mytag"),
-            1,
-            "final document must contain the user tag exactly once: {result:?}"
         );
     }
 

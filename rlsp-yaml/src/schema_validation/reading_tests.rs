@@ -292,7 +292,6 @@ fn a_leading_zero_number_too_large_for_a_value_is_explained_without_one() {
 #[rstest]
 #[case::number_without_leading_zero("a: 8080", json!({ "type": "string" }), "schemaType")]
 #[case::zero("a: 0", json!({ "type": "string" }), "schemaType")]
-#[case::octal_of_yaml12("a: 0o17", json!({ "type": "string" }), "schemaType")]
 #[case::hex("a: 0x1F", json!({ "type": "string" }), "schemaType")]
 #[case::enum_that_does_not_hold_the_text("a: 0644", json!({ "enum": ["0755"] }), "schemaEnum")]
 #[case::enum_of_numbers("a: 0644", json!({ "enum": [1, 2] }), "schemaEnum")]
@@ -395,8 +394,9 @@ const NONE: [&str; 0] = [];
 #[case::base_60_at_its_value("a: 22:22", json!({ "type": "integer", "const": 1342 }), &NONE)]
 #[case::base_60_above_the_maximum("a: 22:22", json!({ "maximum": 1341 }), &["schemaMaximum"])]
 #[case::underscores_are_dropped("a: 1_000", json!({ "const": 1000 }), &NONE)]
-// `0899` has no octal digits: YAML 1.1 reads a string.
-#[case::no_octal_is_no_integer("a: 0899", json!({ "type": "integer" }), &["schemaType"])]
+// `0899` has no octal digits: YAML 1.1 reads a string, and YAML 1.2 the
+// number that the site wants.
+#[case::no_octal_is_no_integer("a: 0899", json!({ "type": "integer" }), &["schemaYaml11NumberType"])]
 // Rule 1: a written tag fixes the type.
 #[case::written_string_tag("a: !!str yes", json!({ "type": "boolean" }), &["schemaType"])]
 // YAML 1.1 does not know the `0o` spelling: the tag stands, the value is not
@@ -545,4 +545,211 @@ fn a_huge_number_of_yaml_1_1_gets_no_range_check(#[case] scalar: String) {
         codes_1_1(&on_a(&json!({ "type": "string" })), &text),
         ["schemaUnquotedString"]
     );
+}
+
+// ── A number or boolean of the other version ─────────────────────────────────
+
+/// The diagnostics that `text`, read as `version`, gets under `schema`, as
+/// `(code, message)`.
+fn found_as(schema: &Value, text: &str, version: YamlVersion) -> Vec<(String, String)> {
+    let schema = parse_schema(schema).expect("the schema parses");
+    validate_schema(&parse_docs_as(text, version), &schema, true)
+        .diagnostics
+        .into_iter()
+        .filter(|d| d.severity == Some(tower_lsp::lsp_types::DiagnosticSeverity::ERROR))
+        .map(|d| (code_of(&d).to_string(), d.message))
+        .collect()
+}
+
+// Rule 3 of "The Type of a Scalar": where the schema wants a number and the
+// other version reads one that the site takes, the server says what each
+// version reads.  The YAML 1.1 type pages for int and float give the numbers
+// of `1_000`, `22:22`, `0b101` and `1:30.5`; YAML 1.2.2 section 10.3.2 those of
+// `0o17`, `1e3` and `0899`.
+#[rstest]
+#[case::underscores("1_000", json!({ "type": "integer" }), YamlVersion::V1_2, "1000")]
+#[case::underscores_at_a_number("1_000", json!({ "type": "number" }), YamlVersion::V1_2, "1000")]
+#[case::base_60("22:22", json!({ "type": ["integer", "null"] }), YamlVersion::V1_2, "1342")]
+#[case::binary("0b101", json!({ "type": "integer" }), YamlVersion::V1_2, "5")]
+#[case::base_60_float("1:30.5", json!({ "type": "number" }), YamlVersion::V1_2, "90.5")]
+#[case::listed_by_enum("1_000", json!({ "enum": [10, 100, 1000] }), YamlVersion::V1_2, "1000")]
+#[case::listed_as_a_float("1_000", json!({ "enum": [1000.0] }), YamlVersion::V1_2, "1000")]
+#[case::named_by_const("22:22", json!({ "const": 1342 }), YamlVersion::V1_2, "1342")]
+#[case::enum_and_const("1_000", json!({ "enum": [1000], "const": 1000 }), YamlVersion::V1_2, "1000")]
+#[case::octal_of_yaml_1_2("0o17", json!({ "type": "integer" }), YamlVersion::V1_1, "15")]
+#[case::exponent_without_dot("1e3", json!({ "type": "number" }), YamlVersion::V1_1, "1000.0")]
+#[case::no_octal_digits("0899", json!({ "type": "integer" }), YamlVersion::V1_1, "899")]
+#[case::listed_in_yaml_1_1("0o17", json!({ "enum": [15, 16] }), YamlVersion::V1_1, "15")]
+#[case::named_in_yaml_1_1("1e3", json!({ "const": 1000 }), YamlVersion::V1_1, "1000.0")]
+fn a_number_of_the_other_version_at_a_number_site_is_explained(
+    #[case] scalar: &str,
+    #[case] keywords: Value,
+    #[case] document: YamlVersion,
+    #[case] decimal: &str,
+) {
+    let (reads, text_in) = match document {
+        YamlVersion::V1_2 => ("1.1", "1.2"),
+        YamlVersion::V1_1 => ("1.2", "1.1"),
+    };
+    assert_eq!(
+        found_as(&on_a(&keywords), &format!("a: {scalar}"), document),
+        [(
+            "schemaYaml11NumberType".to_string(),
+            format!(
+                "Value at a is the number {decimal} in YAML {reads} and a string in YAML \
+                 {text_in}, which the schema does not accept. Write {decimal} for the number \
+                 in both versions."
+            ),
+        )]
+    );
+}
+
+// The table "Which code an ambiguous spelling gets where" of the plan: outside
+// its rows the ordinary code stands.
+#[rstest]
+// The number of the other version does not satisfy the site.
+#[case::float_at_an_integer_site("a: 1:30.5", json!({ "type": "integer" }), YamlVersion::V1_2, "schemaType")]
+#[case::float_at_an_integer_site_1_1("a: 1e3", json!({ "type": "integer" }), YamlVersion::V1_1, "schemaType")]
+#[case::number_at_a_boolean_site("a: 1_000", json!({ "type": "boolean" }), YamlVersion::V1_2, "schemaType")]
+#[case::number_at_an_object_site("a: 1_000", json!({ "type": "object" }), YamlVersion::V1_2, "schemaType")]
+#[case::enum_without_the_number("a: 1_000", json!({ "enum": [1, 2] }), YamlVersion::V1_2, "schemaEnum")]
+#[case::const_of_another_number("a: 22:22", json!({ "const": 2222 }), YamlVersion::V1_2, "schemaConst")]
+#[case::enum_without_the_number_1_1("a: 0o17", json!({ "enum": [17] }), YamlVersion::V1_1, "schemaEnum")]
+// No spelling that both versions read as the number: nothing to offer.
+#[case::number_without_a_value("a: 0x_", json!({ "type": "integer" }), YamlVersion::V1_2, "schemaType")]
+#[case::number_too_large("a: 9_223_372_036_854_775_808", json!({ "type": "integer" }), YamlVersion::V1_2, "schemaType")]
+#[case::float_that_needs_an_exponent("a: 1e20", json!({ "type": "number" }), YamlVersion::V1_1, "schemaType")]
+#[case::float_too_large("a: 1e400", json!({ "type": "number" }), YamlVersion::V1_1, "schemaType")]
+// Both versions read a string.
+#[case::word("a: push", json!({ "type": "integer" }), YamlVersion::V1_2, "schemaType")]
+#[case::date("a: 2001-12-14", json!({ "type": "integer" }), YamlVersion::V1_1, "schemaType")]
+// Rule 1: a written tag fixes the type, and so do quotes.
+#[case::written_string_tag("a: !!str 1_000", json!({ "type": "integer" }), YamlVersion::V1_2, "schemaType")]
+#[case::written_local_tag("a: !n 1_000", json!({ "type": "integer" }), YamlVersion::V1_2, "schemaType")]
+#[case::written_tag_against_enum("a: !!str 1_000", json!({ "enum": [1000] }), YamlVersion::V1_2, "schemaEnum")]
+#[case::quoted("a: \"1_000\"", json!({ "type": "integer" }), YamlVersion::V1_2, "schemaType")]
+#[case::written_tag_on_a_boolean("a: !!str yes", json!({ "type": "boolean" }), YamlVersion::V1_2, "schemaType")]
+#[case::local_tag_on_a_boolean("a: !mytag yes", json!({ "type": "boolean" }), YamlVersion::V1_2, "schemaType")]
+#[case::written_tag_on_a_listed_boolean("a: !!str yes", json!({ "enum": [true] }), YamlVersion::V1_2, "schemaEnum")]
+// `yes` is the boolean true of YAML 1.1.
+#[case::boolean_at_an_integer_site("a: yes", json!({ "type": "integer" }), YamlVersion::V1_2, "schemaType")]
+#[case::the_other_boolean("a: yes", json!({ "const": false }), YamlVersion::V1_2, "schemaConst")]
+#[case::enum_without_the_boolean("a: no", json!({ "enum": [true, 1] }), YamlVersion::V1_2, "schemaEnum")]
+// The plan's own examples.
+#[case::boolean_at_an_integer_site_1_1("a: yes", json!({ "type": "integer" }), YamlVersion::V1_1, "schemaType")]
+#[case::enum_of_other_strings("a: 0644", json!({ "enum": ["0755", "0600"] }), YamlVersion::V1_2, "schemaEnum")]
+#[case::enum_of_other_strings_1_1("a: 0644", json!({ "enum": ["0755", "0600"] }), YamlVersion::V1_1, "schemaEnum")]
+fn an_ambiguous_spelling_outside_the_explained_cases_keeps_the_ordinary_code(
+    #[case] text: &str,
+    #[case] keywords: Value,
+    #[case] document: YamlVersion,
+    #[case] code: &str,
+) {
+    let found = found_as(&on_a(&keywords), text, document);
+    let codes: Vec<_> = found.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, [code]);
+}
+
+#[test]
+fn a_yaml_1_1_boolean_at_an_integer_site_is_named_a_boolean_in_yaml_1_1() {
+    assert_eq!(
+        found_as(
+            &on_a(&json!({ "type": "integer" })),
+            "a: yes",
+            YamlVersion::V1_1
+        ),
+        [(
+            "schemaType".to_string(),
+            "Value at a does not match type: expected integer, got boolean".to_string(),
+        )]
+    );
+}
+
+// `yes` is the boolean true of YAML 1.1 and `no` its false (YAML 1.1 type
+// page for bool).
+#[rstest]
+#[case::enum_of_booleans("yes", json!({ "enum": [true, false] }), "true")]
+#[case::const_true("on", json!({ "const": true }), "true")]
+#[case::const_false("no", json!({ "const": false }), "false")]
+#[case::enum_and_const("Off", json!({ "enum": [false], "const": false }), "false")]
+fn a_yaml_1_1_boolean_against_listed_booleans_is_explained_in_yaml_1_2(
+    #[case] scalar: &str,
+    #[case] keywords: Value,
+    #[case] boolean: &str,
+) {
+    assert_eq!(
+        found_as(&on_a(&keywords), &format!("a: {scalar}"), YamlVersion::V1_2),
+        [(
+            "schemaYaml11BooleanType".to_string(),
+            format!(
+                "Value at a is a string in YAML 1.2, which the schema does not accept. \
+                 \"{scalar}\" is not a boolean in YAML 1.2 — use {boolean} instead. \
+                 (In YAML 1.1, \"{scalar}\" was a boolean.)"
+            ),
+        )]
+    );
+}
+
+// YAML 1.2.2 section 10.3.2 reads `0o17` as the integer 15 and `1e3` as the
+// float 1000; YAML 1.1 reads text in both.
+#[rstest]
+#[case::octal_of_yaml_1_2("0o17", json!({ "type": "string" }), "the number 15")]
+#[case::exponent_without_dot("1e3", json!({ "type": "string" }), "the number 1000.0")]
+#[case::listed_text("0o17", json!({ "enum": ["0o17", "0o20"] }), "the number 15")]
+#[case::named_text("1e3", json!({ "const": "1e3" }), "the number 1000.0")]
+fn a_number_of_yaml_1_2_alone_at_a_string_site_is_explained(
+    #[case] scalar: &str,
+    #[case] keywords: Value,
+    #[case] reading: &str,
+) {
+    assert_eq!(
+        found_as(&on_a(&keywords), &format!("a: {scalar}"), YamlVersion::V1_2),
+        [(
+            "schemaUnquotedString".to_string(),
+            format!(
+                "Value at a is {reading} in YAML 1.2, and the schema expects a string. \
+                 Quote it to keep the text \"{scalar}\"."
+            ),
+        )]
+    );
+}
+
+// Rule 1: a written tag fixes the type, and the string it makes is no boolean
+// for any reader.
+#[rstest]
+#[case::string_tag("a: !!str yes")]
+#[case::local_tag("a: !mytag yes")]
+#[case::quoted("a: \"yes\"")]
+fn a_string_by_tag_or_quotes_at_a_string_site_gets_no_boolean_warning(#[case] text: &str) {
+    assert_eq!(codes(&on_a(&json!({ "type": "string" })), text), NONE);
+}
+
+#[test]
+fn a_plain_yaml_1_1_boolean_at_a_string_site_gets_the_boolean_warning_in_yaml_1_2() {
+    assert_eq!(
+        codes(&on_a(&json!({ "type": "string" })), "a: yes"),
+        ["schemaYaml11Boolean"]
+    );
+    assert_eq!(
+        codes_1_1(&on_a(&json!({ "type": "string" })), "a: \"yes\""),
+        NONE
+    );
+}
+
+#[test]
+fn a_long_scalar_of_the_other_version_ends_with_a_short_message() {
+    for (scalar, version) in [
+        (format!("1_{}", "0".repeat(1_000_000)), YamlVersion::V1_2),
+        (format!("0b{}", "1".repeat(1_000_000)), YamlVersion::V1_2),
+        (format!("1{}", ":22".repeat(300_000)), YamlVersion::V1_2),
+        (format!("1_0.{}", "5".repeat(1_000_000)), YamlVersion::V1_2),
+        (format!("0o{}", "7".repeat(1_000_000)), YamlVersion::V1_1),
+    ] {
+        for keywords in [json!({ "type": "number" }), json!({ "enum": [1, 2.5] })] {
+            let found = found_as(&on_a(&keywords), &format!("a: {scalar}"), version);
+
+            assert_eq!(found.len(), 1);
+            assert!(found[0].1.len() < 600, "{}", found[0].1.len());
+        }
+    }
 }

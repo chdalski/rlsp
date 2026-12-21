@@ -174,8 +174,14 @@ fn validate_node(
         && !enum_values
             .iter()
             .any(|listed| json_equal(&yaml_val, listed))
-        && !(lists_text_of(enum_values, node, ctx.schema, ctx.budget)
+        && !(lists_text_of(enum_values, node, ctx.budget)
             && type_validation::explain_unquoted_string(node, path, ctx))
+        && !type_validation::explain_other_version(
+            node,
+            type_validation::Site::Values(enum_values),
+            path,
+            ctx,
+        )
     {
         let range = span_to_lsp(node_loc(node), ctx.idx);
         let listed: Vec<String> = enum_values

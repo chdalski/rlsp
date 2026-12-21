@@ -350,20 +350,22 @@ A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts a
 
 | Diagnostic | Severity | Trigger |
 |---|---|---|
-| `yaml11Boolean` | Warning | Plain scalar matches a YAML 1.1 boolean form not in YAML 1.2 (`yes`, `no`, `on`, `off`, `y`, `n`, and case variants) |
-| `yaml11Octal` | Info | Plain scalar without a tag is a C-style octal literal that the versions read as different numbers (`0777`: the octal number 511 in YAML 1.1, the decimal number 777 in YAML 1.2). The message names both readings. `007` is 7 in both versions and gets no hint |
+| `yaml11Boolean` | Warning | Plain scalar is a boolean in YAML 1.1 and a string in YAML 1.2 (`yes`, `no`, `on`, `off`, `y`, `n`, and case variants) |
+| `yaml11Octal` | Info | Plain scalar is a number in both versions, and not the same one (`0777`: the octal number 511 in YAML 1.1, the decimal number 777 in YAML 1.2). The message names both readings. `007` is 7 in both versions and gets no hint |
+| `yaml11Number` | Info | Plain scalar is a number in one version and text in the other: `1_000` (1000), `0b101` (5) and `22:22` (1342, base 60) are numbers in YAML 1.1 only; `0o17` (15), `1e3` (1000.0) and `0899` (899) in YAML 1.2 only. The message names the number and the version |
 | `schemaYaml11Boolean` | Warning | Field is schema-typed as `string` and value is a YAML 1.1 boolean — passes the 1.2 type check but downstream 1.1 tools will corrupt it silently |
-| `schemaYaml11BooleanType` | Error | Field is schema-typed as `boolean` and value is a YAML 1.1 boolean form — enhanced type-mismatch error explaining that `yes` is not a boolean in YAML 1.2 |
+| `schemaYaml11BooleanType` | Error | The schema expects a boolean — through `type`, or an `enum` or `const` that holds it — and the value is a YAML 1.1 boolean form. Stands in place of `schemaType`, `schemaEnum` or `schemaConst` and explains that `yes` is not a boolean in YAML 1.2 |
 
-A document read as YAML 1.1 gets none of the four: it is read the way they warn about.
+A document read as YAML 1.1 gets none of the five: it is read the way they warn about. A scalar with a tag the author wrote (`!!str yes`, `!mytag 0755`) gets none either: the tag fixes its type in both versions, and at a boolean site it gets the ordinary `schemaType`.
 
-**Quick fixes** are available for all four:
+**Quick fixes** are available for all five:
 - **"Quote value"** — wraps the value in double quotes (`yes` → `"yes"`). Available for `yaml11Boolean` and `schemaYaml11Boolean`. Universally safe; listed first.
 - **"Convert to boolean"** — converts to the canonical 1.2 form (`yes` → `true`, `no` → `false`). Available for `yaml11Boolean`, `schemaYaml11Boolean`, and `schemaYaml11BooleanType`.
 - `yaml11Octal` offers one fix for each thing the number can mean, and each title shows what the fix writes:
-  - **"Octal number for YAML 1.2: 0o777"** — keeps the value a YAML 1.1 reader takes (511). A YAML 1.1 reader does not know this spelling.
+  - **"Octal number for YAML 1.2: 0o777"** — keeps the value a YAML 1.1 reader takes (511). A YAML 1.1 reader does not know this spelling. Not offered for a number with a sign, which YAML 1.2 does not read in this spelling, nor for a number too large for 64 bits.
   - **"Decimal number: 777"** — keeps the value a YAML 1.2 reader takes, without the leading zeros. Not offered for a number too large for 64 bits.
   - **"Text: "0777""** — makes the value a string in both versions.
+- `yaml11Number` offers the spelling that both versions read as YAML 1.2 reads the value now: **"Text: "1_000""** where YAML 1.2 reads text, **"Decimal number: 15"** where it reads a number (`0o17`). A number of YAML 1.2 that has no decimal spelling both versions read (`1e20`) gets no hint.
 
 These diagnostics can be suppressed per-line or per-file:
 
@@ -377,6 +379,7 @@ enabled: yes
 **A number or boolean where the schema expects a string.** Some spellings look like text and are read as a number or a boolean, so the text is lost when a program loads the value. Where the schema expects a string — through `type`, or through an `enum` or `const` that holds the text — the server reports the error `schemaUnquotedString` in place of `schemaType`, `schemaEnum` or `schemaConst`. Its message names the YAML version and what it reads, and the quick fix **"Quote as string"** writes the text in quotes (`"0644"`). It is given for:
 
 - a decimal number with a leading zero, in both versions: `0644`, `0899`, `007` and `-0644` in YAML 1.2 (644, 899, 7, -644);
+- in a document read as YAML 1.2, every plain scalar that YAML 1.2 reads as a number and YAML 1.1 as text: `0o17` (15), `1e3` (1000.0);
 - in a document read as YAML 1.1, every plain scalar that YAML 1.1 reads as a number or a boolean and YAML 1.2 does not read as the same one: `yes` (true), `0755` (493), `1_000` (1000), `22:22` (1342).
 
 A number that both versions read alike (`port: 8080`) and a scalar with a tag the author wrote (`!!int 0644`) keep the ordinary error. In YAML 1.1 `0899` is a string and gets no error at a string site. Suppress it like every other code:
@@ -384,6 +387,18 @@ A number that both versions read alike (`port: 8080`) and a scalar with a tag th
 ```yaml
 # rlsp-yaml-disable-next-line schemaUnquotedString
 version: 0644
+```
+
+**Text where the schema expects a number.** The reverse case: the document's version reads text, and the other version reads a number that the schema would accept — through `type`, or through an `enum` or `const` that holds the number. The server reports the error `schemaYaml11NumberType` in place of `schemaType`, `schemaEnum` or `schemaConst`. Its message says what each version reads, and the quick fix **"Write as 1000"** writes the decimal number, which both versions read. It is given for:
+
+- in a document read as YAML 1.2, a number of YAML 1.1 only: `1_000` (1000), `0b101` (5), `22:22` (1342), `1:30.5` (90.5);
+- in a document read as YAML 1.1, a number of YAML 1.2 only: `0o17` (15), `1e3` (1000.0), `0899` (899).
+
+The ordinary error stands where the number would not satisfy the schema either (`1e3` at `type: integer`, `1_000` against `enum: [1, 2]`), where the number has no decimal spelling that both versions read (one too large for 64 bits, `1e20`), and for a scalar with a tag the author wrote. In a document read as YAML 1.2 the scalar also gets the hint `yaml11Number`.
+
+```yaml
+# rlsp-yaml-disable-next-line schemaYaml11NumberType
+replicas: 1_000
 ```
 
 Override this setting for a single file with the `$yamlVersion` modeline (see below); a `%YAML` directive overrides both for its document.
@@ -703,9 +718,11 @@ The comment can appear anywhere in the file. The first `# rlsp-yaml-disable-file
 | `schemaContentMediaType` | Decoded content does not match declared `contentMediaType` |
 | `yaml11Boolean` | Plain scalar matches a YAML 1.1 boolean form not in YAML 1.2 (not in a document read as YAML 1.1) |
 | `yaml11Octal` | Plain scalar is a C-style octal literal (`0777`) that YAML 1.1 reads as an octal and YAML 1.2 as a decimal number (not in a document read as YAML 1.1) |
+| `yaml11Number` | Plain scalar is a number in one YAML version and text in the other (`1_000`, `22:22`, `0o17`; not in a document read as YAML 1.1) |
 | `schemaYaml11Boolean` | Field is schema-typed as `string` and value is a YAML 1.1 boolean form (not in a document read as YAML 1.1) |
-| `schemaUnquotedString` | The schema expects a string and the value is a number or boolean that loses its text: a leading-zero decimal (`0644`), or in a document read as YAML 1.1 a value YAML 1.2 reads differently (`yes`, `0755`) |
-| `schemaYaml11BooleanType` | Boolean-typed field receives a YAML 1.1 boolean form; enhanced `schemaType` message explaining the 1.1/1.2 difference (not in a document read as YAML 1.1) |
+| `schemaUnquotedString` | The schema expects a string and the value is a number or boolean that loses its text: a leading-zero decimal (`0644`), or a value the other YAML version reads differently (`0o17` in a document read as YAML 1.2; `yes`, `0755` in one read as YAML 1.1) |
+| `schemaYaml11BooleanType` | The schema expects a boolean (`type`, `enum`, `const`) and the value is a YAML 1.1 boolean form; explains the 1.1/1.2 difference (not in a document read as YAML 1.1) |
+| `schemaYaml11NumberType` | The schema expects a number (`type`, `enum`, `const`) and the value is text in the document's YAML version and that number in the other one (`1_000` in YAML 1.2, `0o17` in YAML 1.1) |
 
 Codes not listed here (e.g. codes produced by future validators) can also be suppressed — the suppression comment accepts any string code.
 

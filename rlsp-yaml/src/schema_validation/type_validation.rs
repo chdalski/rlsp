@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{ScalarStyle, Span};
+use rlsp_yaml_parser::{ScalarStyle, ScalarValue, Span};
 use tower_lsp::lsp_types::{DiagnosticSeverity, NumberOrString};
 
 use crate::lsp_util::span_to_lsp;
-use crate::scalar_helpers;
 use crate::schema::{JsonSchema, SchemaType};
 use crate::server::YamlVersion;
+use crate::version_readings::{self, Difference};
 
-use super::context::Ctx;
+use super::context::{Budget, Ctx};
 use super::support::{
-    display_schema_type, format_path, make_diagnostic, node_loc, single_type_or_contains,
-    type_matches, yaml_to_json, yaml_type_name,
+    display_schema_type, format_path, json_equal, make_diagnostic, node_loc,
+    single_type_or_contains, type_matches, yaml_to_json, yaml_type_name,
 };
 
 /// Check the schema type constraint for `node`.
@@ -40,27 +40,26 @@ pub(super) fn validate_type(
         {
             return false;
         }
+        if explain_other_version(node, Site::Type(schema_type), path, ctx) {
+            return false;
+        }
         let range = span_to_lsp(node_loc(node), ctx.idx);
-        let (code, message) = type_mismatch_diagnostic(
-            node,
-            schema_type,
-            path,
-            yaml_type,
-            is_plain,
-            ctx.yaml_version(),
-        );
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::ERROR,
-            code,
-            message,
+            "schemaType",
+            format!(
+                "Value at {} does not match type: expected {}, got {}",
+                format_path(path),
+                display_schema_type(schema_type),
+                yaml_type,
+            ),
         ));
         return false;
     }
 
-    // Scenario A: string-typed field with a YAML 1.1 boolean or octal value.
-    // The value IS valid in YAML 1.2 (it's a string), but downstream 1.1
-    // parsers will interpret it differently.
+    // A string where the schema wants one, which a YAML 1.1 parser reads as a
+    // boolean.
     if ctx.yaml_version() == YamlVersion::V1_2
         && is_plain
         && yaml_type == "string"
@@ -77,7 +76,7 @@ pub(super) fn validate_type(
 const MAX_QUOTED_TEXT_CHARS: usize = 100;
 
 /// Report `schemaUnquotedString` for `node` when its spelling is one a string
-/// site explains ([`scalar_helpers::is_explained_at_string_site`]) at a site
+/// site explains ([`version_readings::is_ambiguous_number_or_boolean`]) at a site
 /// that its text, read as a string, satisfies; the caller has found that it is
 /// such a site.  Returns whether it reported.
 ///
@@ -97,7 +96,7 @@ pub(super) fn explain_unquoted_string(
         return false;
     };
     if !ctx.budget.spend_work(value.len())
-        || !scalar_helpers::is_explained_at_string_site(node, ctx.schema)
+        || !version_readings::is_ambiguous_number_or_boolean(node)
     {
         return false;
     }
@@ -108,10 +107,7 @@ pub(super) fn explain_unquoted_string(
         _ if yaml_type_name(node) == "boolean" => "a boolean".to_string(),
         _ => "a number".to_string(),
     };
-    let version = match ctx.yaml_version() {
-        YamlVersion::V1_1 => "1.1",
-        YamlVersion::V1_2 => "1.2",
-    };
+    let version = version_name(ctx.yaml_version());
     let range = span_to_lsp(node_loc(node), ctx.idx);
     // `enum` and `const` of one schema can both hold the text: the scalar is
     // explained once.
@@ -141,57 +137,164 @@ pub(super) fn explain_unquoted_string(
     true
 }
 
-/// Build the diagnostic code and message for a type mismatch.
-///
-/// For Scenario B (boolean-typed field with a YAML 1.1 bool value in `V1_2`
-/// mode), the message explains the 1.1/1.2 difference and uses the
-/// `schemaYaml11BooleanType` code so code-action dispatch can offer a
-/// "Convert to boolean" fix.
-pub(super) fn type_mismatch_diagnostic(
-    node: &Node<Span>,
-    schema_type: &SchemaType,
-    path: &[String],
-    effective_type: &str,
-    is_plain: bool,
-    yaml_version: YamlVersion,
-) -> (&'static str, String) {
-    if yaml_version == YamlVersion::V1_2
-        && is_plain
-        && effective_type == "string"
-        && single_type_or_contains(schema_type, "boolean")
-        && let Node::Scalar { value, .. } = node
-        && scalar_helpers::is_yaml11_bool(value)
-    {
-        let canonical = scalar_helpers::yaml11_bool_canonical(value);
-        return (
-            "schemaYaml11BooleanType",
-            format!(
-                "Value at {} does not match type: expected boolean, got string. \
-                         \"{value}\" is not a boolean in YAML 1.2 — use {canonical} instead. \
-                         (In YAML 1.1, \"{value}\" was a boolean.)",
-                format_path(path),
-            ),
-        );
-    }
-    (
-        "schemaType",
-        format!(
-            "Value at {} does not match type: expected {}, got {}",
-            format_path(path),
-            display_schema_type(schema_type),
-            effective_type,
-        ),
-    )
+/// What a site accepts, for the scalar that the other YAML version reads as
+/// a boolean or a number.
+#[derive(Clone, Copy)]
+pub(super) enum Site<'a> {
+    /// The `type` keyword.
+    Type(&'a SchemaType),
+    /// The values of `enum`, or the one value of `const`.
+    Values(&'a [serde_json::Value]),
 }
 
-/// Emit the `schemaYaml11Boolean` warning when a plain scalar that passes the
-/// `string` type check would be interpreted differently by a YAML 1.1 parser.
+impl Site<'_> {
+    /// Whether the site accepts `value`.  The values of `enum` are walked
+    /// once, which is paid for here; with no budget left the answer is
+    /// `false`, and the run is marked as ended early.
+    fn accepts(self, value: &serde_json::Value, budget: &Budget) -> bool {
+        match self {
+            Site::Type(schema_type) => {
+                let type_name = match value {
+                    serde_json::Value::Bool(_) => "boolean",
+                    serde_json::Value::Number(number) if number.is_f64() => "number",
+                    serde_json::Value::Number(_) => "integer",
+                    serde_json::Value::Null
+                    | serde_json::Value::String(_)
+                    | serde_json::Value::Array(_)
+                    | serde_json::Value::Object(_) => return false,
+                };
+                type_matches(type_name, schema_type)
+            }
+            Site::Values(values) => {
+                budget.spend_work(values.len())
+                    && values.iter().any(|listed| json_equal(value, listed))
+            }
+        }
+    }
+}
+
+/// Report the explained error for `node` when the YAML version of its
+/// document reads it as a string and the other version as a boolean or a
+/// number that `site` accepts: `schemaYaml11BooleanType` or
+/// `schemaYaml11NumberType`.  The caller has found that the string does not
+/// satisfy the site.  Returns whether it reported.
+///
+/// The diagnostic stands in for the ordinary one of the keyword: it says what
+/// each version reads, and its quick fix writes a spelling that both read as
+/// the boolean or number.  A number that has no such spelling is not
+/// explained.
+///
+/// Reading the scalar's text is paid for here; with no budget left nothing is
+/// reported, and the run is marked as ended early.
+pub(super) fn explain_other_version(
+    node: &Node<Span>,
+    site: Site<'_>,
+    path: &[String],
+    ctx: &mut Ctx<'_>,
+) -> bool {
+    let Node::Scalar { value: text, .. } = node else {
+        return false;
+    };
+    if yaml_type_name(node) != "string" || !ctx.budget.spend_work(text.len()) {
+        return false;
+    }
+    let document = ctx.yaml_version();
+    let (code, accepted, message) = match version_readings::diverging(node) {
+        Some(Difference::BooleanInYaml11(boolean)) if document == YamlVersion::V1_2 => {
+            let lead = match site {
+                Site::Type(_) => format!(
+                    "Value at {} does not match type: expected boolean, got string.",
+                    format_path(path),
+                ),
+                Site::Values(_) => format!(
+                    "Value at {} is a string in YAML 1.2, which the schema does not accept.",
+                    format_path(path),
+                ),
+            };
+            (
+                "schemaYaml11BooleanType",
+                serde_json::Value::Bool(boolean),
+                format!(
+                    "{lead} \"{text}\" is not a boolean in YAML 1.2 — use {boolean} instead. \
+                     (In YAML 1.1, \"{text}\" was a boolean.)"
+                ),
+            )
+        }
+        Some(Difference::NumberInOne { version, value }) if version != document => {
+            let Some((decimal, number)) =
+                version_readings::decimal_spelling(value).zip(json_number(value))
+            else {
+                return false;
+            };
+            (
+                "schemaYaml11NumberType",
+                number,
+                format!(
+                    "Value at {} is the number {decimal} in YAML {} and a string in YAML {}, \
+                     which the schema does not accept. Write {decimal} for the number in both \
+                     versions.",
+                    format_path(path),
+                    version_name(version),
+                    version_name(document),
+                ),
+            )
+        }
+        Some(
+            Difference::BooleanInYaml11(_)
+            | Difference::NumberInBoth { .. }
+            | Difference::NumberInOne { .. },
+        )
+        | None => return false,
+    };
+    if !site.accepts(&accepted, ctx.budget) {
+        return false;
+    }
+    let range = span_to_lsp(node_loc(node), ctx.idx);
+    // `enum` and `const` of one schema can both hold the value: the scalar is
+    // explained once.
+    let same_code = Some(NumberOrString::String(code.to_string()));
+    if !ctx
+        .diagnostics
+        .iter()
+        .rev()
+        .any(|d| d.range == range && d.code == same_code)
+    {
+        ctx.diagnostics.push(make_diagnostic(
+            range,
+            DiagnosticSeverity::ERROR,
+            code,
+            message,
+        ));
+    }
+    true
+}
+
+/// The number `value` as a JSON value, when its value is known and finite.
+fn json_number(value: ScalarValue) -> Option<serde_json::Value> {
+    match value {
+        ScalarValue::Int(int) => int.map(serde_json::Value::from),
+        ScalarValue::Float(float) => {
+            serde_json::Number::from_f64(float).map(serde_json::Value::Number)
+        }
+        ScalarValue::Bool(_) | ScalarValue::Null | ScalarValue::Str | _ => None,
+    }
+}
+
+const fn version_name(version: YamlVersion) -> &'static str {
+    match version {
+        YamlVersion::V1_1 => "1.1",
+        YamlVersion::V1_2 => "1.2",
+    }
+}
+
+/// Emit the `schemaYaml11Boolean` warning when a plain scalar without a
+/// written tag that passes the `string` type check is a boolean for a YAML 1.1
+/// parser.
 pub(super) fn emit_yaml11_string_warnings(node: &Node<Span>, path: &[String], ctx: &mut Ctx<'_>) {
     let Node::Scalar { value, .. } = node else {
         return;
     };
-    if scalar_helpers::is_yaml11_bool(value) {
-        let canonical = scalar_helpers::yaml11_bool_canonical(value);
+    if let Some(Difference::BooleanInYaml11(canonical)) = version_readings::diverging(node) {
         let range = span_to_lsp(node_loc(node), ctx.idx);
         ctx.diagnostics.push(make_diagnostic(
             range,

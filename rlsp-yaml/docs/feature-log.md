@@ -31,6 +31,16 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Every Spelling the YAML Versions Read Differently Gets a Hint, and a Number Site Explains It [completed]
+
+**Date:** 2026-12-21
+**Description:** The server takes "does the other YAML version read this differently" from the parser's two readings of the text, and no longer from its own lists of YAML 1.1 words. Five things follow. (1) In a document read as YAML 1.2, the new hint `yaml11Number` (Information) marks a plain scalar that one version reads as a number and the other as text: `1_000`, `0b101` and `22:22` are numbers in YAML 1.1 only, `0o17`, `1e3` and `0899` in YAML 1.2 only. Its quick fix writes the spelling that both versions read as YAML 1.2 reads the value now: quotes where that is text, the decimal number (`15`) where it is a number. (2) Where the schema expects a number — through `type`, or an `enum` or `const` that holds it — and the document's version reads text while the other reads that number, the new error `schemaYaml11NumberType` stands in place of `schemaType`, `schemaEnum` or `schemaConst`: `replicas: 1_000` in YAML 1.2, `mode: 0o17` in YAML 1.1. It says what each version reads, and "Write as 1000" writes the decimal. (3) `schemaYaml11BooleanType` is also given against an `enum` or `const` of booleans (`debug: yes` against `enum: [true, false]`). (4) In a document read as YAML 1.2, a string site explains `0o17` and `1e3` with `schemaUnquotedString`, as it already did for `0644`. (5) A scalar with a tag the author wrote gets none of `yaml11Boolean`, `yaml11Octal`, `yaml11Number` and `schemaYaml11Boolean`, no quick fix of them, and `schemaType` in place of `schemaYaml11BooleanType`: `!!str yes` and `!mytag yes` were hinted at before. A signed `-0755` now gets the `yaml11Octal` hint.
+**Complexity:** Medium
+**Comment:** User decisions of 2026-12-20 (rules 1, 3 and 5 of "The Type of a Scalar"): a written tag fixes the type, a site explains an ambiguous spelling wherever a fix exists, and hints about the other version exist only in a document read as YAML 1.2. A quick fix writes a number only when both versions read it back as the number meant; where no such spelling exists the error stays the ordinary one and the hint is not given, since a diagnostic that explains owes a fix: an integer too large for 64 bits, a float that needs an exponent (`1e20` is text in YAML 1.1), an infinity. For the same reason "Octal number for YAML 1.2" of `yaml11Octal` is no longer offered for a number too large for 64 bits. A quick fix is offered only where the condition of its diagnostic holds in the document as the server read it, so a hint's fix never changes a document read as YAML 1.1. The hint and the error stand side by side on `replicas: 1_000` in YAML 1.2, as `yaml11Octal` and `schemaUnquotedString` do on `0644`. A hint on a mapping key has no quick fix, as before.
+**Tier:** 1
+
+---
+
 ### Each Document Is Read as Its YAML Version Says [completed]
 
 **Date:** 2026-12-21
