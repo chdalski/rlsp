@@ -30,6 +30,7 @@ mod delete_anchor;
 mod diagnosed_scalar;
 mod duplicate_key;
 mod flow_to_block;
+mod mapping_key;
 mod quoted_bool;
 mod same_data;
 mod tab_to_spaces;

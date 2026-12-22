@@ -1196,14 +1196,14 @@ before.
 
 Review path: Security-Hybrid
 
-- [ ] The lookup (`Found`, `find_quoted_scalar`) lives in a
+- [x] The lookup (`Found`, `find_quoted_scalar`) lives in a
       shared module of `editing/code_actions/` and takes
       the test "is this the scalar" from its caller
-- [ ] The collision check answers "may this key be the same
+- [x] The collision check answers "may this key be the same
       key as that reading under this schema" for any
       reading, built on the key reading of Task 14; an
       alias key and a merge key still count as a collision
-- [ ] `quoted_bool.rs` uses both and holds no copy; every
+- [x] `quoted_bool.rs` uses both and holds no copy; every
       existing test of the action, its fixtures under
       `rlsp-yaml/tests/fixtures/code_actions/` included,
       passes without a changed assertion
@@ -1913,6 +1913,15 @@ Review path: Security-Hybrid
   the fix changes how the whole file is read, values
   included; in a file read as YAML 1.1, pairs without a
   YAML 1.1 value are not reported
+- **Gate demands on Task 17.** From the Security Engineer's
+  pre-implementation assessment of 2026-12-22. (1) The
+  shared lookup asks its caller's test for scalars only, so
+  that a caller cannot get a collection as the found
+  scalar. (2) The collision check keeps its order of
+  checks, and its doc comment says that the reading must be
+  one under the same schema as the reader. (3) The new
+  module tests readings that are no boolean, since no
+  production code calls that part before Task 18
 
 ## Non-Goals
 

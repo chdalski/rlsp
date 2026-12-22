@@ -234,7 +234,11 @@ pub fn yaml11_reading(key: &Node<Span>) -> Option<KeyReading<'_>> {
 
 /// The reading of a scalar key with the tag `tag` and the text `text` under
 /// `schema`.
-fn scalar_reading<'a>(schema: Schema, tag: Option<&'a str>, text: &'a str) -> KeyReading<'a> {
+pub(crate) fn scalar_reading<'a>(
+    schema: Schema,
+    tag: Option<&'a str>,
+    text: &'a str,
+) -> KeyReading<'a> {
     let as_text = KeyReading::Text { tag, text };
     let Some(tag) = tag else {
         return as_text;

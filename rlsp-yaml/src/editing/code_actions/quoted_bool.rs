@@ -3,14 +3,14 @@
 use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Position, Range, TextEdit};
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::schema::{resolve_scalar, scalar_value};
-use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, ScalarValue, Schema, Span};
+use rlsp_yaml_parser::{Document, ScalarStyle, Schema, Span};
 
 use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
-use crate::mapping_keys::MERGE_TAG;
+use crate::mapping_keys::KeyReading;
 use crate::version_readings;
 
 use super::make_action;
+use super::mapping_key::{find_scalar, may_be_the_same_key};
 
 /// The action that removes the quotes of a quoted scalar under the cursor
 /// whose text, without quotes, is a boolean in the YAML version of its
@@ -41,7 +41,20 @@ pub(super) fn quoted_bool_to_unquoted(
 ) -> Option<CodeAction> {
     let parser_line = line_idx + 1;
     let (found, doc) = docs.iter().find_map(|doc| {
-        let found = find_quoted_scalar(&doc.root, parser_line, col, doc.line_index())?;
+        let idx = doc.line_index();
+        // A quoted scalar on the cursor's line that covers its column.
+        let found = find_scalar(&doc.root, &|node| {
+            matches!(
+                node,
+                Node::Scalar {
+                    style: ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted,
+                    loc,
+                    ..
+                } if idx.line_column(loc.start).0 as usize == parser_line
+                    && col >= idx.line_column(loc.start).1 as usize
+                    && col <= idx.line_column(loc.end).1 as usize
+            )
+        })?;
         Some((found, doc))
     })?;
     let scalar = found.scalar;
@@ -59,7 +72,7 @@ pub(super) fn quoted_bool_to_unquoted(
         version_readings::boolean(reader, value).is_some_and(|boolean| {
             other_keys
                 .iter()
-                .any(|key| may_read_as(key, boolean, reader))
+                .any(|key| may_be_the_same_key(key, KeyReading::Bool(boolean), reader))
         })
     });
     if collides {
@@ -107,103 +120,6 @@ pub(super) fn quoted_bool_to_unquoted(
         CodeActionKind::QUICKFIX,
         None,
     ))
-}
-
-/// Whether a reader with the schema `reader` takes the key `key` for `boolean`,
-/// or may do so: an alias and a merge key (a plain `<<`, or a key with the
-/// merge tag) stand for nodes this check does not follow, so they count.
-///
-/// A key without a written tag is read anew with `reader`; a written tag
-/// stays.
-fn may_read_as(key: &Node<Span>, boolean: bool, reader: Schema) -> bool {
-    match key {
-        Node::Scalar {
-            value, style, tag, ..
-        } => {
-            let is_boolean =
-                |tag: &str| scalar_value(reader, tag, value) == Some(ScalarValue::Bool(boolean));
-            if key.tag_loc().is_some() {
-                // A key with the merge tag is a merge key whatever its text.
-                return tag
-                    .as_deref()
-                    .is_some_and(|tag| tag == MERGE_TAG || is_boolean(tag));
-            }
-            if *style == ScalarStyle::Plain && value == "<<" {
-                return true;
-            }
-            // A reading that is not known counts as a collision.
-            resolve_scalar(reader, *style, value, None)
-                .ok()
-                .flatten()
-                .is_none_or(|tag| is_boolean(tag.as_str()))
-        }
-        Node::Alias { .. } => true,
-        Node::Mapping { .. } | Node::Sequence { .. } => false,
-    }
-}
-
-/// A quoted scalar under the cursor.
-struct Found<'a> {
-    scalar: &'a Node<Span>,
-    /// The other keys of the scalar's mapping, when the scalar is a key.
-    other_keys: Option<Vec<&'a Node<Span>>>,
-    /// Whether the scalar lies inside a key that is a collection.
-    inside_a_key: bool,
-}
-
-/// The quoted scalar on `parser_line` that covers the column `col`.
-fn find_quoted_scalar<'a>(
-    node: &'a Node<Span>,
-    parser_line: usize,
-    col: usize,
-    idx: &LineIndex,
-) -> Option<Found<'a>> {
-    match node {
-        Node::Scalar {
-            style: ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted,
-            loc,
-            ..
-        } if idx.line_column(loc.start).0 as usize == parser_line
-            && col >= idx.line_column(loc.start).1 as usize
-            && col <= idx.line_column(loc.end).1 as usize =>
-        {
-            Some(Found {
-                scalar: node,
-                other_keys: None,
-                inside_a_key: false,
-            })
-        }
-        Node::Scalar { .. } | Node::Alias { .. } => None,
-        Node::Mapping { entries, .. } => entries.iter().enumerate().find_map(|(at, (k, v))| {
-            if let Some(found) = find_quoted_scalar(k, parser_line, col, idx) {
-                // The found scalar is this key itself, or lies inside it.
-                let is_this_key = std::ptr::eq(found.scalar, k);
-                return Some(if is_this_key {
-                    Found {
-                        scalar: k,
-                        other_keys: Some(
-                            entries
-                                .iter()
-                                .enumerate()
-                                .filter(|(other, _)| *other != at)
-                                .map(|(_, (key, _))| key)
-                                .collect(),
-                        ),
-                        inside_a_key: false,
-                    }
-                } else {
-                    Found {
-                        inside_a_key: true,
-                        ..found
-                    }
-                });
-            }
-            find_quoted_scalar(v, parser_line, col, idx)
-        }),
-        Node::Sequence { items, .. } => items
-            .iter()
-            .find_map(|item| find_quoted_scalar(item, parser_line, col, idx)),
-    }
 }
 
 #[cfg(test)]
