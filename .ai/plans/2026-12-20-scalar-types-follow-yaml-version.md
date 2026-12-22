@@ -1024,12 +1024,12 @@ document's mode. Sections: YAML 1.2.2 and YAML 1.1, section
 
 Review path: Security-Hybrid
 
-- [ ] A module of `rlsp-yaml/src/` holds the reading of a
+- [x] A module of `rlsp-yaml/src/` holds the reading of a
       key (null, boolean, integer, float, text with its
       tag, alias) and one function that finds the
       duplicates of a mapping under a schema; the validator
       uses it, and it holds no list of spellings
-- [ ] Mode 1.2, reported: `true`/`True`, `~`/`null`/an
+- [x] Mode 1.2, reported: `true`/`True`, `~`/`null`/an
       empty key, `0x1F`/`31`, `012`/`12`, `1.0`/`1.00`,
       `.inf`/`+.inf`, `0.0`/`-0.0`, `.nan`/`.NaN`,
       `0.1`/`0.10000000000000000001` (one 64-bit float),
@@ -1038,13 +1038,13 @@ Review path: Security-Hybrid
       Not reported: `1`/`"1"`, `1`/`1.0`, an empty key
       beside `""`, `!!str 1`/`1`, `yes`/`true`. Tests pin
       each through the server's diagnostics
-- [ ] Mode 1.1, reported: `yes`/`true`, `yes`/`on`,
+- [x] Mode 1.1, reported: `yes`/`true`, `yes`/`on`,
       `010`/`8`, `true`/`True`. Not reported:
       `yes`/`"yes"`, `2001-12-14`/`"2001-12-14"`,
       `!!str yes`/`yes`. Tests pin each through the
       server's diagnostics, for a modeline and for a
       `%YAML 1.1` document
-- [ ] Where the parser gives no value, or an infinity the
+- [x] Where the parser gives no value, or an infinity the
       text does not spell, two keys are the same key only
       when tag and text are equal: an
       integer outside 64 bits, for which it gives none
@@ -1064,24 +1064,24 @@ Review path: Security-Hybrid
       `0b_` beside `0x_` is not reported and `0b_` twice
       is. Tests pin each and name the Decisions entry on
       section 3.2.1.3
-- [ ] An alias key is a duplicate of an alias key of the
+- [x] An alias key is a duplicate of an alias key of the
       same name only when no node between them defines
       the anchor anew; an alias key and the text `"*a"`
       are two keys; collection keys are not compared, as
       today. Tests pin each
-- [ ] Where the key and the nearest earlier entry it
+- [x] Where the key and the nearest earlier entry it
       duplicates differ in their source text (`True` after
       `true`, `"a"` after `a`), the message names that
       earlier key and its line; where the two are written
       alike it stays `Duplicate key: '<key>'`. With three
       equal keys each message names the nearest earlier
       one; tests pin `true`/`True`/`TRUE` and `a`/`"a"`
-- [ ] Rule 4 of "The Type of a Scalar" in
+- [x] Rule 4 of "The Type of a Scalar" in
       `rlsp-yaml/AGENTS.md` says: compared with the
       schema, a key is the text as written, in both modes;
       compared with another key of its mapping, it is its
       reading in the document's mode
-- [ ] `rlsp-yaml/docs/configuration.md` and
+- [x] `rlsp-yaml/docs/configuration.md` and
       `feature-log.md` describe the comparison with its
       cases, and
       `rlsp-yaml-parser/docs/conformance/design-decisions.md`
@@ -1090,11 +1090,11 @@ Review path: Security-Hybrid
       the departures from section 3.2.1.3 with their
       reasons, and its earlier entries that say keys are
       compared as text are marked as replaced
-- [ ] No comment or test under `rlsp-yaml/` says that two
+- [x] No comment or test under `rlsp-yaml/` says that two
       keys are compared as text or that `duplicateKey`
       ignores the YAML version (so the test at the end of
       `validation/validators/yaml11_compat.rs`)
-- [ ] `scripts/perf-guard.sh` reports no case of the
+- [x] `scripts/perf-guard.sh` reports no case of the
       validator above its limit against `HEAD` before the
       task (`validate_duplicate_keys`, `parse_and_validate`,
       `server_did_change`); the handoff names the counts
@@ -1850,6 +1850,22 @@ Review path: Security-Hybrid
   tests loads with each schema whatever a `%YAML`
   directive says, and fails where one of the two loads
   fails
+- **Gate demands on Task 14.** From the Security Engineer's
+  assessments and the Reviewer's first verdict of
+  2026-12-22. (1) The reading of an alias key holds the
+  anchor it refers to, the last one of its name that starts
+  before the alias in its document; no node between two
+  entries is searched. The result is that of the criterion,
+  without a cost that grows with the square of the mapping.
+  (2) A decimal too small for a float is the float zero, so
+  `1e-400` is the same key as `0.0` and as `1e-500`: a case
+  of departure (5), pinned with tests and named in the
+  feature log. (3) Keys of one fingerprint are read once
+  more and compared by their readings; the fingerprint
+  leaves the tag out. (4) Whether two keys are written
+  alike is decided from their source text, which the
+  parser's `LineIndex` gives through the new `text_of`; a
+  quoted key is shown in its quotes
 
 ## Non-Goals
 

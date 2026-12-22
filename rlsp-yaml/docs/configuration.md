@@ -363,7 +363,7 @@ A change of the setting applies to open documents at once.
 **What follows the version.** Everything that depends on the type or the value of a scalar: schema validation (`enabled: yes` passes `type: boolean` in a YAML 1.1 document, and `mode: 0755` is checked against 493) and the outline. Two things do not follow it:
 
 - A tag the author wrote decides in both versions: `!!str yes` is a string.
-- A mapping key is the text as written in both versions: `on:` matches the schema property `on`, and `yes:` and `true:` are two keys.
+- Compared with the schema, a mapping key is the text as written in both versions: `on:` matches the schema property `on`. Compared with the other keys of its mapping it follows the version (see [`duplicateKeys`](#duplicatekeys)): `yes:` and `true:` are two keys in a YAML 1.2 document and one key in a YAML 1.1 document.
 
 A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts as a string for the schema in both versions: JSON Schema has no date type.
 
@@ -508,6 +508,30 @@ When `formatEnforceBlockStyle` is `true`, the formatter will rewrite flow-style 
 - **Default:** `"error"`
 
 Controls the severity of `duplicateKey` diagnostics, which are emitted when a mapping contains more than one entry with the same key.
+
+**When two keys are the same key.** When they have the same type and the same value in the YAML version of their document ([`yamlVersion`](#yamlversion)), as the YAML specification asks (section 3.2.1.3). How a key is spelled does not count:
+
+| Keys | YAML 1.2 document | YAML 1.1 document |
+|------|-------------------|-------------------|
+| `true` and `True`; `~` and `null`; `0x1F` and `31`; `1.0` and `1.00`; `a` and `"a"` | one key, reported | one key, reported |
+| `1` and `"1"`; `1` and `1.0`; `!!str 1` and `1`; an empty key and `""` | two keys | two keys |
+| `yes` and `true`; `yes` and `on`; `010` and `8` | two keys | one key, reported |
+| `yes` and `"yes"`; `012` and `12` | one key, reported | two keys |
+
+Where the two keys are spelled differently, the message names the earlier one and its line: `Duplicate key: 'True' is the same key as 'true' on line 1`. Otherwise it reads `Duplicate key: 'a'`.
+
+**Where the server departs from the specification.** In these cases two keys count as the same only when their tag and their text are equal, so some duplicates are not reported:
+
+- An integer outside 64 bits: `99999999999999999999` and `+99999999999999999999` are not reported. The parser has no value for such an integer.
+- A decimal too large for a 64-bit float: `1e400` and `1e401` are not reported, and neither is `1e400` beside `.inf`.
+- A YAML 1.1 timestamp: `2001-12-14` and `2001-12-14 00:00:00 Z` are not reported. No date is computed.
+- A scalar with a tag the server does not know (`!foo a`), or whose type does not read the text (`!!int abc`).
+
+Three more cases follow from how values are read:
+
+- Two decimals that round to the same 64-bit float are one key: `0.1` and `0.10000000000000000001`, and likewise `1e-400` and `0.0`, since a decimal too small for a float is zero.
+- `!!merge <<` and `<<` are one key: both are the merge key of their mapping.
+- A key that is a sequence or a mapping is not compared. An alias key (`*a`) is the same key as another alias key of the same name that refers to the same anchor; it is not compared with the text of the node it stands for.
 
 | Value | Behavior |
 |-------|----------|

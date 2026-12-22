@@ -20,6 +20,8 @@ pub mod editing;
 pub mod hover;
 /// Shared helpers for converting parser positions to LSP positions.
 pub(crate) mod lsp_util;
+/// What a mapping key is when compared with the other keys of its mapping.
+pub mod mapping_keys;
 /// Navigation features: find-references and rename.
 pub mod navigation;
 /// YAML document parsing utilities used by LSP handlers.

@@ -9,6 +9,7 @@ mod custom_tags;
 mod document_color;
 mod document_links;
 mod document_management;
+mod duplicate_keys;
 mod empty_documents;
 mod fake_proxy;
 mod false_schema;

@@ -290,6 +290,15 @@ impl LineIndex {
         base.saturating_add(count_char_starts(tail))
     }
 
+    /// The source text that `span` covers: a node as its author wrote it.
+    ///
+    /// `None` when the span is not a range of the source: past its end,
+    /// reversed, or with an end inside a character.
+    #[must_use]
+    pub fn text_of(&self, span: Span) -> Option<&str> {
+        self.source.get(span.start as usize..span.end as usize)
+    }
+
     /// Whether only blanks (spaces and tabs) stand before the byte `offset` on
     /// its line.  An offset that is no position in the source counts as
     /// standing at the start of its line, the place a comment is read at
@@ -461,6 +470,23 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    #[rstest]
+    #[case::whole_source(0, 7, Some("\"a\": é"))]
+    #[case::a_quoted_key_with_its_quotes(0, 3, Some("\"a\""))]
+    #[case::empty_at_the_end(7, 7, Some(""))]
+    #[case::past_the_end(0, 8, None)]
+    #[case::reversed(3, 0, None)]
+    #[case::inside_a_character(0, 6, None)]
+    fn text_of_is_the_source_a_span_covers(
+        #[case] start: u32,
+        #[case] end: u32,
+        #[case] expected: Option<&str>,
+    ) {
+        let index = LineIndex::new("\"a\": é");
+
+        assert_eq!(index.text_of(Span { start, end }), expected);
+    }
 
     // Whether a comment at `offset` stands at the start of its line: blanks
     // before it do not count, any other text does, and the line breaks `\n`,

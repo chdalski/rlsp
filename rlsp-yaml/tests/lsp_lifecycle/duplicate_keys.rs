@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: MIT
+//! `duplicateKey` compares two keys by what the parser reads in them, in the
+//! YAML version of their document: the same key is the same type and value
+//! (YAML 1.2.2 and YAML 1.1, section 3.2.1.3).
+use rstest::rstest;
+use serde_json::json;
+use tower_lsp::lsp_types::NumberOrString;
+
+use super::helpers::*;
+
+const DOC_URI: &str = "file:///test/duplicate-keys.yaml";
+
+/// The line and message of each `duplicateKey` diagnostic the server
+/// publishes for `text`.
+async fn duplicate_keys(text: &str) -> Vec<(u32, String)> {
+    let (mut service, _log) = start_server(json!({})).await;
+    send(&mut service, did_open_notification(DOC_URI, text)).await;
+    service
+        .inner()
+        .get_diagnostics(DOC_URI)
+        .expect("diagnostics should exist")
+        .into_iter()
+        .filter(|d| matches!(&d.code, Some(NumberOrString::String(code)) if code == "duplicateKey"))
+        .map(|d| (d.range.start.line, d.message))
+        .collect()
+}
+
+/// A mapping of the two keys, each on its own line.
+fn two_keys(first: &str, second: &str) -> String {
+    format!("{first}: 1\n{second}: 2\n")
+}
+
+/// The lines of the second key of `two_keys` that are reported, in a file of
+/// YAML 1.2 without a directive.
+async fn reported_in_yaml_1_2(first: &str, second: &str) -> Vec<u32> {
+    duplicate_keys(&two_keys(first, second))
+        .await
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
+}
+
+// ---- YAML 1.2 ----
+
+#[rstest]
+#[case::booleans_in_two_cases("true", "True")]
+#[case::nulls("~", "null")]
+#[case::null_and_an_empty_key("null", "")]
+#[case::hexadecimal_and_decimal("0x1F", "31")]
+#[case::leading_zero("012", "12")]
+#[case::floats_with_trailing_zeros("1.0", "1.00")]
+#[case::infinity_with_a_sign(".inf", "+.inf")]
+#[case::zeros_of_both_signs("0.0", "-0.0")]
+#[case::not_a_number_in_two_cases(".nan", ".NaN")]
+#[case::texts_that_round_to_one_float("0.1", "0.10000000000000000001")]
+#[case::plain_and_quoted_string("a", "\"a\"")]
+#[case::string_of_yaml_1_2_and_its_quoted_form("yes", "\"yes\"")]
+#[case::merge_key_twice("<<", "<<")]
+#[case::merge_key_with_its_tag("!!merge <<", "<<")]
+#[case::non_specific_tag_on_a_string("! a", "a")]
+// A decimal too small for a float is the float zero (the same reading as for
+// two texts that round to one float).
+#[case::underflow_and_zero("1e-400", "0.0")]
+#[case::two_underflows("1e-400", "1e-500")]
+#[tokio::test]
+async fn yaml_1_2_reports_two_keys_of_one_type_and_value(
+    #[case] first: &str,
+    #[case] second: &str,
+) {
+    assert_eq!(reported_in_yaml_1_2(first, second).await, [1]);
+}
+
+#[rstest]
+#[case::integer_and_its_text("1", "\"1\"")]
+#[case::integer_and_float("1", "1.0")]
+#[case::empty_key_and_empty_string("", "\"\"")]
+#[case::string_tag_on_an_integer("!!str 1", "1")]
+#[case::non_specific_tag_on_an_integer("! 1", "1")]
+#[case::string_and_boolean("yes", "true")]
+#[case::infinities_of_both_signs("-.inf", ".inf")]
+#[tokio::test]
+async fn yaml_1_2_reports_no_keys_of_two_types_or_values(
+    #[case] first: &str,
+    #[case] second: &str,
+) {
+    assert_eq!(reported_in_yaml_1_2(first, second).await, [] as [u32; 0]);
+}
+
+// ---- YAML 1.1, by a modeline and by a `%YAML` directive ----
+
+/// Whether the second key is reported in a file with the YAML 1.1 modeline,
+/// and in a `%YAML 1.1` document.
+async fn reported_in_yaml_1_1(first: &str, second: &str) -> [bool; 2] {
+    let keys = two_keys(first, second);
+    let by_modeline =
+        duplicate_keys(&format!("# yaml-language-server: $yamlVersion=1.1\n{keys}")).await;
+    let by_directive = duplicate_keys(&format!("%YAML 1.1\n---\n{keys}")).await;
+    [
+        by_modeline.iter().map(|(line, _)| *line).eq([2]),
+        by_directive.iter().map(|(line, _)| *line).eq([3]),
+    ]
+}
+
+#[rstest]
+#[case::two_booleans_of_yaml_1_1("yes", "true")]
+#[case::two_words_for_true("yes", "on")]
+#[case::octal_and_decimal("010", "8")]
+#[case::booleans_in_two_cases("true", "True")]
+#[tokio::test]
+async fn yaml_1_1_reports_two_keys_of_one_type_and_value(
+    #[case] first: &str,
+    #[case] second: &str,
+) {
+    assert_eq!(reported_in_yaml_1_1(first, second).await, [true, true]);
+}
+
+#[rstest]
+#[case::boolean_and_its_quoted_text("yes", "\"yes\"")]
+#[case::timestamp_and_its_quoted_text("2001-12-14", "\"2001-12-14\"")]
+#[case::string_tag_on_a_boolean("!!str yes", "yes")]
+#[tokio::test]
+async fn yaml_1_1_reports_no_keys_of_two_types(#[case] first: &str, #[case] second: &str) {
+    let keys = two_keys(first, second);
+    for text in [
+        format!("# yaml-language-server: $yamlVersion=1.1\n{keys}"),
+        format!("%YAML 1.1\n---\n{keys}"),
+    ] {
+        assert_eq!(duplicate_keys(&text).await, []);
+    }
+}
+
+// Each document is compared in its own YAML version.
+#[tokio::test]
+async fn each_document_compares_its_keys_in_its_own_yaml_version() {
+    let text = "%YAML 1.1\n---\nyes: 1\ntrue: 2\n...\n%YAML 1.2\n---\nyes: 1\ntrue: 2\n";
+
+    let lines: Vec<u32> = duplicate_keys(text)
+        .await
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect();
+
+    assert_eq!(lines, [3]);
+}
+
+// ---- keys the parser gives no value ----
+//
+// Decisions entry "Departures from section 3.2.1.3 that Task 14 keeps" of the
+// plan `2026-12-20-scalar-types-follow-yaml-version`: where the parser gives
+// no value, or an infinity the text does not spell, two keys are the same key
+// only when tag and text are equal, and a YAML 1.1 timestamp is compared by
+// its text.
+
+#[rstest]
+#[case::integers_outside_64_bits("99999999999999999999", "99999999999999999998")]
+#[case::one_integer_outside_64_bits_with_a_sign("99999999999999999999", "+99999999999999999999")]
+#[case::integer_outside_64_bits_and_its_text("99999999999999999999", "\"99999999999999999999\"")]
+#[case::largest_integer_and_the_next("9223372036854775807", "9223372036854775808")]
+#[case::overflowing_decimal_and_infinity("1e400", ".inf")]
+#[case::negative_overflowing_decimal_and_infinity("-1e400", "-.inf")]
+#[case::float_tag_on_an_overflowing_decimal("!!float 1e400", ".inf")]
+#[case::two_overflowing_decimals("1e400", "1e401")]
+#[case::int_tag_on_two_words("!!int abc", "!!int abd")]
+#[case::unknown_tag_and_none("!foo a", "a")]
+#[case::two_unknown_tags("!foo a", "!bar a")]
+#[tokio::test]
+async fn keys_without_a_known_value_are_the_same_only_with_equal_tag_and_text(
+    #[case] first: &str,
+    #[case] second: &str,
+) {
+    assert_eq!(reported_in_yaml_1_2(first, second).await, [] as [u32; 0]);
+}
+
+#[rstest]
+#[case::integer_outside_64_bits("99999999999999999999", "99999999999999999999")]
+#[case::overflowing_decimal("1e400", "1e400")]
+#[case::int_tag_on_a_word("!!int abc", "!!int abc")]
+#[case::unknown_tag("!foo a", "!foo a")]
+#[tokio::test]
+async fn the_same_text_with_the_same_tag_twice_is_reported(
+    #[case] first: &str,
+    #[case] second: &str,
+) {
+    assert_eq!(reported_in_yaml_1_2(first, second).await, [1]);
+}
+
+#[rstest]
+#[case::two_spellings_of_one_instant("2001-12-14", "2001-12-14 00:00:00 Z", false)]
+#[case::one_timestamp_twice("2001-12-14", "2001-12-14", true)]
+#[case::prefixes_without_a_digit("0b_", "0x_", false)]
+#[case::one_prefix_without_a_digit_twice("0b_", "0b_", true)]
+#[tokio::test]
+async fn yaml_1_1_compares_a_timestamp_and_an_integer_without_a_value_by_text(
+    #[case] first: &str,
+    #[case] second: &str,
+    #[case] reported: bool,
+) {
+    assert_eq!(
+        reported_in_yaml_1_1(first, second).await,
+        [reported, reported]
+    );
+}
+
+// ---- alias keys ----
+
+#[rstest]
+#[case::same_alias_twice("x: &a 1\n? *a\n: 1\n? *a\n: 2\n", &[3])]
+#[case::undefined_alias_twice("? *a\n: 1\n? *a\n: 2\n", &[2])]
+#[case::alias_and_its_text_in_quotes("x: &a 1\n? *a\n: 1\n\"*a\": 2\n", &[])]
+#[case::anchor_defined_anew_in_the_value_of_the_earlier_entry(
+    "x: &a 1\n? *a\n: &a 2\n? *a\n: 3\n",
+    &[]
+)]
+#[case::anchor_defined_anew_deep_in_an_entry_between(
+    "x: &a 1\n? *a\n: 1\ny: [[{ k: &a 2 }]]\n? *a\n: 3\n",
+    &[]
+)]
+#[case::anchor_defined_anew_in_a_collection_key_between(
+    "x: &a 1\n? *a\n: 1\n? [&a 2]\n: 2\n? *a\n: 3\n",
+    &[]
+)]
+#[case::anchor_defined_anew_on_the_value_of_the_later_entry(
+    "x: &a 1\n? *a\n: 1\n? *a\n: &a 3\n",
+    &[3]
+)]
+#[case::anchor_defined_anew_between_the_first_two_of_three(
+    "x: &a 1\n? *a\n: &a 2\n? *a\n: 3\n? *a\n: 4\n",
+    &[5]
+)]
+#[case::two_names_in_turn(
+    "x: &a 1\ny: &b 2\n? *a\n: 1\n? *b\n: 2\n? *a\n: 3\n? *b\n: 4\n",
+    &[6, 8]
+)]
+#[case::one_name_in_two_documents("x: &a 1\n? *a\n: 1\n---\nx: &a 1\n? *a\n: 1\n", &[])]
+#[case::collection_keys("? [a]\n: 1\n? [a]\n: 2\n", &[])]
+#[tokio::test]
+async fn an_alias_key_is_compared_by_its_name_and_the_anchor_it_refers_to(
+    #[case] text: &str,
+    #[case] lines: &[u32],
+) {
+    let reported: Vec<u32> = duplicate_keys(text)
+        .await
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect();
+
+    assert_eq!(reported, lines);
+}
+
+// ---- the message ----
+
+#[tokio::test]
+async fn the_message_names_the_nearest_earlier_key_written_differently() {
+    assert_eq!(
+        duplicate_keys("true: 1\nTrue: 2\nTRUE: 3\n").await,
+        [
+            (
+                1,
+                "Duplicate key: 'True' is the same key as 'true' on line 1".to_string()
+            ),
+            (
+                2,
+                "Duplicate key: 'TRUE' is the same key as 'True' on line 2".to_string()
+            ),
+        ]
+    );
+    assert_eq!(
+        duplicate_keys("a: 1\n\"a\": 2\n").await,
+        [(
+            1,
+            "Duplicate key: '\"a\"' is the same key as 'a' on line 1".to_string()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn the_message_of_two_keys_written_alike_names_the_key_alone() {
+    assert_eq!(
+        duplicate_keys("a: 1\nb: 2\na: 3\n").await,
+        [(2, "Duplicate key: 'a'".to_string())]
+    );
+}

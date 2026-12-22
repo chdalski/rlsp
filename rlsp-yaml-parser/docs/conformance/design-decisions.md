@@ -796,7 +796,7 @@ as the one definition of each row; the tests are `tests/yaml11_schema.rs`.
   (`2001-13-45` is a timestamp).
 - The pages for the value key `=` and the merge key `<<` are not read: both are strings,
   and no merge takes place. `=` marks a default value inside a mapping and has no reading
-  as a scalar value of its own; `<<` is a key, and a key is the text as written.
+  as a scalar value of its own; `<<` is a string.
 
 **Departures from the patterns**
 

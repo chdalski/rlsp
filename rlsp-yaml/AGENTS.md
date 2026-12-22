@@ -93,8 +93,12 @@ Rules:
    says what the version reads, and a quick fix writes an unambiguous
    spelling. Where no such spelling exists, the ordinary type error stands.
    The schema overrides nothing; it shows what was meant.
-4. **A key is the text as written** and is compared with the schema as such,
-   in both modes.
+4. **Compared with the schema, a key is the text as written,** in both modes.
+   **Compared with another key of its mapping, it is its reading in the
+   document's mode:** two keys are the same key when the parser reads the
+   same type and value in them (`src/mapping_keys.rs`). Where the parser
+   gives no value, or an infinity the text does not spell, they are the same
+   only with equal tag and text.
 5. **Hints about the other version exist only in mode 1.2.** A hint warns
    where no schema says what was meant. The explained error of rule 3 stands
    in both modes.

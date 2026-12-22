@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: MIT
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
 
 use rlsp_yaml_parser::node::{Document, Node};
-use rlsp_yaml_parser::{LineIndex, Span};
+use rlsp_yaml_parser::{LineIndex, ScalarStyle, Span};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 
 use super::truncate_name;
 use crate::lsp_util::span_to_lsp;
+use crate::mapping_keys::MappingKeys;
 use crate::validation::ValidationSettings;
 
 /// Validate duplicate mapping keys in YAML documents.
 ///
 /// Returns error diagnostics for any key that appears more than once within
-/// the same mapping. Operates on the parsed AST, which preserves all keys
+/// the same mapping. Two keys are the same key when the parser reads the
+/// same type and value in them under the schema of their document
+/// ([`MappingKeys`]). Operates on the parsed AST, which preserves all keys
 /// even when duplicate.
 ///
 /// Each document and each nested mapping is scoped independently.
@@ -32,84 +34,128 @@ pub fn validate_duplicate_keys(
     };
     let mut diagnostics = Vec::new();
     for doc in docs {
-        let idx = doc.line_index();
-        check_node_for_duplicate_keys(&doc.root, &mut diagnostics, severity, idx);
+        let walk = Walk {
+            keys: MappingKeys::of(doc),
+            severity,
+            idx: doc.line_index(),
+        };
+        walk.check(&doc.root, &mut diagnostics);
     }
     diagnostics
 }
 
-/// Recursively walk a node and emit diagnostics for duplicate keys in each mapping.
-fn check_node_for_duplicate_keys(
-    node: &Node<Span>,
-    diagnostics: &mut Vec<Diagnostic>,
+/// What the walk over one document works from.
+struct Walk<'a> {
+    keys: MappingKeys<'a>,
     severity: DiagnosticSeverity,
-    idx: &LineIndex,
-) {
-    match node {
-        Node::Mapping { entries, .. } => {
-            // An ordered set, not a hash set: its work depends on the keys
-            // alone, so the same document costs the same in every process,
-            // and no choice of keys makes a lookup cost more than a
-            // logarithmic number of comparisons. Each key is ordered by its
-            // fingerprint first, so that most comparisons are of two numbers;
-            // keys that share a fingerprint are ordered by their text. The
-            // set is only added to; the order of the diagnostics is that of
-            // the entries.
-            let mut seen: BTreeSet<(u64, Cow<'_, str>)> = BTreeSet::new();
-            for (key, value) in entries {
-                let key_str_and_loc: Option<(Cow<'_, str>, &Span)> = match key {
-                    Node::Scalar {
-                        value: key_str,
-                        loc,
-                        ..
-                    } => Some((Cow::Borrowed(key_str.as_str()), loc)),
-                    Node::Alias { name, loc, .. } => Some((Cow::Owned(format!("*{name}")), loc)),
-                    Node::Mapping { .. } | Node::Sequence { .. } => None,
-                };
-                if let Some((key_str, loc)) = key_str_and_loc
-                    && let Some((_, duplicate)) = seen.replace((fingerprint(&key_str), key_str))
-                {
-                    push_duplicate_diagnostic(diagnostics, &duplicate, *loc, severity, idx);
+    idx: &'a LineIndex,
+}
+
+impl<'a> Walk<'a> {
+    /// Recursively walk a node and emit diagnostics for duplicate keys in
+    /// each mapping, in the order of the document.
+    fn check(&self, node: &'a Node<Span>, diagnostics: &mut Vec<Diagnostic>) {
+        match node {
+            Node::Mapping { entries, .. } => {
+                let duplicates = self.keys.duplicates(entries);
+                let mut next = duplicates.iter().peekable();
+                for (index, (key, value)) in entries.iter().enumerate() {
+                    if let Some(duplicate) = next.next_if(|duplicate| duplicate.entry == index)
+                        && let Some((earlier, _)) = entries.get(duplicate.earlier)
+                    {
+                        diagnostics.push(self.diagnostic(key, earlier));
+                    }
+                    // Recurse into the key (e.g. complex keys) and value
+                    self.check(key, diagnostics);
+                    self.check(value, diagnostics);
                 }
-                // Recurse into the key (e.g. complex keys) and value
-                check_node_for_duplicate_keys(key, diagnostics, severity, idx);
-                check_node_for_duplicate_keys(value, diagnostics, severity, idx);
             }
-        }
-        Node::Sequence { items, .. } => {
-            for item in items {
-                check_node_for_duplicate_keys(item, diagnostics, severity, idx);
+            Node::Sequence { items, .. } => {
+                for item in items {
+                    self.check(item, diagnostics);
+                }
             }
+            Node::Scalar { .. } | Node::Alias { .. } => {}
         }
-        Node::Scalar { .. } | Node::Alias { .. } => {}
+    }
+
+    /// The diagnostic on `key`, which is the same key as `earlier`.  Where
+    /// the two are written differently, the message names the earlier key
+    /// and its line: from `Duplicate key: 'True'` alone the reader cannot
+    /// see which key is meant.
+    fn diagnostic(&self, key: &Node<Span>, earlier: &Node<Span>) -> Diagnostic {
+        let message = if written_alike(key, earlier, self.idx) {
+            format!("Duplicate key: '{}'", truncate_name(&key_name(key)))
+        } else {
+            let (line, _) = self.idx.line_column(span_of(earlier).start);
+            format!(
+                "Duplicate key: '{}' is the same key as '{}' on line {line}",
+                displayed(key),
+                displayed(earlier)
+            )
+        };
+        Diagnostic {
+            range: span_to_lsp(span_of(key), self.idx),
+            severity: Some(self.severity),
+            code: Some(NumberOrString::String("duplicateKey".to_string())),
+            message,
+            source: Some("rlsp-yaml".to_string()),
+            ..Diagnostic::default()
+        }
     }
 }
 
-/// A number that equal keys share (64-bit FNV-1a over the key's bytes). It
-/// only shortens comparisons: two keys count as equal by their text alone.
-fn fingerprint(key: &str) -> u64 {
-    key.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    })
+/// The span of a scalar or alias key; empty for a collection, which is never
+/// reported.
+const fn span_of(key: &Node<Span>) -> Span {
+    match key {
+        Node::Scalar { loc, .. }
+        | Node::Alias { loc, .. }
+        | Node::Mapping { loc, .. }
+        | Node::Sequence { loc, .. } => *loc,
+    }
 }
 
-/// Push an error diagnostic for a duplicate scalar key.
-fn push_duplicate_diagnostic(
-    diagnostics: &mut Vec<Diagnostic>,
-    key: &str,
-    loc: Span,
-    severity: DiagnosticSeverity,
-    idx: &LineIndex,
-) {
-    let display_key = truncate_name(key);
-    diagnostics.push(Diagnostic {
-        range: span_to_lsp(loc, idx),
-        severity: Some(severity),
-        code: Some(NumberOrString::String("duplicateKey".to_string())),
-        message: format!("Duplicate key: '{display_key}'"),
-        source: Some("rlsp-yaml".to_string()),
-        ..Diagnostic::default()
-    });
+/// The text of a scalar key, or an alias key as it is written (`*name`).
+fn key_name(key: &Node<Span>) -> Cow<'_, str> {
+    match key {
+        Node::Scalar { value, .. } => Cow::Borrowed(value),
+        Node::Alias { name, .. } => Cow::Owned(format!("*{name}")),
+        Node::Mapping { .. } | Node::Sequence { .. } => Cow::Borrowed(""),
+    }
+}
+
+/// Whether the two keys are written alike: the same source text, with the
+/// same tag before it.  Where the source does not give a text, they count as
+/// written differently, and the message names both.
+fn written_alike(key: &Node<Span>, earlier: &Node<Span>, idx: &LineIndex) -> bool {
+    let written = |node: &Node<Span>| {
+        let tag = match node.tag_loc() {
+            Some(tag) => Some(idx.text_of(tag)?),
+            None => None,
+        };
+        Some((idx.text_of(span_of(node))?, tag))
+    };
+    written(key).is_some_and(|key| Some(key) == written(earlier))
+}
+
+/// A key as a message shows it: its text cut to the displayed length, in
+/// its quotes when it has some.
+fn displayed(key: &Node<Span>) -> String {
+    let text = truncate_name(&key_name(key));
+    match key {
+        Node::Scalar {
+            style: ScalarStyle::SingleQuoted,
+            ..
+        } => format!("'{text}'"),
+        Node::Scalar {
+            style: ScalarStyle::DoubleQuoted,
+            ..
+        } => format!("\"{text}\""),
+        Node::Scalar { .. } | Node::Alias { .. } | Node::Mapping { .. } | Node::Sequence { .. } => {
+            text
+        }
+    }
 }
 
 #[cfg(test)]
@@ -541,15 +587,97 @@ spec:
         assert_eq!(result[0].message, "Duplicate key: 'x'");
     }
 
-    // Rule 4 of "The Type of a Scalar": a key is the text as written.  YAML 1.1
-    // reads `yes` and `true` as one boolean; they stay two keys.
+    // Rule 4 of "The Type of a Scalar": compared with another key of its
+    // mapping, a key is its reading in the YAML version of its document.
     #[test]
-    fn keys_are_compared_as_text_in_a_document_read_as_yaml_1_1() {
+    fn keys_are_compared_by_their_reading_in_the_yaml_version_of_the_document() {
         let settings = ValidationSettings::default();
-        let two_keys = parse_docs_as("yes: 1\ntrue: 2\n", YamlVersion::V1_1);
-        let one_key = parse_docs_as("yes: 1\nyes: 2\n", YamlVersion::V1_1);
+        let count =
+            |text, version| validate_duplicate_keys(&parse_docs_as(text, version), &settings).len();
 
-        assert_eq!(validate_duplicate_keys(&two_keys, &settings).len(), 0);
-        assert_eq!(validate_duplicate_keys(&one_key, &settings).len(), 1);
+        assert_eq!(count("yes: 1\ntrue: 2\n", YamlVersion::V1_1), 1);
+        assert_eq!(count("yes: 1\ntrue: 2\n", YamlVersion::V1_2), 0);
+        assert_eq!(count("yes: 1\n\"yes\": 2\n", YamlVersion::V1_1), 0);
+        assert_eq!(count("yes: 1\n\"yes\": 2\n", YamlVersion::V1_2), 1);
+    }
+
+    // Diagnostics of a mapping and of the mappings inside it come in the
+    // order of the document.
+    #[test]
+    fn diagnostics_come_in_the_order_of_the_document() {
+        let text = "a:\n  x: 1\n  x: 2\nb: 1\na:\n  y: 1\n  y: 2\n";
+
+        let lines: Vec<u32> = parse_duplicate(text)
+            .iter()
+            .map(|d| d.range.start.line)
+            .collect();
+
+        assert_eq!(lines, [2, 4, 6]);
+    }
+
+    #[rstest]
+    #[case::escapes_of_one_length_at_two_places(
+        "\"\\x61b\": 1\n\"a\\x62\": 2\n",
+        "Duplicate key: '\"ab\"' is the same key as '\"ab\"' on line 1"
+    )]
+    #[case::one_escape_in_two_cases(
+        "\"\\x4a\": 1\n\"\\x4A\": 2\n",
+        "Duplicate key: '\"J\"' is the same key as '\"J\"' on line 1"
+    )]
+    #[case::two_handles_of_one_tag(
+        "%TAG !e! tag:yaml.org,2002:\n%TAG !f! tag:yaml.org,2002:\n---\n!e!str a: 1\n!f!str a: 2\n",
+        "Duplicate key: 'a' is the same key as 'a' on line 4"
+    )]
+    #[case::escape_and_plain_character(
+        "\"a\": 1\n\"\\x61\": 2\n",
+        "Duplicate key: '\"a\"' is the same key as '\"a\"' on line 1"
+    )]
+    #[case::single_and_double_quotes(
+        "'a': 1\n\"a\": 2\n",
+        "Duplicate key: '\"a\"' is the same key as ''a'' on line 1"
+    )]
+    #[case::written_tag(
+        "!!str a: 1\na: 2\n",
+        "Duplicate key: 'a' is the same key as 'a' on line 1"
+    )]
+    #[case::second_document(
+        "a: 1\n---\nb: 1\n\"b\": 2\n",
+        "Duplicate key: '\"b\"' is the same key as 'b' on line 3"
+    )]
+    #[case::crlf(
+        "a: 1\r\ntrue: 1\r\nTrue: 2\r\n",
+        "Duplicate key: 'True' is the same key as 'true' on line 2"
+    )]
+    #[case::byte_order_mark(
+        "\u{feff}true: 1\nTrue: 2\n",
+        "Duplicate key: 'True' is the same key as 'true' on line 1"
+    )]
+    fn the_message_names_the_earlier_key_and_its_line(#[case] text: &str, #[case] message: &str) {
+        let result = parse_duplicate(text);
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].message, message);
+    }
+
+    #[test]
+    fn two_keys_written_with_the_same_escape_are_written_alike() {
+        let result = parse_duplicate("\"\\x61\": 1\n\"\\x61\": 2\n");
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].message, "Duplicate key: 'a'");
+    }
+
+    #[test]
+    fn both_keys_of_a_message_are_cut_to_the_displayed_length() {
+        let key = "k".repeat(150);
+        let shown = format!("{}...", "k".repeat(100));
+
+        let result = parse_duplicate(&format!("{key}: 1\n\"{key}\": 2\n"));
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(
+            result[0].message,
+            format!("Duplicate key: '\"{shown}\"' is the same key as '{shown}' on line 1")
+        );
     }
 }

@@ -7,6 +7,7 @@ use rlsp_yaml_parser::schema::{resolve_scalar, scalar_value};
 use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, ScalarValue, Schema, Span};
 
 use crate::editing::formatter::{Directives, YamlFormatOptions, format_subtree};
+use crate::mapping_keys::MERGE_TAG;
 use crate::version_readings;
 
 use super::make_action;
@@ -107,9 +108,6 @@ pub(super) fn quoted_bool_to_unquoted(
         None,
     ))
 }
-
-/// The tag of the YAML 1.1 merge key (<https://yaml.org/type/merge.html>).
-const MERGE_TAG: &str = "tag:yaml.org,2002:merge";
 
 /// Whether a reader with the schema `reader` takes the key `key` for `boolean`,
 /// or may do so: an alias and a merge key (a plain `<<`, or a key with the

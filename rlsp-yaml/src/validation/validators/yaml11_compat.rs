@@ -634,30 +634,14 @@ mod tests {
 
     // ---- Validators that read no scalar type ----
     //
-    // The validators checked below compare keys as text and look at styles:
-    // what the YAML version of a document reads in a scalar does not change
-    // their diagnostics.
+    // The flow-style validator looks at styles: what the YAML version of a
+    // document reads in a scalar does not change its diagnostics.
 
     #[test]
     fn validators_that_read_no_type_ignore_yaml_1_1_words() {
         let text_with_v1_1_keywords = "on: push\nyes: true\n";
         let text_plain = "push_trigger: push\nenabled: true\n";
-
-        // validate_duplicate_keys: no duplicates in either text.
         let default_settings = ValidationSettings::default();
-        assert_eq!(
-            crate::validation::validators::validate_duplicate_keys(
-                &rlsp_yaml_parser::load(text_with_v1_1_keywords).unwrap_or_default(),
-                &default_settings,
-            )
-            .len(),
-            crate::validation::validators::validate_duplicate_keys(
-                &rlsp_yaml_parser::load(text_plain).unwrap_or_default(),
-                &default_settings,
-            )
-            .len(),
-            "duplicate-key diagnostics must not differ based on v1.1 keyword presence"
-        );
 
         // validate_flow_style: no flow collections in either text.
         assert_eq!(
