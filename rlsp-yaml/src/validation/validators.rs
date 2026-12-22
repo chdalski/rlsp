@@ -12,6 +12,8 @@ pub mod duplicate_keys;
 pub mod flow_style;
 /// Map key ordering validator.
 pub mod key_ordering;
+/// Validator for keys that are integers too large to be read alike.
+pub mod large_integer_keys;
 /// YAML 1.1 compatibility validator.
 pub mod yaml11_compat;
 
@@ -21,6 +23,7 @@ pub use custom_tags_validation::validate_custom_tags;
 pub use duplicate_keys::validate_duplicate_keys;
 pub use flow_style::validate_flow_style;
 pub use key_ordering::validate_key_ordering;
+pub use large_integer_keys::validate_large_integer_keys;
 pub use yaml11_compat::validate_yaml11_compat;
 
 /// Longest name, in characters, that a validator message shows in full.

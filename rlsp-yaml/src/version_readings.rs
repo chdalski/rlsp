@@ -220,6 +220,31 @@ pub fn is_leading_zero_number(node: &Node<Span>) -> bool {
         && has_leading_zero(value)
 }
 
+/// Whether `node` is an integer too large for the programs that read it to
+/// agree on, under `schema`, the schema of its document.
+///
+/// It is one when it is a plain scalar without a written tag that the schema
+/// reads as an integer without a value, and whose text the float form of
+/// YAML 1.2 reads as a number (`99999999999999999999`): a program that has no
+/// integer of that size reads the text as such a float and rounds it.  A
+/// spelling the float form does not read (`0x1FFFFFFFFFFFFFFFFF`, `0b_`)
+/// is none.
+#[must_use]
+pub fn is_large_integer(schema: Schema, node: &Node<Span>) -> bool {
+    let Node::Scalar { value, tag, .. } = node else {
+        return false;
+    };
+    let int = ResolvedTag::Int.as_str();
+    // The tag first: it rules out nearly every key at the least cost.
+    tag.as_deref() == Some(int)
+        && is_plain_and_untagged(node)
+        && scalar_value(schema, int, value) == Some(ScalarValue::Int(None))
+        && matches!(
+            scalar_value(Schema::Core, ResolvedTag::Float.as_str(), value),
+            Some(ScalarValue::Float(_))
+        )
+}
+
 /// Whether `node` is a number or a boolean with an ambiguous spelling.
 ///
 /// It is one when it is a plain scalar without a written tag that its

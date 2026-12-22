@@ -5,7 +5,7 @@ use tower_lsp::lsp_types::{
     WorkspaceEdit,
 };
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::HashMap;
 
 use rlsp_yaml_parser::{Document, Span};
@@ -18,6 +18,7 @@ use block_to_flow::block_to_flow;
 use delete_anchor::{AnchorIndex, delete_unused_anchor};
 use duplicate_key::{DuplicateKeys, duplicate_key_actions};
 use flow_to_block::{FlowKind, flow_to_block};
+use large_integer_key::large_integer_key_actions;
 use quoted_bool::quoted_bool_to_unquoted;
 use tab_to_spaces::tab_to_spaces;
 use yaml11_bool::{schema_yaml11_bool_type_actions, yaml11_bool_actions};
@@ -30,6 +31,7 @@ mod delete_anchor;
 mod diagnosed_scalar;
 mod duplicate_key;
 mod flow_to_block;
+mod large_integer_key;
 mod mapping_key;
 mod quoted_bool;
 mod same_data;
@@ -37,6 +39,12 @@ mod tab_to_spaces;
 mod yaml11_bool;
 mod yaml11_number;
 mod yaml11_octal;
+
+/// How many diagnostics of one code get their fixes checked in one request,
+/// for a code whose fix loads the text again.  One line can hold any number
+/// of such diagnostics; the fixes of the diagnostics beyond are offered
+/// disabled.
+const MAX_CHECKED_DIAGNOSTICS: usize = 8;
 
 /// What YAML calls separation space: the only characters that may sit between a
 /// token and the end of its line.
@@ -53,6 +61,8 @@ const BLANKS: [char; 2] = [' ', '\t'];
 /// - Removing one entry of a duplicate key (when cursor is on a `duplicateKey` diagnostic)
 /// - Marking the file as YAML 1.1 (when cursor is on a `duplicateKey` diagnostic that YAML 1.1
 ///   reads as two keys)
+/// - Quoting a key that is an integer too large to be read alike (when cursor is on a
+///   `largeIntegerKey` diagnostic)
 /// - Converting quoted booleans to unquoted (`"true"` -> `true`)
 /// - Converting long strings to block scalars (`|` style)
 #[must_use]
@@ -69,6 +79,9 @@ pub fn code_actions(
     let anchor_index = OnceCell::new();
     // So are the duplicate keys, for the first duplicate-key diagnostic.
     let duplicate_keys = OnceCell::new();
+
+    // How many large-integer-key diagnostics the request has met.
+    let large_integer_keys = Cell::new(0);
 
     // Diagnostic-driven actions
     let diag_actions = diagnostics
@@ -90,6 +103,9 @@ pub fn code_actions(
             Some("duplicateKey") => {
                 let index = duplicate_keys.get_or_init(|| DuplicateKeys::new(docs));
                 duplicate_key_actions(index, text, diag, uri, options)
+            }
+            Some("largeIntegerKey") => {
+                large_integer_key_actions(docs, text, diag, uri, options, &large_integer_keys)
             }
             Some("yaml11Boolean" | "schemaYaml11Boolean") => {
                 yaml11_bool_actions(docs, text, diag, uri, options)

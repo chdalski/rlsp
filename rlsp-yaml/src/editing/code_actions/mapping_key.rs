@@ -8,6 +8,8 @@
 //! and a value is lost without a message.  An action that rewrites a key
 //! asks here before it offers its edit.
 
+use std::collections::HashSet;
+
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::schema::resolve_scalar;
 use rlsp_yaml_parser::{ScalarStyle, Schema, Span};
@@ -17,6 +19,8 @@ use crate::mapping_keys::{KeyReading, MERGE_TAG, scalar_reading};
 /// A scalar of a document, and where it stands.
 pub(super) struct Found<'a> {
     pub(super) scalar: &'a Node<Span>,
+    /// The mapping the scalar is a key of, when it is a key.
+    pub(super) mapping: Option<&'a Node<Span>>,
     /// The other keys of the scalar's mapping, when the scalar is a key.
     pub(super) other_keys: Option<Vec<&'a Node<Span>>>,
     /// Whether the scalar lies inside a key that is a collection.
@@ -32,6 +36,7 @@ pub(super) fn find_scalar<'a>(
     match node {
         Node::Scalar { .. } if is_the_scalar(node) => Some(Found {
             scalar: node,
+            mapping: None,
             other_keys: None,
             inside_a_key: false,
         }),
@@ -43,6 +48,7 @@ pub(super) fn find_scalar<'a>(
                 return Some(if is_this_key {
                     Found {
                         scalar: k,
+                        mapping: Some(node),
                         other_keys: Some(
                             entries
                                 .iter()
@@ -104,6 +110,189 @@ pub(super) fn may_be_the_same_key(
         }
         Node::Alias { .. } => true,
         Node::Mapping { .. } | Node::Sequence { .. } => false,
+    }
+}
+
+/// Whether `key` is a merge key: a plain `<<`, or a key with the merge tag.
+fn is_merge_key(key: &Node<Span>) -> bool {
+    match key {
+        Node::Scalar {
+            value, style, tag, ..
+        } => {
+            if key.tag_loc().is_some() {
+                tag.as_deref() == Some(MERGE_TAG)
+            } else {
+                *style == ScalarStyle::Plain && value == "<<"
+            }
+        }
+        Node::Alias { .. } | Node::Mapping { .. } | Node::Sequence { .. } => false,
+    }
+}
+
+/// Whether a merge key of the document `root` brings `mapping` into another
+/// mapping.
+///
+/// A merge key takes a mapping, an alias to one, or a sequence of these, and
+/// the sequence can itself come through an alias.  So `mapping` is brought in
+/// where a merge key has for its value, or for an item of its value: that
+/// very mapping, an alias with the name of its anchor, or an alias with the
+/// name of the anchor of a sequence that holds one of the two.
+///
+/// An alias counts by its name alone, whichever anchor of that name it
+/// refers to.  The keys of `mapping` then stand beside the keys of the other
+/// mapping too, which no check of `mapping` alone sees.
+pub(super) fn is_merged_into_another(root: &Node<Span>, mapping: &Node<Span>) -> bool {
+    let mut merged = Merged {
+        mapping,
+        aliases: HashSet::new(),
+        written_under_a_merge_key: false,
+    };
+    merged.collect(root);
+    merged.written_under_a_merge_key
+        || mapping
+            .anchor()
+            .is_some_and(|anchor| merged.aliases.contains(anchor))
+        || merged.holds_the_mapping_in_a_merged_sequence(root)
+}
+
+/// What the merge keys of a document bring in.
+struct Merged<'a> {
+    mapping: &'a Node<Span>,
+    /// The names of the aliases that a merge key has for its value or for an
+    /// item of its value.
+    aliases: HashSet<&'a str>,
+    /// Whether `mapping` itself is the value of a merge key, or an item of it.
+    written_under_a_merge_key: bool,
+}
+
+impl<'a> Merged<'a> {
+    fn collect(&mut self, node: &'a Node<Span>) {
+        match node {
+            Node::Mapping { entries, .. } => {
+                for (key, value) in entries {
+                    if is_merge_key(key) {
+                        match value {
+                            Node::Sequence { items, .. } => {
+                                for item in items {
+                                    self.take(item);
+                                }
+                            }
+                            Node::Scalar { .. } | Node::Mapping { .. } | Node::Alias { .. } => {
+                                self.take(value);
+                            }
+                        }
+                    }
+                    self.collect(key);
+                    self.collect(value);
+                }
+            }
+            Node::Sequence { items, .. } => {
+                for item in items {
+                    self.collect(item);
+                }
+            }
+            Node::Scalar { .. } | Node::Alias { .. } => {}
+        }
+    }
+
+    /// Notes `merged`, the value of a merge key or an item of it.
+    fn take(&mut self, merged: &'a Node<Span>) {
+        match merged {
+            Node::Alias { name, .. } => {
+                self.aliases.insert(name.as_str());
+            }
+            Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } => {
+                self.written_under_a_merge_key |= std::ptr::eq(merged, self.mapping);
+            }
+        }
+    }
+
+    /// Whether a sequence under `node` whose anchor a merge key names holds
+    /// the mapping, or an alias with the name of its anchor.
+    fn holds_the_mapping_in_a_merged_sequence(&self, node: &Node<Span>) -> bool {
+        let is_the_mapping = |item: &Node<Span>| match item {
+            Node::Alias { name, .. } => self.mapping.anchor() == Some(name.as_str()),
+            Node::Scalar { .. } | Node::Mapping { .. } | Node::Sequence { .. } => {
+                std::ptr::eq(item, self.mapping)
+            }
+        };
+        match node {
+            Node::Mapping { entries, .. } => entries.iter().any(|(key, value)| {
+                self.holds_the_mapping_in_a_merged_sequence(key)
+                    || self.holds_the_mapping_in_a_merged_sequence(value)
+            }),
+            Node::Sequence { items, .. } => {
+                let is_merged = node
+                    .anchor()
+                    .is_some_and(|anchor| self.aliases.contains(anchor));
+                (is_merged && items.iter().any(is_the_mapping))
+                    || items
+                        .iter()
+                        .any(|item| self.holds_the_mapping_in_a_merged_sequence(item))
+            }
+            Node::Scalar { .. } | Node::Alias { .. } => false,
+        }
+    }
+}
+
+/// Whether an alias may bring `mapping` into a key that is a collection: the
+/// mapping, or a node around it, has an anchor that an alias of the document
+/// names, and some key of the document is an alias or holds one.
+///
+/// A rewritten key of `mapping` could then make that collection key the same
+/// key as another one of its mapping, as for a mapping written inside a key.
+/// Names alone count, and the two halves are not matched: the answer is
+/// `true` more often than a duplicate could arise, never less.
+pub(super) fn may_lie_in_a_key_through_an_alias(
+    root: &Node<Span>,
+    mapping: &Node<Span>,
+    aliases: &HashSet<&str>,
+) -> bool {
+    lies_under_an_anchor_in_use(root, mapping, aliases) == Some(true) && has_an_alias_in_a_key(root)
+}
+
+/// For `mapping` at or under `node`: whether it, or a node around it up to
+/// `node`, has an anchor named in `aliases`.  `None` where `mapping` is not
+/// there.
+fn lies_under_an_anchor_in_use(
+    node: &Node<Span>,
+    mapping: &Node<Span>,
+    aliases: &HashSet<&str>,
+) -> Option<bool> {
+    let in_use = node.anchor().is_some_and(|anchor| aliases.contains(anchor));
+    if std::ptr::eq(node, mapping) {
+        return Some(in_use);
+    }
+    let under = |child| lies_under_an_anchor_in_use(child, mapping, aliases);
+    let below = match node {
+        Node::Mapping { entries, .. } => entries
+            .iter()
+            .find_map(|(key, value)| under(key).or_else(|| under(value))),
+        Node::Sequence { items, .. } => items.iter().find_map(under),
+        Node::Scalar { .. } | Node::Alias { .. } => None,
+    }?;
+    Some(in_use || below)
+}
+
+/// Whether a key under `node` is an alias or holds one.
+fn has_an_alias_in_a_key(node: &Node<Span>) -> bool {
+    match node {
+        Node::Mapping { entries, .. } => entries
+            .iter()
+            .any(|(key, value)| holds_an_alias(key) || has_an_alias_in_a_key(value)),
+        Node::Sequence { items, .. } => items.iter().any(has_an_alias_in_a_key),
+        Node::Scalar { .. } | Node::Alias { .. } => false,
+    }
+}
+
+fn holds_an_alias(node: &Node<Span>) -> bool {
+    match node {
+        Node::Alias { .. } => true,
+        Node::Mapping { entries, .. } => entries
+            .iter()
+            .any(|(key, value)| holds_an_alias(key) || holds_an_alias(value)),
+        Node::Sequence { items, .. } => items.iter().any(holds_an_alias),
+        Node::Scalar { .. } => false,
     }
 }
 
@@ -216,6 +405,7 @@ mod tests {
             root,
             &|node| matches!(node, Node::Scalar { value, .. } if value == wanted),
         )?;
+        assert_eq!(found.mapping.is_some(), found.other_keys.is_some());
         Some((found.other_keys.map(|keys| keys.len()), found.inside_a_key))
     }
 
@@ -235,6 +425,80 @@ mod tests {
         #[case] expected: Option<(Option<usize>, bool)>,
     ) {
         assert_eq!(found(yaml, wanted), expected);
+    }
+
+    /// Whether a merge key of `yaml` brings in the first mapping that has
+    /// the key `k`.
+    fn the_mapping_of_k_is_merged(yaml: &str) -> bool {
+        let docs = parse_docs(yaml);
+        let root = &docs.first().expect("a document").root;
+        let found = find_scalar(
+            root,
+            &|node| matches!(node, Node::Scalar { value, .. } if value == "k"),
+        )
+        .expect("the key k");
+        is_merged_into_another(root, found.mapping.expect("a key"))
+    }
+
+    #[rstest]
+    #[case::by_an_alias("b: &b {k: 1}\nx:\n  <<: *b\n", true)]
+    #[case::by_an_alias_in_a_list("a: &a {p: 1}\nb: &b {k: 1}\nx:\n  <<: [*a, *b]\n", true)]
+    #[case::written_under_the_merge_key("x:\n  <<: {k: 1}\n  p: 2\n", true)]
+    #[case::written_in_a_list_under_the_merge_key("x:\n  <<: [{k: 1}, {p: 1}]\n", true)]
+    #[case::by_a_key_with_the_merge_tag("b: &b {k: 1}\nx:\n  !!merge y: *b\n", true)]
+    #[case::deep_in_the_document("b: &b {k: 1}\nx:\n  - [{<<: *b}]\n", true)]
+    #[case::inside_a_key("b: &b {k: 1}\n? {<<: *b}\n: 1\n", true)]
+    #[case::by_an_alias_to_a_sequence_that_holds_it("l: &l [{k: 1}]\nx:\n  <<: *l\n", true)]
+    #[case::by_an_alias_to_a_sequence_of_an_alias_to_it(
+        "b: &b {k: 1}\nl: &l [*b]\nx:\n  <<: *l\n",
+        true
+    )]
+    #[case::by_an_alias_to_a_sequence_in_a_list("l: &l [{k: 1}]\nx:\n  <<: [*l]\n", true)]
+    #[case::alias_that_is_no_merge("b: &b {k: 1}\nx: *b\n", false)]
+    #[case::alias_to_its_sequence_that_is_no_merge("l: &l [{k: 1}]\nx: *l\n", false)]
+    #[case::merged_sequence_that_does_not_hold_it(
+        "b: {k: 1}\nl: &l [{p: 1}]\nx:\n  <<: *l\n",
+        false
+    )]
+    #[case::merge_of_another_mapping("a: &a {p: 1}\nb: &b {k: 1}\nx:\n  <<: *a\n", false)]
+    #[case::quoted_merge_text("b: &b {k: 1}\nx:\n  \"<<\": *b\n", false)]
+    #[case::its_own_merge_key("a: &a {p: 1}\nb:\n  <<: *a\n  k: 1\n", false)]
+    #[case::no_anchor_and_no_merge("b: {k: 1}\n", false)]
+    fn a_merge_key_brings_a_mapping_into_another(#[case] yaml: &str, #[case] merged: bool) {
+        assert_eq!(the_mapping_of_k_is_merged(yaml), merged);
+    }
+
+    /// Whether an alias of `yaml` may bring the first mapping that has the
+    /// key `k` into a collection key.
+    fn the_mapping_of_k_may_lie_in_a_key(yaml: &str) -> bool {
+        let docs = parse_docs(yaml);
+        let document = docs.first().expect("a document");
+        let found = find_scalar(
+            &document.root,
+            &|node| matches!(node, Node::Scalar { value, .. } if value == "k"),
+        )
+        .expect("the key k");
+        let aliases = crate::navigation::collect_anchor_alias_entries(document)
+            .1
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        may_lie_in_a_key_through_an_alias(&document.root, found.mapping.expect("a key"), &aliases)
+    }
+
+    #[rstest]
+    #[case::alias_key("b: &b {k: 1}\nm:\n  ? *b\n  : 1\n", true)]
+    #[case::alias_key_to_its_sequence("l: &l [{k: 1}]\nm:\n  ? *l\n  : 1\n", true)]
+    #[case::alias_inside_a_sequence_key("b: &b {k: 1}\nm:\n  ? [*b]\n  : 1\n", true)]
+    #[case::alias_inside_a_mapping_key("b: &b {k: 1}\nm:\n  ? {p: *b}\n  : 1\n", true)]
+    #[case::alias_key_through_a_chain("b: &b {k: 1}\nl: &l [*b]\nm:\n  ? *l\n  : 1\n", true)]
+    #[case::anchor_two_levels_around("o: &o\n  i:\n    k: 1\nm:\n  ? *o\n  : 1\n", true)]
+    #[case::alias_as_a_value_only("b: &b {k: 1}\nx: *b\n", false)]
+    #[case::alias_key_and_no_anchor_around("b: {k: 1}\nc: &c 1\nm:\n  ? *c\n  : 1\n", false)]
+    #[case::anchor_without_an_alias("b: &b {k: 1}\nm:\n  ? [p]\n  : 1\n", false)]
+    #[case::no_anchor_and_no_alias("b: {k: 1}\n", false)]
+    fn an_alias_may_bring_a_mapping_into_a_key(#[case] yaml: &str, #[case] may: bool) {
+        assert_eq!(the_mapping_of_k_may_lie_in_a_key(yaml), may);
     }
 
     #[test]

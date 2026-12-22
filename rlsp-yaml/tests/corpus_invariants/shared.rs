@@ -7,7 +7,7 @@ use rlsp_yaml::parser::parse_yaml;
 use rlsp_yaml::validation::ValidationSettings;
 use rlsp_yaml::validation::validators::{
     validate_custom_tags, validate_duplicate_keys, validate_flow_style, validate_key_ordering,
-    validate_unused_anchors, validate_yaml11_compat,
+    validate_large_integer_keys, validate_unused_anchors, validate_yaml11_compat,
 };
 use rlsp_yaml_parser::{Document, LineIndex, Node, Span};
 use tower_lsp::lsp_types::{CodeAction, DiagnosticSeverity, Position, Range, TextEdit, Url};
@@ -189,6 +189,7 @@ pub fn collect_all_diagnostics(
         &ValidationSettings::default(),
     ));
     all.extend(validate_yaml11_compat(docs));
+    all.extend(validate_large_integer_keys(docs));
     all
 }
 

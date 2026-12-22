@@ -242,15 +242,15 @@ work (Tasks 11 to 18).
       reading
 - [x] Read a YAML 1.1 timestamp by its page's pattern
 - [x] Remove the setting `formatRemoveDuplicateKeys`
-- [ ] Remove quotes and tags only where YAML 1.1 and YAML
+- [x] Remove quotes and tags only where YAML 1.1 and YAML
       1.2 read the same data afterwards
-- [ ] Compare the keys of a mapping by their reading
-- [ ] Offer quick fixes that remove a duplicate entry
-- [ ] Explain a key that only YAML 1.2 takes for a
+- [x] Compare the keys of a mapping by their reading
+- [x] Offer quick fixes that remove a duplicate entry
+- [x] Explain a key that only YAML 1.2 takes for a
       duplicate, and offer the YAML 1.1 modeline
-- [ ] Share the key lookup and the collision check of the
+- [x] Share the key lookup and the collision check of the
       quoted-boolean action
-- [ ] Warn on a key that is an integer outside 64 bits, and
+- [x] Warn on a key that is an integer outside 64 bits, and
       offer to make it text
 
 ## Tasks
@@ -1222,7 +1222,7 @@ section 10.3.2; LSP `textDocument/codeAction`.
 
 Review path: Security-Hybrid
 
-- [ ] A validator of its own reports the code
+- [x] A validator of its own reports the code
       `largeIntegerKey` as a warning on a plain, untagged
       mapping key that the schema of its document reads as
       an integer without a value and whose text the Core
@@ -1230,7 +1230,7 @@ Review path: Security-Hybrid
       in `version_readings.rs` answers this for the
       validator and the fix, and no code under
       `rlsp-yaml/src/` holds a list of spellings for it
-- [ ] Reported in both modes: `99999999999999999999`,
+- [x] Reported in both modes: `99999999999999999999`,
       `-99999999999999999999`, `9223372036854775808`,
       `07777777777777777777777`; in mode 1.2 only
       `0099999999999999999999`. Not reported:
@@ -1241,18 +1241,18 @@ Review path: Security-Hybrid
       value or a sequence item, in quotes, or with a
       written tag. Tests pin each through the server's
       diagnostics, mode 1.1 by a modeline and by `%YAML 1.1`
-- [ ] The message says that programs read the number
+- [x] The message says that programs read the number
       differently and that some round it, so that two
       different keys become one; it does not name a bit
       width. Both suppression comments switch the code off
-- [ ] The fix "Make the key text" names the quoted key in
+- [x] The fix "Make the key text" names the quoted key in
       its title, writes the key in double quotes and leaves
       every other byte of the file; tests pin it through
       the server's code-action handler for a block mapping,
       a flow mapping, an explicit entry (`? key`) and a key
       with an anchor, and that the result loads with a
       string key and without the warning
-- [ ] The fix is offered disabled with its reason, and
+- [x] The fix is offered disabled with its reason, and
       changes nothing, where another key of the mapping
       would be the same key as the quoted one under the
       Core or the YAML 1.1 schema (`"N"`, `'N'`, `!!str N`
@@ -1263,18 +1263,18 @@ Review path: Security-Hybrid
       key as a string (a block key of 1024 digits); it is
       not offered where the document no longer holds such
       a key. Tests pin each
-- [ ] With `formatRemoveUnneededQuotes`, the formatter
+- [x] With `formatRemoveUnneededQuotes`, the formatter
       keeps the quotes the fix wrote; a test pins it
-- [ ] The validator runs where the server validates a
+- [x] The validator runs where the server validates a
       document and is in the validator lists of
       `rlsp-yaml/tests/corpus_invariants/`; the bench
       `parse_and_validate` is not changed
-- [ ] Rule 5 of "The Type of a Scalar" in
+- [x] Rule 5 of "The Type of a Scalar" in
       `rlsp-yaml/AGENTS.md` says that a warning about what
       programs make of a number is no hint about the other
       version: it is given in either mode, wherever that
       mode's reading meets its condition
-- [ ] `configuration.md` describes the code, its fix, and
+- [x] `configuration.md` describes the code, its fix, and
       what it leaves out (integers between 2^53 and the
       signed 64-bit range, which JavaScript programs
       round; hexadecimal, `0o`, binary, base-60 and `_`
@@ -1282,9 +1282,9 @@ Review path: Security-Hybrid
       the measured programs and their versions; the lists
       of diagnostics in `rlsp-yaml/README.md` and the VS
       Code extension's `README.md` name it
-- [ ] Every item of the Decisions entry "Not in this
+- [x] Every item of the Decisions entry "Not in this
       revision" stands as an entry in `.ai/backlog.md`
-- [ ] Every Decisions entry of this revision that binds
+- [x] Every Decisions entry of this revision that binds
       later work is found in the repository without the
       plan: a rule in an `AGENTS.md`, a case with its
       reason in `rlsp-yaml/docs/feature-log.md` or in
@@ -1922,6 +1922,32 @@ Review path: Security-Hybrid
   one under the same schema as the reader. (3) The new
   module tests readings that are no boolean, since no
   production code calls that part before Task 18
+- **Gate demands on Task 18.** Four, each beyond the task's
+  criteria. From the Security Engineer's pre-implementation
+  assessment of 2026-12-22: (1) in one request the fix is
+  checked for at most eight diagnostics of the code,
+  counted before the search; beyond them it is offered
+  disabled with a fixed reason. (2) The fix is disabled
+  where a merge key brings the key's mapping into another
+  mapping, through an alias, a list, an inline mapping or
+  an alias to a sequence: the quoted key would stand beside
+  the plain key of that mapping, which the comparison of
+  the two trees does not see. (3) The fix is disabled where
+  the mapping holds the same integer key a second time:
+  with one of the two in quotes the `duplicateKey` error
+  would disappear and both entries would stay. From the
+  Reviewer: (4) the fix is disabled where an alias may
+  bring the key's mapping into a key that is a collection,
+  judged by names alone and so more often than a duplicate
+  could arise. Accepted risks named by the Security
+  Engineer: the edit carries no document version; the fix
+  changes the key's type, so a program that reads the whole
+  number no longer finds the entry under the number; two
+  spellings of one number (`N` beside `+N`) are two keys
+  after the fix; the forms the warning leaves out stay
+  without a warning; in a file of several megabytes with
+  eight or more such keys in the requested lines a request
+  takes a few seconds
 
 ## Non-Goals
 

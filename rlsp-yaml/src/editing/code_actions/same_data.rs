@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{Document, Span};
+use rlsp_yaml_parser::{Document, ResolvedTag, Span};
 
 use crate::parser::ReadAs;
 
@@ -51,6 +51,55 @@ pub(super) fn keeps_all_but_the_entry(
     read_as: ReadAs,
     removed: &Entry,
 ) -> bool {
+    keeps_all_but(
+        before,
+        before_text,
+        after_text,
+        read_as,
+        Except::TheEntry(removed),
+    )
+}
+
+/// Whether `after_text`, the text an edit leaves, loads to the documents
+/// before with the scalar `key` as a string of the same text and anchor, and
+/// to nothing else that differs: the same nodes otherwise, the same comments,
+/// and for every document the same markers, directives and schema.
+///
+/// `false` whenever that is not shown, as for [`keeps_data_and_comments`].
+pub(super) fn keeps_all_but_the_key_as_text(
+    before: &[Document<Span>],
+    before_text: &str,
+    after_text: &str,
+    read_as: ReadAs,
+    key: &Node<Span>,
+) -> bool {
+    keeps_all_but(
+        before,
+        before_text,
+        after_text,
+        read_as,
+        Except::TheKeyAsText(key),
+    )
+}
+
+/// The one difference an edit may leave.  Each names that very part of the
+/// documents before, not one equal to it.
+#[derive(Clone, Copy)]
+enum Except<'a> {
+    Nothing,
+    /// This entry is gone.
+    TheEntry(&'a Entry),
+    /// This scalar is a string of the same text.
+    TheKeyAsText(&'a Node<Span>),
+}
+
+fn keeps_all_but(
+    before: &[Document<Span>],
+    before_text: &str,
+    after_text: &str,
+    read_as: ReadAs,
+    except: Except<'_>,
+) -> bool {
     let after = read_as.parse(after_text);
     after.diagnostics.is_empty()
         && before.len() == after.documents.len()
@@ -60,7 +109,7 @@ pub(super) fn keeps_all_but_the_entry(
                 && a.version == b.version
                 && a.tags == b.tags
                 && a.schema == b.schema
-                && same_node_without(&a.root, &b.root, Some(removed))
+                && same_node_except(&a.root, &b.root, except)
         })
         && comment_texts(before, before_text)
             .zip(comment_texts(&after.documents, after_text))
@@ -72,15 +121,19 @@ pub(super) type Entry = (Node<Span>, Node<Span>);
 
 /// Whether two nodes are the same data.
 fn same_node(a: &Node<Span>, b: &Node<Span>) -> bool {
-    same_node_without(a, b, None)
+    same_node_except(a, b, Except::Nothing)
 }
 
-/// Whether two nodes are the same data once the entry `removed`, which is
-/// that very entry of `a` and not one equal to it, is left out of `a`.  A
+/// Whether two nodes are the same data but for `except`, a part of `a`.  A
 /// pair of lists is walked only when both are as long, so that no entry at
 /// the end goes uncompared.
-fn same_node_without(a: &Node<Span>, b: &Node<Span>, removed: Option<&Entry>) -> bool {
-    let same_node = |a, b| same_node_without(a, b, removed);
+fn same_node_except(a: &Node<Span>, b: &Node<Span>, except: Except<'_>) -> bool {
+    let same_node = |a, b| same_node_except(a, b, except);
+    let removed = match except {
+        Except::TheEntry(removed) => Some(removed),
+        Except::Nothing | Except::TheKeyAsText(_) => None,
+    };
+    let is_the_key = matches!(except, Except::TheKeyAsText(key) if std::ptr::eq(a, key));
     match (a, b) {
         (
             Node::Scalar {
@@ -93,7 +146,14 @@ fn same_node_without(a: &Node<Span>, b: &Node<Span>, removed: Option<&Entry>) ->
                 tag: tag_b,
                 ..
             },
-        ) => tag_a == tag_b && a.anchor() == b.anchor() && value_a == value_b,
+        ) => {
+            let same_tag = if is_the_key {
+                tag_b.as_deref() == Some(ResolvedTag::Str.as_str())
+            } else {
+                tag_a == tag_b
+            };
+            same_tag && a.anchor() == b.anchor() && value_a == value_b
+        }
         (
             Node::Mapping {
                 entries: entries_a,
@@ -164,12 +224,48 @@ mod tests {
 
     use crate::parser::parse_yaml;
 
-    use super::keeps_data_and_comments;
+    use rlsp_yaml_parser::node::Node;
+
+    use super::{keeps_all_but_the_key_as_text, keeps_data_and_comments};
     use crate::parser::ReadAs;
     use crate::server::YamlVersion;
 
     /// A nesting limit no test text reaches.
     const DEEP: usize = 64;
+
+    /// Whether `after` is `before` with the first key of its first document
+    /// as text and nothing else changed.
+    fn first_key_as_text(before: &str, after: &str) -> bool {
+        let documents = parse_yaml(before).documents;
+        let Some(Node::Mapping { entries, .. }) = documents.first().map(|doc| &doc.root) else {
+            panic!("a mapping: {before:?}");
+        };
+        let (key, _) = entries.first().expect("an entry");
+        keeps_all_but_the_key_as_text(&documents, before, after, ReadAs::at_limit(DEEP), key)
+    }
+
+    #[rstest]
+    #[case::the_key_in_quotes("1: a\n", "\"1\": a\n", true)]
+    #[case::the_key_with_the_string_tag("1: a\n", "!!str 1: a\n", true)]
+    #[case::the_key_with_its_anchor("&x 1: a\n", "&x \"1\": a\n", true)]
+    #[case::the_key_unchanged("1: a\n", "1: a\n", false)]
+    #[case::another_text("1: a\n", "\"2\": a\n", false)]
+    #[case::the_anchor_gone("&x 1: a\n", "\"1\": a\n", false)]
+    #[case::an_equal_key_changed_instead("1: a\nm: {1: b}\n", "1: a\nm: {\"1\": b}\n", false)]
+    #[case::an_equal_key_changed_too("1: a\nm: {1: b}\n", "\"1\": a\nm: {\"1\": b}\n", false)]
+    #[case::a_value_changed_too("1: a\n", "\"1\": b\n", false)]
+    #[case::an_entry_gone("1: a\nb: c\n", "\"1\": a\n", false)]
+    #[case::a_comment_gone("1: a # c\n", "\"1\": a\n", false)]
+    #[case::a_document_marker_more("1: a\n", "---\n\"1\": a\n", false)]
+    #[case::another_schema("1: a\n", "%YAML 1.1\n---\n\"1\": a\n", false)]
+    #[case::a_text_that_does_not_load("1: a\n", "\"1: a\n", false)]
+    fn a_text_with_one_key_as_text_and_nothing_else_changed_is_told_apart(
+        #[case] before: &str,
+        #[case] after: &str,
+        #[case] same: bool,
+    ) {
+        assert_eq!(first_key_as_text(before, after), same);
+    }
 
     fn same(before: &str, after: &str) -> bool {
         keeps_data_and_comments(

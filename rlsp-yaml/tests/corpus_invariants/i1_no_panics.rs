@@ -7,7 +7,7 @@ use rlsp_yaml::parser::parse_yaml;
 use rlsp_yaml::validation::ValidationSettings;
 use rlsp_yaml::validation::validators::{
     validate_custom_tags, validate_duplicate_keys, validate_flow_style, validate_key_ordering,
-    validate_unused_anchors, validate_yaml11_compat,
+    validate_large_integer_keys, validate_unused_anchors, validate_yaml11_compat,
 };
 use tower_lsp::lsp_types::{Position, Range};
 
@@ -47,6 +47,13 @@ pub fn check_i1_no_panics(_path: &Path, text: &str) -> Result<(), String> {
     // Stage 7: validate_yaml11_compat
     catch_unwind(AssertUnwindSafe(|| validate_yaml11_compat(&docs)))
         .map_err(|e| format!("panic in validate_yaml11_compat: {}", panic_message(&e)))?;
+
+    catch_unwind(AssertUnwindSafe(|| validate_large_integer_keys(&docs))).map_err(|e| {
+        format!(
+            "panic in validate_large_integer_keys: {}",
+            panic_message(&e)
+        )
+    })?;
 
     // Stage 8: format_yaml
     let opts = YamlFormatOptions::default();

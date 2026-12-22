@@ -25,6 +25,7 @@ YAML language support powered by rlsp-yaml — fast, schema-aware, built in Rust
 
 - YAML syntax errors
 - Duplicate key detection
+- Warning on a mapping key that is an integer too large for programs to read alike
 - Unused anchor warnings
 - Flow style warnings
 - Key ordering enforcement (opt-in)

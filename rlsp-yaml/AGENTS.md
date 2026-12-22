@@ -101,7 +101,10 @@ Rules:
    only with equal tag and text.
 5. **Hints about the other version exist only in mode 1.2.** A hint warns
    where no schema says what was meant. The explained error of rule 3 stands
-   in both modes.
+   in both modes. A warning about what programs make of a number is no hint
+   about the other version: it is given in either mode, wherever that mode's
+   reading meets its condition
+   (`src/validation/validators/large_integer_keys.rs`).
 
 Code under `src/` takes the type and the value of a scalar from the parser
 and holds no list of spellings of its own. One exception stands: the

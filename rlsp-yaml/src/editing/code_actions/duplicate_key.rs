@@ -31,15 +31,9 @@ use crate::schema::association::{
 use crate::server::YamlVersion;
 
 use super::same_data::{Entry, keeps_all_but_the_entry};
-use super::{BLANKS, disabled_action, make_action};
+use super::{BLANKS, MAX_CHECKED_DIAGNOSTICS, disabled_action, make_action};
 
 const REMOVE_THIS: &str = "Remove this entry";
-
-/// How many `duplicateKey` diagnostics of one request get their fixes
-/// checked.  Each check loads the text twice, and one line can hold any
-/// number of duplicates; the fixes of the diagnostics beyond are offered
-/// disabled.
-const MAX_CHECKED_DIAGNOSTICS: usize = 8;
 
 const TOO_MANY: &str = "Too many duplicate keys in the requested lines. Remove some of the others first, or request fewer lines.";
 const ALIAS_OR_MERGE_KEY: &str =

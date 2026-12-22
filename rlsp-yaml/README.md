@@ -151,7 +151,7 @@ If you prefer to point Zed at a locally installed binary, add to Zed settings (`
 - Rename symbol (anchors/aliases)
 - Go-to-definition and find references (anchors/aliases)
 - Document links (URL detection + `!include` file paths)
-- Code actions (flow/block conversion, tab fix, unused anchor delete, duplicate key entry removal, marking a file as YAML 1.1, quoted bool, block scalar, YAML 1.1 value quoting/conversion); offered to clients that announce `codeActionLiteralSupport`
+- Code actions (flow/block conversion, tab fix, unused anchor delete, duplicate key entry removal, marking a file as YAML 1.1, quoting a large integer key, quoted bool, block scalar, YAML 1.1 value quoting/conversion); offered to clients that announce `codeActionLiteralSupport`
 - Code lens (schema title/URL at top of document)
 - Semantic highlighting (keys, values, anchors, aliases, tags, comments)
 
@@ -159,6 +159,7 @@ If you prefer to point Zed at a locally installed binary, add to Zed settings (`
 
 - YAML syntax errors
 - Duplicate key detection
+- Warning on a mapping key that is an integer too large for programs to read alike
 - Unused anchor warnings
 - Flow style warnings
 - Key ordering enforcement (opt-in)

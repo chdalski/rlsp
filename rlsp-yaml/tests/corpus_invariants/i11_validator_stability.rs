@@ -7,7 +7,7 @@ use rlsp_yaml::schema_validation::validate_schema;
 use rlsp_yaml::validation::ValidationSettings;
 use rlsp_yaml::validation::validators::{
     validate_custom_tags, validate_duplicate_keys, validate_flow_style, validate_key_ordering,
-    validate_unused_anchors, validate_yaml11_compat,
+    validate_large_integer_keys, validate_unused_anchors, validate_yaml11_compat,
 };
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
@@ -33,6 +33,7 @@ pub fn i11_collect_diagnostics(
         &ValidationSettings::default(),
     ));
     all.extend(validate_yaml11_compat(docs));
+    all.extend(validate_large_integer_keys(docs));
     all.extend(validate_schema(docs, schema, false).diagnostics);
     all
 }

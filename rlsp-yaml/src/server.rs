@@ -801,6 +801,10 @@ impl Backend {
             documents,
         ));
 
+        diagnostics.extend(crate::validation::validators::validate_large_integer_keys(
+            documents,
+        ));
+
         // Schema validation — see run_schema_validation for routing logic.
         self.run_schema_validation(&uri, text, documents, &mut diagnostics)
             .await;

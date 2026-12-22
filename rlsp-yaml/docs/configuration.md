@@ -566,6 +566,27 @@ In one request the server checks the two removal fixes of the first eight duplic
 { "duplicateKeys": "warning" }
 ```
 
+**A key that is a large integer (`largeIntegerKey`).** Programs do not agree on an integer outside the signed 64-bit range. Some read the whole number, others read it as a float and round it: then `99999999999999999999` and `99999999999999999998` are one key, and the last entry wins without a message. The duplicate-key check compares such keys by their text and cannot see this. So every mapping key that is such an integer gets the warning `largeIntegerKey`, in a document of either YAML version; the setting `duplicateKeys` does not change it, the [suppression comments](#diagnostic-suppression) switch it off. The warning is given for a plain key without a tag whose digits the document's version reads as an integer and that is also a decimal number as YAML 1.2 writes floats: `99999999999999999999`, `-99999999999999999999`, `9223372036854775808`, `07777777777777777777777`, and in a YAML 1.2 document `0099999999999999999999`.
+
+It leaves out:
+
+- integers from 2^53 up to the signed 64-bit range, which JavaScript programs round too: a warning there would mark ordinary IDs of 17 to 19 digits that other programs read exactly;
+- hexadecimal, `0o` and binary numbers, base-60 numbers, and numbers with `_`;
+- a key with a tag the author wrote (`!!int 99999999999999999999`);
+- values and sequence items: only a key can become another key.
+
+Its quick fix **Make the key text: "99999999999999999999"** puts the key in double quotes and changes nothing else. Every program then reads a text, and two such keys stay two keys; a program that read the whole number no longer finds the entry under the number. With `formatRemoveUnneededQuotes` the formatter keeps these quotes. The fix is offered disabled, with the reason, where the quoted key could become another key or means more than its entry:
+
+- The mapping already has the key as text (`"99999999999999999999"`, `!!str 99999999999999999999`), an alias key or a merge key `<<`; the keys are compared as YAML 1.2 and as YAML 1.1 read them.
+- The mapping has the same key a second time. Remove the duplicate first.
+- The key lies inside a key that is a sequence or a mapping.
+- An alias uses the key's anchor.
+- A merge key brings the key's mapping into another mapping.
+- An alias may bring the key's mapping into a key that is a sequence or a mapping: the mapping, or a node around it, has an anchor that an alias uses, and some key of the document is an alias or holds one.
+- The text with the quotes would not load to the same data: a key of more than about a thousand digits needs the explicit form (`? key`).
+
+In one request the server checks this fix for the first eight such keys; for further ones in the requested lines it is offered disabled.
+
 ### `httpProxy`
 
 - **Type:** `string` (optional)
@@ -754,6 +775,7 @@ The comment can appear anywhere in the file. The first `# rlsp-yaml-disable-file
 | Code | Emitted by |
 |------|-----------|
 | `duplicateKey` | Duplicate mapping key in the same scope (severity controlled by `duplicateKeys`) |
+| `largeIntegerKey` | Mapping key is an integer outside the signed 64-bit range, which programs read differently and some round (see [`duplicateKeys`](#duplicatekeys)) |
 | `flowMap` | Flow mapping (`{a: 1}`) where block style is preferred (severity controlled by `flowStyle`) |
 | `flowSeq` | Flow sequence (`[a, b]`) where block style is preferred (severity controlled by `flowStyle`) |
 | `unusedAnchor` | Anchor defined but never aliased |
@@ -789,6 +811,7 @@ Some validators are always active; others depend on settings.
 |-----------|---------------|---------|
 | YAML syntax errors | `validate` | on |
 | Duplicate key detection | `validate`, `duplicateKeys` | on (error severity) |
+| Large integer key warnings | `validate` | on |
 | Unused anchor warnings | `validate` | on |
 | Flow style warnings | `flowStyle` | warning |
 | Key ordering | `keyOrdering` | off |
