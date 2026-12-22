@@ -159,7 +159,7 @@ impl<'a> MappingKeys<'a> {
 
     /// Where the anchor starts that an alias `name` at `alias_start` refers
     /// to: the last anchor of that name that starts before the alias.
-    fn definition_of(&self, name: &str, alias_start: u32) -> Option<u32> {
+    pub(crate) fn definition_of(&self, name: &str, alias_start: u32) -> Option<u32> {
         let anchors = self.anchors.get_or_init(|| {
             let (anchors, _) = collect_anchor_alias_entries(self.document);
             let mut anchors: Vec<(&str, u32)> = anchors

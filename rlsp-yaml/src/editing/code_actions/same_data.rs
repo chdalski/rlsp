@@ -38,9 +38,49 @@ pub(super) fn keeps_data_and_comments(
             .is_some_and(|(a, b)| a == b)
 }
 
-/// Whether two nodes are the same data.  A pair of lists is walked only when
-/// both are as long, so that no entry at the end goes uncompared.
+/// Whether `after_text`, the text an edit leaves, loads to the documents
+/// before without the entry `removed`, and to nothing else that differs: the
+/// same nodes otherwise, the same comments, and for every document the same
+/// markers, directives and schema.
+///
+/// `false` whenever that is not shown, as for [`keeps_data_and_comments`].
+pub(super) fn keeps_all_but_the_entry(
+    before: &[Document<Span>],
+    before_text: &str,
+    after_text: &str,
+    read_as: ReadAs,
+    removed: &Entry,
+) -> bool {
+    let after = read_as.parse(after_text);
+    after.diagnostics.is_empty()
+        && before.len() == after.documents.len()
+        && before.iter().zip(&after.documents).all(|(a, b)| {
+            a.explicit_start == b.explicit_start
+                && a.explicit_end == b.explicit_end
+                && a.version == b.version
+                && a.tags == b.tags
+                && a.schema == b.schema
+                && same_node_without(&a.root, &b.root, Some(removed))
+        })
+        && comment_texts(before, before_text)
+            .zip(comment_texts(&after.documents, after_text))
+            .is_some_and(|(a, b)| a == b)
+}
+
+/// An entry of a mapping: its key and its value.
+pub(super) type Entry = (Node<Span>, Node<Span>);
+
+/// Whether two nodes are the same data.
 fn same_node(a: &Node<Span>, b: &Node<Span>) -> bool {
+    same_node_without(a, b, None)
+}
+
+/// Whether two nodes are the same data once the entry `removed`, which is
+/// that very entry of `a` and not one equal to it, is left out of `a`.  A
+/// pair of lists is walked only when both are as long, so that no entry at
+/// the end goes uncompared.
+fn same_node_without(a: &Node<Span>, b: &Node<Span>, removed: Option<&Entry>) -> bool {
+    let same_node = |a, b| same_node_without(a, b, removed);
     match (a, b) {
         (
             Node::Scalar {
@@ -66,11 +106,16 @@ fn same_node(a: &Node<Span>, b: &Node<Span>) -> bool {
                 ..
             },
         ) => {
+            let kept = || {
+                entries_a
+                    .iter()
+                    .filter(|entry| !removed.is_some_and(|removed| std::ptr::eq(*entry, removed)))
+            };
+            let as_long = kept().count() == entries_b.len();
             tag_a == tag_b
                 && a.anchor() == b.anchor()
-                && entries_a.len() == entries_b.len()
-                && entries_a
-                    .iter()
+                && as_long
+                && kept()
                     .zip(entries_b)
                     .all(|((key_a, value_a), (key_b, value_b))| {
                         same_node(key_a, key_b) && same_node(value_a, value_b)

@@ -16,6 +16,7 @@ use crate::lsp_util::source_lines;
 use block_scalar::string_to_block_scalar;
 use block_to_flow::block_to_flow;
 use delete_anchor::{AnchorIndex, delete_unused_anchor};
+use duplicate_key::{DuplicateKeys, duplicate_key_actions};
 use flow_to_block::{FlowKind, flow_to_block};
 use quoted_bool::quoted_bool_to_unquoted;
 use tab_to_spaces::tab_to_spaces;
@@ -27,6 +28,7 @@ mod block_scalar;
 mod block_to_flow;
 mod delete_anchor;
 mod diagnosed_scalar;
+mod duplicate_key;
 mod flow_to_block;
 mod quoted_bool;
 mod same_data;
@@ -47,6 +49,7 @@ const BLANKS: [char; 2] = [' ', '\t'];
 /// - Converting block mappings to flow style (when cursor is on a block mapping key)
 /// - Replacing tabs with spaces (when the line contains tabs)
 /// - Deleting unused anchors (when cursor is on an `unusedAnchor` diagnostic)
+/// - Removing one entry of a duplicate key (when cursor is on a `duplicateKey` diagnostic)
 /// - Converting quoted booleans to unquoted (`"true"` -> `true`)
 /// - Converting long strings to block scalars (`|` style)
 #[must_use]
@@ -61,6 +64,8 @@ pub fn code_actions(
     // The anchors are indexed for the first unused-anchor diagnostic and read by
     // all the others.
     let anchor_index = OnceCell::new();
+    // So are the duplicate keys, for the first duplicate-key diagnostic.
+    let duplicate_keys = OnceCell::new();
 
     // Diagnostic-driven actions
     let diag_actions = diagnostics
@@ -78,6 +83,10 @@ pub fn code_actions(
                 delete_unused_anchor(index, text, diag, uri)
                     .into_iter()
                     .collect::<Vec<_>>()
+            }
+            Some("duplicateKey") => {
+                let index = duplicate_keys.get_or_init(|| DuplicateKeys::new(docs));
+                duplicate_key_actions(index, text, diag, uri, options)
             }
             Some("yaml11Boolean" | "schemaYaml11Boolean") => {
                 yaml11_bool_actions(docs, text, diag, uri, options)

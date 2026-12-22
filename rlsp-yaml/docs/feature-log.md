@@ -31,6 +31,16 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Quick Fixes Remove One Entry of a Duplicate Key [completed]
+
+**Date:** 2026-12-22
+**Description:** A `duplicateKey` diagnostic offers two quick fixes: "Remove this entry", for the entry of the reported key, and "Remove the earlier entry on line N", for the nearest earlier entry with the same key. A fix deletes the text of that one entry. It is offered disabled, with the reason, where the removal would do more: a comment in or next to the entry would be lost or would belong to another entry; the key is an alias or the merge key `<<`; the entry defines an anchor that an alias outside it uses; a modeline would move into the first ten lines; or the text without the entry would not load to the same documents without that entry. The fixes of the first eight duplicate keys of a request are checked; those of further ones are offered disabled. The list is in the [configuration reference](configuration.md#duplicatekeys).
+**Complexity:** Medium
+**Comment:** User decision of 2026-12-22: the formatter no longer removes an entry, because which of two entries is the right one is the author's choice; the fixes let the author make it. The fixes stand on the diagnostic, which stands on the later key: a second diagnostic on the earlier key would report one duplicate twice. A fix that cannot be applied is shown disabled with its reason and not left out, so the author sees why (rule 2 of "Text the Server Writes" for comments). The limit per request exists because each checked fix loads the text and one line can hold any number of duplicate keys.
+**Tier:** 2
+
+---
+
 ### Two Keys Are the Same Key When They Have the Same Type and Value [completed]
 
 **Date:** 2026-12-22

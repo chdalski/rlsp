@@ -1108,32 +1108,32 @@ later key. Section: LSP `textDocument/codeAction`.
 
 Review path: Security-Hybrid
 
-- [ ] Both fixes are offered on a `duplicateKey`
+- [x] Both fixes are offered on a `duplicateKey`
       diagnostic; each deletes the text of one entry and
       leaves every other byte of the file; the fix finds
       its pair with the function of Task 14 and is not
       offered where the document no longer holds the
       duplicate
-- [ ] With more than two equal keys, the fix on an entry
+- [x] With more than two equal keys, the fix on an entry
       names and removes the nearest earlier one; a test
       pins three
-- [ ] The fixes work on an entry in a block mapping, on the
+- [x] The fixes work on an entry in a block mapping, on the
       first entry after `- `, on an explicit entry (`? a`
       and `: 1`), in a flow mapping, as the last entry of
       the file without a final line break, with CRLF line
       ends and after a byte order mark; a test pins each
       through the server's code-action handler and loads
       the result
-- [ ] The document loaded from the result equals the tree
+- [x] The document loaded from the result equals the tree
       before without that entry; where it would not, or
       where a comment of the entry would be lost or move
       to another entry, the fix is offered disabled with
       its reason (rule 2 of "Text the Server Writes")
-- [ ] A fix is offered disabled with its reason, and
+- [x] A fix is offered disabled with its reason, and
       removes nothing, for an entry whose key is an alias
       or a merge key and for an entry that defines an
       anchor an alias outside it uses; tests pin each
-- [ ] `configuration.md` lists the fixes at `duplicateKey`,
+- [x] `configuration.md` lists the fixes at `duplicateKey`,
       and `feature-log.md` records them
 
 ### Task 16: A key that only YAML 1.2 takes for a duplicate is explained
@@ -1694,9 +1694,10 @@ Review path: Security-Hybrid
   is meant. Quotes count as a difference; the nearest
   earlier entry is the one the fix of Task 15 removes
 - **The fixes stand on the diagnostic, which stands on the
-  later key** (follows the pattern of every quick fix of
-  the server: `code_actions.rs` dispatches on a diagnostic
-  code). From there the author removes either entry. A
+  later key** (corrected with Task 15: not every quick fix
+  of the server stands on a diagnostic, `tab_to_spaces.rs`
+  and `quoted_bool.rs` offer theirs by position; the reason
+  is the last sentence of this entry). From there the author removes either entry. A
   second diagnostic on the earlier key would report one
   duplicate twice
 - **A fix that cannot be applied is offered disabled with
@@ -1866,6 +1867,30 @@ Review path: Security-Hybrid
   alike is decided from their source text, which the
   parser's `LineIndex` gives through the new `text_of`; a
   quoted key is shown in its quotes
+- **Gate demands on Task 15.** From the Security Engineer's
+  assessments and the Reviewer's first verdict of
+  2026-12-22. (1) One request builds its index of duplicate
+  keys once and checks the fixes of at most eight
+  diagnostics; the fixes of further ones are offered
+  disabled, never unchecked, since each check loads the
+  text. (2) Every alias outside the entry is resolved to
+  its anchor; the fix is disabled where that anchor lies in
+  the entry. (3) A comment disables the fix where it stands
+  in the removed text, on a line of the entry (in a flow
+  mapping: before the closing brace), on a line of its own
+  directly above an entry that starts its line, or below
+  the entry and indented deeper. A comment above a blank
+  line, and one after the closing brace, do not. (4) The
+  modelines the server reads are the same before and after.
+  (5) The text after the edit is loaded and compared per
+  document: markers, directives, the tree without that
+  entry, the comment texts. (6) No fix where two reported
+  keys share a range; a merge key is told by its reading.
+  (7) Every case runs with `\r\n`, with a lone `\r`, after
+  a byte order mark and as a second document after one.
+  Accepted risks: an edit carries no document version; a
+  fix can delete a large subtree; an entry that ends in a
+  nested `|+` scalar leaves its blank lines
 
 ## Non-Goals
 

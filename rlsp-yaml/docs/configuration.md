@@ -533,6 +533,21 @@ Three more cases follow from how values are read:
 - `!!merge <<` and `<<` are one key: both are the merge key of their mapping.
 - A key that is a sequence or a mapping is not compared. An alias key (`*a`) is the same key as another alias key of the same name that refers to the same anchor; it is not compared with the text of the node it stands for.
 
+**Quick fixes.** The diagnostic stands on the later of the two keys and offers two fixes:
+
+- **Remove this entry** deletes the entry of the reported key.
+- **Remove the earlier entry on line N** deletes the nearest earlier entry with the same key.
+
+A fix deletes the key, its value and nothing else. It is offered disabled, with the reason, where removing the entry would do more than that:
+
+- A comment stands in the entry, on one of its lines (in a flow mapping: before the closing brace), or on a line of its own directly above an entry that starts its line; or below it and indented deeper than its key; or, for the last entry of a flow mapping, between it and the entry before it. The comment would be lost or would then belong to another entry.
+- The key is an alias (`*a`) or the merge key `<<`.
+- The entry defines an anchor (`&a`) that an alias outside the entry uses.
+- A modeline (`# yaml-language-server: …`) below the first ten lines would move into them.
+- The text without the entry would not load to the same documents without that entry.
+
+In one request the server checks the fixes of the first eight duplicate keys; the fixes of further ones in the requested lines are offered disabled. A client that does not announce `disabledSupport` gets no disabled fix.
+
 | Value | Behavior |
 |-------|----------|
 | `"off"` | Duplicate key detection is disabled |

@@ -2,10 +2,16 @@
 //! `duplicateKey` compares two keys by what the parser reads in them, in the
 //! YAML version of their document: the same key is the same type and value
 //! (YAML 1.2.2 and YAML 1.1, section 3.2.1.3).
+//! Its quick fixes remove one of the two entries.
+use futures::StreamExt;
 use rstest::rstest;
 use serde_json::json;
+use tower_lsp::LspService;
 use tower_lsp::lsp_types::NumberOrString;
 
+use rlsp_yaml::server::Backend;
+
+use super::code_actions::code_action_request;
 use super::helpers::*;
 
 const DOC_URI: &str = "file:///test/duplicate-keys.yaml";
@@ -278,5 +284,155 @@ async fn the_message_of_two_keys_written_alike_names_the_key_alone() {
     assert_eq!(
         duplicate_keys("a: 1\nb: 2\na: 3\n").await,
         [(2, "Duplicate key: 'a'".to_string())]
+    );
+}
+
+// ---- the quick fixes ----
+
+/// The code actions the server answers for the whole of `text`, to a client
+/// that announced `capabilities`.
+async fn actions_for(text: &str, capabilities: &serde_json::Value) -> Vec<serde_json::Value> {
+    let (mut service, socket) = LspService::new(Backend::new);
+    tokio::spawn(socket.for_each(|_| async {}));
+    send(
+        &mut service,
+        initialize_request_with_capabilities(1, capabilities),
+    )
+    .await;
+    send(&mut service, initialized_notification()).await;
+    send(&mut service, did_open_notification(DOC_URI, text)).await;
+
+    let response = send(&mut service, code_action_request(2, DOC_URI, 0, 10_000))
+        .await
+        .expect("codeAction should return a response");
+    response
+        .result()
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn disabled_support() -> serde_json::Value {
+    json!({ "textDocument": { "codeAction": { "disabledSupport": true } } })
+}
+
+/// The action of `actions` whose title starts with `title`.
+fn titled<'a>(actions: &'a [serde_json::Value], title: &str) -> &'a serde_json::Value {
+    actions
+        .iter()
+        .find(|action| {
+            action["title"]
+                .as_str()
+                .is_some_and(|t| t.starts_with(title))
+        })
+        .expect("an action with that title")
+}
+
+#[rstest]
+#[case::block_mapping("a: 1\nb: 2\na: 3\n", "a: 1\nb: 2\n", "b: 2\na: 3\n")]
+#[case::first_entry_after_a_dash("- a: 1\n  a: 2\n", "- a: 1\n", "- a: 2\n")]
+#[case::explicit_entries("? a\n: 1\n? a\n: 2\n", "? a\n: 1\n", "? a\n: 2\n")]
+#[case::flow_mapping("{a: 1, b: 2, a: 3}\n", "{a: 1, b: 2}\n", "{b: 2, a: 3}\n")]
+#[case::last_entry_without_a_final_line_break("a: 1\na: 2", "a: 1\n", "a: 2")]
+#[case::crlf("a: 1\r\nb: 2\r\na: 3\r\n", "a: 1\r\nb: 2\r\n", "b: 2\r\na: 3\r\n")]
+#[case::byte_order_mark("\u{feff}a: 1\na: 2\n", "\u{feff}a: 1\n", "\u{feff}a: 2\n")]
+#[case::characters_of_two_utf16_units_before_the_entry(
+    "\u{1F600}: {a: 1, a: 2}\n",
+    "\u{1F600}: {a: 1}\n",
+    "\u{1F600}: {a: 2}\n"
+)]
+#[tokio::test]
+async fn each_fix_removes_one_entry_of_a_duplicate_key(
+    #[case] text: &str,
+    #[case] without_this: &str,
+    #[case] without_earlier: &str,
+) {
+    let actions = actions_for(text, &json!({})).await;
+
+    for (title, expected) in [
+        ("Remove this entry", without_this),
+        ("Remove the earlier entry on line ", without_earlier),
+    ] {
+        let action = titled(&actions, title);
+        assert_eq!(action["kind"], "quickfix", "{action}");
+        assert_eq!(action["diagnostics"][0]["code"], "duplicateKey", "{action}");
+        let result = apply_action(text, DOC_URI, action);
+        assert_eq!(result, expected, "{title}");
+        assert_eq!(duplicate_keys(&result).await, [], "{title}");
+        assert!(rlsp_yaml_parser::load(&result).is_ok(), "{result:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_fix_names_the_line_of_the_nearest_earlier_entry() {
+    let actions = actions_for("a: 1\nb: 0\na: 2\na: 3\n", &json!({})).await;
+
+    let titles: Vec<&str> = actions
+        .iter()
+        .filter_map(|action| action["title"].as_str())
+        .filter(|title| title.starts_with("Remove "))
+        .collect();
+
+    assert_eq!(
+        titles,
+        [
+            "Remove this entry",
+            "Remove the earlier entry on line 1",
+            "Remove this entry",
+            "Remove the earlier entry on line 3",
+        ]
+    );
+}
+
+#[rstest]
+#[case::comment_of_the_entry(
+    "a: 1\nb: 2\na: 3 # c\n",
+    "Remove this entry",
+    "A comment stands in or next to the entry and would be lost or belong to another entry."
+)]
+#[case::alias_key(
+    "x: &k a\n? *k\n: 1\n? *k\n: 2\n",
+    "Remove this entry",
+    "The key is an alias or a merge key: what its entry means depends on other entries."
+)]
+#[case::merge_key(
+    "x: &m {p: 1}\n<<: *m\n<<: *m\n",
+    "Remove the earlier entry on line 2",
+    "The key is an alias or a merge key: what its entry means depends on other entries."
+)]
+#[case::anchor_an_alias_outside_uses(
+    "a: &q 1\na: 2\nb: *q\n",
+    "Remove the earlier entry on line 1",
+    "The entry defines an anchor that an alias outside the entry uses."
+)]
+#[tokio::test]
+async fn a_fix_that_cannot_be_applied_is_offered_disabled_with_its_reason(
+    #[case] text: &str,
+    #[case] title: &str,
+    #[case] reason: &str,
+) {
+    let actions = actions_for(text, &disabled_support()).await;
+
+    let action = titled(&actions, title);
+    assert_eq!(action["disabled"], json!({ "reason": reason }));
+    assert!(action.get("edit").is_none(), "{action}");
+
+    // A client that did not announce the support gets no disabled action.
+    let plain = actions_for(text, &json!({})).await;
+    assert!(
+        plain.iter().all(|action| action["title"] != title),
+        "{plain:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_text_that_does_not_load_gets_no_fix() {
+    let actions = actions_for("a: 1\na: [2\n", &disabled_support()).await;
+
+    assert!(
+        actions.iter().all(|action| !action["title"]
+            .as_str()
+            .is_some_and(|title| title.starts_with("Remove "))),
+        "{actions:?}"
     );
 }
