@@ -933,7 +933,7 @@ section 10.3.2; the YAML 1.1 type pages.
 
 Review path: Security-Hybrid
 
-- [ ] One function in `version_readings.rs` gives the tag
+- [x] One function in `version_readings.rs` gives the tag
       both schemas give a plain text, or none where tag or
       value differ; `needs_quoting` and
       `Printed::resolved_tag` are built on it, and the
@@ -941,19 +941,19 @@ Review path: Security-Hybrid
       (`always_reserved`) and its version parameters
       (`Directives::reader_version`, `declares_yaml_1_1`,
       the `version` of `needs_quoting`) are gone
-- [ ] With `formatRemoveUnneededQuotes`, in mode 1.2 and in
+- [x] With `formatRemoveUnneededQuotes`, in mode 1.2 and in
       mode 1.1 alike: `"yes"`, `"y"`, `"1_000"`, `"0b101"`,
       `"22:22"`, `"2001-12-14"`, `"0o17"`, `"1e3"`,
       `"0644"`, `"true"`, `"<<"` and `"="` keep their
       quotes; `"abc"` loses them; tests pin each in both
       modes
-- [ ] With `formatRemoveRedundantTags`, in both modes:
+- [x] With `formatRemoveRedundantTags`, in both modes:
       `!!str yes`, `!!str 2001-12-14`, `!!int 012`,
       `!!int 0o17`, `!!float 1e3` and `!!bool yes` keep
       their tag; `!!int 1`, `!!int 0x1F`, `!!float 1.5`,
       `!!str abc` and `!!bool true` lose it; tests pin each
       in both modes
-- [ ] The safety net applies in every file. A string it
+- [x] The safety net applies in every file. A string it
       takes keeps its quotes and its `!!str` tag in mode
       1.2 as in mode 1.1: `"1.2.3"`, `"192.168.1.1"`,
       `"8080:80"`, `"1,000"`, `"0:30"`, `"inf"`, `"nan"`,
@@ -961,20 +961,20 @@ Review path: Security-Hybrid
       `!!str <<`, `! <<`, `!!str =`. A tag of another type
       is judged by the question of both schemas alone
       (`!!int 1` loses it). Tests pin each in both modes
-- [ ] The formatter writes the same text for a document
+- [x] The formatter writes the same text for a document
       whether `yaml_version` is 1.1 or 1.2; a property test
       pins it with both settings on, over every input the
       formatter's data tests run (`rlsp-yaml/tests/inputs/`)
       and the spellings of the three criteria above
-- [ ] The data check of the formatter tests
+- [x] The data check of the formatter tests
       (`data_signature` in `rlsp-yaml/tests/loaded_data/`
       and its users) loads input and output with the Core
       schema and with the YAML 1.1 schema and compares each
       pair
-- [ ] A formatting request through the server on a file
+- [x] A formatting request through the server on a file
       without a modeline, with both settings on, keeps
       `"yes"` and `!!int 0o17`; a lifecycle test pins it
-- [ ] In `rlsp-yaml/AGENTS.md`, the paragraph below the
+- [x] In `rlsp-yaml/AGENTS.md`, the paragraph below the
       rules of "The Type of a Scalar" keeps its first
       sentence (code under `src/` takes type and value from
       the parser and holds no list of spellings of its
@@ -996,7 +996,7 @@ Review path: Security-Hybrid
       reason. Rule 5 says that a hint warns without a schema
       and exists only in mode 1.2, and that the explained
       error of rule 3 stands in both modes
-- [ ] `rlsp-yaml/docs/configuration.md` describes both
+- [x] `rlsp-yaml/docs/configuration.md` describes both
       settings by this rule, with a table of the spellings
       that keep quotes or tag, and names the safety net as
       a deviation with its reason; `feature-log.md` records
@@ -1006,11 +1006,11 @@ Review path: Security-Hybrid
       in the VS Code extension's `package.json` no longer
       says that the setting decides what the formatter
       removes
-- [ ] No formatter fixture ties the removal of quotes or
+- [x] No formatter fixture ties the removal of quotes or
       tags to the mode, in its file name, its `test-name`
       or its text; a renamed fixture moves its files under
       `rlsp-yaml/tests/prettier/` with it
-- [ ] The backlog entry on `!!int 0o17` losing its tag in a
+- [x] The backlog entry on `!!int 0o17` losing its tag in a
       file of YAML version 1.1 is removed
 
 ### Task 14: Two keys are the same key when the parser reads the same type and value
@@ -1835,6 +1835,21 @@ Review path: Security-Hybrid
   11 gives such a plain key a discriminator of its own, so
   its commit loses no entry that the code before it kept.
   Task 12 removes the setting and this code with it.
+
+- **Gate demand on Task 13: more spellings than the list
+  of the revision names.** From the Security Engineer's
+  pre-implementation assessment of 2026-12-22. An integer
+  whose value is not known keeps its tag in both modes
+  (`!!int 99999999999999999999`, `!!int 0x_`; mode 1.2
+  removed the first before): nothing says that both
+  schemas read the same number, and the rule gives no
+  common tag where a value is not known. The safety net
+  takes its strings in every file, so a string of dots off
+  the start of a line (`a: "..."`) keeps its quotes in
+  mode 1.2, as it did in mode 1.1. The data check of the
+  tests loads with each schema whatever a `%YAML`
+  directive says, and fails where one of the two loads
+  fails
 
 ## Non-Goals
 

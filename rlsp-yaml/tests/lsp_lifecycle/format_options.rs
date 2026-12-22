@@ -162,7 +162,11 @@ const BLOCK_SEQUENCE: &str = "items:\n  - aaaa\n  - bbbb\n  - cccc\n  - dddd\n  
 #[case::removed_setting_for_duplicate_keys_is_ignored(json!({ "formatRemoveDuplicateKeys": true, "formatSingleQuote": true }), 2, "a:   \"x\" # c\nb:\n  c:   1\n  c: 2\na: \"y\"\n", "a: 'x' # c\nb:\n  c: 1\n  c: 2\na: 'y'\n", "a: \"x\" # c\nb:\n  c: 1\n  c: 2\na: \"y\"\n")]
 #[case::indent_sequences_off(json!({ "formatIndentSequences": false }), 2, "a:\n  - 1\n", "a:\n- 1\n", "a:\n  - 1\n")]
 #[case::yaml_version_1_1(json!({ "yamlVersion": "1.1", "formatRemoveUnneededQuotes": true }), 2, "v: \"yes\"\nw: \"x\"\n", "v: \"yes\"\nw: x\n", "v: \"yes\"\nw: \"x\"\n")]
-#[case::yaml_version_1_2(json!({ "yamlVersion": "1.2", "formatRemoveUnneededQuotes": true }), 2, "v: \"yes\"\nw: \"x\"\n", "v: yes\nw: x\n", "v: \"yes\"\nw: \"x\"\n")]
+// The YAML version of the file does not change what the formatter removes.
+#[case::yaml_version_1_2(json!({ "yamlVersion": "1.2", "formatRemoveUnneededQuotes": true }), 2, "v: \"yes\"\nw: \"x\"\n", "v: \"yes\"\nw: x\n", "v: \"yes\"\nw: \"x\"\n")]
+// Without a modeline and with both removal settings: YAML 1.1 reads `yes` as a
+// boolean and `0o17` as a string, so the quotes and the tag stay.
+#[case::both_removal_settings_without_a_modeline(json!({ "formatRemoveUnneededQuotes": true, "formatRemoveRedundantTags": true }), 2, "a: \"yes\"\nb: !!int 0o17\nc: \"x\"\nd: !!int 1\n", "a: \"yes\"\nb: !!int 0o17\nc: x\nd: 1\n", "a: \"yes\"\nb: !!int 0o17\nc: \"x\"\nd: !!int 1\n")]
 #[case::max_nesting_depth(json!({ "maxNestingDepth": 2 }), 2, "a:\n  b:\n    c:   1\n", "a:\n  b:\n    c:   1\n", "a:\n  b:\n    c: 1\n")]
 #[tokio::test]
 async fn setting_reaches_the_formatter(
@@ -563,7 +567,10 @@ async fn range_formatting_with_a_range_outside_the_document_is_safe() {
 #[case::remove_unneeded_quotes(json!({ "formatRemoveUnneededQuotes": true }), "items:\n  - \"abc\"\n  - d\n", "block to flow", Some(" [abc, d]"), Some(" [\"abc\", d]"))]
 #[case::remove_redundant_tags(json!({ "formatRemoveRedundantTags": true }), "items:\n  - !!str abc\n  - !!str 1\n", "block to flow", Some(" [abc, !!str 1]"), Some(" [!!str abc, !!str 1]"))]
 #[case::yaml_version_1_1(json!({ "yamlVersion": "1.1", "formatRemoveUnneededQuotes": true }), "items:\n  - \"yes\"\n  - \"d\"\n", "block to flow", Some(" [\"yes\", d]"), Some(" [\"yes\", \"d\"]"))]
-#[case::yaml_version_modeline_over_setting(json!({ "yamlVersion": "1.1", "formatRemoveUnneededQuotes": true }), "# yaml-language-server: $yamlVersion=1.2\nitems:\n  - \"yes\"\n  - d\n", "block to flow", Some(" [yes, d]"), Some(" [\"yes\", d]"))]
+#[case::yaml_version_modeline_changes_nothing(json!({ "yamlVersion": "1.1", "formatRemoveUnneededQuotes": true }), "# yaml-language-server: $yamlVersion=1.2\nitems:\n  - \"yes\"\n  - \"d\"\n", "block to flow", Some(" [\"yes\", d]"), Some(" [\"yes\", \"d\"]"))]
+// The action prints with the formatter's decision: in a file of YAML 1.2 the
+// quotes of `yes` and the tag of `0o17` stay.
+#[case::both_removal_settings_in_a_file_of_yaml_1_2(json!({ "formatRemoveUnneededQuotes": true, "formatRemoveRedundantTags": true }), "items:\n  - \"yes\"\n  - !!int 0o17\n  - \"d\"\n", "block to flow", Some(" [\"yes\", !!int 0o17, d]"), Some(" [\"yes\", !!int 0o17, \"d\"]"))]
 #[case::enforce_block_style(json!({ "formatEnforceBlockStyle": true }), BLOCK_SEQUENCE, "block to flow", None, Some(" [aaaa, bbbb, cccc, dddd, eeee]"))]
 #[case::max_nesting_depth(json!({ "maxNestingDepth": 1 }), BLOCK_SEQUENCE, "block to flow", None, Some(" [aaaa, bbbb, cccc, dddd, eeee]"))]
 #[tokio::test]

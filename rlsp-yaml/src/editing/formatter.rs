@@ -5385,7 +5385,7 @@ mod tests {
     // `format_remove_unneeded_quotes` prints a quoted scalar plain where the
     // formatter did so by default before the setting existed.
     #[rstest]
-    #[case::word("a: \"x\"\nb: 'y'\n", "a: x\nb: y\n")]
+    #[case::word("a: \"x\"\nb: 'z'\n", "a: x\nb: z\n")]
     #[case::words("a: \"hello world\"\n", "a: hello world\n")]
     #[case::key("\"k\": v\n", "k: v\n")]
     #[case::apostrophe_inside("a: \"it's\"\n", "a: it's\n")]
@@ -5423,39 +5423,23 @@ mod tests {
         assert_data_kept_with_every_quote_setting(input);
     }
 
+    // YAML 1.1 reads each of these plain as another type than a string
+    // (https://yaml.org/type/): the quotes stay in a file of either version.
     #[test]
     fn remove_unneeded_quotes_keeps_the_quotes_of_a_word_yaml_1_1_reads_as_another_type() {
-        let opts = YamlFormatOptions {
-            format_remove_unneeded_quotes: true,
-            yaml_version: YamlVersion::V1_1,
-            ..default_opts()
-        };
-        let input =
-            "a: \"y\"\nb: \"1_000\"\nc: \"0b101\"\nd: \"1:30\"\ne: \"2001-12-14\"\nf: \"x\"\n";
+        let input = "a: \"y\"\nb: \"1_000\"\nc: \"0b101\"\nd: \"1:30\"\ne: \"2001-12-14\"\nf: \"yes\"\ng: \"x\"\n";
 
-        assert_eq!(
-            format_yaml(input, &opts),
-            "a: \"y\"\nb: \"1_000\"\nc: \"0b101\"\nd: \"1:30\"\ne: \"2001-12-14\"\nf: x\n"
-        );
-    }
-
-    #[test]
-    fn remove_unneeded_quotes_keeps_the_quotes_of_a_yaml_1_1_bool_word() {
-        let with_version = |yaml_version| YamlFormatOptions {
-            format_remove_unneeded_quotes: true,
-            yaml_version,
-            ..default_opts()
-        };
-        let input = "a: \"yes\"\nb: \"x\"\n";
-
-        assert_eq!(
-            format_yaml(input, &with_version(YamlVersion::V1_1)),
-            "a: \"yes\"\nb: x\n"
-        );
-        assert_eq!(
-            format_yaml(input, &with_version(YamlVersion::V1_2)),
-            "a: yes\nb: x\n"
-        );
+        for yaml_version in [YamlVersion::V1_2, YamlVersion::V1_1] {
+            let opts = YamlFormatOptions {
+                format_remove_unneeded_quotes: true,
+                yaml_version,
+                ..default_opts()
+            };
+            assert_eq!(
+                format_yaml(input, &opts),
+                "a: \"y\"\nb: \"1_000\"\nc: \"0b101\"\nd: \"1:30\"\ne: \"2001-12-14\"\nf: \"yes\"\ng: x\n"
+            );
+        }
     }
 
     // A character a plain scalar cannot hold keeps the scalar in quotes; the

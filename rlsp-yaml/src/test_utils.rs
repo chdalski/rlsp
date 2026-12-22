@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use rlsp_yaml_parser::node::{Document, Node};
-use rlsp_yaml_parser::{LoaderBuilder, Span};
+use rlsp_yaml_parser::{LoaderBuilder, Schema, Span};
 use tower_lsp::lsp_types::{Range, Url};
 
 use crate::editing::formatter::YamlFormatOptions;
@@ -28,8 +28,12 @@ pub fn parse_docs_as(yaml: &str, yaml_version: YamlVersion) -> Vec<Document<Span
     read_as.parse(yaml).documents
 }
 
-/// The shape of the data of `yaml`: structure, scalar values, aliases,
-/// anchors and tags; not spans, styles or comments.
+/// The shape of the data of `yaml` as YAML 1.2 and as YAML 1.1 read it.
+///
+/// It holds structure, scalar values, aliases, anchors and tags; not spans,
+/// styles or comments.  Two texts with one signature are the same data for
+/// both versions.  Each load reads every document with its schema, whatever a `%YAML`
+/// directive says.
 ///
 /// # Panics
 ///
@@ -81,12 +85,16 @@ pub fn data_signature_within(yaml: &str, max_nesting_depth: usize) -> String {
         }
     }
     let mut out = String::new();
-    let loader = LoaderBuilder::new()
-        .max_nesting_depth(max_nesting_depth)
-        .build();
-    for doc in loader.load(yaml).expect("test input must parse") {
-        walk(&doc.root, &mut out);
-        out.push('\n');
+    for schema in [Schema::Core, Schema::Yaml11] {
+        let loader = LoaderBuilder::new()
+            .max_nesting_depth(max_nesting_depth)
+            .schema(schema)
+            .build();
+        let _ = writeln!(out, "{schema:?}:");
+        for doc in loader.load(yaml).expect("test input must parse") {
+            walk(&doc.root, &mut out);
+            out.push('\n');
+        }
     }
     out
 }

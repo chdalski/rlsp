@@ -315,12 +315,7 @@ fn prepared(kind: Kind) -> &'static Prepared {
 /// The data that the output of the formatter must load to: the data of
 /// `text`, whatever the options.
 fn expected_data(text: &str) -> String {
-    let Ok(docs) = load(text) else {
-        return String::new();
-    };
-    docs.iter()
-        .map(|doc| loaded_data::node_signature(&doc.root) + "\n")
-        .collect()
+    loaded_data::data_signature(text).unwrap_or_default()
 }
 
 enum Problem {

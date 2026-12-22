@@ -2655,11 +2655,12 @@ fn unwritten_null_tag_is_spelled_for_the_handle_of_the_document(
 #[case::str_on_a_merge_key_item("- !!str <<\n", "- !!str <<\n")]
 #[case::str_on_the_value_key("- !!str =\n", "- !!str =\n")]
 // The Core schema of YAML 1.2.2 reads a plain `012` as the integer 12 (section
-// 10.3.2): the tag that makes it a string stays, and the tag that says integer
-// says nothing.
+// 10.3.2), YAML 1.1 as the octal number 10 (https://yaml.org/type/int.html):
+// the tag that makes it a string stays, and so does the tag that says
+// integer, since the two versions do not read the same number without it.
 #[case::str_on_a_number_with_a_leading_zero("a: !!str 012\n", "a: !!str 012\n")]
 #[case::str_on_an_octal_looking_number("a: !!str 0644\n", "a: !!str 0644\n")]
-#[case::int_on_a_number_with_a_leading_zero("a: !!int 012\n", "a: 012\n")]
+#[case::int_on_a_number_with_a_leading_zero("a: !!int 012\n", "a: !!int 012\n")]
 fn remove_redundant_tags_drops_only_tags_that_say_nothing(
     #[case] input: &str,
     #[case] expected: &str,
@@ -2672,8 +2673,8 @@ fn remove_redundant_tags_drops_only_tags_that_say_nothing(
 }
 
 // A YAML 1.1 reader takes `yes`, `on`, `012` and `1_000` for other types than
-// strings: where the options or the document say YAML 1.1, the tag and the
-// quotes that keep them strings stay.
+// strings: the tag and the quotes that keep them strings stay, whatever the
+// options or the document say about the YAML version.
 #[rstest]
 #[case::yaml_1_1_option(
     YamlVersion::V1_1,
@@ -2687,8 +2688,13 @@ fn remove_redundant_tags_drops_only_tags_that_say_nothing(
 )]
 #[case::yaml_1_2_declared(
     YamlVersion::V1_2,
-    "%YAML 1.2\n---\na: !!str yes\nb: \"yes\"\n",
-    "%YAML 1.2\n---\na: yes\nb: yes\n"
+    "%YAML 1.2\n---\na: !!str yes\nb: \"yes\"\nc: !!str hello\n",
+    "%YAML 1.2\n---\na: !!str yes\nb: \"yes\"\nc: hello\n"
+)]
+#[case::yaml_1_2_option(
+    YamlVersion::V1_2,
+    "a: !!str yes\nb: !!str 012\nc: !!str 1_000\nd: !!str hello\n",
+    "a: !!str yes\nb: !!str 012\nc: !!str 1_000\nd: hello\n"
 )]
 #[case::merge_and_value_keys_under_yaml_1_1(
     YamlVersion::V1_1,
@@ -2696,7 +2702,7 @@ fn remove_redundant_tags_drops_only_tags_that_say_nothing(
     "a:\n  !!str <<: { x: 1 }\nb: !!str =\n"
 )]
 // A YAML 1.1 reader takes a plain `012` for the octal number 10, and the Core
-// schema for 12: under YAML 1.1 the tag stays on the spelling.
+// schema for 12: the tag stays on the spelling.
 #[case::int_on_a_leading_zero_number_under_yaml_1_1(
     YamlVersion::V1_1,
     "a: !!int 012\nb: !!str 0644\n",
@@ -2705,9 +2711,9 @@ fn remove_redundant_tags_drops_only_tags_that_say_nothing(
 #[case::version_of_each_document(
     YamlVersion::V1_2,
     "%YAML 1.1\n---\na: !!str yes\n...\n%YAML 1.2\n---\nb: !!str yes\n",
-    "%YAML 1.1\n---\na: !!str yes\n...\n%YAML 1.2\n---\nb: yes\n"
+    "%YAML 1.1\n---\na: !!str yes\n...\n%YAML 1.2\n---\nb: !!str yes\n"
 )]
-fn yaml_1_1_keeps_the_tags_and_quotes_its_reader_needs(
+fn the_tags_and_quotes_a_yaml_1_1_reader_needs_stay_in_every_file(
     #[case] yaml_version: YamlVersion,
     #[case] input: &str,
     #[case] expected: &str,

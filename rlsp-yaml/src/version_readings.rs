@@ -86,6 +86,46 @@ pub fn difference(scalar: &str) -> Option<Difference> {
     }
 }
 
+/// The tag that YAML 1.2 and YAML 1.1 both give the plain scalar text `scalar`,
+/// when they also read the same value in it; `None` where tag or value differ,
+/// or where one of the two readings is not known.
+///
+/// What the formatter removes on its own rests on this answer: a text that
+/// has a common tag is the same data for both versions without its quotes or
+/// its tag.  An integer whose value is not known (outside 64 bits, or a
+/// prefix without a digit) has none, since nothing says that both versions
+/// read the same number, and neither has a text that one version reads as a
+/// timestamp and the other as a string.
+#[must_use]
+pub fn common_tag(scalar: &str) -> Option<ResolvedTag> {
+    let reading = |schema| {
+        let tag = resolve_scalar(schema, ScalarStyle::Plain, scalar, None)
+            .ok()
+            .flatten()?;
+        Some((tag, scalar_value(schema, tag.as_str(), scalar)?))
+    };
+    let (yaml12_tag, yaml12) = reading(Schema::Core)?;
+    let (yaml11_tag, yaml11) = reading(Schema::Yaml11)?;
+    (yaml12_tag == yaml11_tag && is_same_known_value(yaml12, yaml11)).then_some(yaml12_tag)
+}
+
+/// Whether the two values of one text are known and the same.  The value of
+/// a string is its text, so two strings are the same; two integers are the
+/// same only when both have a value.
+const fn is_same_known_value(yaml12: ScalarValue, yaml11: ScalarValue) -> bool {
+    match (yaml12, yaml11) {
+        (ScalarValue::Null, ScalarValue::Null) | (ScalarValue::Str, ScalarValue::Str) => true,
+        (ScalarValue::Bool(a), ScalarValue::Bool(b)) => a == b,
+        (ScalarValue::Int(Some(a)), ScalarValue::Int(Some(b))) => a == b,
+        (ScalarValue::Float(a), ScalarValue::Float(b)) => {
+            a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+        }
+        // Different types, an integer without a value, or a value this code
+        // does not know: not the same.
+        _ => false,
+    }
+}
+
 /// How the readings of `node` differ between the versions, when it is a plain
 /// scalar without a tag the author wrote.  A written tag fixes the type in
 /// both versions, and so do quotes.
@@ -288,6 +328,39 @@ mod tests {
 
     use super::*;
     use crate::test_utils::parse_docs;
+
+    // The tag both versions read, with the same value (YAML 1.2.2 section
+    // 10.3.2; https://yaml.org/type/).
+    #[rstest]
+    #[case::word("abc", ResolvedTag::Str)]
+    #[case::integer("1", ResolvedTag::Int)]
+    #[case::hex_integer("0x1F", ResolvedTag::Int)]
+    #[case::leading_zeros_of_one_value("007", ResolvedTag::Int)]
+    #[case::largest_integer("9223372036854775807", ResolvedTag::Int)]
+    #[case::float("1.5", ResolvedTag::Float)]
+    #[case::infinity(".inf", ResolvedTag::Float)]
+    #[case::not_a_number(".nan", ResolvedTag::Float)]
+    #[case::boolean("true", ResolvedTag::Bool)]
+    #[case::null("~", ResolvedTag::Null)]
+    #[case::string_for_both_that_looks_like_a_number("1.2.3", ResolvedTag::Str)]
+    fn common_tag_is_the_tag_both_versions_read(#[case] scalar: &str, #[case] tag: ResolvedTag) {
+        assert_eq!(common_tag(scalar), Some(tag));
+    }
+
+    #[rstest]
+    #[case::boolean_of_yaml_1_1("yes")]
+    #[case::number_of_yaml_1_1("1_000")]
+    #[case::timestamp_of_yaml_1_1("2001-12-14")]
+    #[case::number_of_yaml_1_2("0o17")]
+    #[case::float_of_yaml_1_2("1e3")]
+    #[case::decimal_in_yaml_1_2_and_octal_in_yaml_1_1("0644")]
+    // An integer without a known value: nothing says both read the same one.
+    #[case::above_the_largest_integer("9223372036854775808")]
+    #[case::forty_digits("9999999999999999999999999999999999999999")]
+    #[case::hex_outside_64_bits("0xFFFFFFFFFFFFFFFF")]
+    fn common_tag_is_none_where_tag_or_value_differ_or_are_not_known(#[case] scalar: &str) {
+        assert_eq!(common_tag(scalar), None);
+    }
 
     /// The value of the first entry of the mapping `yaml`.
     fn first_value(yaml: &str) -> Node<Span> {

@@ -34,7 +34,8 @@ use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use inputs::{EXTRA_INPUTS, OptionSet, corpus_files, corpus_source, long_escaped_key, suite_files};
-use rlsp_yaml::editing::formatter::format_yaml;
+use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_yaml};
+use rlsp_yaml::server::YamlVersion;
 use rlsp_yaml_parser::{CollectionStyle, Event, ScalarStyle, parse_events};
 use rstest::rstest;
 
@@ -1258,4 +1259,114 @@ fn every_pinned_input_has_a_loading_variant() {
             base.source
         );
     }
+}
+
+// ---- the YAML version of the file does not change the output ------------------
+
+/// One document of the spellings whose quotes or tag depend on how the two
+/// YAML versions read them, and of those the safety net keeps.
+const SPELLINGS: &str = "\
+values:
+  - [\"yes\", \"y\", \"1_000\", \"0b101\", \"22:22\", \"2001-12-14\", \"0o17\", \"1e3\"]
+  - [\"0644\", \"true\", \"<<\", \"=\", \"abc\"]
+  - [!!str yes, !!str 2001-12-14, !!int 012, !!int 0o17, !!float 1e3, !!bool yes]
+  - [!!int 1, !!int 0x1F, !!float 1.5, !!str abc, !!bool true]
+  - [\"1.2.3\", \"192.168.1.1\", \"8080:80\", \"1,000\", \"0:30\", \"inf\", \"nan\"]
+  - [!!str 1.2.3, !!str inf, !!str <<, ! <<, !!str =]
+  - !!int 99999999999999999999
+  - \"2001-12-14 21:59:43.10 -5\"
+\"yes\": \"no\"
+!!str on: !!str off
+";
+
+/// Option sets with both removal settings and each setting that decides how
+/// a scalar or a collection prints.
+fn removal_sets() -> Vec<(&'static str, YamlFormatOptions)> {
+    let base = || YamlFormatOptions {
+        format_remove_unneeded_quotes: true,
+        format_remove_redundant_tags: true,
+        ..YamlFormatOptions::default()
+    };
+    vec![
+        ("both removal settings", base()),
+        (
+            "single quote",
+            YamlFormatOptions {
+                single_quote: true,
+                ..base()
+            },
+        ),
+        (
+            "preserve quotes",
+            YamlFormatOptions {
+                preserve_quotes: true,
+                ..base()
+            },
+        ),
+        (
+            "block style",
+            YamlFormatOptions {
+                format_enforce_block_style: true,
+                ..base()
+            },
+        ),
+        (
+            "narrow",
+            YamlFormatOptions {
+                print_width: 20,
+                ..base()
+            },
+        ),
+    ]
+}
+
+// What the formatter removes does not depend on the YAML version of the file:
+// with both removal settings it writes one text for a file of YAML 1.1 and
+// for one of YAML 1.2, and that text is the input's data for both versions.
+// Equal outputs alone would also pass where both carry the same mistake.
+#[test]
+fn the_output_is_the_same_for_a_file_of_either_yaml_version() {
+    let spellings = [
+        ("spellings".to_string(), SPELLINGS.to_string()),
+        (
+            "spellings below a directive".to_string(),
+            format!("%YAML 1.1\n---\n{SPELLINGS}...\n%YAML 1.2\n---\n{SPELLINGS}"),
+        ),
+    ];
+    let inputs: Vec<(String, String, String)> = candidates()
+        .into_iter()
+        .map(|(source, text, _)| (source, text))
+        .chain(spellings)
+        .filter_map(|(source, text)| {
+            let data = loaded_data::data_signature(&text)?;
+            Some((source, text, data))
+        })
+        .collect();
+    assert!(inputs.len() > 300, "the inputs that load");
+    assert!(inputs.iter().any(|(source, ..)| source == "spellings"));
+
+    let mut failures = Vec::new();
+    for (source, text, data) in &inputs {
+        for (label, options) in removal_sets() {
+            let in_version = |yaml_version| {
+                format_yaml(
+                    text,
+                    &YamlFormatOptions {
+                        yaml_version,
+                        ..options.clone()
+                    },
+                )
+            };
+            let yaml_1_2 = in_version(YamlVersion::V1_2);
+            let yaml_1_1 = in_version(YamlVersion::V1_1);
+            if yaml_1_2 != yaml_1_1 {
+                failures.push(format!(
+                    "{source} ({label}): {yaml_1_2:?} in YAML 1.2, {yaml_1_1:?} in YAML 1.1"
+                ));
+            } else if loaded_data::data_signature(&yaml_1_2).as_ref() != Some(data) {
+                failures.push(format!("{source} ({label}): other data in {yaml_1_2:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

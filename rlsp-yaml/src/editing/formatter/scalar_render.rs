@@ -6,7 +6,7 @@ use rlsp_fmt::{Doc, concat, hard_line, indent, line_suffix, text};
 use rlsp_yaml_parser::schema::resolve_scalar;
 use rlsp_yaml_parser::{Chomp, ResolvedTag, ScalarStyle, Schema};
 
-use crate::server::YamlVersion;
+use crate::version_readings::common_tag;
 
 use super::options::YamlFormatOptions;
 
@@ -127,18 +127,10 @@ pub(super) struct FlowScalar<'a> {
 ///    holds `"` prints in single quotes and text that holds `'` in double
 ///    quotes; else `single_quote` chooses.
 ///
-/// `version` is the YAML version a reader of the output may apply: under 1.1
-/// quotes stay where a YAML 1.1 reader would read the plain scalar as another
-/// type.
-///
 /// The text between the quotes is the written one, escapes included, where the
 /// scalar was written on one line (`written_text`).  Any other scalar prints
 /// from its value, with the kind the same order gives for the value.
-pub(super) fn scalar_text(
-    scalar: FlowScalar<'_>,
-    options: &YamlFormatOptions,
-    version: YamlVersion,
-) -> ScalarText {
+pub(super) fn scalar_text(scalar: FlowScalar<'_>, options: &YamlFormatOptions) -> ScalarText {
     let FlowScalar {
         value,
         style,
@@ -181,7 +173,7 @@ pub(super) fn scalar_text(
     }
     if options.format_remove_unneeded_quotes
         && !flow_indicator
-        && reads_as_the_same_string_when_plain(value, version, colon_follows, at_margin)
+        && reads_as_the_same_string_when_plain(value, colon_follows, at_margin)
     {
         return ScalarText::plain(value);
     }
@@ -271,15 +263,10 @@ fn needs_escape(value: &str) -> bool {
 /// scalar with a `\` or a tab.  A `:` at its end reads as part of it only
 /// where `colon_follows`, and a document marker at its start reads as one only
 /// `at_margin` (see `FlowScalar`).
-fn reads_as_the_same_string_when_plain(
-    value: &str,
-    version: YamlVersion,
-    colon_follows: bool,
-    at_margin: bool,
-) -> bool {
+fn reads_as_the_same_string_when_plain(value: &str, colon_follows: bool, at_margin: bool) -> bool {
     let not_printable = |c: char| matches!(c, '\u{7F}'..='\u{84}' | '\u{86}'..='\u{9F}' | '\u{FEFF}' | '\u{FFFE}' | '\u{FFFF}');
     !requires_double_quoting(value)
-        && !needs_quoting(value, version, at_margin)
+        && !needs_quoting(value, at_margin)
         && (colon_follows || !value.ends_with(':'))
         && !value.contains(not_printable)
 }
@@ -291,37 +278,42 @@ pub(super) fn needs_flow_quoting(s: &str) -> bool {
     s.contains([',', '[', ']', '{', '}'])
 }
 
-/// Whether a YAML 1.1 reader may take the plain scalar `s` for a type other
-/// than a string that the Core schema does not give it, so that its quotes or
-/// its tag say something the plain text does not.
+/// The tag a plain scalar with the text `value` reads back with, where every
+/// reader agrees on it: the tag and value that YAML 1.2 and YAML 1.1 both read
+/// ([`common_tag`]), and no tag for a string in the safety net
+/// ([`is_in_the_safety_net`]).  A tag of another type is judged by the two
+/// schemas alone: `!!int 1` says nothing that the plain `1` does not.
+pub(super) fn tag_for_every_reader(value: &str) -> Option<ResolvedTag> {
+    match common_tag(value) {
+        Some(ResolvedTag::Str) if is_in_the_safety_net(value) => None,
+        tag => tag,
+    }
+}
+
+/// Whether a program that reads YAML more leniently than both schemas may
+/// take the string `s` for another type: a number or a date
+/// ([`looks_like_a_yaml_1_1_number`], [`looks_like_number`]), the merge key
+/// `<<`, or the value key `=` of YAML 1.1.
 ///
-/// The parser answers for the YAML 1.1 schema: its boolean words (`yes`), its
-/// numbers that the Core schema reads as text (`1_000`, `0b101`, `22:22`) and
-/// its timestamps.  Where both schemas give the same tag the answer is no:
-/// `true` is a boolean for every reader.  [`looks_like_a_yaml_1_1_number`]
-/// adds the formatter's own safety net.
-pub(super) fn yaml_1_1_reads_as_another_type(s: &str) -> bool {
-    let tag = |schema| resolve_scalar(schema, ScalarStyle::Plain, s, None);
-    // A reading that is not known counts as another type: the quotes stay.
-    let yaml_1_1_reads_another_type = match (tag(Schema::Yaml11), tag(Schema::Core)) {
-        (Ok(Some(yaml_1_1)), Ok(Some(core))) => yaml_1_1 != ResolvedTag::Str && yaml_1_1 != core,
-        _ => true,
-    };
-    yaml_1_1_reads_another_type || looks_like_a_yaml_1_1_number(s)
+/// This is the one place where the formatter holds spellings of its own.  A
+/// string in the net keeps its quotes and its `!!str` tag in every file,
+/// whatever the YAML version of the file.
+fn is_in_the_safety_net(s: &str) -> bool {
+    matches!(s, "<<" | "=") || looks_like_a_yaml_1_1_number(s) || looks_like_number(s)
 }
 
 /// Returns true if a string value requires quoting to avoid YAML ambiguity.
 ///
-/// The `version` parameter controls whether YAML 1.1-only boolean keywords
-/// (`yes`, `no`, `on`, `off` and their capitalised variants) count as reserved.
-/// In YAML 1.2 those words are plain strings and do not need quoting.
+/// The reading decides in every file alike: the quotes stay unless YAML 1.2
+/// and YAML 1.1 both read the plain text as a string ([`common_tag`]), and
+/// they stay for a string in the safety net ([`is_in_the_safety_net`]).
 ///
 /// A `:` at the end of `s` is left to the caller: it is part of the scalar
 /// only before another `:` (see `FlowScalar`).  A string that starts with a
 /// document marker (`--- a`) needs quotes only `at_margin`, where it would read
 /// as the marker; elsewhere its first `-` or `.` starts a plain scalar, since
 /// a plain-safe character follows it.
-pub(super) fn needs_quoting(s: &str, version: YamlVersion, at_margin: bool) -> bool {
+pub(super) fn needs_quoting(s: &str, at_margin: bool) -> bool {
     if s.is_empty() {
         return true;
     }
@@ -339,15 +331,6 @@ pub(super) fn needs_quoting(s: &str, version: YamlVersion, at_margin: bool) -> b
         return true;
     }
 
-    // Values that are reserved YAML keywords in all versions.
-    let always_reserved = matches!(
-        s,
-        "null" | "~" | "true" | "false" | "Null" | "NULL" | "True" | "TRUE" | "False" | "FALSE"
-    );
-
-    // Values that are reserved only under YAML 1.1.
-    let v1_1_reserved = version == YamlVersion::V1_1 && yaml_1_1_reads_as_another_type(s);
-
     // A string with an embedded newline cannot be emitted as a plain scalar.
     // In YAML, plain scalars that span multiple lines fold line breaks to spaces
     // (unless a blank line separates them, in which case a `\n` is preserved).
@@ -358,10 +341,8 @@ pub(super) fn needs_quoting(s: &str, version: YamlVersion, at_margin: bool) -> b
         return true;
     }
 
-    always_reserved
-        || v1_1_reserved
-        || looks_like_number(s)
-        || plain_core_tag(s) != Some(ResolvedTag::Str)
+    common_tag(s) != Some(ResolvedTag::Str)
+        || is_in_the_safety_net(s)
         || (!starts_with_document_marker(s)
             && s.starts_with(|c: char| {
                 matches!(
@@ -437,7 +418,7 @@ pub(super) fn reads_as_another_node_on_its_own_line(
 /// Whether the plain scalar `s` looks like a number or a date to a reader of
 /// YAML 1.1 that is more lenient than the YAML 1.1 schema.
 ///
-/// This is the formatter's safety net beside the parser's answer, and it is
+/// This is part of the formatter's safety net beside the parser's answer, and it is
 /// wider than the types of <https://yaml.org/type/> on purpose: readers of
 /// YAML 1.1 differ in what they take for a number (`1,000`, `1e3`, `.`), and
 /// some take the head of a date for one.  A string it takes for one keeps
@@ -490,20 +471,13 @@ fn is_a_timestamp_but_for_blanks_before_its_offset(s: &str) -> bool {
 }
 
 /// Returns true if the string looks like a YAML number (integer or float).
-pub(super) fn looks_like_number(s: &str) -> bool {
+fn looks_like_number(s: &str) -> bool {
     s.parse::<i64>().is_ok()
         || s.parse::<f64>().is_ok()
         || matches!(
             s,
             ".inf" | ".Inf" | ".INF" | "+.inf" | "-.inf" | ".nan" | ".NaN" | ".NAN"
         )
-}
-
-/// The tag the Core schema gives `value` when it is printed as a plain scalar.
-pub(super) fn plain_core_tag(value: &str) -> Option<ResolvedTag> {
-    resolve_scalar(Schema::Core, ScalarStyle::Plain, value, None)
-        .ok()
-        .flatten()
 }
 
 /// Returns `true` if the decoded string value contains characters that require
@@ -767,6 +741,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::server::YamlVersion;
 
     // ---- Group: escape_double_quoted unit tests ----
 
@@ -782,45 +757,32 @@ mod tests {
         assert_eq!(escape_double_quoted(input), expected);
     }
 
-    // ---- Group: needs_quoting — returns true ----
+    // ---- Group: needs_quoting ----
 
-    // NQ1 (empty string), NQ2 (numeric), and version-aware cases.
+    // Empty, a type other than a string for one of the YAML versions, or a
+    // string in the safety net.
     #[rstest]
-    #[case::on_v1_1("on", YamlVersion::V1_1)]
-    #[case::yes_v1_1("yes", YamlVersion::V1_1)]
-    #[case::off_v1_1("off", YamlVersion::V1_1)]
-    #[case::no_v1_1("no", YamlVersion::V1_1)]
-    #[case::true_v1_1("true", YamlVersion::V1_1)]
-    #[case::true_v1_2("true", YamlVersion::V1_2)]
-    #[case::null_v1_1("null", YamlVersion::V1_1)]
-    #[case::null_v1_2("null", YamlVersion::V1_2)]
-    #[case::uppercase_yes_v1_1("YES", YamlVersion::V1_1)]
-    #[case::empty_string_v1_1("", YamlVersion::V1_1)]
-    #[case::empty_string_v1_2("", YamlVersion::V1_2)]
-    #[case::numeric_123_v1_1("123", YamlVersion::V1_1)]
-    #[case::numeric_123_v1_2("123", YamlVersion::V1_2)]
-    #[case::numeric_3_14_v1_2("3.14", YamlVersion::V1_2)]
-    fn needs_quoting_returns_true(#[case] word: &str, #[case] version: YamlVersion) {
-        assert!(
-            needs_quoting(word, version, true),
-            "{word:?} should require quoting in {version:?}"
-        );
+    #[case::empty_string("")]
+    #[case::boolean_of_both_versions("true")]
+    #[case::null_of_both_versions("null")]
+    #[case::integer("123")]
+    #[case::float("3.14")]
+    #[case::boolean_of_yaml_1_1("on")]
+    #[case::boolean_of_yaml_1_1_upper("YES")]
+    #[case::number_of_yaml_1_2("0o17")]
+    #[case::merge_key("<<")]
+    fn needs_quoting_returns_true(#[case] word: &str) {
+        assert!(needs_quoting(word, true), "{word:?} should require quoting");
     }
 
-    // ---- Group: needs_quoting — returns false ----
-
     #[rstest]
-    #[case::on_v1_2("on", YamlVersion::V1_2)]
-    #[case::yes_v1_2("yes", YamlVersion::V1_2)]
-    #[case::off_v1_2("off", YamlVersion::V1_2)]
-    #[case::no_v1_2("no", YamlVersion::V1_2)]
-    #[case::uppercase_yes_v1_2("YES", YamlVersion::V1_2)]
-    #[case::inner_colon("a:b", YamlVersion::V1_2)]
-    #[case::url("http://x.y", YamlVersion::V1_2)]
-    fn needs_quoting_returns_false(#[case] word: &str, #[case] version: YamlVersion) {
+    #[case::word("push")]
+    #[case::inner_colon("a:b")]
+    #[case::url("http://x.y")]
+    fn needs_quoting_returns_false(#[case] word: &str) {
         assert!(
-            !needs_quoting(word, version, true),
-            "{word:?} should not require quoting in {version:?}"
+            !needs_quoting(word, true),
+            "{word:?} should not require quoting"
         );
     }
 
@@ -887,7 +849,8 @@ mod tests {
     // margin; every other reason to quote holds everywhere.
     #[rstest]
     #[case::document_start_alone("---", true, false)]
-    #[case::document_end_alone("...", true, false)]
+    // Dots are in the alphabet of a number: the safety net keeps the quotes.
+    #[case::document_end_alone("...", true, true)]
     #[case::document_start_and_text("--- a", true, false)]
     #[case::document_end_and_text("... a", true, false)]
     #[case::three_dashes_and_text("---b", true, true)]
@@ -902,8 +865,8 @@ mod tests {
         #[case] at_margin: bool,
         #[case] elsewhere: bool,
     ) {
-        assert_eq!(needs_quoting(value, YamlVersion::V1_2, true), at_margin);
-        assert_eq!(needs_quoting(value, YamlVersion::V1_2, false), elsewhere);
+        assert_eq!(needs_quoting(value, true), at_margin);
+        assert_eq!(needs_quoting(value, false), elsewhere);
     }
 
     // A quoted string that ends in `:` reads the same without its quotes only
@@ -924,12 +887,19 @@ mod tests {
         #[case] expected: bool,
     ) {
         assert_eq!(
-            reads_as_the_same_string_when_plain(value, YamlVersion::V1_2, colon_follows, true),
+            reads_as_the_same_string_when_plain(value, colon_follows, true),
             expected
         );
     }
 
-    // ---- quotes that some reader of the text needs ----
+    // ---- what the two removal settings remove, in every file alike ----
+    //
+    // Quotes or a tag go only where YAML 1.2 (section 10.3.2 of the
+    // specification) and YAML 1.1 (https://yaml.org/type/) read the same type
+    // and value from the text without them.  The YAML version of the file
+    // changes nothing: each test formats in both.
+
+    const BOTH_VERSIONS: [YamlVersion; 2] = [YamlVersion::V1_2, YamlVersion::V1_1];
 
     fn unquote_in(yaml_version: YamlVersion) -> YamlFormatOptions {
         YamlFormatOptions {
@@ -939,47 +909,6 @@ mod tests {
         }
     }
 
-    // In a file of YAML 1.1 a quoted string keeps its quotes where a reader of
-    // YAML 1.1 or one of YAML 1.2 reads the plain text as another type.
-    #[rstest]
-    #[case::boolean_of_yaml_1_1("a: \"yes\"\n")]
-    #[case::base_60_of_yaml_1_1("a: \"22:22\"\n")]
-    #[case::octal_of_yaml_1_1("a: \"0755\"\n")]
-    #[case::exponent_of_yaml_1_2("a: \"1e3\"\n")]
-    #[case::octal_of_yaml_1_2("a: \"0o17\"\n")]
-    #[case::leading_zero_number("a: \"0899\"\n")]
-    // A program that reads every file as YAML 1.1 still reads this document.
-    #[case::yaml_1_2_document("%YAML 1.2\n---\na: \"yes\"\n")]
-    fn a_file_of_yaml_1_1_keeps_the_quotes_a_reader_needs(#[case] input: &str) {
-        assert_eq!(
-            crate::editing::formatter::format_yaml(input, &unquote_in(YamlVersion::V1_1)),
-            input
-        );
-    }
-
-    #[test]
-    fn a_yaml_1_1_document_in_a_file_of_yaml_1_2_keeps_the_quotes_of_a_yaml_1_1_boolean() {
-        let input = "%YAML 1.1\n---\na: \"yes\"\n";
-        assert_eq!(
-            crate::editing::formatter::format_yaml(input, &unquote_in(YamlVersion::V1_2)),
-            input
-        );
-    }
-
-    // A document read as YAML 1.1 keeps its readings through the formatter:
-    // the output loads to the same types.
-    #[test]
-    fn a_yaml_1_1_document_formats_to_the_same_readings() {
-        let input = "a:   yes\nb:   0755\nc:   22:22\nd:   2001-12-14\n";
-        let options = unquote_in(YamlVersion::V1_1);
-
-        let output = crate::editing::formatter::format_yaml(input, &options);
-
-        assert_eq!(output, "a: yes\nb: 0755\nc: 22:22\nd: 2001-12-14\n");
-    }
-
-    // ---- the strings the YAML 1.1 check keeps apart from plain text ----
-
     fn untag_in(yaml_version: YamlVersion) -> YamlFormatOptions {
         YamlFormatOptions {
             format_remove_redundant_tags: true,
@@ -988,11 +917,127 @@ mod tests {
         }
     }
 
-    // One string of each form that the check of a file of YAML 1.1 keeps
-    // from becoming a plain scalar without a tag: a reader of YAML 1.1 may
-    // take the plain text for another type.  The check is wider than the
-    // YAML 1.1 types (https://yaml.org/type/): it also keeps strings in the
-    // alphabet of a number that YAML 1.1 reads as text.
+    fn unquote_and_untag_in(yaml_version: YamlVersion) -> YamlFormatOptions {
+        YamlFormatOptions {
+            format_remove_redundant_tags: true,
+            ..unquote_in(yaml_version)
+        }
+    }
+
+    /// `input` formatted with `options_in` in a file of each YAML version.
+    fn formatted_in_both_versions(
+        document: &str,
+        options_in: fn(YamlVersion) -> YamlFormatOptions,
+    ) -> [String; 2] {
+        BOTH_VERSIONS
+            .map(|version| crate::editing::formatter::format_yaml(document, &options_in(version)))
+    }
+
+    /// Whether the string `value` keeps its quotes, and whether it keeps its
+    /// `!!str` tag, in a file of each YAML version.
+    fn kept(value: &str) -> [(bool, bool); 2] {
+        let quoted = format!("a: \"{value}\"\n");
+        let tagged = format!("a: !!str {value}\n");
+        BOTH_VERSIONS.map(|version| {
+            (
+                crate::editing::formatter::format_yaml(&quoted, &unquote_in(version)) == quoted,
+                crate::editing::formatter::format_yaml(&tagged, &untag_in(version)) == tagged,
+            )
+        })
+    }
+
+    const KEPT_IN_BOTH: [(bool, bool); 2] = [(true, true); 2];
+    const DROPPED_IN_BOTH: [(bool, bool); 2] = [(false, false); 2];
+
+    // One version reads another type than the other, or both read another
+    // type than a string.
+    #[rstest]
+    #[case::boolean_of_yaml_1_1("yes")]
+    #[case::short_boolean_of_yaml_1_1("y")]
+    #[case::underscore_integer_of_yaml_1_1("1_000")]
+    #[case::binary_of_yaml_1_1("0b101")]
+    #[case::base_60_of_yaml_1_1("22:22")]
+    #[case::timestamp_of_yaml_1_1("2001-12-14")]
+    #[case::octal_of_yaml_1_2("0o17")]
+    #[case::exponent_of_yaml_1_2("1e3")]
+    #[case::decimal_in_yaml_1_2_and_octal_in_yaml_1_1("0644")]
+    #[case::leading_zero_number_of_yaml_1_2("0899")]
+    #[case::boolean_of_both("true")]
+    #[case::merge_key("<<")]
+    #[case::value_key("=")]
+    fn a_string_that_a_version_reads_as_another_type_keeps_its_quotes(#[case] value: &str) {
+        let input = format!("a: \"{value}\"\n");
+        assert_eq!(
+            formatted_in_both_versions(&input, unquote_in),
+            [input.clone(), input]
+        );
+    }
+
+    #[test]
+    fn a_string_both_versions_read_as_a_string_loses_its_quotes() {
+        assert_eq!(
+            formatted_in_both_versions("a: \"abc\"\n", unquote_in),
+            ["a: abc\n", "a: abc\n"]
+        );
+    }
+
+    // The tag says what the plain text does not say to both versions: another
+    // type (`!!str yes`), another value (`!!int 012` is 12 for YAML 1.2 and
+    // 10 for YAML 1.1), or a value that is not known (an integer outside 64
+    // bits, a prefix without a digit).
+    #[rstest]
+    #[case::string_tag_on_a_boolean_of_yaml_1_1("a: !!str yes\n")]
+    #[case::string_tag_on_a_timestamp_of_yaml_1_1("a: !!str 2001-12-14\n")]
+    #[case::int_tag_on_a_decimal_that_yaml_1_1_reads_as_octal("a: !!int 012\n")]
+    #[case::int_tag_on_another_such_number("a: !!int 0755\n")]
+    #[case::int_tag_on_a_number_yaml_1_1_reads_as_a_string("a: !!int 0899\n")]
+    #[case::int_tag_on_an_octal_of_yaml_1_2("a: !!int 0o17\n")]
+    #[case::float_tag_on_an_exponent_of_yaml_1_2("a: !!float 1e3\n")]
+    #[case::bool_tag_on_a_boolean_of_yaml_1_1("a: !!bool yes\n")]
+    #[case::int_tag_above_the_largest_integer("a: !!int 9223372036854775808\n")]
+    #[case::int_tag_below_the_smallest_integer("a: !!int -9223372036854775809\n")]
+    #[case::int_tag_on_a_hex_number_outside_64_bits("a: !!int 0xFFFFFFFFFFFFFFFF\n")]
+    #[case::int_tag_on_forty_digits("a: !!int 9999999999999999999999999999999999999999\n")]
+    #[case::int_tag_on_a_hex_prefix_without_a_digit("a: !!int 0x_\n")]
+    // The written tag is not the one the plain text reads back with.
+    #[case::float_tag_on_an_integer("a: !!float 1\n")]
+    #[case::string_tag_on_an_integer("a: !!str 1\n")]
+    #[case::non_specific_tag_on_an_integer("a: ! 1\n")]
+    #[case::non_specific_tag_on_a_boolean_of_yaml_1_1("a: ! yes\n")]
+    #[case::timestamp_tag("a: !!timestamp 2001-12-14\n")]
+    #[case::int_tag_on_a_word("a: !!int abc\n")]
+    #[case::local_tag("a: !foo 1\n")]
+    fn a_tag_that_says_more_than_the_plain_text_stays(#[case] input: &str) {
+        assert_eq!(formatted_in_both_versions(input, untag_in), [input, input]);
+    }
+
+    #[rstest]
+    #[case::int("a: !!int 1\n", "a: 1\n")]
+    #[case::hex_int("a: !!int 0x1F\n", "a: 0x1F\n")]
+    #[case::int_with_leading_zeros_of_one_value("a: !!int 007\n", "a: 007\n")]
+    #[case::largest_integer("a: !!int 9223372036854775807\n", "a: 9223372036854775807\n")]
+    #[case::smallest_integer("a: !!int -9223372036854775808\n", "a: -9223372036854775808\n")]
+    #[case::float("a: !!float 1.5\n", "a: 1.5\n")]
+    #[case::infinity("a: !!float .inf\n", "a: .inf\n")]
+    #[case::not_a_number("a: !!float .nan\n", "a: .nan\n")]
+    #[case::negative_zero("a: !!float -0.0\n", "a: -0.0\n")]
+    #[case::string("a: !!str abc\n", "a: abc\n")]
+    #[case::boolean("a: !!bool true\n", "a: true\n")]
+    #[case::null("a: !!null ~\n", "a: ~\n")]
+    fn a_tag_both_versions_read_without_it_goes(#[case] input: &str, #[case] expected: &str) {
+        assert_eq!(
+            formatted_in_both_versions(input, untag_in),
+            [expected, expected]
+        );
+    }
+
+    // ---- the safety net ----
+    //
+    // A string keeps its quotes and its `!!str` tag in every file where one
+    // of the two schemas reads the plain text as another type, and where the
+    // net takes it: a program more lenient than both schemas may type it,
+    // although both schemas read a string.
+
     #[rstest]
     // The boolean words of the YAML 1.1 bool type.
     #[case::bool_y("y")]
@@ -1018,6 +1063,7 @@ mod tests {
     #[case::binary("0b101")]
     #[case::negative_binary_with_underscore("-0b1_0")]
     #[case::hex_with_underscore("0x_1F")]
+    #[case::hex_with_an_underscore_at_the_end("0x1f_")]
     #[case::octal("0755")]
     #[case::base_60_integer("22:22")]
     #[case::base_60_float("1:30.5")]
@@ -1025,39 +1071,56 @@ mod tests {
     // The timestamp type of YAML 1.1.
     #[case::date("2001-12-14")]
     #[case::date_and_time("2001-12-14T21:59:43Z")]
-    #[case::date_and_time_with_blanks("2001-12-14 21:59:43.10 -5")]
-    // In the alphabet of a number, and text for YAML 1.1.
+    #[case::date_and_time_with_a_short_month_and_day("2001-1-1 1:00:00")]
+    #[case::date_and_time_with_t_and_a_zone("2001-1-1T1:00:00Z")]
+    #[case::date_and_time_with_a_lower_t("2001-1-1t1:00:00")]
+    // A timestamp but for the blanks before its offset: a string for both
+    // schemas, a timestamp for PyYAML and the JavaScript libraries.
+    #[case::the_example_of_the_timestamp_page("2001-12-14 21:59:43.10 -5")]
+    #[case::one_digit_day_fraction_and_offset("2001-12-1 21:59:43.10 -5")]
+    #[case::one_digit_month_and_an_offset_with_minutes("2001-1-14 1:00:00 +05:30")]
+    #[case::several_blanks_before_the_offset("2001-1-14 1:00:00 \t +05:30")]
+    #[case::tab_before_the_offset("2001-12-1 21:59:43\t-5")]
+    #[case::t_separator_and_a_blank_before_the_offset("2001-1-1T1:00:00 -5")]
+    // In the alphabet of a number.  YAML 1.2 reads `1e3` as a float; the
+    // others are strings for both schemas, and the net takes them.
     #[case::several_dots("1.2.3")]
+    #[case::address("192.168.1.1")]
+    #[case::port_mapping("8080:80")]
     #[case::digits_and_a_minus("1-2")]
     #[case::date_with_a_one_digit_day("2001-12-1")]
     #[case::exponent_without_digits("1e")]
     #[case::exponent_without_sign("1e3")]
     #[case::base_60_digit_too_large("1:60")]
+    #[case::base_60_from_zero("0:30")]
     #[case::underscore_before_no_octal_digit("0_8")]
     #[case::comma_in_an_integer("1,000")]
     #[case::a_dot_alone(".")]
     #[case::starts_with_a_dot("._")]
     #[case::capital_exponent_without_digits("1E")]
+    // Words other programs read as a float.
+    #[case::inf("inf")]
+    #[case::nan("nan")]
+    #[case::infinity("infinity")]
     // The head of a date, and no timestamp of YAML 1.1.
+    #[case::date_head_with_a_letter("2001-12-14x")]
     #[case::date_head_with_letters("2001-12-14xyz")]
     #[case::date_head_with_an_empty_time("2001-12-14T")]
-    fn a_file_of_yaml_1_1_keeps_the_quotes_and_the_tag_of_each_form_its_check_knows(
-        #[case] value: &str,
-    ) {
-        let quoted = format!("a: \"{value}\"\n");
-        assert_eq!(
-            crate::editing::formatter::format_yaml(&quoted, &unquote_in(YamlVersion::V1_1)),
-            quoted
-        );
-        let tagged = format!("a: !!str {value}\n");
-        assert_eq!(
-            crate::editing::formatter::format_yaml(&tagged, &untag_in(YamlVersion::V1_1)),
-            tagged
-        );
+    // The merge key and the value key of YAML 1.1.
+    #[case::merge_key("<<")]
+    #[case::value_key("=")]
+    fn a_string_another_reader_may_type_keeps_its_quotes_and_its_tag(#[case] value: &str) {
+        assert_eq!(kept(value), KEPT_IN_BOTH, "{value:?}");
     }
 
-    // What the check does not know loses its quotes and its tag, in a file of
-    // YAML 1.1 too.
+    #[test]
+    fn a_non_specific_tag_on_the_merge_key_stays() {
+        let input = "a: ! <<\n";
+        assert_eq!(formatted_in_both_versions(input, untag_in), [input, input]);
+    }
+
+    // What neither a schema nor the net takes for another type loses its
+    // quotes and its tag.
     #[rstest]
     #[case::word("push")]
     #[case::word_that_starts_like_a_boolean("yess")]
@@ -1065,73 +1128,23 @@ mod tests {
     #[case::letters_after_digits("1abc")]
     #[case::hex_prefix_alone("0x")]
     #[case::letters_in_a_date("2001-12-xx")]
-    fn a_file_of_yaml_1_1_drops_the_quotes_and_the_tag_of_other_strings(#[case] value: &str) {
-        let plain = format!("a: {value}\n");
-        assert_eq!(
-            crate::editing::formatter::format_yaml(
-                &format!("a: \"{value}\"\n"),
-                &unquote_in(YamlVersion::V1_1)
-            ),
-            plain
-        );
-        assert_eq!(
-            crate::editing::formatter::format_yaml(
-                &format!("a: !!str {value}\n"),
-                &untag_in(YamlVersion::V1_1)
-            ),
-            plain
-        );
-    }
-
-    // The tag says what the plain text does not say to every reader of a
-    // file of YAML 1.1: it stays.
-    #[rstest]
-    #[case::timestamp("a: !!timestamp 2001-12-14\n")]
-    #[case::boolean_word("a: !!bool yes\n")]
-    #[case::hex_integer("a: !!int 0x1F\n")]
-    fn a_file_of_yaml_1_1_keeps_the_tag_of_a_typed_scalar(#[case] input: &str) {
-        assert_eq!(
-            crate::editing::formatter::format_yaml(input, &untag_in(YamlVersion::V1_1)),
-            input
-        );
-    }
-
-    // ---- the parser's answer in the YAML 1.1 check ----
-
-    fn kept_in_yaml_1_1(value: &str) -> (bool, bool) {
-        let quoted = format!("a: \"{value}\"\n");
-        let tagged = format!("a: !!str {value}\n");
-        (
-            crate::editing::formatter::format_yaml(&quoted, &unquote_in(YamlVersion::V1_1))
-                == quoted,
-            crate::editing::formatter::format_yaml(&tagged, &untag_in(YamlVersion::V1_1)) == tagged,
-        )
-    }
-
-    // The YAML 1.1 timestamp page (https://yaml.org/type/timestamp.html): a
-    // date with a time may write its month and day with one digit, and its
-    // own example writes a blank before the time zone.  The string keeps its
-    // quotes and its tag, or a reader of YAML 1.1 loads a timestamp.
-    #[rstest]
-    #[case::blank_before_the_time("2001-1-1 1:00:00")]
-    #[case::t_and_a_zone("2001-1-1T1:00:00Z")]
-    #[case::lower_t("2001-1-1t1:00:00")]
-    #[case::one_digit_day_fraction_and_offset("2001-12-1 21:59:43.10 -5")]
-    #[case::one_digit_month_and_an_offset_with_minutes("2001-1-14 1:00:00 +05:30")]
-    fn a_file_of_yaml_1_1_keeps_a_timestamp_with_a_short_month_or_day(#[case] value: &str) {
-        assert_eq!(kept_in_yaml_1_1(value), (true, true));
+    // No timestamp of the YAML 1.1 page: minutes and seconds have two digits
+    // each, and the seconds are required.
+    #[case::one_digit_minute("2001-1-1 1:0:00")]
+    #[case::no_seconds("2001-1-1 1:00")]
+    fn a_string_no_reader_types_loses_its_quotes_and_its_tag(#[case] value: &str) {
+        assert_eq!(kept(value), DROPPED_IN_BOTH, "{value:?}");
     }
 
     // The YAML 1.1 schema reads a string where blanks stand before the offset
-    // (the page's pattern takes none), while PyYAML and the JavaScript
-    // libraries read a timestamp: the safety net keeps quotes and tag.
+    // (the pattern of https://yaml.org/type/timestamp.html takes none), while
+    // PyYAML and the JavaScript libraries read a timestamp.
     #[rstest]
     #[case::several_blanks_before_the_offset("2001-1-14 1:00:00 \t +05:30")]
     #[case::tab_before_the_offset("2001-12-1 21:59:43\t-5")]
     #[case::t_separator("2001-1-1T1:00:00 -5")]
-    fn a_file_of_yaml_1_1_keeps_a_timestamp_with_blanks_before_its_offset(#[case] value: &str) {
+    fn a_timestamp_with_blanks_before_its_offset_is_in_the_net(#[case] value: &str) {
         assert!(is_a_timestamp_but_for_blanks_before_its_offset(value));
-        assert_eq!(kept_in_yaml_1_1(value), (true, true));
     }
 
     // The net takes a timestamp with blanks before its offset and no text
@@ -1148,65 +1161,95 @@ mod tests {
         assert!(!is_a_timestamp_but_for_blanks_before_its_offset(value));
     }
 
-    // No timestamp of that page: minutes and seconds have two digits each,
-    // and the seconds are required.
-    #[rstest]
-    #[case::one_digit_minute("2001-1-1 1:0:00")]
-    #[case::no_seconds("2001-1-1 1:00")]
-    fn a_file_of_yaml_1_1_drops_the_quotes_of_a_text_that_is_no_timestamp(#[case] value: &str) {
-        assert_eq!(kept_in_yaml_1_1(value), (false, false));
-    }
+    // ---- both settings, keys, flow collections, directives ----
 
-    #[test]
-    fn a_timestamp_with_a_short_month_follows_the_version_of_its_document() {
-        let in_a_yaml_1_1_document = "%YAML 1.1\n---\na: \"2001-1-1 1:00:00\"\n";
-        assert_eq!(
-            crate::editing::formatter::format_yaml(
-                in_a_yaml_1_1_document,
-                &unquote_in(YamlVersion::V1_2)
-            ),
-            in_a_yaml_1_1_document
-        );
-        // YAML 1.2 has no timestamp type: the text is a string without quotes.
-        assert_eq!(
-            crate::editing::formatter::format_yaml(
-                "a: \"2001-1-1 1:00:00\"\n",
-                &unquote_in(YamlVersion::V1_2)
-            ),
-            "a: 2001-1-1 1:00:00\n"
-        );
-    }
-
-    // Both versions read these alike, so the tag says nothing new to any
-    // reader.
+    // A quoted string with a `!!str` tag loses the tag, which its quotes
+    // repeat, and never the quotes a version needs; a second run changes
+    // nothing.
     #[rstest]
-    #[case::boolean("a: !!bool true\n", "a: true\n")]
-    #[case::null("a: !!null ~\n", "a: ~\n")]
-    fn a_file_of_yaml_1_1_drops_a_tag_both_versions_read_without_it(
+    #[case::boolean_of_yaml_1_1("a: !!str \"yes\"\n", "a: \"yes\"\n")]
+    #[case::string_in_the_net("a: !!str \"1.2.3\"\n", "a: \"1.2.3\"\n")]
+    fn both_settings_never_remove_quotes_and_tag_together(
         #[case] input: &str,
         #[case] expected: &str,
     ) {
         assert_eq!(
-            crate::editing::formatter::format_yaml(input, &untag_in(YamlVersion::V1_1)),
-            expected
+            formatted_in_both_versions(input, unquote_and_untag_in),
+            [expected, expected]
+        );
+        assert_eq!(
+            formatted_in_both_versions(expected, unquote_and_untag_in),
+            [expected, expected]
+        );
+    }
+
+    #[rstest]
+    #[case::key("\"yes\": 1\n")]
+    #[case::key_and_value_of_a_flow_mapping("{ \"0o17\": \"1e3\" }\n")]
+    #[case::item_of_a_flow_sequence("[!!int 0o17]\n")]
+    fn keys_and_flow_collections_follow_the_same_rule(#[case] input: &str) {
+        assert_eq!(
+            formatted_in_both_versions(input, unquote_and_untag_in),
+            [input, input]
+        );
+    }
+
+    // A `%YAML` directive changes what the document is read as, not what the
+    // formatter removes: the body prints alike below each.
+    #[test]
+    fn the_yaml_directive_does_not_change_what_is_removed() {
+        let body = "a: \"yes\"\nb: \"abc\"\nc: !!int 0o17\nd: !!int 1\ne: \"0644\"\nf: !!int 012\n";
+        let expected = "a: \"yes\"\nb: abc\nc: !!int 0o17\nd: 1\ne: \"0644\"\nf: !!int 012\n";
+        for version in BOTH_VERSIONS {
+            let options = unquote_and_untag_in(version);
+            let format = |text: &str| crate::editing::formatter::format_yaml(text, &options);
+            assert_eq!(format(body), expected);
+            assert_eq!(
+                format(&format!("%YAML 1.1\n---\n{body}")),
+                format!("%YAML 1.1\n---\n{expected}")
+            );
+            assert_eq!(
+                format(&format!("%YAML 1.2\n---\n{body}")),
+                format!("%YAML 1.2\n---\n{expected}")
+            );
+            assert_eq!(
+                format(&format!(
+                    "%YAML 1.1\n---\n{body}...\n%YAML 1.2\n---\n{body}"
+                )),
+                format!("%YAML 1.1\n---\n{expected}...\n%YAML 1.2\n---\n{expected}")
+            );
+        }
+    }
+
+    // A document read as YAML 1.1 keeps its readings through the formatter:
+    // a plain scalar stays plain.
+    #[test]
+    fn a_plain_scalar_stays_plain() {
+        let input = "a:   yes\nb:   0755\nc:   22:22\nd:   2001-12-14\n";
+        let expected = "a: yes\nb: 0755\nc: 22:22\nd: 2001-12-14\n";
+        assert_eq!(
+            formatted_in_both_versions(input, unquote_and_untag_in),
+            [expected, expected]
         );
     }
 
     #[test]
-    fn a_long_scalar_keeps_its_quotes_in_a_file_of_yaml_1_1() {
+    fn a_long_scalar_keeps_its_quotes() {
         for value in [
             format!("2001-1-1 1:00:00.{}", "5".repeat(1_000_000)),
             "1_:".repeat(350_000),
         ] {
             let input = format!("a: \"{value}\"\n");
-            let options = YamlFormatOptions {
-                print_width: usize::MAX,
-                ..unquote_in(YamlVersion::V1_1)
-            };
+            for version in BOTH_VERSIONS {
+                let options = YamlFormatOptions {
+                    print_width: usize::MAX,
+                    ..unquote_in(version)
+                };
 
-            // No `assert_eq!`: a failure would print a megabyte twice.
-            let kept = crate::editing::formatter::format_yaml(&input, &options) == input;
-            assert!(kept, "the quotes stay");
+                // No `assert_eq!`: a failure would print a megabyte twice.
+                let kept = crate::editing::formatter::format_yaml(&input, &options) == input;
+                assert!(kept, "the quotes stay");
+            }
         }
     }
 }

@@ -7,7 +7,7 @@
 use std::fmt::Write as _;
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{LoaderBuilder, LoaderOptions, Span};
+use rlsp_yaml_parser::{LoaderBuilder, LoaderOptions, Schema, Span};
 
 /// The data of `node`: structure, scalar values, tags, anchors and aliases; not
 /// spans, styles or comments.
@@ -51,21 +51,31 @@ pub fn node_signature(node: &Node<Span>) -> String {
     out
 }
 
-/// The data of `yaml` (see `node_signature`).  `None` when `yaml` does not load.
+/// The data of `yaml` as YAML 1.2 reads it and as YAML 1.1 reads it (see
+/// `node_signature`), so that two texts with one signature are the same data
+/// for both.  `None` when `yaml` does not load.
 pub fn data_signature(yaml: &str) -> Option<String> {
     data_signature_within(yaml, LoaderOptions::default().max_nesting_depth)
 }
 
-/// The data of `yaml` (see `node_signature`).  `None` when `yaml` does not load
-/// within `max_nesting_depth`.
+/// The data of `yaml` under each schema (see `data_signature`).  `None` when
+/// `yaml` does not load within `max_nesting_depth` with one of them.
+///
+/// Each load reads every document with its schema, whatever a `%YAML`
+/// directive says: the formatter's output has to be the same data for a
+/// program of either version.
 pub fn data_signature_within(yaml: &str, max_nesting_depth: usize) -> Option<String> {
-    let loader = LoaderBuilder::new()
-        .max_nesting_depth(max_nesting_depth)
-        .build();
     let mut out = String::new();
-    for doc in loader.load(yaml).ok()? {
-        out.push_str(&node_signature(&doc.root));
-        out.push('\n');
+    for schema in [Schema::Core, Schema::Yaml11] {
+        let loader = LoaderBuilder::new()
+            .max_nesting_depth(max_nesting_depth)
+            .schema(schema)
+            .build();
+        let _ = writeln!(out, "{schema:?}:");
+        for doc in loader.load(yaml).ok()? {
+            out.push_str(&node_signature(&doc.root));
+            out.push('\n');
+        }
     }
     Some(out)
 }

@@ -95,13 +95,28 @@ Rules:
    The schema overrides nothing; it shows what was meant.
 4. **A key is the text as written** and is compared with the schema as such,
    in both modes.
-5. **Hints about the other version exist only in mode 1.2.**
+5. **Hints about the other version exist only in mode 1.2.** A hint warns
+   where no schema says what was meant. The explained error of rule 3 stands
+   in both modes.
 
 Code under `src/` takes the type and the value of a scalar from the parser
 and holds no list of spellings of its own. One exception stands: the
-formatter keeps the quotes and the tag of a scalar that some reader may type
-otherwise, which is wider than any one schema, because removing them could
-change the data for that reader (rule 1 of "Text the Server Writes").
+formatter's safety net (`is_in_the_safety_net` in
+`src/editing/formatter/scalar_render.rs`).
+
+Three statements say what follows the mode:
+
+- **Reading and reporting follow the mode alone.**
+- **What the formatter removes on its own does not depend on the mode.** It
+  removes quotes or a tag only where YAML 1.1 and YAML 1.2 read the same data
+  afterwards. Beyond that the safety net keeps the quotes and the `!!str` tag
+  of a string that a program more lenient than both schemas may type
+  (measured: `0:30`, a lone `.`, `0_8`), out of caution toward programs
+  nobody measured. A tag of another type is judged by the two schemas alone.
+- **A quick fix the author picks follows the mode.** One that rewrites a key
+  cannot be applied where the new key would be the same key as another of
+  its mapping under YAML 1.1 or YAML 1.2: it is not offered, or offered
+  disabled with its reason.
 
 A type of YAML that JSON Schema does not know counts as a string in schema
 validation; `docs/feature-log.md` records each such type.

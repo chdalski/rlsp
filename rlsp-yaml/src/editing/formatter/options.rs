@@ -41,8 +41,7 @@ pub struct YamlFormatOptions {
     /// Add spaces inside flow braces: `{ a: 1 }` vs `{a: 1}`. Default: true.
     pub bracket_spacing: bool,
     /// The YAML version of the file: a document without a `%YAML` directive is
-    /// read with it, and a choice that a reader of that version would read as
-    /// another value follows it. For an open document the server sets the
+    /// read with it. It does not change what the formatter removes. For an open document the server sets the
     /// version its document store loaded the text with. Default: `V1_2`.
     pub yaml_version: YamlVersion,
     /// Override all collection styles to block. When `true`, flow sequences and
@@ -116,25 +115,22 @@ pub(super) enum SecondaryHandle {
     Redefined,
 }
 
-/// What the `%YAML` and `%TAG` lines of a document say for the text printed
-/// below them: what `!!` stands for, and whether the document declares a YAML
-/// version that reads plain scalars as YAML 1.1 does.
+/// What the `%TAG` lines of a document say for the text printed below them:
+/// what `!!` stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Directives {
     secondary: SecondaryHandle,
-    declares_yaml_1_1: bool,
 }
 
 impl Directives {
     /// The directives of a document that has none.
     pub const NONE: Self = Self {
         secondary: SecondaryHandle::Core,
-        declares_yaml_1_1: false,
     };
 
     /// The directives of `document`, for text that stays below them.  A
     /// `%TAG !!` line with another prefix than the Core schema's redefines
-    /// `!!`; a `%YAML` version below 1.2 is read as YAML 1.1.
+    /// `!!`.
     #[must_use]
     pub fn of(document: &Document<Span>) -> Self {
         let redefined = document
@@ -147,22 +143,6 @@ impl Directives {
             } else {
                 SecondaryHandle::Core
             },
-            declares_yaml_1_1: document.version.is_some_and(|version| version < (1, 2)),
-        }
-    }
-
-    /// The YAML version a reader of the document's text may apply: 1.1 where
-    /// the options say so for the file or the document declares it, else 1.2.
-    ///
-    /// Wider than the version the document was read with: a `%YAML 1.2`
-    /// document in a file of version 1.1 is read as YAML 1.2, and a program
-    /// that reads every file as YAML 1.1 still reads its text.  What the
-    /// formatter writes has to keep its data for both.
-    pub(super) const fn reader_version(self, options: &YamlFormatOptions) -> YamlVersion {
-        if self.declares_yaml_1_1 {
-            YamlVersion::V1_1
-        } else {
-            options.yaml_version
         }
     }
 }
@@ -241,13 +221,6 @@ impl Print<'_> {
     /// What `!!` stands for in the printed text.
     pub(super) const fn secondary(&self) -> SecondaryHandle {
         self.directives.secondary
-    }
-
-    /// The YAML version a reader of the printed text may apply: 1.1 where the
-    /// options say so or the document declares it, else 1.2.  A choice that
-    /// a YAML 1.1 reader would read as another value follows it.
-    pub(super) const fn yaml_version(&self) -> YamlVersion {
-        self.directives.reader_version(self.options)
     }
 }
 

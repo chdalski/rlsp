@@ -173,7 +173,7 @@
             "1.2"
           ],
           "default": "1.2",
-          "description": "The YAML version of your files: how a plain value such as yes, 0755 or 22:22 is read by validation, the outline and the formatter. Set 1.1 when the program that loads the files reads YAML 1.1 (PyYAML, Ansible, go-yaml v2). A %YAML directive of a document and a $yamlVersion modeline of a file go before this setting."
+          "description": "The YAML version of your files: how a plain value such as yes, 0755 or 22:22 is read by validation and the outline. It does not change what the formatter removes. Set 1.1 when the program that loads the files reads YAML 1.1 (PyYAML, Ansible, go-yaml v2). A %YAML directive of a document and a $yamlVersion modeline of a file go before this setting."
         },
         "rlsp-yaml.validate": {
           "type": "boolean",

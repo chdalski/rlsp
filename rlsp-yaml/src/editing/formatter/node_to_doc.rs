@@ -5,15 +5,13 @@ use rlsp_yaml_parser::CollectionStyle;
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, Span};
 
-use crate::server::YamlVersion;
-
 use super::blank_lines::span_of;
 use super::mapping_render::{self, Entry, Lead, with_comments_above};
 use super::options::Print;
 use super::properties::{collection_properties, empty_scalar_prints_tag, properties};
 use super::scalar_render::{
-    BlockScalar, FlowScalar, ScalarText, block_scalar, looks_like_number, plain_core_tag,
-    repr_block_to_doc, scalar_text, yaml_1_1_reads_as_another_type,
+    BlockScalar, FlowScalar, ScalarText, block_scalar, repr_block_to_doc, scalar_text,
+    tag_for_every_reader,
 };
 use super::sequence_render;
 
@@ -190,8 +188,9 @@ enum Context {
     FlowKey,
 }
 
-/// A printed scalar and how it reads back: a plain scalar takes its tag from
-/// the Core schema, any quoted or block scalar is a string.
+/// A printed scalar and how it reads back: a plain scalar takes the tag every
+/// reader gives it (`tag_for_every_reader`), any quoted or block scalar is a
+/// string.
 enum Printed {
     Plain(Doc),
     Quoted(Doc),
@@ -199,27 +198,12 @@ enum Printed {
 
 impl Printed {
     /// The tag the printed scalar resolves to without a tag of its own, or
-    /// no tag (`""`) where readers do not agree on it: a plain scalar that a
-    /// YAML 1.1 reader takes for another type than the Core schema does
-    /// (`yes`, `012`) under `yaml_version` 1.1; in every version `<<`, which
-    /// many readers take for a merge key, `=`, the value key of YAML 1.1, and
-    /// a string that looks like a number to other readers although the Core
-    /// schema of YAML 1.2.2 reads none (`inf`, `nan`).  The quote decision
-    /// keeps the quotes of the same strings.
-    fn resolved_tag(&self, value: &str, version: YamlVersion) -> &'static str {
+    /// no tag (`""`) where readers do not agree on it
+    /// ([`tag_for_every_reader`]).  The quote decision keeps the quotes of
+    /// the same strings.
+    fn resolved_tag(&self, value: &str) -> &'static str {
         match self {
-            Self::Plain(_) if matches!(value, "<<" | "=") => None,
-            Self::Plain(_)
-                if plain_core_tag(value) == Some(ResolvedTag::Str) && looks_like_number(value) =>
-            {
-                None
-            }
-            Self::Plain(_)
-                if version == YamlVersion::V1_1 && yaml_1_1_reads_as_another_type(value) =>
-            {
-                None
-            }
-            Self::Plain(_) => plain_core_tag(value),
+            Self::Plain(_) => tag_for_every_reader(value),
             Self::Quoted(_) => Some(ResolvedTag::Str),
         }
         .map_or("", ResolvedTag::as_str)
@@ -347,9 +331,7 @@ fn scalar_to_parts(
     // and a quoted one its quotes: a comment after properties alone reads
     // back as a comment above the node.
     let value_absent = value.is_empty() && !quote_empty && matches!(style, ScalarStyle::Plain);
-    let printed = properties(node, print, || {
-        scalar_doc.resolved_tag(value, print.yaml_version())
-    });
+    let printed = properties(node, print, || scalar_doc.resolved_tag(value));
     let scalar_doc = scalar_doc.into_doc();
     // Text after the properties needs a space.
     let properties = match printed {
@@ -389,7 +371,7 @@ fn flow_scalar_text(
             && print.tree.may_start_a_line(node)
             && prints_no_properties_when_quoted(node, print),
     };
-    scalar_text(scalar, print.options, print.yaml_version())
+    scalar_text(scalar, print.options)
 }
 
 /// Whether the scalar `node` prints no anchor and no tag in its quoted form.

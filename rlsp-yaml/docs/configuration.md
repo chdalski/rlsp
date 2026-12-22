@@ -211,7 +211,9 @@ One case prints in double quotes regardless: a single-quoted string that holds a
 
 When `true`, a quoted string prints without quotes where the plain string reads the same. This setting goes first: [`formatPreserveQuotes`](#formatpreservequotes) and [`formatSingleQuote`](#formatsinglequote) apply to the strings that keep their quotes.
 
-A string keeps its quotes where it needs them: it reads as another type without them (`"5000"`, `"true"`, `"null"`, and `"yes"` under [`yamlVersion`](#yamlversion) `1.1`), it is empty, it starts or ends with a space, it starts with or holds text that is YAML syntax (`"- a"`, `"a: b"`, `"a #b"`, `"*x"`), it holds a `,` or a bracket inside a flow collection, or it holds a `\`, a tab or a character a plain string cannot hold.
+The quotes go only where YAML 1.2 and YAML 1.1 both read the plain text as the same string. The [YAML version](#yamlversion) of the file changes nothing: the output is the same data for a program of either version.
+
+A string keeps its quotes where it needs them: one of the two versions reads it as another type without them (see the table of spellings below), it is in the [safety net](#strings-that-look-like-a-number-or-a-date-keep-their-quotes-and-their-tag), it is empty, it starts or ends with a space, it starts with or holds text that is YAML syntax (`"- a"`, `"a: b"`, `"a #b"`, `"*x"`), it holds a `,` or a bracket inside a flow collection, or it holds a `\`, a tab or a character a plain string cannot hold.
 
 | Written | Printed with `formatRemoveUnneededQuotes: true` |
 |---|---|
@@ -220,6 +222,18 @@ A string keeps its quotes where it needs them: it reads as another type without 
 | `"5000"` | `"5000"` |
 | `"-m"` | `"-m"` |
 | `"version:": 2` | `version:: 2` |
+
+Spellings that keep their quotes, in a file of either YAML version:
+
+| Written | Why the quotes stay |
+|---|---|
+| `"true"`, `"null"`, `"~"`, `"5000"`, `"1.5"` | Both versions read a boolean, null or a number. |
+| `"yes"`, `"no"`, `"on"`, `"off"`, `"y"`, `"n"` | YAML 1.1 reads a boolean. |
+| `"1_000"`, `"0b101"`, `"22:22"`, `"0x1f_"` | YAML 1.1 reads a number. |
+| `"2001-12-14"` | YAML 1.1 reads a timestamp. |
+| `"0o17"`, `"1e3"`, `"0899"` | YAML 1.2 reads a number. |
+| `"0644"` | YAML 1.2 reads 644, YAML 1.1 reads 420. |
+| `"1.2.3"`, `"192.168.1.1"`, `"8080:80"`, `"1,000"`, `"0:30"`, `"inf"`, `"nan"`, `"<<"`, `"="` | The safety net: a string for both versions, kept out of caution because a more lenient program may read another type. |
 
 The setting is off by default because a YAML reader may treat a quoted and a plain string differently: a quoted scalar is always a string, and a plain one takes its type from the reader's schema (YAML 1.2.2, section 3.3.2).
 
@@ -230,7 +244,9 @@ The setting is off by default because a YAML reader may treat a quoted and a pla
 
 A tag prints as it was written, in the order of tag and anchor as written: a shorthand such as `!e!foo` keeps its handle, and the `%TAG` line that declares the handle prints with the document. When `true`, a tag that says nothing is removed: a core schema tag that the printed value has without it, and `!!map` and `!!seq` on a mapping and a sequence.
 
-A tag stays where it says something: on a value it gives another type (`!!str 123`, `!!int "5"`), on an empty value (`a: !!str`), as `!` on a value that is no string without it (`! 123`) or on a collection, on `<<` and `=`, which many readers take for a merge key and for the value key of YAML 1.1 (`!!str <<`), on a string that looks like a number (`!!str 012`), which a YAML 1.2 reader may read as one, as `!!set`, `!!omap` or `!!str` on a collection, outside the core schema (`!t`, `!e!foo`), and as `!!int` below a `%TAG !!` line that gives `!!` another prefix. Under [`yamlVersion`](#yamlversion) `1.1`, or in a document that starts with `%YAML 1.1`, a tag also stays where a YAML 1.1 reader reads the value without it as another type (`!!str yes`, `!!str on`).
+The tag of a scalar goes only where YAML 1.2 and YAML 1.1 both read its type and its value from the text without it. The [YAML version](#yamlversion) of the file changes nothing: the output is the same data for a program of either version.
+
+A tag stays where it says something: on a value it gives another type (`!!str 123`, `!!int "5"`), on a value that one of the two versions reads as another type or another value without it (see the table of spellings below), on an empty value (`a: !!str`), as `!` on a value that is no string without it (`! 123`) or on a collection, as `!!str` on a string in the [safety net](#strings-that-look-like-a-number-or-a-date-keep-their-quotes-and-their-tag), as `!!set`, `!!omap` or `!!str` on a collection, outside the core schema (`!t`, `!e!foo`), and as `!!int` below a `%TAG !!` line that gives `!!` another prefix.
 
 | Written | Printed with `formatRemoveRedundantTags: true` |
 |---|---|
@@ -240,6 +256,18 @@ A tag stays where it says something: on a value it gives another type (`!!str 12
 | `a: !!str 123` | `a: !!str 123` |
 | `b: ! 123` | `b: ! 123` |
 | `c: !e!foo x` | `c: !e!foo x` |
+
+Spellings that keep or lose their tag, in a file of either YAML version:
+
+| Written | Printed | Why |
+|---|---|---|
+| `!!int 1`, `!!int 0x1F`, `!!float 1.5`, `!!bool true`, `!!str abc` | without the tag | Both versions read this type and value without it. |
+| `!!str yes`, `!!bool yes` | as written | Plain `yes` is a boolean in YAML 1.1 and a string in YAML 1.2. |
+| `!!str 2001-12-14` | as written | Plain, YAML 1.1 reads a timestamp. |
+| `!!int 0o17`, `!!float 1e3` | as written | Plain, YAML 1.1 reads a string. |
+| `!!int 012` | as written | Plain, YAML 1.2 reads 12 and YAML 1.1 reads 10. |
+| `!!int 99999999999999999999` | as written | The number does not fit 64 bits, so the server cannot tell that both versions read the same one. |
+| `!!str 1.2.3`, `!!str inf`, `!!str <<`, `! <<`, `!!str =` | as written | The safety net. |
 
 The setting is off by default because a tag is content of the document (YAML 1.2.2, section 3.3.2): a tool that reads the YAML may look at the tag as written.
 
@@ -339,12 +367,7 @@ A change of the setting applies to open documents at once.
 
 A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts as a string for the schema in both versions: JSON Schema has no date type.
 
-**Formatting:** the version decides which quoted strings keep their quotes under [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes), and which tags stay under [`formatRemoveRedundantTags`](#formatremoveredundanttags): in a file of version `"1.1"` a value like `enabled: "yes"` keeps its quotes and `enabled: !!str yes` its tag, because YAML 1.1 reads the plain `yes` as a boolean. The formatter is careful on both sides here. A document that starts with `%YAML 1.1` is treated so whatever the file's version is, and a `%YAML 1.2` document in a file of version `"1.1"` keeps those quotes and tags too, for a program that reads every file as YAML 1.1. A plain scalar stays plain in both versions (`on: push`), and without those settings every quoted string keeps its quotes and every tag stays.
-
-| Version | Keywords that keep their quotes |
-|---------|-------------------------------|
-| `"1.2"` | `true`, `false`, `null` (and case variants) |
-| `"1.1"` | All of the above, plus `on`, `off`, `yes`, `no` (and case variants) |
+**Formatting:** the version does not decide what the formatter removes. [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes) and [`formatRemoveRedundantTags`](#formatremoveredundanttags) remove quotes or a tag only where YAML 1.1 and YAML 1.2 read the same data afterwards, in every file: `enabled: "yes"` keeps its quotes and `enabled: !!str yes` its tag in a file of version `"1.2"` too. A plain scalar stays plain in both versions (`on: push`), and without those settings every quoted string keeps its quotes and every tag stays.
 
 **Hints about YAML 1.1:** a document read as YAML 1.2 gets compatibility diagnostics for plain scalars that a YAML 1.1 program reads differently — many tools (Kubernetes, Ansible, GitLab CI) use YAML 1.1 parsers such as go-yaml v2, PyYAML, and SnakeYAML.
 
@@ -829,6 +852,22 @@ Equivalent Prettier settings to keep in sync with rlsp-yaml:
 ### Differences from Prettier
 
 The formatter follows the style Prettier prints for YAML. In the cases below its output differs on purpose; each case gives the reason. The comparison is with Prettier 3.10.1 and default options. An input that Prettier does not format has no reference output and is not compared.
+
+#### Strings that look like a number or a date keep their quotes and their tag
+
+This case needs [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes) or [`formatRemoveRedundantTags`](#formatremoveredundanttags); Prettier has no such option, and without them the server changes neither quotes nor tags.
+
+The two settings remove quotes or a tag only where YAML 1.2 and YAML 1.1 read the same data afterwards. One group of strings keeps its quotes and its `!!str` tag beyond that rule, although both versions read a string without them. This is the safety net:
+
+- a string that starts with a digit or a `.`, after an optional sign, and holds only the characters of a number (digits, `.`, `,`, `_`, `:`, `+`, `-`, `e`, `E`): `"1.2.3"`, `"192.168.1.1"`, `"8080:80"`, `"1,000"`, `"0:30"`, `"0_8"`, `"."`;
+- a string that starts with a date: `"2001-12-14x"`;
+- a date and time with blanks before the time zone offset: `"2001-12-14 21:59:43.10 -5"`;
+- a word that programs parse as a number: `"inf"`, `"nan"`, `"infinity"`;
+- `"<<"` and `"="`, the merge key and the value key of YAML 1.1.
+
+The reason is caution toward programs that read more than the two YAML versions say. Measured cases: PyYAML and the JavaScript libraries load a timestamp for the date and time with blanks, and programs of the YAML 1.1 family read `0:30`, a lone `.` or `0_8` as numbers. No measured program reads `1.2.3`, `192.168.1.1`, `8080:80` or `1,000` as another type; they stay in the net because nobody measured every program.
+
+The net applies to strings only. A tag of another type is judged by the two YAML versions alone: `!!int 1` loses its tag.
 
 #### Escaped tab at the end of a line
 
