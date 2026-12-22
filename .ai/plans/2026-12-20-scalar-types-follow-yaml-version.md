@@ -19,6 +19,13 @@ the schema, the ordinary type error. The rule stands in the
 project rules already; this plan brings the code to meet
 it.
 
+Revision of 2026-12-22, from the user's review of Tasks 1
+to 10: the plan also settles when two keys of a mapping
+are the same key and what the formatter may remove on its
+own, warns on a key that programs may round into another,
+and records these rules in the project rules for later
+work (Tasks 11 to 18).
+
 ## Context
 
 - **The rule** this plan implements:
@@ -150,6 +157,67 @@ it.
   option of Task 4 is off by default and only the server
   switches it on; `parse_events()` and a `load()` without
   the option read every document as YAML 1.2.2 says.
+- **Revision of 2026-12-22 (Tasks 11 to 18).**
+  - *Specifications.* YAML 1.2.2 section 3.2.1.3 and YAML
+    1.1 section 3.2.1.3 ("Node Comparison", "Equality"):
+    "Two scalars are equal only when their tags and
+    canonical forms are equal character-by-character", and
+    equal keys in one mapping are an error. They decide
+    Task 14. `https://yaml.org/type/timestamp.html` and
+    `float.html` decide Task 11. LSP 3.17
+    `textDocument/codeAction` for Tasks 15, 16 and 18.
+  - *Where the code is,* under `rlsp-yaml/src/`:
+    `validation/validators/duplicate_keys.rs`,
+    `version_readings.rs`, `editing/formatter/`
+    (`dedup.rs`, `flow_comments.rs`, `scalar_render.rs`,
+    `node_to_doc.rs`, `options.rs`), `settings.rs`,
+    `editing/code_actions/` (`same_data.rs`,
+    `delete_anchor.rs`, `tab_to_spaces.rs`),
+    `schema/association.rs` (the modeline reader); the
+    VS Code extension's `package.json` and `src/config.ts`;
+    `rlsp-yaml-parser/src/schema.rs`.
+  - *A setting key the server does not know is ignored*
+    (`SettingsRead::from_json` in `settings.rs`): a client
+    that still sends `formatRemoveDuplicateKeys` gets no
+    error and no removal.
+  - *Measured programs.* Design report of 2026-12-22:
+    PyYAML 6.0.5, the JavaScript libraries `yaml` 2.9.1 and
+    js-yaml 5.6.1, go-yaml 2.4.0 and 3.0.1. On 2026-12-21:
+    libfyaml 1.0.0-rc2, PyYAML 6.0.2, go-yaml 2.4.0 and
+    3.0.1. Plan review of 2026-12-22: `yaml` 2.9.1 and
+    2.8.3 and js-yaml 5.6.1 in their YAML 1.1 mode.
+  - *The formatter's safety net* is, in
+    `editing/formatter/`: `looks_like_a_yaml_1_1_number`
+    and `looks_like_number` in `scalar_render.rs`, and the
+    cases `<<` and `=` of `Printed::resolved_tag` in
+    `node_to_doc.rs`. It covers strings: a string it takes
+    keeps its quotes and its `!!str` tag.
+  - *Risk categories:* untrusted input (document text
+    drives the key comparison and the ranges the new quick
+    fixes delete); a quick fix that removes an entry or
+    changes the YAML version of a whole file; a removed
+    setting key.
+  - *The design* rests on two design reports of 2026-12-22,
+    made on the code at `cb208bf9` against the decisions
+    of this revision: one for Tasks 11 to 16, one for
+    Tasks 17 and 18.
+  - *Large integer keys, measured* (Security Engineer's
+    advice and design report of 2026-12-22). go-yaml 2.4.0
+    and 3.0.1, sigs.k8s.io/yaml 1.6.0, `yaml` 2.9.1 with
+    `uniqueKeys: false` and js-yaml 5.6.1 with `json: true`
+    read `99999999999999999999` and `99999999999999999998`
+    as one key and keep the last entry without a message;
+    PyYAML 6.0.5 and ruamel.yaml 0.19.1 keep two keys. In
+    quotes the two stay distinct in all seven. go-yaml
+    3.0.1 keeps `9223372036854775808` beside `…809` and
+    `18446744073709551614` beside `…615` as two keys and
+    merges `18446744073709551616` beside `…617` (plan
+    review of 2026-12-22). The parser
+    converts with overflow checks and gives no value
+    (`ScalarValue::Int(None)`); it also gives none for a
+    YAML 1.1 form without digits (`0b_`, `0x_`). A block
+    key of more than 1024 characters does not load in
+    quotes (implicit-key limit).
 - The plan for GitHub issue 125 (YAML 1.1 warnings on keys
   follow the schema) builds on the types as this plan
   leaves them.
@@ -172,6 +240,18 @@ it.
 - [x] Colour scalars by their reading
 - [x] Offer the quoted-boolean action by the parser's
       reading
+- [ ] Read a YAML 1.1 timestamp by its page's pattern
+- [ ] Remove the setting `formatRemoveDuplicateKeys`
+- [ ] Remove quotes and tags only where YAML 1.1 and YAML
+      1.2 read the same data afterwards
+- [ ] Compare the keys of a mapping by their reading
+- [ ] Offer quick fixes that remove a duplicate entry
+- [ ] Explain a key that only YAML 1.2 takes for a
+      duplicate, and offer the YAML 1.1 modeline
+- [ ] Share the key lookup and the collision check of the
+      quoted-boolean action
+- [ ] Warn on a key that is an integer outside 64 bits, and
+      offer to make it text
 
 ## Tasks
 
@@ -723,6 +803,488 @@ Review path: Security-Hybrid
       `rlsp-yaml-parser/docs/conformance/design-decisions.md`.
       The handoff lists each entry with its place
 
+### Task 11: A YAML 1.1 timestamp follows its page's pattern
+
+The YAML 1.1 schema reads `2001-12-14 21:59:43.10 -5` as a
+timestamp, because the timestamp page shows it as an
+example; the page's pattern takes blanks before `Z` only.
+After this task the pattern decides and the text is a
+string. `685.230_15e+03`, which the float page's pattern
+does not take either, stays a float as a recorded
+departure: every compared program reads a float. Sections:
+`https://yaml.org/type/timestamp.html`, `float.html`.
+
+Review path: Security-Hybrid
+
+- [ ] In `Schema::Yaml11`, a text with blanks before a
+      numeric zone (`2001-12-14 21:59:43.10 -5`) resolves
+      to a string, and `scalar_value` gives no value for it
+      under a written `!!timestamp`; a text the pattern
+      takes (`2001-12-14 21:59:43.10 Z`,
+      `2001-12-14t21:59:43.10-05:00`) stays a timestamp;
+      tests in `rlsp-yaml-parser/tests/yaml11_schema.rs`
+      pin both, with the page's pattern as their source
+- [ ] `685.230_15e+03` stays a float; its test names the
+      departure
+- [ ] Rule 5 of "The Type of a Scalar" in
+      `rlsp-yaml-parser/AGENTS.md` says: a form departs
+      from its type page only where the pattern takes it
+      and no compared program reads a value of the page's
+      type from it, or where the pattern does not take it
+      and every compared program does; an example on the
+      page decides nothing; the user decides each
+      departure. It keeps its sentence that not-a-number
+      out of a failed conversion counts as no such value,
+      on which the departure for a dot without a digit
+      rests
+- [ ] The section on the YAML 1.1 schema in
+      `rlsp-yaml-parser/docs/conformance/design-decisions.md`,
+      its text and its tables, lists `685.230_15e+03` as a
+      departure with the programs and versions that read a
+      float (PyYAML 6.0.2, libfyaml 1.0.0-rc2, go-yaml
+      2.4.0 and 3.0.1, `yaml` 2.9.1, js-yaml 5.6.1), no
+      longer lists the timestamp as one, names for it the
+      programs that read a timestamp (PyYAML 6.0.2, `yaml`
+      2.9.1, js-yaml 5.6.1) and those that read a string
+      (libfyaml 1.0.0-rc2, go-yaml 2.4.0 and 3.0.1), names
+      go-yaml and the
+      JavaScript libraries in its table of compared
+      programs, and holds no sentence that a departure is
+      open for the user's review
+- [ ] The formatter's safety net
+      (`looks_like_a_yaml_1_1_number` in `scalar_render.rs`)
+      takes exactly the texts that `Schema::Yaml11`
+      resolved to a timestamp before this task and to a
+      string after it, and no other new text: the tests
+      `a_file_of_yaml_1_1_keeps_a_timestamp_with_a_short_month_or_day`
+      and
+      `a_file_of_yaml_1_1_drops_the_quotes_of_a_text_that_is_no_timestamp`
+      pass unchanged
+- [ ] The commit is marked as breaking for
+      `rlsp-yaml-parser`
+
+### Task 12: The setting `formatRemoveDuplicateKeys` is removed
+
+With the setting on, the formatter removes all but the last
+entry of equal keys. A duplicate key is an error in both
+YAML versions, which entry is the right one is the
+author's choice, and neither Prettier nor the Red Hat
+server removes one. After this task the setting does not
+exist; Tasks 15 and 16 give the author quick fixes.
+
+Review path: Security-Hybrid
+
+- [ ] `YamlFormatOptions` has no `format_remove_duplicate_keys`,
+      the settings reader no `formatRemoveDuplicateKeys`,
+      and `editing/formatter/dedup.rs` and
+      `flow_comments.rs` are deleted with their tests
+- [ ] A document with equal keys, formatted through the
+      server's formatting handler by a client whose
+      settings still hold `formatRemoveDuplicateKeys:
+      true`, keeps every entry, and the server answers
+      without an error; a lifecycle test pins it
+- [ ] The fixtures under `rlsp-yaml/tests/fixtures/formatter/`
+      that set the key are deleted, and
+      `rlsp-yaml/tests/prettier/` (expected outputs, the
+      differences list, the formatter's outputs) is
+      brought in line as the head of
+      `tests/formatter_prettier.rs` says; no fixture sets
+      the key, and no test but the lifecycle test above
+      names it
+- [ ] The VS Code extension has no
+      `rlsp-yaml.formatRemoveDuplicateKeys` in
+      `package.json`, `src/config.ts` and its tests; its
+      build, tests, typecheck and lint pass
+- [ ] `rlsp-yaml/docs/configuration.md` has no section for
+      the setting, and no text in it, in `options.rs` or in
+      the extension says that removing matches the YAML
+      specification; `feature-log.md` has an entry that
+      names the removal as a change users see and says
+      that an old setting is ignored without a message,
+      its earlier entries that describe the setting or
+      duplicate-key removal are marked as replaced, the
+      way the file marks them ("Replaced in part on …"),
+      and no link in the docs points to the removed section
+- [ ] "Text the Server Writes" in `rlsp-yaml/AGENTS.md`
+      says that the formatter never removes an entry
+- [ ] No entry of `.ai/backlog.md` names the setting,
+      `dedup.rs` or `flow_comments.rs`: an entry that is
+      about them alone is removed, and another loses that
+      part
+
+### Task 13: Quotes and tags go only where both YAML versions read the same data
+
+`formatRemoveUnneededQuotes` and `formatRemoveRedundantTags`
+ask today what the mode of the document reads, plus a
+safety net whose wide part works in mode 1.1 only. After
+this task one question decides in every file: do the Core
+schema and the YAML 1.1 schema both read, from the text
+without quotes or tag, the type and value it has with them?
+The safety net stays as a named exception and applies in
+every file, in the parts Context names. The mode no longer
+changes what the formatter removes. Sections: YAML 1.2.2
+section 10.3.2; the YAML 1.1 type pages.
+
+Review path: Security-Hybrid
+
+- [ ] One function in `version_readings.rs` gives the tag
+      both schemas give a plain text, or none where tag or
+      value differ; `needs_quoting` and
+      `Printed::resolved_tag` are built on it, and the
+      formatter's own lists of reserved words
+      (`always_reserved`) and its version parameters
+      (`Directives::reader_version`, `declares_yaml_1_1`,
+      the `version` of `needs_quoting`) are gone
+- [ ] With `formatRemoveUnneededQuotes`, in mode 1.2 and in
+      mode 1.1 alike: `"yes"`, `"y"`, `"1_000"`, `"0b101"`,
+      `"22:22"`, `"2001-12-14"`, `"0o17"`, `"1e3"`,
+      `"0644"`, `"true"`, `"<<"` and `"="` keep their
+      quotes; `"abc"` loses them; tests pin each in both
+      modes
+- [ ] With `formatRemoveRedundantTags`, in both modes:
+      `!!str yes`, `!!str 2001-12-14`, `!!int 012`,
+      `!!int 0o17`, `!!float 1e3` and `!!bool yes` keep
+      their tag; `!!int 1`, `!!int 0x1F`, `!!float 1.5`,
+      `!!str abc` and `!!bool true` lose it; tests pin each
+      in both modes
+- [ ] The safety net applies in every file. A string it
+      takes keeps its quotes and its `!!str` tag in mode
+      1.2 as in mode 1.1: `"1.2.3"`, `"192.168.1.1"`,
+      `"8080:80"`, `"1,000"`, `"0:30"`, `"inf"`, `"nan"`,
+      `"<<"`, `"="`, and `!!str 1.2.3`, `!!str inf`,
+      `!!str <<`, `! <<`, `!!str =`. A tag of another type
+      is judged by the question of both schemas alone
+      (`!!int 1` loses it). Tests pin each in both modes
+- [ ] The formatter writes the same text for a document
+      whether `yaml_version` is 1.1 or 1.2; a property test
+      pins it with both settings on, over every input the
+      formatter's data tests run (`rlsp-yaml/tests/inputs/`)
+      and the spellings of the three criteria above
+- [ ] The data check of the formatter tests
+      (`data_signature` in `rlsp-yaml/tests/loaded_data/`
+      and its users) loads input and output with the Core
+      schema and with the YAML 1.1 schema and compares each
+      pair
+- [ ] A formatting request through the server on a file
+      without a modeline, with both settings on, keeps
+      `"yes"` and `!!int 0o17`; a lifecycle test pins it
+- [ ] In `rlsp-yaml/AGENTS.md`, the paragraph below the
+      rules of "The Type of a Scalar" keeps its first
+      sentence (code under `src/` takes type and value from
+      the parser and holds no list of spellings of its
+      own) and names the formatter's safety net as the one
+      exception to it; its sentence on the exception is
+      replaced by three statements. Reading and reporting
+      follow the mode alone. What the formatter removes on its own does not
+      depend on the mode: it removes quotes or a tag only
+      where YAML 1.1 and YAML 1.2 read the same data
+      afterwards, and beyond that the safety net keeps the
+      quotes and the `!!str` tag of a string that a program
+      more lenient than both schemas may type (measured:
+      `0:30`, a lone `.`, `0_8`), out of caution toward
+      programs nobody measured. A quick fix the author
+      picks follows the mode, but one that rewrites a key
+      cannot be applied where the new key would be the same
+      key as another of its mapping under YAML 1.1 or YAML
+      1.2: it is not offered, or offered disabled with its
+      reason. Rule 5 says that a hint warns without a schema
+      and exists only in mode 1.2, and that the explained
+      error of rule 3 stands in both modes
+- [ ] `rlsp-yaml/docs/configuration.md` describes both
+      settings by this rule, with a table of the spellings
+      that keep quotes or tag, and names the safety net as
+      a deviation with its reason; `feature-log.md` records
+      the rule and the cases, and its earlier entries that
+      tie kept quotes or tags to the YAML version are
+      marked as replaced; the description of `yamlVersion`
+      in the VS Code extension's `package.json` no longer
+      says that the setting decides what the formatter
+      removes
+- [ ] No formatter fixture ties the removal of quotes or
+      tags to the mode, in its file name, its `test-name`
+      or its text; a renamed fixture moves its files under
+      `rlsp-yaml/tests/prettier/` with it
+- [ ] The backlog entry on `!!int 0o17` losing its tag in a
+      file of YAML version 1.1 is removed
+
+### Task 14: Two keys are the same key when the parser reads the same type and value
+
+`duplicateKey` compares the text of two keys: `1:` beside
+`"1":` is reported, `true:` beside `True:` is not. Both
+YAML specifications compare tag and value. After this task
+the validator compares what the parser reads in the
+document's mode. Sections: YAML 1.2.2 and YAML 1.1, section
+3.2.1.3.
+
+Review path: Security-Hybrid
+
+- [ ] A module of `rlsp-yaml/src/` holds the reading of a
+      key (null, boolean, integer, float, text with its
+      tag, alias) and one function that finds the
+      duplicates of a mapping under a schema; the validator
+      uses it, and it holds no list of spellings
+- [ ] Mode 1.2, reported: `true`/`True`, `~`/`null`/an
+      empty key, `0x1F`/`31`, `012`/`12`, `1.0`/`1.00`,
+      `.inf`/`+.inf`, `0.0`/`-0.0`, `.nan`/`.NaN`,
+      `0.1`/`0.10000000000000000001` (one 64-bit float),
+      `a`/`"a"`, `yes`/`"yes"`, `<<` twice, `!!merge <<`
+      beside `<<`.
+      Not reported: `1`/`"1"`, `1`/`1.0`, an empty key
+      beside `""`, `!!str 1`/`1`, `yes`/`true`. Tests pin
+      each through the server's diagnostics
+- [ ] Mode 1.1, reported: `yes`/`true`, `yes`/`on`,
+      `010`/`8`, `true`/`True`. Not reported:
+      `yes`/`"yes"`, `2001-12-14`/`"2001-12-14"`,
+      `!!str yes`/`yes`. Tests pin each through the
+      server's diagnostics, for a modeline and for a
+      `%YAML 1.1` document
+- [ ] Where the parser gives no value, or an infinity the
+      text does not spell, two keys are the same key only
+      when tag and text are equal: an
+      integer outside 64 bits, for which it gives none
+      (`99999999999999999999` beside
+      `99999999999999999998` and beside
+      `+99999999999999999999`), a decimal that overflows,
+      for which it gives an infinity the text does not
+      spell (`1e400` beside `.inf` and beside `1e401`), a tag
+      whose text its type cannot read (`!!int abc` beside
+      `!!int abd`), a tag the schema does not know (`!foo
+      a` beside `a` and beside `!bar a`). A YAML 1.1
+      timestamp is compared by its text
+      (`2001-12-14` beside `2001-12-14 00:00:00 Z` is not
+      reported). The same text with the same tag twice is
+      reported. `9223372036854775807` beside
+      `9223372036854775808` is not reported; in mode 1.1
+      `0b_` beside `0x_` is not reported and `0b_` twice
+      is. Tests pin each and name the Decisions entry on
+      section 3.2.1.3
+- [ ] An alias key is a duplicate of an alias key of the
+      same name only when no node between them defines
+      the anchor anew; an alias key and the text `"*a"`
+      are two keys; collection keys are not compared, as
+      today. Tests pin each
+- [ ] Where the key and the nearest earlier entry it
+      duplicates differ in their source text (`True` after
+      `true`, `"a"` after `a`), the message names that
+      earlier key and its line; where the two are written
+      alike it stays `Duplicate key: '<key>'`. With three
+      equal keys each message names the nearest earlier
+      one; tests pin `true`/`True`/`TRUE` and `a`/`"a"`
+- [ ] Rule 4 of "The Type of a Scalar" in
+      `rlsp-yaml/AGENTS.md` says: compared with the
+      schema, a key is the text as written, in both modes;
+      compared with another key of its mapping, it is its
+      reading in the document's mode
+- [ ] `rlsp-yaml/docs/configuration.md` and
+      `feature-log.md` describe the comparison with its
+      cases, and
+      `rlsp-yaml-parser/docs/conformance/design-decisions.md`
+      gives "`<<` is a string" without the sentence that a
+      key is the text as written; `feature-log.md` records
+      the departures from section 3.2.1.3 with their
+      reasons, and its earlier entries that say keys are
+      compared as text are marked as replaced
+- [ ] No comment or test under `rlsp-yaml/` says that two
+      keys are compared as text or that `duplicateKey`
+      ignores the YAML version (so the test at the end of
+      `validation/validators/yaml11_compat.rs`)
+- [ ] `scripts/perf-guard.sh` reports no case of the
+      validator above its limit against `HEAD` before the
+      task (`validate_duplicate_keys`, `parse_and_validate`,
+      `server_did_change`); the handoff names the counts
+
+### Task 15: Quick fixes remove one entry of a duplicate key
+
+`duplicateKey` has no quick fix. After this task it offers
+"Remove this entry" and "Remove the earlier entry on line
+N", in both modes, on the diagnostic, which stands on the
+later key. Section: LSP `textDocument/codeAction`.
+
+Review path: Security-Hybrid
+
+- [ ] Both fixes are offered on a `duplicateKey`
+      diagnostic; each deletes the text of one entry and
+      leaves every other byte of the file; the fix finds
+      its pair with the function of Task 14 and is not
+      offered where the document no longer holds the
+      duplicate
+- [ ] With more than two equal keys, the fix on an entry
+      names and removes the nearest earlier one; a test
+      pins three
+- [ ] The fixes work on an entry in a block mapping, on the
+      first entry after `- `, on an explicit entry (`? a`
+      and `: 1`), in a flow mapping, as the last entry of
+      the file without a final line break, with CRLF line
+      ends and after a byte order mark; a test pins each
+      through the server's code-action handler and loads
+      the result
+- [ ] The document loaded from the result equals the tree
+      before without that entry; where it would not, or
+      where a comment of the entry would be lost or move
+      to another entry, the fix is offered disabled with
+      its reason (rule 2 of "Text the Server Writes")
+- [ ] A fix is offered disabled with its reason, and
+      removes nothing, for an entry whose key is an alias
+      or a merge key and for an entry that defines an
+      anchor an alias outside it uses; tests pin each
+- [ ] `configuration.md` lists the fixes at `duplicateKey`,
+      and `feature-log.md` records them
+
+### Task 16: A key that only YAML 1.2 takes for a duplicate is explained
+
+`yes:` beside `"yes":` is one key for YAML 1.2 and two keys
+for YAML 1.1. A file written for a YAML 1.1 program is
+correct there, and in mode 1.2 the bare error does not say
+so. After this task the message explains it, and a quick
+fix marks the file as YAML 1.1. Sections: YAML 1.2.2 and
+YAML 1.1, section 3.2.1.3; LSP `textDocument/codeAction`.
+
+Review path: Security-Hybrid
+
+- [ ] In mode 1.2, where exactly one earlier entry has the
+      same reading and the YAML 1.1 schema reads two
+      different keys from the pair (`yes`/`"yes"`,
+      `0o17`/`15`, `012`/`12`, `1e3`/`1000.0`), the
+      `duplicateKey` message says that YAML 1.2 reads one
+      key and YAML 1.1 two; in mode 1.1 no message names
+      YAML 1.2; tests pin both through the server's
+      diagnostics
+- [ ] On such a diagnostic the fix "Treat this file as YAML
+      1.1" is offered beside the fixes of Task 15; its
+      title adds "(yes, no, on, off are booleans)" where
+      one of the two keys is a YAML 1.1 boolean word. It
+      writes the modeline
+      `# yaml-language-server: $yamlVersion=1.1` through
+      the module that reads modelines
+      (`schema/association.rs`)
+- [ ] The fix is not offered in a document with a `%YAML`
+      directive. It is offered disabled with its reason
+      where the file read as YAML 1.1 holds a duplicate key
+      anywhere (`yes: a` beside `true: b` in another
+      mapping or document), and where the new line would
+      push another modeline of the file (`$schema`,
+      `$tags`) out of the lines the server reads modelines
+      from; tests pin each
+- [ ] The modeline replaces an existing `$yamlVersion`
+      modeline comment and stands after a byte order mark
+      and before any directive; tests pin each, and that
+      the server reads the result in mode 1.1 without the
+      diagnostic
+- [ ] Rule 1 of "Diagnostics" in `rlsp-yaml/AGENTS.md`
+      says that a fix offered disabled with its reason
+      counts as the fix an explanation brings: the reason
+      tells the author what to do by hand
+- [ ] `configuration.md` describes the message and the fix
+      at `duplicateKey`; `feature-log.md` records them
+
+### Task 17: The quoted-boolean action's key lookup and collision check are shared
+
+`quoted_bool.rs` finds a scalar that is a value or a key,
+with the other keys of its mapping, and judges whether a
+rewritten key would collide with one of them under both
+YAML versions; both are private to it and know booleans
+only. Task 18 needs the same for another reading, and the
+plan for GitHub issue 125 for `yaml11Boolean` on keys.
+After this task both are shared; the action behaves as
+before.
+
+Review path: Security-Hybrid
+
+- [ ] The lookup (`Found`, `find_quoted_scalar`) lives in a
+      shared module of `editing/code_actions/` and takes
+      the test "is this the scalar" from its caller
+- [ ] The collision check answers "may this key be the same
+      key as that reading under this schema" for any
+      reading, built on the key reading of Task 14; an
+      alias key and a merge key still count as a collision
+- [ ] `quoted_bool.rs` uses both and holds no copy; every
+      existing test of the action, its fixtures under
+      `rlsp-yaml/tests/fixtures/code_actions/` included,
+      passes without a changed assertion
+
+### Task 18: A key that is an integer outside 64 bits gets a warning and a fix
+
+Programs disagree on a mapping key that is an integer
+outside the signed 64-bit range: some round it, so that two
+different keys become one and the last entry wins without
+a message (Context, "Large integer keys, measured"). The
+duplicate-key check of Task 14 compares such keys by their
+text and cannot see it. After this task the server warns
+on such a key and offers to quote it, which keeps it
+distinct in every measured program. Sections: YAML 1.2.2
+section 10.3.2; LSP `textDocument/codeAction`.
+
+Review path: Security-Hybrid
+
+- [ ] A validator of its own reports the code
+      `largeIntegerKey` as a warning on a plain, untagged
+      mapping key that the schema of its document reads as
+      an integer without a value and whose text the Core
+      schema's float form reads as a number; one function
+      in `version_readings.rs` answers this for the
+      validator and the fix, and no code under
+      `rlsp-yaml/src/` holds a list of spellings for it
+- [ ] Reported in both modes: `99999999999999999999`,
+      `-99999999999999999999`, `9223372036854775808`,
+      `07777777777777777777777`; in mode 1.2 only
+      `0099999999999999999999`. Not reported:
+      `9223372036854775807`, `-9223372036854775808`,
+      `0x1FFFFFFFFFFFFFFFFF`,
+      `0o7777777777777777777777`, in mode 1.1 `0b_`, `0x_`
+      and `99_999_999_999_999_999_999`, the number as a
+      value or a sequence item, in quotes, or with a
+      written tag. Tests pin each through the server's
+      diagnostics, mode 1.1 by a modeline and by `%YAML 1.1`
+- [ ] The message says that programs read the number
+      differently and that some round it, so that two
+      different keys become one; it does not name a bit
+      width. Both suppression comments switch the code off
+- [ ] The fix "Make the key text" names the quoted key in
+      its title, writes the key in double quotes and leaves
+      every other byte of the file; tests pin it through
+      the server's code-action handler for a block mapping,
+      a flow mapping, an explicit entry (`? key`) and a key
+      with an anchor, and that the result loads with a
+      string key and without the warning
+- [ ] The fix is offered disabled with its reason, and
+      changes nothing, where another key of the mapping
+      would be the same key as the quoted one under the
+      Core or the YAML 1.1 schema (`"N"`, `'N'`, `!!str N`
+      beside `N`), where the mapping has an alias key or a
+      merge key, where the key lies inside a collection
+      key, where an alias uses the key's anchor, and where
+      the result does not load to the same tree with that
+      key as a string (a block key of 1024 digits); it is
+      not offered where the document no longer holds such
+      a key. Tests pin each
+- [ ] With `formatRemoveUnneededQuotes`, the formatter
+      keeps the quotes the fix wrote; a test pins it
+- [ ] The validator runs where the server validates a
+      document and is in the validator lists of
+      `rlsp-yaml/tests/corpus_invariants/`; the bench
+      `parse_and_validate` is not changed
+- [ ] Rule 5 of "The Type of a Scalar" in
+      `rlsp-yaml/AGENTS.md` says that a warning about what
+      programs make of a number is no hint about the other
+      version: it is given in either mode, wherever that
+      mode's reading meets its condition
+- [ ] `configuration.md` describes the code, its fix, and
+      what it leaves out (integers between 2^53 and the
+      signed 64-bit range, which JavaScript programs
+      round; hexadecimal, `0o`, binary, base-60 and `_`
+      forms; keys with a written tag; values); `feature-log.md` records the warning with
+      the measured programs and their versions; the lists
+      of diagnostics in `rlsp-yaml/README.md` and the VS
+      Code extension's `README.md` name it
+- [ ] Every item of the Decisions entry "Not in this
+      revision" stands as an entry in `.ai/backlog.md`
+- [ ] Every Decisions entry of this revision that binds
+      later work is found in the repository without the
+      plan: a rule in an `AGENTS.md`, a case with its
+      reason in `rlsp-yaml/docs/feature-log.md` or in
+      `rlsp-yaml-parser/docs/conformance/design-decisions.md`.
+      The handoff lists each entry with its place
+
 ## Decisions
 
 - **The parser reads, the server reports.** Reading a
@@ -1025,6 +1587,236 @@ Review path: Security-Hybrid
   offered on `!mytag "true"` before, and the tests that
   pinned it now assert no action, which departs from the
   fourth criterion of Task 10 as approved
+- **Revision of 2026-12-22: reading and reporting follow
+  the mode alone; what the server removes on its own does
+  not depend on the mode** (user decision of 2026-12-22,
+  after the review of Tasks 1 to 10). The three removal
+  settings were to act only where YAML 1.1 and YAML 1.2
+  read the same data afterwards; hints about the other
+  version stay in mode 1.2 only. A version the author
+  wrote (`%YAML 1.2`) is treated like a defaulted one: no
+  warning at a place a setting leaves alone. Supersedes
+  "Which tag `formatRemoveRedundantTags` removes does not
+  change", and "The formatter's check of Task 8 keeps one
+  string more"; of "The formatter keeps a safety net wider
+  than the YAML 1.1 schema" it supersedes the mode split
+  and the list `always_reserved`, whose words both schemas
+  read as another type than a string, while
+  `looks_like_number` and the cases `<<` and `=` stay
+- **The guarantee binds the formatter, not a quick fix**
+  (follows from the two user decisions "what the server
+  removes on its own does not depend on the mode" and "the
+  quoted-boolean action stays as built"). The formatter
+  acts without the author looking at each place; a quick
+  fix is picked by the author for one place and follows
+  the mode. A quick fix that rewrites a key cannot be
+  applied where the new key would be the same key as
+  another of its mapping under either version: it is not
+  offered, as the quoted-boolean action does it, or
+  offered disabled with its reason
+- **`formatRemoveDuplicateKeys` is removed** (user decision
+  of 2026-12-22, answer C on the question of the removal
+  settings). A duplicate key is an error under both
+  specifications, the author chooses the entry, and
+  Prettier and the Red Hat server remove none. Supersedes
+  "Duplicate-key removal keeps `012:` next to `"012":`" and
+  "Duplicate-key removal compares two keys under every
+  reader of the text". Visible: with the setting on,
+  `a: 1` and `a: 2` printed `a: 2`; both now stay with the
+  error. An old setting is ignored without a message
+  (follows the pattern of `SettingsRead::from_json`:
+  unknown keys are ignored)
+- **Two keys are compared by the parser's reading in the
+  document's mode** (user decision of 2026-12-22). Both
+  specifications compare tag and canonical form. The
+  checked criterion of Task 5 "Keys are compared as text
+  in both modes: `yes:` and `true:` are no duplicate in
+  mode 1.1" read rule 4 too widely and is superseded for
+  the comparison of two keys; `on:` still matches a schema
+  property `on`. Results that change, mode 1.2: no longer
+  reported `1`/`"1"`, an empty key/`""`, `!!str 1`/`1`,
+  `!foo a`/`a`, `!!int abc`/`abc`, `*a`/`"*a"`, `*a` twice
+  with `&a` defined anew between; newly reported
+  `true`/`True`, `~`/`null`/an empty key, `0x1F`/`31`,
+  `012`/`12`, `1.0`/`1.00`, `.inf`/`+.inf`, `0.0`/`-0.0`,
+  `.nan`/`.NaN` (section 10.2.1.4 gives both one canonical
+  form), and two texts of one 64-bit float (`0.1` and
+  `0.10000000000000000001`: the parser reads one value
+  from both, and so does every program that loads floats
+  as 64-bit). Mode 1.1: newly reported
+  `yes`/`true`, `010`/`8`; no longer reported
+  `yes`/`"yes"`, `2001-12-14`/`"2001-12-14"`. Unchanged:
+  `a`/`"a"` and `<<` twice reported, `1`/`1.0` not
+- **Departures from section 3.2.1.3 that Task 14 keeps.**
+  The section makes two scalars equal when tag and
+  canonical form are equal.
+  (1) `!!merge <<` beside `<<` is reported though the tags
+  differ: both are the merge key of their mapping, and the
+  parser reads `<<` as a string (shown to the user in the
+  settled list of 2026-12-22).
+  (2) An integer outside 64 bits and a decimal that
+  overflows are compared by text, so `99999999999999999999`
+  beside `+99999999999999999999` is not reported: the
+  parser gives no value for the integer, and for the
+  decimal an infinity that the text does not spell, and a
+  missed duplicate costs less than a report on two
+  different numbers.
+  (3) A YAML 1.1 timestamp is compared by its text, so two
+  spellings of one instant are not reported: the parser
+  gives a timestamp no canonical form.
+  (4) Collection keys are not compared, and an alias key
+  is compared by its name alone: not with the text it
+  stands for, and not with an alias of another name, or of
+  the same name defined anew, that stands for an equal
+  node. The plan for the remaining finds on keys takes
+  them (user decision of 2026-12-22).
+  (5) Two texts that round to one 64-bit float (`0.1` and
+  `0.10000000000000000001`) are one key though their
+  canonical forms differ: the parser reads one value from
+  both (follows from the decision that two keys are
+  compared by the parser's reading).
+  (2) and (3) are the user's decision of 2026-12-22
+- **Where the parser gives no value, or an infinity the
+  text does not spell, two keys are the same only with
+  equal tag and text** (requirement of the
+  Security Engineer's advice of 2026-12-22: an unknown
+  value must never make two different keys one)
+- **The message names the nearest earlier key where the
+  two source texts differ** (user decision of 2026-12-22).
+  With `true` beside `True`, or `31` beside `0x1F`, the
+  reader cannot see from `Duplicate key: 'True'` which key
+  is meant. Quotes count as a difference; the nearest
+  earlier entry is the one the fix of Task 15 removes
+- **The fixes stand on the diagnostic, which stands on the
+  later key** (follows the pattern of every quick fix of
+  the server: `code_actions.rs` dispatches on a diagnostic
+  code). From there the author removes either entry. A
+  second diagnostic on the earlier key would report one
+  duplicate twice
+- **A fix that cannot be applied is offered disabled with
+  its reason** (follows the pattern of `tab_to_spaces.rs`
+  and `flow_to_block.rs`, and rule 2 of "Text the Server
+  Writes" for a comment). Rule 1 of "Diagnostics" is
+  completed to say that such a fix counts as the fix an
+  explanation brings (user decision of 2026-12-22):
+  otherwise the validator would have to work out, for each
+  message, whether a fix can be applied
+- **The explained duplicate and the modeline fix** (user
+  decision of 2026-12-22). Explained is every pair that is
+  one key in mode 1.2 and two under the YAML 1.1 schema,
+  not only boolean words (follows from "reading and
+  reporting follow the mode alone"). With three or more
+  equal keys the explanation is given only where exactly
+  one earlier entry has the same reading. In a document
+  with `%YAML 1.2` the explanation stays and only the
+  modeline fix is missing, since the directive outranks
+  the modeline
+- **The safety net stays as a named exception and applies
+  in every file, in its whole width** (user decisions of
+  2026-12-22). It keeps the quotes and the `!!str` tag of
+  strings neither schema types: measured programs type
+  some of them (`0:30`, a lone `.`, `0_8`, short dates),
+  and the rest stays out of caution toward programs nobody
+  measured. Visible in mode 1.2 with
+  `formatRemoveUnneededQuotes`: `"1.2.3"`, `"192.168.1.1"`,
+  `"8080:80"` and `"1,000"` keep their quotes, which they
+  lost before; no measured program types these four, and
+  Ruby's Psych was not run. A tag of another type is not
+  the net's matter, so `!!int 1` loses its tag
+- **Quotes and tags that change with the revision.** Mode
+  1.2, kept where removed before: `"yes"`, `"y"`,
+  `"1_000"`, `"0b101"`, `"22:22"`, `"2001-12-14"`,
+  `!!str yes`, `!!str 2001-12-14`, `!!int 012`,
+  `!!int 0o17`, `!!float 1e3`, and the quotes and the
+  `!!str` tag of the strings the safety net took in mode
+  1.1 only (`"1.2.3"`, `!!str 1.2.3`). Mode 1.1, kept where
+  removed before: `!!int 0o17`; removed where kept before:
+  `!!int 1`, `!!int 0x1F`, `!!float 1.5`. The `!!str` tag
+  and the quotes of `<<`, `=`, `inf` and `nan` stay in
+  both modes, as before
+- **A YAML 1.1 type page's pattern decides; its example
+  decides nothing** (user decision of 2026-12-21, answer B,
+  with the rule sharpened at the user's word). Supersedes
+  "Where a YAML 1.1 type page's pattern contradicts the
+  page's own example, the example decides".
+  `2001-12-14 21:59:43.10 -5` is a string: the pattern
+  does not take it, and not every compared program reads a
+  timestamp (PyYAML 6.0.2, `yaml` 2.9.1 and js-yaml 5.6.1
+  do; libfyaml 1.0.0-rc2 and go-yaml 2.4.0 and 3.0.1 read
+  a string). `685.230_15e+03`
+  stays a float as a departure: PyYAML 6.0.2, libfyaml
+  1.0.0-rc2, go-yaml 2.4.0 and 3.0.1, `yaml` 2.9.1 and
+  js-yaml 5.6.1 all read a float. The formatter's safety
+  net takes, from the same task on, the texts the schema
+  no longer reads as timestamps, so that no quotes it
+  keeps today are lost (follows from the decision that the
+  net stays)
+- **The quoted-boolean action stays as built** (user
+  decision of 2026-12-22): it is offered by the mode's
+  reading and judges collisions under both versions,
+  because it rewrites a key. The first case of "The
+  quoted-boolean action is not offered…" stands
+- **Explained schema errors stay in mode 1.1** (user
+  decision of 2026-12-22): `schemaYaml11NumberType` and
+  `schemaUnquotedString` name the YAML 1.2 reading there
+  too. They are the explained error of rule 3, not a hint;
+  Task 13 writes the difference into rule 5
+- **A large integer key gets a warning and a quote fix, in
+  this plan** (user decision of 2026-12-22, after the
+  Security Engineer's advice). The departures (2) and (3)
+  from section 3.2.1.3 stay; the warning covers what no
+  comparison can: two different numbers that a program
+  rounds to one key. The limit is the signed 64-bit range:
+  from 2^53 on JavaScript programs round too, but a
+  warning there would mark ordinary 17- to 19-digit IDs
+  that Go and Python read exactly (named on the user's
+  decision card). Between 2^63 and 2^64−1 the warning is
+  given although go-yaml 3.0.1 reads such keys exactly, as
+  an unsigned integer; JavaScript programs round them. Reading such a key as text was declined:
+  `N` beside `"N"` would become one key, which all measured
+  programs but one read as two, and Task 15 would offer to
+  delete an entry
+- **What the warning leaves out, and that it stands in
+  both modes** (settled by the lead, shown to the user in
+  the settled list of 2026-12-22). Hexadecimal keys are
+  left out as the Security Engineer's advice allows
+  (go-yaml reads a large one as a string); `0o`, binary,
+  base-60 and `_` forms follow from the trigger, which
+  asks the parser two questions and holds no list of
+  spellings (rule "code under `src/` holds no list of
+  spellings of its own"). Of these, go-yaml 3.0.1 merges
+  two keys of the `_` form (`99_999_999_999_999_999_999`
+  beside `…_998`), and in mode 1.1 two keys of the form
+  `0099999999999999999999`, the way the warning exists
+  for; they are left out all the same. A key with a
+  written tag is left out too (go-yaml 3.0.1 rejects
+  `!!int 99999999999999999999` with an error). The warning
+  is not bound to mode 1.2: it is about programs, not
+  about the other YAML version, and is given in either
+  mode wherever that mode's reading meets its condition.
+  No severity setting (follows the Non-Goal on workspace
+  switches)
+- **The key lookup and the collision check are shared
+  before the warning is built** (Task 17; user decision of
+  2026-12-22 on the design report's preparatory refactor).
+  Without it the fix of Task 18 copies both from
+  `quoted_bool.rs`, and the plan for GitHub issue 125
+  copies them again
+- **`find_plain_scalar` stays as it is** (follows from the
+  decision that quick fixes for `yaml11Boolean` on keys
+  belong to the plan for GitHub issue 125): widened to
+  keys, it would offer the fixes of three other codes on
+  keys without a collision check
+- **Not in this revision** (user decisions of 2026-12-21
+  and 2026-12-22): the hint dropped where the explained
+  error stands, and quick fixes for `yaml11Boolean` on
+  keys, go to the plan for GitHub issue 125; duplicates
+  between collection keys, and between an alias key and a
+  text or another alias that stand for an equal node,
+  goto-definition with an anchor defined anew, the outline
+  text of a collection key, `uniqueItems` and the quoting
+  of completion labels go to a plan of their own before
+  the release
 
 ## Non-Goals
 
@@ -1032,7 +1824,16 @@ Review path: Security-Hybrid
   the README example for Neovim and the CI job for the
   stack tests: the plan for GitHub issue 125 (separate plan
   after this one). It adds `yaml11Number` to the codes it
-  filters on a named key
+  filters on a named key, drops the hint where the
+  explained error stands, and gives `yaml11Boolean` its
+  quick fixes on keys
+- Duplicates between collection keys, and between an alias
+  key and a text or another alias that stand for an equal
+  node, goto-definition with an anchor defined
+  anew, the outline text of a collection key, `uniqueItems`
+  for collections, aliases and large integers, and the
+  quoting of completion labels (separate plan after this
+  one)
 - `$ref` read by the draft a schema declares, and `1.0` as
   an integer by that draft (separate plan after this one)
 - Aliases at typed sites; they keep the type "unknown"
