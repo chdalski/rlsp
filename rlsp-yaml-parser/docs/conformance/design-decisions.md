@@ -788,6 +788,9 @@ as the one definition of each row; the tests are `tests/yaml11_schema.rs`.
   `scalar_value()` gives it no value (`ScalarValue::Int(None)`), as it does for an
   integer outside the range of `i64`.
 - `0899`, `0o17` and `1e3` match no row and are strings.
+- `2001-12-14 21:59:43.10 -5`, an example of the timestamp page, is a string: the
+  pattern takes blanks before `Z` alone, not before an offset. An example decides
+  nothing, and the compared programs do not agree on it (table below).
 - A timestamp resolves to `tag:yaml.org,2002:timestamp`. Its value is its text
   (`ScalarValue::Str`): no date is computed, and no calendar is consulted
   (`2001-13-45` is a timestamp).
@@ -797,26 +800,35 @@ as the one definition of each row; the tests are `tests/yaml11_schema.rs`.
 
 **Departures from the patterns**
 
-Each departure is a place where the pattern of a page is defective.
+A form departs from its page where the pattern takes it and no compared program reads a
+value of the page's type from it (the first two rows), or where the pattern does not take
+it and every compared program does (the last row).
 
 | Text | Pattern of the page | This schema | Reason |
 |------|---------------------|-------------|--------|
 | More than one dot (`1.2.3`) | float (`\.[0-9.]*`) | string | No number; user decision of 2026-12-20 |
 | A dot without a digit (`.`, `-.`, `+.`, `.e+5`) | float | string | No number; read by the pattern, every `context: .` would be a float; user decision of 2026-12-20 |
-| `_` in the fraction of a decimal float (`685.230_15e+03`) | no match | float 685230.15 | The text is the page's own example of a float |
-| Blanks before a numeric time zone (`2001-12-14 21:59:43.10 -5`) | no match (blanks before `Z` only) | timestamp | The text is the page's own example of a timestamp |
+| `_` in the fraction of a decimal float (`685.230_15e+03`) | no match | float 685230.15 | Every compared program reads a float: PyYAML 6.0.2, libfyaml 1.0.0-rc2, go-yaml 2.4.0 and 3.0.1, `yaml` 2.9.1, js-yaml 5.6.1; user decision of 2026-12-21 |
 
-The last two rows were decided during the implementation under the user's delegation of
-2026-12-21 and are open for the user's review.
+Blanks before a numeric time zone are no departure: PyYAML 6.0.2, `yaml` 2.9.1 and
+js-yaml 5.6.1 read a timestamp from `2001-12-14 21:59:43.10 -5`, while libfyaml
+1.0.0-rc2 and go-yaml 2.4.0 and 3.0.1 read a string, so the pattern decides (user
+decision of 2026-12-21).
 
-**Compared programs** (2026-12-21; they are compared, they decide nothing):
+**Compared programs** (2026-12-21 and 2026-12-22; they are compared, they decide nothing):
+
+| Text | PyYAML 6.0.2 | libfyaml 1.0.0-rc2 | go-yaml 2.4.0 and 3.0.1 | `yaml` 2.9.1 and js-yaml 5.6.1 | This schema |
+|------|--------------|--------------------|-------------------------|--------------------------------|-------------|
+| `685.230_15e+03` | float 685230.15 | float 685230.15 | float 685230.15 | float 685230.15 | float 685230.15 |
+| `2001-12-14 21:59:43.10 -5` | timestamp | string | string | timestamp | string |
+
+PyYAML with `safe_load` and libfyaml with `fy-tool --generic --schema yaml1.1` were also
+compared on these texts:
 
 | Text | PyYAML 6.0.2 `safe_load` | libfyaml 1.0.0-rc2 `fy-tool --generic --schema yaml1.1` | This schema |
 |------|--------------------------|--------------------------------------|-------------|
 | `1.2.3` | string | string | string |
 | `.` | string | string | string |
-| `685.230_15e+03` | float 685230.15 | float 685230.15 | float 685230.15 |
-| `2001-12-14 21:59:43.10 -5` | timestamp | string | timestamp |
 | `0_` | 0 | 0 | 0 |
 | `0b_` | error (no digit) | 0 | integer without a value |
 | `22:22` | 1342 | string | 1342 |

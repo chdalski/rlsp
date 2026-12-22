@@ -534,8 +534,8 @@ impl<'a> Yaml11Float<'a> {
     /// (see "YAML 1.1 schema" in `docs/conformance/design-decisions.md`).
     /// Where the pattern matches text that is no number, the text matches no
     /// row: more than one `.` (`1.2.3`), and no digit before the exponent
-    /// (`.`, `-.`).  And the fraction takes `_`, as the page's own example
-    /// `685.230_15e+03` writes it.
+    /// (`.`, `-.`).  And the fraction takes `_` (`685.230_15e+03`), which the
+    /// pattern does not take and every compared program reads as a float.
     fn of(text: &'a str) -> Option<Self> {
         if matches!(text, ".nan" | ".NaN" | ".NAN") {
             return Some(Self::NotANumber);
@@ -653,17 +653,14 @@ fn is_yaml11_timestamp(text: &str) -> bool {
             Some(fraction) => digits(fraction, 0, usize::MAX)?,
             None => rest,
         };
-        // The time zone, after blanks: `Z` or an offset `[-+]hh(:mm)?`.  The
-        // pattern takes the blanks before `Z` alone; the page's own example
-        // `2001-12-14 21:59:43.10 -5` writes one before an offset.
-        if rest.is_empty() {
+        // The time zone: `Z` after blanks, or an offset `[-+]hh(:mm)?` right
+        // after the time.  The pattern takes blanks before `Z` alone, so the
+        // page's own example `2001-12-14 21:59:43.10 -5`, which writes one
+        // before an offset, is no timestamp.
+        if rest.is_empty() || blanks(rest) == b"Z" {
             return Some(true);
         }
-        let zone = blanks(rest);
-        if zone == b"Z" {
-            return Some(true);
-        }
-        let offset = byte(zone, b'-').or_else(|| byte(zone, b'+'))?;
+        let offset = byte(rest, b'-').or_else(|| byte(rest, b'+'))?;
         let rest = digits(offset, 1, 2)?;
         Some(rest.is_empty() || digits(byte(rest, b':')?, 2, 2)?.is_empty())
     }

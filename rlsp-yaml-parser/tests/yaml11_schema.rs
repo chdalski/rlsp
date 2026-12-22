@@ -113,8 +113,9 @@ fn an_integer_without_a_value(#[case] text: &str) {
 
 #[rstest]
 #[case::canonical("6.8523015e+5", 685_230.15)]
-// The page writes `_` in the fraction of this example; its pattern has none
-// there.
+// A departure from the pattern, which has no `_` in the fraction: every
+// compared program reads a float ("YAML 1.1 Schema" in
+// `docs/conformance/design-decisions.md`).
 #[case::exponential("685.230_15e+03", 685_230.15)]
 #[case::underscore_after_the_dot("1._5", 1.5)]
 #[case::fixed("685_230.15", 685_230.15)]
@@ -218,16 +219,15 @@ fn a_form_of_the_null_page_is_null(#[case] text: &str) {
 #[case::canonical("2001-12-15T02:59:43.1Z")]
 #[case::iso8601("2001-12-14t21:59:43.10-05:00")]
 #[case::no_time_zone("2001-12-15 2:59:43.10")]
-// The page writes a blank before the offset of this example; its pattern
-// takes blanks before `Z` alone.
-#[case::space_separated("2001-12-14 21:59:43.10 -5")]
 #[case::date("2002-12-14")]
 #[case::date_and_time("2001-12-14 21:59:43")]
 #[case::several_blanks_before_the_time("2001-12-14 \t 21:59:43")]
 #[case::short_month_and_day("2001-1-2 3:04:05")]
 #[case::fraction_without_digits("2001-12-14T21:59:43.")]
 #[case::blanks_before_z("2001-12-14T21:59:43 \tZ")]
+#[case::blank_before_z_after_a_fraction("2001-12-14 21:59:43.10 Z")]
 #[case::offset_of_one_digit("2001-12-14T21:59:43+5")]
+#[case::offset_after_a_fraction_without_digits("2001-12-14T21:59:43.-5")]
 #[case::offset_with_minutes("2001-12-14T21:59:43.5-05:30")]
 // The pattern asks no calendar.
 #[case::no_such_day("2001-13-45")]
@@ -290,6 +290,15 @@ fn a_text_of_the_timestamp_page_is_a_timestamp(#[case] text: &str) {
 #[case::offset_of_three_digits("2001-12-14T21:59:43+123")]
 #[case::blank_and_no_time_zone("2001-12-14T21:59:43 x")]
 #[case::text_after_z("2001-12-14T21:59:43Zx")]
+// The pattern of the timestamp page takes blanks before `Z` alone:
+// `(([ \t]*)Z|[-+][0-9][0-9]?(:[0-9][0-9])?)?`.  The page's own example with
+// a blank before its offset is no timestamp (rule 5 of "The Type of a
+// Scalar": an example on the page decides nothing).
+#[case::the_pages_example_with_a_blank_before_its_offset("2001-12-14 21:59:43.10 -5")]
+#[case::blank_before_an_offset_with_minutes("2001-12-14 21:59:43 +05:30")]
+#[case::tab_before_an_offset("2001-12-14 21:59:43\t-5")]
+#[case::several_blanks_before_an_offset("2001-12-14 21:59:43 \t -5")]
+#[case::t_separator_and_a_blank_before_an_offset("2001-12-14T21:59:43 -5")]
 fn a_text_that_no_pattern_matches_is_a_string(#[case] text: &str) {
     assert_eq!(reading(text), (STR, Some(ScalarValue::Str)));
 }
@@ -322,6 +331,7 @@ fn a_quoted_scalar_is_a_string(#[case] style: ScalarStyle) {
 #[case::null_tag_on_text(NULL, "x", None)]
 #[case::timestamp_tag_on_a_date(TIMESTAMP, "2001-12-14", Some(ScalarValue::Str))]
 #[case::timestamp_tag_on_a_word(TIMESTAMP, "abc", None)]
+#[case::timestamp_tag_on_a_blank_before_an_offset(TIMESTAMP, "2001-12-14 21:59:43.10 -5", None)]
 #[case::string_tag_on_a_word_of_the_bool_page(STR, "yes", Some(ScalarValue::Str))]
 #[case::unknown_tag("!t", "yes", Some(ScalarValue::Str))]
 fn the_value_under_a_written_tag(

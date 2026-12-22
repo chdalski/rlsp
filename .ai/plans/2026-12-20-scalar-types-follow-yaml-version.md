@@ -240,7 +240,7 @@ work (Tasks 11 to 18).
 - [x] Colour scalars by their reading
 - [x] Offer the quoted-boolean action by the parser's
       reading
-- [ ] Read a YAML 1.1 timestamp by its page's pattern
+- [x] Read a YAML 1.1 timestamp by its page's pattern
 - [ ] Remove the setting `formatRemoveDuplicateKeys`
 - [ ] Remove quotes and tags only where YAML 1.1 and YAML
       1.2 read the same data afterwards
@@ -816,7 +816,7 @@ departure: every compared program reads a float. Sections:
 
 Review path: Security-Hybrid
 
-- [ ] In `Schema::Yaml11`, a text with blanks before a
+- [x] In `Schema::Yaml11`, a text with blanks before a
       numeric zone (`2001-12-14 21:59:43.10 -5`) resolves
       to a string, and `scalar_value` gives no value for it
       under a written `!!timestamp`; a text the pattern
@@ -824,9 +824,9 @@ Review path: Security-Hybrid
       `2001-12-14t21:59:43.10-05:00`) stays a timestamp;
       tests in `rlsp-yaml-parser/tests/yaml11_schema.rs`
       pin both, with the page's pattern as their source
-- [ ] `685.230_15e+03` stays a float; its test names the
+- [x] `685.230_15e+03` stays a float; its test names the
       departure
-- [ ] Rule 5 of "The Type of a Scalar" in
+- [x] Rule 5 of "The Type of a Scalar" in
       `rlsp-yaml-parser/AGENTS.md` says: a form departs
       from its type page only where the pattern takes it
       and no compared program reads a value of the page's
@@ -837,7 +837,7 @@ Review path: Security-Hybrid
       out of a failed conversion counts as no such value,
       on which the departure for a dot without a digit
       rests
-- [ ] The section on the YAML 1.1 schema in
+- [x] The section on the YAML 1.1 schema in
       `rlsp-yaml-parser/docs/conformance/design-decisions.md`,
       its text and its tables, lists `685.230_15e+03` as a
       departure with the programs and versions that read a
@@ -851,7 +851,7 @@ Review path: Security-Hybrid
       JavaScript libraries in its table of compared
       programs, and holds no sentence that a departure is
       open for the user's review
-- [ ] The formatter's safety net
+- [x] The formatter's safety net
       (`looks_like_a_yaml_1_1_number` in `scalar_render.rs`)
       takes exactly the texts that `Schema::Yaml11`
       resolved to a timestamp before this task and to a
@@ -860,7 +860,13 @@ Review path: Security-Hybrid
       and
       `a_file_of_yaml_1_1_drops_the_quotes_of_a_text_that_is_no_timestamp`
       pass unchanged
-- [ ] The commit is marked as breaking for
+- [x] With `formatRemoveDuplicateKeys` on, in a file of
+      YAML version 1.1, a plain key that is a timestamp but
+      for blanks before its offset and the same text in
+      quotes both stay, as before this task; two such plain
+      keys still lose the earlier one (gate demand of the
+      Security Engineer, see Decisions)
+- [x] The commit is marked as breaking for
       `rlsp-yaml-parser`
 
 ### Task 12: The setting `formatRemoveDuplicateKeys` is removed
@@ -1817,6 +1823,18 @@ Review path: Security-Hybrid
   text of a collection key, `uniqueItems` and the quoting
   of completion labels go to a plan of their own before
   the release
+
+- **Gate demand on Task 11: duplicate-key removal keeps
+  the pair the parser no longer tells apart.** Found by the
+  Security Engineer's pre-implementation assessment of
+  2026-12-22: once the YAML 1.1 schema reads
+  `2001-12-14 21:59:43.10 -5` as a string, `dedup.rs`
+  would take that plain key and the same text in quotes
+  for one key and remove the earlier entry, although
+  PyYAML and the JavaScript libraries read two keys. Task
+  11 gives such a plain key a discriminator of its own, so
+  its commit loses no entry that the code before it kept.
+  Task 12 removes the setting and this code with it.
 
 ## Non-Goals
 

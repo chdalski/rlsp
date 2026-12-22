@@ -24,7 +24,9 @@ document choose its schema: below version 1.2 the YAML 1.1 schema, from 1.2 on C
 `Document::schema` says which schema resolved a document. The syntax stays YAML 1.2.2.
 
 **Complexity:** Medium
-**Comment:** User decisions of 2026-12-20; sources, departures and the specification
+**Comment:** User decisions of 2026-12-20 and 2026-12-21; the pattern of a type page
+decides and its examples decide nothing, so `2001-12-14 21:59:43.10 -5`, an example of
+the timestamp page with a blank before its offset, is a string. Sources, departures and the specification
 clauses the option departs from are in `docs/conformance/design-decisions.md` ("YAML 1.1
 Schema"). Breaking for callers: `Schema`, `Document` and `LoaderOptions` are
 `#[non_exhaustive]`, so a match on `Schema` needs a wildcard arm and the two structs are

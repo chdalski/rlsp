@@ -442,10 +442,11 @@ pub(super) fn reads_as_another_node_on_its_own_line(
 /// YAML 1.1 differ in what they take for a number (`1,000`, `1e3`, `.`), and
 /// some take the head of a date for one.  A string it takes for one keeps
 /// quotes it would not need, which keeps its value; a string it missed would
-/// change type.  It knows three forms: a text in the alphabet of a number that
-/// starts like one, a `0x` number with `_`, and a text that starts with a date.
-/// Narrowing it changes what the formatter writes, so it is a decision of its
-/// own.
+/// change type.  It knows four forms: a text in the alphabet of a number that
+/// starts like one, a `0x` number with `_`, a text that starts with a date, and
+/// a timestamp with blanks before its offset
+/// ([`is_a_timestamp_but_for_blanks_before_its_offset`]).  Narrowing it changes
+/// what the formatter writes, so it is a decision of its own.
 fn looks_like_a_yaml_1_1_number(s: &str) -> bool {
     let body = s.strip_prefix(['-', '+']).unwrap_or(s);
     let starts_like_number = body.starts_with(|c: char| c.is_ascii_digit() || c == '.');
@@ -459,7 +460,33 @@ fn looks_like_a_yaml_1_1_number(s: &str) -> bool {
             _ => b.is_ascii_digit(),
         })
     });
-    (starts_like_number && body.chars().all(in_number_alphabet)) || hex || date
+    (starts_like_number && body.chars().all(in_number_alphabet))
+        || hex
+        || date
+        || is_a_timestamp_but_for_blanks_before_its_offset(s)
+}
+
+/// Whether `s` is a timestamp of YAML 1.1 once the blanks before its time zone
+/// offset are gone: `2001-12-1 21:59:43.10 -5`.
+///
+/// The pattern of <https://yaml.org/type/timestamp.html> takes no blank before
+/// an offset, so the YAML 1.1 schema reads a string; the page's own example
+/// writes one, and `PyYAML` and the JavaScript libraries read a timestamp.  The
+/// parser answers for both parts, so no pattern stands here: the text before
+/// the blanks is a timestamp, and so is that text with the offset right after
+/// it.
+pub(super) fn is_a_timestamp_but_for_blanks_before_its_offset(s: &str) -> bool {
+    let is_timestamp = |text: &str| {
+        matches!(
+            resolve_scalar(Schema::Yaml11, ScalarStyle::Plain, text, None),
+            Ok(Some(ResolvedTag::Timestamp))
+        )
+    };
+    let Some((head, offset)) = s.rfind(['-', '+']).and_then(|at| s.split_at_checked(at)) else {
+        return false;
+    };
+    let time = head.trim_end_matches([' ', '\t']);
+    time.len() < head.len() && is_timestamp(time) && is_timestamp(&format!("{time}{offset}"))
 }
 
 /// Returns true if the string looks like a YAML number (integer or float).
@@ -1093,6 +1120,32 @@ mod tests {
     #[case::one_digit_month_and_an_offset_with_minutes("2001-1-14 1:00:00 +05:30")]
     fn a_file_of_yaml_1_1_keeps_a_timestamp_with_a_short_month_or_day(#[case] value: &str) {
         assert_eq!(kept_in_yaml_1_1(value), (true, true));
+    }
+
+    // The YAML 1.1 schema reads a string where blanks stand before the offset
+    // (the page's pattern takes none), while PyYAML and the JavaScript
+    // libraries read a timestamp: the safety net keeps quotes and tag.
+    #[rstest]
+    #[case::several_blanks_before_the_offset("2001-1-14 1:00:00 \t +05:30")]
+    #[case::tab_before_the_offset("2001-12-1 21:59:43\t-5")]
+    #[case::t_separator("2001-1-1T1:00:00 -5")]
+    fn a_file_of_yaml_1_1_keeps_a_timestamp_with_blanks_before_its_offset(#[case] value: &str) {
+        assert!(is_a_timestamp_but_for_blanks_before_its_offset(value));
+        assert_eq!(kept_in_yaml_1_1(value), (true, true));
+    }
+
+    // The net takes a timestamp with blanks before its offset and no text
+    // next to that form.
+    #[rstest]
+    #[case::blank_inside_the_date("2001-12 -14")]
+    #[case::blank_inside_the_date_before_a_time("2001-1 -14 1:00:00")]
+    #[case::offset_after_z("2001-1-1 1:00:00Z -5")]
+    #[case::offset_of_three_digits("2001-1-1 1:00:00 -123")]
+    #[case::no_seconds("2001-1-1 1:00 -5")]
+    #[case::no_break_space_before_the_offset("2001-1-1 1:00:00\u{a0}-5")]
+    #[case::no_blank_before_the_offset("2001-1-1 1:00:00-5")]
+    fn a_text_next_to_a_timestamp_with_blanks_is_not_in_the_net(#[case] value: &str) {
+        assert!(!is_a_timestamp_but_for_blanks_before_its_offset(value));
     }
 
     // No timestamp of that page: minutes and seconds have two digits each,

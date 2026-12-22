@@ -7,6 +7,7 @@ use rlsp_yaml_parser::schema::resolve_scalar;
 use rlsp_yaml_parser::{ResolvedTag, ScalarStyle, Schema, Span};
 
 use super::flow_comments::{drain_comments, leading_comments_mut};
+use super::scalar_render::is_a_timestamp_but_for_blanks_before_its_offset;
 use crate::server::YamlVersion;
 
 /// Extract a dedup key string for a mapping key node.
@@ -21,7 +22,9 @@ use crate::server::YamlVersion;
 /// 1.2 and, where `version` says that a reader of YAML 1.1 may read the text,
 /// that reader too.  Two keys are one only when every reader takes them for
 /// one: `y` and `"y"` are two for YAML 1.1, and `1e3` and `"1e3"` are two for
-/// YAML 1.2, so neither pair loses an entry.
+/// YAML 1.2, so neither pair loses an entry.  A reader of YAML 1.1 more lenient
+/// than its schema takes a plain timestamp with blanks before its offset for a
+/// timestamp, so that key and the same text in quotes are two as well.
 fn dedup_key_str(key: &Node<Span>, version: YamlVersion) -> Option<String> {
     match key {
         Node::Scalar { value, style, .. } => {
@@ -29,9 +32,20 @@ fn dedup_key_str(key: &Node<Span>, version: YamlVersion) -> Option<String> {
                 return None;
             }
             let yaml_1_1 = (version == YamlVersion::V1_1).then_some(Schema::Yaml11);
+            // The tag takes the place of the schema's answer, so that the
+            // number of tags stays fixed and no value can imitate one.
+            let lenient_timestamp = matches!(style, ScalarStyle::Plain)
+                && key.tag_loc().is_none()
+                && is_a_timestamp_but_for_blanks_before_its_offset(value);
             let tags: Vec<&str> = std::iter::once(Schema::Core)
                 .chain(yaml_1_1)
-                .map(|schema| tag_for_reader(key, schema))
+                .map(|schema| {
+                    if schema == Schema::Yaml11 && lenient_timestamp {
+                        ResolvedTag::Timestamp.as_str()
+                    } else {
+                        tag_for_reader(key, schema)
+                    }
+                })
                 .collect();
             Some(format!("{}\0{value}", tags.join("\0")))
         }
@@ -548,6 +562,41 @@ mod tests {
     #[case::two_booleans_of_yaml_1_1("yes: a\ntrue: b\n")]
     fn keys_of_different_readings_both_stay_in_a_file_of_yaml_1_1(#[case] input: &str) {
         assert_eq!(format_yaml(input, &dedup_opts_1_1()), input);
+    }
+
+    // The YAML 1.1 schema reads a string where blanks stand before the offset
+    // of a timestamp, and so does it for the same text in quotes; PyYAML and
+    // the JavaScript libraries read the plain key as a timestamp, so they tell
+    // the two apart.
+    #[rstest]
+    #[case::the_example_of_the_timestamp_page(
+        "2001-12-14 21:59:43.10 -5: a\n\"2001-12-14 21:59:43.10 -5\": b\n"
+    )]
+    #[case::short_month("2001-1-14 1:00:00 +05:30: a\n\"2001-1-14 1:00:00 +05:30\": b\n")]
+    fn a_timestamp_with_blanks_before_its_offset_and_its_quoted_text_both_stay(
+        #[case] input: &str,
+    ) {
+        assert_eq!(format_yaml(input, &dedup_opts_1_1()), input);
+    }
+
+    // A quoted key whose text spells a tag and a NUL before the timestamp is
+    // another key than the plain timestamp.
+    #[test]
+    fn a_quoted_key_that_spells_the_tag_of_a_timestamp_is_another_key() {
+        let input = "\"tag:yaml.org,2002:timestamp\\02001-12-14 21:59:43.10 -5\": a\n\
+                     2001-12-14 21:59:43.10 -5: b\n";
+        assert_eq!(format_yaml(input, &dedup_opts_1_1()), input);
+    }
+
+    #[test]
+    fn two_plain_timestamps_with_blanks_before_their_offset_are_one_key() {
+        assert_eq!(
+            format_yaml(
+                "2001-12-14 21:59:43.10 -5: a\n2001-12-14 21:59:43.10 -5: b\n",
+                &dedup_opts_1_1()
+            ),
+            "2001-12-14 21:59:43.10 -5: b\n"
+        );
     }
 
     #[rstest]
