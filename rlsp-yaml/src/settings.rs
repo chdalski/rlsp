@@ -101,9 +101,6 @@ pub struct Settings {
     /// When `true`, the formatter converts all flow collections to block style.
     /// Defaults to `false` when absent.
     pub format_enforce_block_style: Option<bool>,
-    /// When `true`, the formatter removes duplicate mapping keys before
-    /// rendering, keeping the last occurrence. Defaults to `false` when absent.
-    pub format_remove_duplicate_keys: Option<bool>,
     /// Add spaces inside flow braces: `{ a: 1 }` vs `{a: 1}`. Defaults to `true` when absent.
     pub format_bracket_spacing: Option<bool>,
     /// Indent block sequences that are values of mapping keys. Defaults to `true` when absent.
@@ -277,7 +274,6 @@ impl SettingsRead {
             flow_style: reader.field("flowStyle", TEXT),
             duplicate_keys: reader.field("duplicateKeys", TEXT),
             format_enforce_block_style: reader.field("formatEnforceBlockStyle", BOOLEAN),
-            format_remove_duplicate_keys: reader.field("formatRemoveDuplicateKeys", BOOLEAN),
             format_bracket_spacing: reader.field("formatBracketSpacing", BOOLEAN),
             format_indent_sequences: reader.field("formatIndentSequences", BOOLEAN),
             format_enable: reader.field("formatEnable", BOOLEAN),
@@ -470,7 +466,7 @@ mod tests {
 
     use super::*;
 
-    const BOOLEAN_KEYS: [&str; 17] = [
+    const BOOLEAN_KEYS: [&str; 16] = [
         "keyOrdering",
         "schemaStore",
         "formatSingleQuote",
@@ -483,7 +479,6 @@ mod tests {
         "hover",
         "completion",
         "formatEnforceBlockStyle",
-        "formatRemoveDuplicateKeys",
         "formatBracketSpacing",
         "formatIndentSequences",
         "formatEnable",
@@ -555,7 +550,6 @@ mod tests {
             "flowStyle": "error",
             "duplicateKeys": "off",
             "formatEnforceBlockStyle": true,
-            "formatRemoveDuplicateKeys": true,
             "formatBracketSpacing": false,
             "formatIndentSequences": false,
             "formatEnable": false,
@@ -607,7 +601,6 @@ mod tests {
                 flow_style: Some("error".to_string()),
                 duplicate_keys: Some("off".to_string()),
                 format_enforce_block_style: Some(true),
-                format_remove_duplicate_keys: Some(true),
                 format_bracket_spacing: Some(false),
                 format_indent_sequences: Some(false),
                 format_enable: Some(false),
@@ -952,32 +945,6 @@ mod tests {
         let json = serde_json::json!({});
         let settings: Settings = serde_json::from_value(json).unwrap();
         assert!(settings.duplicate_keys.is_none());
-    }
-
-    // ---- formatRemoveDuplicateKeys setting ----
-
-    // K1: formatRemoveDuplicateKeys: true deserializes correctly.
-    #[test]
-    fn settings_deserializes_format_remove_duplicate_keys_true() {
-        let json = serde_json::json!({"formatRemoveDuplicateKeys": true});
-        let settings: Settings = serde_json::from_value(json).unwrap();
-        assert_eq!(settings.format_remove_duplicate_keys, Some(true));
-    }
-
-    // K2: formatRemoveDuplicateKeys: false deserializes correctly.
-    #[test]
-    fn settings_deserializes_format_remove_duplicate_keys_false() {
-        let json = serde_json::json!({"formatRemoveDuplicateKeys": false});
-        let settings: Settings = serde_json::from_value(json).unwrap();
-        assert_eq!(settings.format_remove_duplicate_keys, Some(false));
-    }
-
-    // K3: field absent — defaults to None.
-    #[test]
-    fn settings_defaults_format_remove_duplicate_keys_to_none_when_absent() {
-        let json = serde_json::json!({});
-        let settings: Settings = serde_json::from_value(json).unwrap();
-        assert!(settings.format_remove_duplicate_keys.is_none());
     }
 
     // ---- formatEnable setting ----

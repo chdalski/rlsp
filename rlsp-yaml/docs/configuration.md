@@ -339,7 +339,7 @@ A change of the setting applies to open documents at once.
 
 A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts as a string for the schema in both versions: JSON Schema has no date type.
 
-**Formatting:** the version decides which quoted strings keep their quotes under [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes), and which tags stay under [`formatRemoveRedundantTags`](#formatremoveredundanttags): in a file of version `"1.1"` a value like `enabled: "yes"` keeps its quotes and `enabled: !!str yes` its tag, because YAML 1.1 reads the plain `yes` as a boolean. The formatter is careful on both sides here. A document that starts with `%YAML 1.1` is treated so whatever the file's version is, and a `%YAML 1.2` document in a file of version `"1.1"` keeps those quotes and tags too, for a program that reads every file as YAML 1.1. A plain scalar stays plain in both versions (`on: push`), and without those settings every quoted string keeps its quotes and every tag stays. [`formatRemoveDuplicateKeys`](#formatremoveduplicatekeys) removes a key only when every reader takes it for the same key as a later one: `yes:` and `"yes":` both stay in a file of version `"1.1"`.
+**Formatting:** the version decides which quoted strings keep their quotes under [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes), and which tags stay under [`formatRemoveRedundantTags`](#formatremoveredundanttags): in a file of version `"1.1"` a value like `enabled: "yes"` keeps its quotes and `enabled: !!str yes` its tag, because YAML 1.1 reads the plain `yes` as a boolean. The formatter is careful on both sides here. A document that starts with `%YAML 1.1` is treated so whatever the file's version is, and a `%YAML 1.2` document in a file of version `"1.1"` keeps those quotes and tags too, for a program that reads every file as YAML 1.1. A plain scalar stays plain in both versions (`on: push`), and without those settings every quoted string keeps its quotes and every tag stays.
 
 | Version | Keywords that keep their quotes |
 |---------|-------------------------------|
@@ -494,21 +494,6 @@ Controls the severity of `duplicateKey` diagnostics, which are emitted when a ma
 
 ```json
 { "duplicateKeys": "warning" }
-```
-
-### `formatRemoveDuplicateKeys`
-
-- **Type:** `boolean`
-- **Default:** `false`
-
-When `true`, the formatter removes duplicate mapping keys during formatting. Only the last occurrence of each key is kept, which matches the YAML specification behavior (later definitions shadow earlier ones).
-
-The comments of a removed entry are kept: they move to their own lines above the next key that stays.
-
-When `false` (the default), duplicate keys are preserved as-is during formatting.
-
-```json
-{ "formatRemoveDuplicateKeys": true }
 ```
 
 ### `httpProxy`

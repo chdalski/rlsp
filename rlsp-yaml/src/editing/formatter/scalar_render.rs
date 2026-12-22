@@ -475,7 +475,7 @@ fn looks_like_a_yaml_1_1_number(s: &str) -> bool {
 /// parser answers for both parts, so no pattern stands here: the text before
 /// the blanks is a timestamp, and so is that text with the offset right after
 /// it.
-pub(super) fn is_a_timestamp_but_for_blanks_before_its_offset(s: &str) -> bool {
+fn is_a_timestamp_but_for_blanks_before_its_offset(s: &str) -> bool {
     let is_timestamp = |text: &str| {
         matches!(
             resolve_scalar(Schema::Yaml11, ScalarStyle::Plain, text, None),

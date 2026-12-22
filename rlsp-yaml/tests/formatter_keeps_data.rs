@@ -184,13 +184,6 @@ fn option_sets() -> Vec<(&'static str, YamlFormatOptions)> {
             },
         ),
         (
-            "remove duplicate keys",
-            YamlFormatOptions {
-                format_remove_duplicate_keys: true,
-                ..base()
-            },
-        ),
-        (
             "crlf",
             YamlFormatOptions {
                 line_ending: LineEnding::Crlf,
@@ -613,17 +606,12 @@ fn key_with_no_text_prints_without_a_question_mark(
     assert_data_kept_under_every_option_set(input);
 }
 
-// The option that removes duplicate keys keeps one of the two, so it is left out.
 #[test]
 fn two_empty_keys_in_a_value_stay_two_entries() {
     let input = "k:\n  : 1\n  : 2\n";
     assert_eq!(format_default(input), input);
     assert_eq!(shape_of(input), "{'k'=>{''=>'1', ''=>'2'}}");
-    for (label, options) in option_sets() {
-        if !options.format_remove_duplicate_keys {
-            assert_data_kept(input, &options, label);
-        }
-    }
+    assert_data_kept_under_every_option_set(input);
 }
 
 // A collection key with properties after a value with none, or below the
@@ -1670,18 +1658,10 @@ fn flow_collection_key_after_the_first_entry_prints_without_a_question_mark() {
 }
 
 #[test]
-fn comment_moved_above_a_flow_collection_key_leaves_it_without_a_question_mark() {
-    // Removing the first `a` moves its comment above the key; the key below it
-    // prints without `?`, and the output loads to the data the removal leaves.
+fn equal_keys_around_a_flow_collection_key_all_stay() {
     let input = "z: 0\na: 1 # x\n? [b, c]\n: v\na: 2\n";
-    let options = options(|o| o.format_remove_duplicate_keys = true);
-    let output = format_yaml(input, &options);
-    assert_eq!(output, "z: 0\n# x\n[b, c]: v\na: 2\n");
-    assert_eq!(format_yaml(&output, &options), output);
-    assert_eq!(
-        data_signature(&output),
-        data_signature("z: 0\n? [b, c]\n: v\na: 2\n")
-    );
+    assert_eq!(format_default(input), "z: 0\na: 1 # x\n[b, c]: v\na: 2\n");
+    assert_data_kept_under_every_option_set(input);
 }
 
 // A flow collection key wider than the line breaks as Prettier breaks it: `?`
@@ -2130,11 +2110,9 @@ fn key_inside_a_block_key_whose_printed_form_exceeds_an_implicit_key_keeps_its_q
 }
 
 #[test]
-fn duplicate_block_keys_with_comments_keep_their_comments() {
+fn equal_block_keys_with_comments_both_stay_with_their_comments() {
     let input = "x: 1\n? a: 1 # c1\n  b: 2\n: v # c2\n? a: 1 # c3\n  b: 2\n: w # c4\n";
-    let options = options(|o| o.format_remove_duplicate_keys = true);
-    let output = format_yaml(input, &options);
-    assert!(load(&output).is_ok(), "the output must load: {output:?}");
+    let output = format_default(input);
     for comment in ["# c1", "# c2", "# c3", "# c4"] {
         assert_eq!(
             output.matches(comment).count(),
@@ -2142,7 +2120,8 @@ fn duplicate_block_keys_with_comments_keep_their_comments() {
             "{comment} in {output:?}"
         );
     }
-    assert_eq!(format_yaml(&output, &options), output);
+    assert_eq!(format_default(&output), output);
+    assert_data_kept_under_every_option_set(input);
 }
 
 // ---- explicit keys that hold explicit keys ----------------------------------
@@ -2502,7 +2481,7 @@ fn comment_in_a_flow_collection_is_kept_once(#[case] input: &str) {
     }
 }
 
-// ---- keys that must stay distinct under duplicate-key removal ----------------
+// ---- equal keys and keys that look equal all stay ----------------------------
 
 #[rstest]
 #[case::null_key_and_empty_string_key(": a\n\"\": b\n")]
@@ -2512,23 +2491,14 @@ fn comment_in_a_flow_collection_is_kept_once(#[case] input: &str) {
 #[case::tagged_key_and_plain_key("!t a: 1\na: 2\n")]
 // `012` is the integer 12 and `"012"` a string.
 #[case::leading_zero_int_key_and_string_key("012: a\n\"012\": b\n")]
-// Keys are compared by tag and text, never by value: `012` and `12` are two.
 #[case::leading_zero_int_key_and_int_key_of_the_same_value("012: a\n12: b\n")]
-fn duplicate_key_removal_keeps_keys_of_another_type(#[case] input: &str) {
-    let options = options(|o| o.format_remove_duplicate_keys = true);
+#[case::the_same_key_in_three_styles("a: 1\n\"a\": 2\n'a': 3\n")]
+fn keys_that_are_or_look_equal_all_stay(#[case] input: &str) {
     assert_eq!(
-        data_signature(&format_yaml(input, &options)),
+        data_signature(&format_default(input)),
         data_signature(input)
     );
-}
-
-#[test]
-fn duplicate_key_removal_still_removes_the_same_key_in_another_style() {
-    let options = options(|o| o.format_remove_duplicate_keys = true);
-    assert_eq!(
-        format_yaml("a: 1\n\"a\": 2\n'a': 3\n", &options),
-        "\"a\": 3\n"
-    );
+    assert_data_kept_under_every_option_set(input);
 }
 
 // ---- values that single quotes would change ----------------------------------

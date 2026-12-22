@@ -49,9 +49,6 @@ pub struct YamlFormatOptions {
     /// flow mappings are emitted in block style regardless of the source style.
     /// Default: false.
     pub format_enforce_block_style: bool,
-    /// Remove duplicate mapping keys before formatting, keeping the last
-    /// occurrence (YAML spec: last value wins). Default: false.
-    pub format_remove_duplicate_keys: bool,
     /// Indent block sequences that are values of mapping keys. Default: true.
     pub format_indent_sequences: bool,
     /// Line-ending style for output. Default: `LineEnding::Lf`.
@@ -266,7 +263,6 @@ impl Default for YamlFormatOptions {
             bracket_spacing: true,
             yaml_version: YamlVersion::V1_2,
             format_enforce_block_style: false,
-            format_remove_duplicate_keys: false,
             format_indent_sequences: true,
             line_ending: LineEnding::Lf,
             insert_final_newline: true,
@@ -293,11 +289,5 @@ mod tests {
             YamlFormatOptions::default().max_nesting_depth,
             LoaderOptions::default().max_nesting_depth
         );
-    }
-
-    // A1: format_remove_duplicate_keys defaults to false.
-    #[test]
-    fn format_remove_duplicate_keys_defaults_to_false() {
-        assert!(!YamlFormatOptions::default().format_remove_duplicate_keys);
     }
 }

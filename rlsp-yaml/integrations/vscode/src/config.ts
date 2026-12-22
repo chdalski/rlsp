@@ -20,7 +20,6 @@ export interface ServerSettings {
   flowStyle: string;
   formatEnforceBlockStyle: boolean;
   duplicateKeys: string;
-  formatRemoveDuplicateKeys: boolean;
   formatIndentSequences: boolean;
   formatEnable: boolean;
   formatRespectEditorconfig: boolean;
@@ -57,7 +56,6 @@ export function getConfig(): ServerSettings {
     flowStyle: cfg.get<string>('flowStyle', 'warning'),
     formatEnforceBlockStyle: cfg.get<boolean>('formatEnforceBlockStyle', false),
     duplicateKeys: cfg.get<string>('duplicateKeys', 'error'),
-    formatRemoveDuplicateKeys: cfg.get<boolean>('formatRemoveDuplicateKeys', false),
     formatIndentSequences: cfg.get<boolean>('formatIndentSequences', true),
     formatEnable: cfg.get<boolean>('formatEnable', true),
     formatRespectEditorconfig: cfg.get<boolean>('formatRespectEditorconfig', true),

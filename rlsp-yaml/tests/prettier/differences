@@ -24,9 +24,6 @@ fixture-comment-below-bare-dash-stays-before-next-item later:indented-comment-li
 fixture-comment-below-last-bare-dash-is-kept later:indented-comment-lines
 fixture-comment-directive-line-moves-above-directives later:comment-after-a-document-end-marker-or-directive
 fixture-comment-document-all-four-places-multi-document deviation:comment-after-the-last-document-end-marker
-fixture-comment-document-level-with-duplicate-keys-removed deviation:comment-after-the-last-document-end-marker
-fixture-comment-duplicate-key-removed-nested-value-comments-in-source-order later:indented-comment-lines
-fixture-comment-duplicate-key-removed-value-sequence-with-inner-comments later:comment-after-an-indicator
 fixture-comment-explicit-own-line-before-value-follows-entry later:comment-between-a-key-and-its-value
 fixture-comment-explicit-value-line-comment-follows-entry later:comment-between-a-key-and-its-value
 fixture-comment-flow-collection-with-nested-comment-keeps-siblings-on-one-line deviation:comment-inside-an-inner-flow-sequence

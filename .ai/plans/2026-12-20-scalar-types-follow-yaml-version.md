@@ -241,7 +241,7 @@ work (Tasks 11 to 18).
 - [x] Offer the quoted-boolean action by the parser's
       reading
 - [x] Read a YAML 1.1 timestamp by its page's pattern
-- [ ] Remove the setting `formatRemoveDuplicateKeys`
+- [x] Remove the setting `formatRemoveDuplicateKeys`
 - [ ] Remove quotes and tags only where YAML 1.1 and YAML
       1.2 read the same data afterwards
 - [ ] Compare the keys of a mapping by their reading
@@ -880,16 +880,16 @@ exist; Tasks 15 and 16 give the author quick fixes.
 
 Review path: Security-Hybrid
 
-- [ ] `YamlFormatOptions` has no `format_remove_duplicate_keys`,
+- [x] `YamlFormatOptions` has no `format_remove_duplicate_keys`,
       the settings reader no `formatRemoveDuplicateKeys`,
       and `editing/formatter/dedup.rs` and
       `flow_comments.rs` are deleted with their tests
-- [ ] A document with equal keys, formatted through the
+- [x] A document with equal keys, formatted through the
       server's formatting handler by a client whose
       settings still hold `formatRemoveDuplicateKeys:
       true`, keeps every entry, and the server answers
       without an error; a lifecycle test pins it
-- [ ] The fixtures under `rlsp-yaml/tests/fixtures/formatter/`
+- [x] The fixtures under `rlsp-yaml/tests/fixtures/formatter/`
       that set the key are deleted, and
       `rlsp-yaml/tests/prettier/` (expected outputs, the
       differences list, the formatter's outputs) is
@@ -897,11 +897,11 @@ Review path: Security-Hybrid
       `tests/formatter_prettier.rs` says; no fixture sets
       the key, and no test but the lifecycle test above
       names it
-- [ ] The VS Code extension has no
+- [x] The VS Code extension has no
       `rlsp-yaml.formatRemoveDuplicateKeys` in
       `package.json`, `src/config.ts` and its tests; its
       build, tests, typecheck and lint pass
-- [ ] `rlsp-yaml/docs/configuration.md` has no section for
+- [x] `rlsp-yaml/docs/configuration.md` has no section for
       the setting, and no text in it, in `options.rs` or in
       the extension says that removing matches the YAML
       specification; `feature-log.md` has an entry that
@@ -911,9 +911,9 @@ Review path: Security-Hybrid
       duplicate-key removal are marked as replaced, the
       way the file marks them ("Replaced in part on …"),
       and no link in the docs points to the removed section
-- [ ] "Text the Server Writes" in `rlsp-yaml/AGENTS.md`
+- [x] "Text the Server Writes" in `rlsp-yaml/AGENTS.md`
       says that the formatter never removes an entry
-- [ ] No entry of `.ai/backlog.md` names the setting,
+- [x] No entry of `.ai/backlog.md` names the setting,
       `dedup.rs` or `flow_comments.rs`: an entry that is
       about them alone is removed, and another loses that
       part

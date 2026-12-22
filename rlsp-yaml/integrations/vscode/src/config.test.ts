@@ -135,7 +135,6 @@ describe('getConfig — other fields unaffected', () => {
         flowStyle: 'warning',
         formatEnforceBlockStyle: false,
         duplicateKeys: 'error',
-        formatRemoveDuplicateKeys: false,
         formatIndentSequences: true,
         formatEnable: true,
       };

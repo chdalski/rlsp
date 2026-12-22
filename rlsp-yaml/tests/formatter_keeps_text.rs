@@ -533,23 +533,6 @@ fn failure_report(failures: &[Failure]) -> String {
     )
 }
 
-/// The option sets the sweep formats with.  `RemoveDuplicateKeys` and
-/// `Combined` are left out on purpose: `format_remove_duplicate_keys` deletes
-/// entries, and the comment sweep checks its data against `expected_data`.
-const SWEPT: [OptionSet; 11] = [
-    OptionSet::Default,
-    OptionSet::EnforceBlockStyle,
-    OptionSet::Narrow,
-    OptionSet::Wide,
-    OptionSet::IndentlessSequences,
-    OptionSet::PreserveQuotes,
-    OptionSet::SingleQuote,
-    OptionSet::RemoveUnneededQuotes,
-    OptionSet::RemoveRedundantTags,
-    OptionSet::TabWidthFour,
-    OptionSet::Yaml11,
-];
-
 #[rstest]
 #[case::default(OptionSet::Default)]
 #[case::enforce_block_style(OptionSet::EnforceBlockStyle)]
@@ -562,6 +545,7 @@ const SWEPT: [OptionSet; 11] = [
 #[case::remove_redundant_tags(OptionSet::RemoveRedundantTags)]
 #[case::tab_width_four(OptionSet::TabWidthFour)]
 #[case::yaml_1_1(OptionSet::Yaml11)]
+#[case::combined(OptionSet::Combined)]
 fn formatter_keeps_every_inserted_token(#[case] option_set: OptionSet) {
     let options = option_set.options();
     let outcome = run_sweep(prepared(), &|text| format_yaml(text, &options));
@@ -579,16 +563,24 @@ fn formatter_keeps_every_inserted_token(#[case] option_set: OptionSet) {
     );
 }
 
+// The cases of the sweep above are every option set.
 #[test]
-fn the_swept_option_sets_are_all_but_the_two_that_delete_entries() {
-    let left_out: Vec<OptionSet> = OptionSet::ALL
-        .into_iter()
-        .filter(|set| !SWEPT.contains(set))
-        .collect();
-    assert_eq!(
-        left_out,
-        [OptionSet::RemoveDuplicateKeys, OptionSet::Combined]
-    );
+fn every_option_set_is_swept() {
+    let swept = [
+        OptionSet::Default,
+        OptionSet::EnforceBlockStyle,
+        OptionSet::Narrow,
+        OptionSet::Wide,
+        OptionSet::IndentlessSequences,
+        OptionSet::PreserveQuotes,
+        OptionSet::SingleQuote,
+        OptionSet::RemoveUnneededQuotes,
+        OptionSet::RemoveRedundantTags,
+        OptionSet::TabWidthFour,
+        OptionSet::Yaml11,
+        OptionSet::Combined,
+    ];
+    assert_eq!(swept, OptionSet::ALL);
 }
 
 #[test]

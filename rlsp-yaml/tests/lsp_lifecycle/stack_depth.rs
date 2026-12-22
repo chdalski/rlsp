@@ -140,7 +140,7 @@ enum Call {
 #[derive(Clone, Copy, Debug)]
 enum Formatter {
     Default,
-    /// Converts flow collections to block style and removes duplicate keys.
+    /// Converts flow collections to block style.
     EnforceBlockStyle,
 }
 
@@ -506,7 +506,6 @@ fn settings(proxy: &FakeProxy, max_nesting_depth: usize, formatter: Formatter) -
         "duplicateKeys": "error",
         "customTags": ["!x"],
         "formatEnforceBlockStyle": enforce,
-        "formatRemoveDuplicateKeys": enforce,
     })
 }
 

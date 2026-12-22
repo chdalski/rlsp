@@ -137,11 +137,11 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
         "a:\n- &x !!str\n# c\nb: *x\n",
     ),
     (
-        "anchor in a removed duplicate entry",
+        "anchor in an entry with a duplicate key",
         "a: &x 1\nb: *x\na: 2\n",
     ),
     (
-        "anchor on a collection in a removed duplicate entry",
+        "anchor on a collection in an entry with a duplicate key",
         "b: &z [1]\nb: *z\n",
     ),
     ("indented mapping in a sequence", "- a: 1\n  b: 2\n"),
@@ -257,7 +257,7 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
     ),
     ("plain and quoted keys", "a: 1\n\"a\": 2\n'a': 3\n"),
     (
-        "comment on a key with a removed duplicate",
+        "comment on a key with a duplicate",
         "# lead\na: 1 # one\nb: 2\na: 3 # three\n",
     ),
     (
@@ -354,7 +354,6 @@ pub enum OptionSet {
     SingleQuote,
     RemoveUnneededQuotes,
     RemoveRedundantTags,
-    RemoveDuplicateKeys,
     TabWidthFour,
     Yaml11,
     /// Several options that change the layout at once.
@@ -398,10 +397,6 @@ impl OptionSet {
                 format_remove_redundant_tags: true,
                 ..base()
             },
-            Self::RemoveDuplicateKeys => YamlFormatOptions {
-                format_remove_duplicate_keys: true,
-                ..base()
-            },
             Self::TabWidthFour => YamlFormatOptions {
                 tab_width: 4,
                 ..base()
@@ -416,13 +411,12 @@ impl OptionSet {
                 print_width: 20,
                 tab_width: 4,
                 single_quote: true,
-                format_remove_duplicate_keys: true,
                 ..base()
             },
         }
     }
 
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 12] = [
         Self::Default,
         Self::EnforceBlockStyle,
         Self::Narrow,
@@ -432,7 +426,6 @@ impl OptionSet {
         Self::SingleQuote,
         Self::RemoveUnneededQuotes,
         Self::RemoveRedundantTags,
-        Self::RemoveDuplicateKeys,
         Self::TabWidthFour,
         Self::Yaml11,
         Self::Combined,

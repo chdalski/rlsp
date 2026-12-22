@@ -1079,10 +1079,6 @@ impl Backend {
                 .as_ref()
                 .and_then(|s| s.format_enforce_block_style)
                 .unwrap_or(false),
-            format_remove_duplicate_keys: settings
-                .as_ref()
-                .and_then(|s| s.format_remove_duplicate_keys)
-                .unwrap_or(false),
             format_indent_sequences: settings
                 .as_ref()
                 .and_then(|s| s.format_indent_sequences)
@@ -3331,32 +3327,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn formatting_that_removes_a_duplicate_key_leaves_the_stored_documents_as_loaded() {
-        let service =
-            backend_with_settings(&serde_json::json!({ "formatRemoveDuplicateKeys": true }));
+    async fn formatting_that_changes_the_style_of_a_scalar_leaves_the_stored_documents_as_loaded() {
+        let service = backend_with_settings(&serde_json::json!({}));
         let backend = service.inner();
-        let uri = Url::parse("file:///test/duplicate.yaml").unwrap();
-        let text = "a: 1\nb: 2\na: 1\n";
+        let uri = Url::parse("file:///test/indicator.yaml").unwrap();
+        // The formatter prints a block scalar without content in double
+        // quotes when a comment follows the document, on a copy of the stored
+        // documents.
+        let text = "--- |1-\n# c\n";
         let stored = backend.document_store.lock().unwrap().open(
             uri.clone(),
             text.to_string(),
             ReadAs::at_limit(DEFAULT_MAX_NESTING_DEPTH),
         );
-        let entries_of_the_root = || {
-            let rlsp_yaml_parser::node::Node::Mapping { entries, .. } = &stored.documents()[0].root
+        let stored_style = || {
+            let rlsp_yaml_parser::node::Node::Scalar { style, .. } = &stored.documents()[0].root
             else {
-                panic!("the root is a mapping");
+                panic!("the root is a scalar");
             };
-            entries.len()
+            *style
         };
+        let style_as_loaded = stored_style();
 
         let first = formatted_text(backend, &uri, text).await;
         let second = formatted_text(backend, &uri, text).await;
 
-        // The last of the duplicates stays.
-        assert_eq!(first.as_deref(), Some("b: 2\na: 1\n"));
+        assert_eq!(first.as_deref(), Some("---\n\"\"\n# c\n"));
         assert_eq!(second, first);
-        assert_eq!(entries_of_the_root(), 3);
+        assert_eq!(stored_style(), style_as_loaded);
     }
 
     #[tokio::test]

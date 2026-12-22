@@ -12,6 +12,8 @@ text follows these rules in this order; an earlier rule wins over a later one.
 
 1. **The output loads and keeps the data.** It loads with `rlsp-yaml-parser`
    and gives the same data — see Crate Boundaries in the root `AGENTS.md`.
+   The formatter never removes an entry, not even one of two with equal
+   keys: which entry is right is the author's choice.
 2. **Every comment stays at its entry.** No comment is deleted or moved.
    - A code action that cannot keep a comment at its entry is offered disabled
      with the reason. The one exception is the comment after the closing

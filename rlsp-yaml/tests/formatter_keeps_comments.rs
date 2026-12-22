@@ -32,9 +32,8 @@ use std::sync::OnceLock;
 use inputs::{EXTRA_INPUTS, OptionSet, corpus_files, corpus_source, long_escaped_key, suite_files};
 use rlsp_yaml::editing::editor_config::LineEnding;
 use rlsp_yaml::editing::formatter::{YamlFormatOptions, format_yaml};
-use rlsp_yaml::server::YamlVersion;
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{Event, ScalarStyle, Span, load, parse_events};
+use rlsp_yaml_parser::{Event, load, parse_events};
 use rstest::rstest;
 
 // ---- inputs -----------------------------------------------------------------
@@ -313,98 +312,15 @@ fn prepared(kind: Kind) -> &'static Prepared {
 
 // ---- the check --------------------------------------------------------------
 
-/// The entry of `entries` or its parts defines an anchor.
-fn defines_anchor(node: &Node<Span>) -> bool {
-    node.anchor().is_some()
-        || match node {
-            Node::Mapping { entries, .. } => entries
-                .iter()
-                .any(|(key, value)| defines_anchor(key) || defines_anchor(value)),
-            Node::Sequence { items, .. } => items.iter().any(defines_anchor),
-            Node::Scalar { .. } | Node::Alias { .. } => false,
-        }
-}
-
-/// What `format_remove_duplicate_keys` takes as one key: a scalar by tag and
-/// value, an alias by name; under YAML 1.1 also by quoting, since `y` is a
-/// boolean there and `"y"` a string.  The merge key `<<` and keys that are
-/// collections are no keys to merge.
-fn duplicate_key_identity(key: &Node<Span>, version: YamlVersion) -> Option<String> {
-    match key {
-        Node::Scalar {
-            value, tag, style, ..
-        } => {
-            if value == "<<" && *style == ScalarStyle::Plain {
-                return None;
-            }
-            let quoting = if version == YamlVersion::V1_1 {
-                format!("{}", *style == ScalarStyle::Plain)
-            } else {
-                String::new()
-            };
-            Some(format!("{tag:?}\0{value}\0{quoting}"))
-        }
-        Node::Alias { name, .. } => Some(format!("*{name}")),
-        Node::Mapping { .. } | Node::Sequence { .. } => None,
-    }
-}
-
-/// The reference for the duplicate keys option, independent of the formatter:
-/// of entries with one key the last stays, and so does any entry that defines
-/// an anchor, since an alias further down may name it.
-fn without_duplicate_keys(node: &mut Node<Span>, version: YamlVersion) {
-    match node {
-        Node::Mapping { entries, .. } => {
-            let identities: Vec<Option<String>> = entries
-                .iter()
-                .map(|(key, _)| duplicate_key_identity(key, version))
-                .collect();
-            let keep: Vec<bool> = entries
-                .iter()
-                .zip(&identities)
-                .enumerate()
-                .map(|(index, ((key, value), identity))| {
-                    identity.is_none()
-                        || identities
-                            .iter()
-                            .skip(index + 1)
-                            .all(|later| later != identity)
-                        || defines_anchor(key)
-                        || defines_anchor(value)
-                })
-                .collect();
-            let mut index = 0;
-            entries.retain(|_| {
-                index += 1;
-                keep.get(index - 1).copied().unwrap_or(true)
-            });
-            for (_, value) in entries.iter_mut() {
-                without_duplicate_keys(value, version);
-            }
-        }
-        Node::Sequence { items, .. } => {
-            for item in items {
-                without_duplicate_keys(item, version);
-            }
-        }
-        Node::Scalar { .. } | Node::Alias { .. } => {}
-    }
-}
-
-/// The data that the output of `format_yaml(text, options)` must load to.
-fn expected_data(text: &str, options: &YamlFormatOptions) -> String {
-    let Ok(mut docs) = load(text) else {
+/// The data that the output of the formatter must load to: the data of
+/// `text`, whatever the options.
+fn expected_data(text: &str) -> String {
+    let Ok(docs) = load(text) else {
         return String::new();
     };
-    let mut out = String::new();
-    for doc in &mut docs {
-        if options.format_remove_duplicate_keys {
-            without_duplicate_keys(&mut doc.root, options.yaml_version);
-        }
-        out.push_str(&loaded_data::node_signature(&doc.root));
-        out.push('\n');
-    }
-    out
+    docs.iter()
+        .map(|doc| loaded_data::node_signature(&doc.root) + "\n")
+        .collect()
 }
 
 enum Problem {
@@ -466,7 +382,7 @@ fn check(text: &str, options: &YamlFormatOptions) -> (String, Option<Problem>) {
     let extra = multiset_difference(&after, &before);
     let problem = if !missing.is_empty() || !extra.is_empty() {
         Some(Problem::CommentsDiffer { missing, extra })
-    } else if data != expected_data(text, options) {
+    } else if data != expected_data(text) {
         Some(Problem::DataDiffers)
     } else if second != output {
         Some(Problem::Unstable)
@@ -497,7 +413,6 @@ fn formatter_keeps_every_comment(
         OptionSet::SingleQuote,
         OptionSet::RemoveUnneededQuotes,
         OptionSet::RemoveRedundantTags,
-        OptionSet::RemoveDuplicateKeys,
         OptionSet::TabWidthFour,
         OptionSet::Yaml11,
         OptionSet::Combined
@@ -784,20 +699,16 @@ fn every_pinned_input_admits_a_variant() {
     "? - a\n  - b\n: c\n",
     "?   - a\n    - b\n: c\n"
 )]
-#[case::duplicate_key_with_an_alias_keeps_the_anchor(
-    OptionSet::RemoveDuplicateKeys,
+#[case::duplicate_key_with_an_alias_stays(
+    OptionSet::Default,
     "a: &x 1\nb: *x\na: 2\n",
     "a: &x 1\nb: *x\na: 2\n"
 )]
-#[case::duplicate_merge_keys_stay(
-    OptionSet::RemoveDuplicateKeys,
-    "<<: *x\n<<: *y\n",
-    "<<: *x\n<<: *y\n"
-)]
-#[case::duplicate_key_with_a_comment(
-    OptionSet::RemoveDuplicateKeys,
+#[case::duplicate_merge_keys_stay(OptionSet::Default, "<<: *x\n<<: *y\n", "<<: *x\n<<: *y\n")]
+#[case::duplicate_key_with_a_comment_stays(
+    OptionSet::Default,
     "# lead\na: 1 # one\nb: 2\na: 3 # three\n",
-    "# lead\n# one\nb: 2\na: 3 # three\n"
+    "# lead\na: 1 # one\nb: 2\na: 3 # three\n"
 )]
 #[case::quoted_key_next_to_the_plain_one_in_yaml_1_1(
     OptionSet::Yaml11,
@@ -1212,37 +1123,4 @@ fn every_line_of_a_long_input_is_a_position() {
 fn trailing_comments_skip_blank_and_comment_lines() {
     let lines = ["a: 1\n", "\n", "# c\n", "  \n", "b: 2\n"];
     assert_eq!(positions(&lines, Kind::Trailing), vec![0, 4]);
-}
-
-#[rstest]
-#[case::last_wins("a: 1\na: 2\n", "a: 2\n")]
-#[case::quoted_and_plain_are_one_key("a: 1\n\"a\": 2\n", "\"a\": 2\n")]
-#[case::int_and_string_are_two_keys("1: a\n\"1\": b\n", "1: a\n\"1\": b\n")]
-#[case::anchor_keeps_the_entry("a: &x 1\nb: *x\na: 2\n", "a: &x 1\nb: *x\na: 2\n")]
-#[case::merge_keys_stay("<<: *x\n<<: *y\n", "<<: *x\n<<: *y\n")]
-#[case::nested("k:\n  a: 1\n  a: 2\n", "k:\n  a: 2\n")]
-fn the_reference_removal_of_duplicate_keys(#[case] text: &str, #[case] expected: &str) {
-    let options = OptionSet::RemoveDuplicateKeys.options();
-    assert_eq!(
-        expected_data(text, &options),
-        loaded_data::data_signature(expected).unwrap_or_default(),
-    );
-}
-
-#[test]
-fn the_reference_tells_quoted_and_plain_keys_apart_in_yaml_1_1_only() {
-    let text = "y: a\n\"y\": b\n";
-    let kept = loaded_data::data_signature(text).unwrap_or_default();
-    assert_eq!(expected_data(text, &OptionSet::Yaml11.options()), kept);
-    let deduped = YamlFormatOptions {
-        format_remove_duplicate_keys: true,
-        yaml_version: YamlVersion::V1_1,
-        ..YamlFormatOptions::default()
-    };
-    assert_eq!(expected_data(text, &deduped), kept);
-    let one_key = YamlFormatOptions {
-        yaml_version: YamlVersion::V1_2,
-        ..deduped
-    };
-    assert_ne!(expected_data(text, &one_key), kept);
 }

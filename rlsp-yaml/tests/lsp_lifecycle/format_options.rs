@@ -157,7 +157,9 @@ const BLOCK_SEQUENCE: &str = "items:\n  - aaaa\n  - bbbb\n  - cccc\n  - dddd\n  
 #[case::bracket_spacing_off(json!({ "formatBracketSpacing": false }), 2, "a: {x: 1}\n", "a: {x: 1}\n", "a: { x: 1 }\n")]
 #[case::enforce_block_style(json!({ "formatEnforceBlockStyle": true }), 2, "a: {x: 1}\n", "a:\n  x: 1\n", "a: { x: 1 }\n")]
 #[case::enforce_block_style_with_a_comment_in_a_flow_collection(json!({ "formatEnforceBlockStyle": true }), 2, "k: [a, # c\n  b]\n", "k:\n  - a # c\n  - b\n", "k: [\n    a, # c\n    b,\n  ]\n")]
-#[case::remove_duplicate_keys(json!({ "formatRemoveDuplicateKeys": true }), 2, "a: 1\na: 2\n", "a: 2\n", "a: 1\na: 2\n")]
+// The setting `formatRemoveDuplicateKeys` no longer exists: a client that
+// still sends it gets every entry back, and its other settings stay in force.
+#[case::removed_setting_for_duplicate_keys_is_ignored(json!({ "formatRemoveDuplicateKeys": true, "formatSingleQuote": true }), 2, "a:   \"x\" # c\nb:\n  c:   1\n  c: 2\na: \"y\"\n", "a: 'x' # c\nb:\n  c: 1\n  c: 2\na: 'y'\n", "a: \"x\" # c\nb:\n  c: 1\n  c: 2\na: \"y\"\n")]
 #[case::indent_sequences_off(json!({ "formatIndentSequences": false }), 2, "a:\n  - 1\n", "a:\n- 1\n", "a:\n  - 1\n")]
 #[case::yaml_version_1_1(json!({ "yamlVersion": "1.1", "formatRemoveUnneededQuotes": true }), 2, "v: \"yes\"\nw: \"x\"\n", "v: \"yes\"\nw: x\n", "v: \"yes\"\nw: \"x\"\n")]
 #[case::yaml_version_1_2(json!({ "yamlVersion": "1.2", "formatRemoveUnneededQuotes": true }), 2, "v: \"yes\"\nw: \"x\"\n", "v: yes\nw: x\n", "v: \"yes\"\nw: \"x\"\n")]

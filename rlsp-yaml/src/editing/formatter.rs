@@ -9,8 +9,6 @@ use rlsp_yaml_parser::{Event, ScalarStyle, Span};
 use crate::editing::editor_config::LineEnding;
 
 mod blank_lines;
-mod dedup;
-mod flow_comments;
 mod mapping_render;
 mod node_to_doc;
 /// YAML formatting options and their defaults.
@@ -231,8 +229,8 @@ fn stream_comments(stream: &str) -> Option<Vec<(u32, &str)>> {
         .ok()
 }
 
-/// The pre-passes over the AST: duplicate-key removal when enabled, then the
-/// style of the scalars that cannot print as written.
+/// The pre-pass over the AST: the style of the scalars that cannot print as
+/// written.
 fn settle_documents(
     documents: Vec<Document<Span>>,
     options: &YamlFormatOptions,
@@ -240,10 +238,6 @@ fn settle_documents(
     documents
         .into_iter()
         .map(|mut doc| {
-            if options.format_remove_duplicate_keys {
-                let version = Directives::of(&doc).reader_version(options);
-                dedup::dedup_mapping_keys(&mut doc.root, version);
-            }
             quote_block_scalars_with_indent_indicator(
                 &mut doc.root,
                 false,
@@ -1451,14 +1445,26 @@ mod tests {
         }
     }
 
+    // The formatter never removes an entry: equal keys all stay, with their
+    // comments and blank lines.
+    #[rstest]
+    #[case::between_document_comments("# p\n---\n# m\na: 1\na: 2\n# e\n...\n# z\n")]
+    #[case::after_a_literal_with_blank_lines("a: |\n  x\n\n  y\nb: |\n  p\nb: 2\n")]
+    #[case::between_blank_lines("a: 1\n\nb: 2\n\nb: 3\n\nc: 4\n\nd: 5\n")]
+    #[case::with_comments_around_each_entry(
+        "# one\na: 1 # two\n\n# three\nb: 2 # four\n\n# five\nb: 3 # six\n\n# seven\nc: 4\n"
+    )]
+    #[case::around_an_entry_with_two_comments("a: 1\nb: # c\n  v # d\na: 2\n")]
+    fn equal_keys_all_stay(#[case] input: &str) {
+        assert_formats_to(input, input);
+    }
+
     #[test]
-    fn duplicate_key_removal_leaves_document_comments_in_place() {
-        let opts = YamlFormatOptions {
-            format_remove_duplicate_keys: true,
-            ..default_opts()
-        };
-        let output = format_yaml("# p\n---\n# m\na: 1\na: 2\n# e\n...\n# z\n", &opts);
-        assert_eq!(output, "# p\n---\n# m\na: 2\n# e\n...\n# z\n");
+    fn equal_keys_of_a_flow_mapping_all_stay() {
+        assert_formats_to(
+            "k: {a: 1, # c\n  b: 2, a: 3}\n",
+            "k: {\n    a: 1, # c\n    b: 2,\n    a: 3,\n  }\n",
+        );
     }
 
     #[test]
@@ -1606,16 +1612,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn literal_blank_lines_survive_removal_of_a_duplicate_key() {
-        let opts = YamlFormatOptions {
-            format_remove_duplicate_keys: true,
-            ..default_opts()
-        };
-        let output = format_yaml("a: |\n  x\n\n  y\nb: |\n  p\nb: 2\n", &opts);
-        assert_eq!(output, "a: |\n  x\n\n  y\nb: 2\n");
-    }
-
     // ---- Group: blank lines come back from node and comment positions ----
 
     /// The lines of `text` that have a blank line above them.
@@ -1638,16 +1634,6 @@ mod tests {
             let output = format_yaml(input, &options);
             assert_eq!(lines_below_a_blank_line(&output), ["b: 1", "c: 2"]);
         }
-    }
-
-    #[test]
-    fn blank_lines_after_a_removed_duplicate_key_stay() {
-        let opts = YamlFormatOptions {
-            format_remove_duplicate_keys: true,
-            ..default_opts()
-        };
-        let output = format_yaml("a: 1\n\nb: 2\n\nb: 3\n\nc: 4\n\nd: 5\n", &opts);
-        assert_eq!(output, "a: 1\n\nb: 3\n\nc: 4\n\nd: 5\n");
     }
 
     #[rstest]
@@ -1711,26 +1697,6 @@ mod tests {
         assert!(output.ends_with('\n'));
     }
 
-    #[test]
-    fn comments_at_a_removed_duplicate_key_are_kept_once() {
-        let opts = YamlFormatOptions {
-            format_remove_duplicate_keys: true,
-            ..default_opts()
-        };
-        let input =
-            "# one\na: 1 # two\n\n# three\nb: 2 # four\n\n# five\nb: 3 # six\n\n# seven\nc: 4\n";
-        let output = format_yaml(input, &opts);
-        for comment in [
-            "# one", "# two", "# three", "# four", "# five", "# six", "# seven",
-        ] {
-            assert_eq!(
-                output.matches(comment).count(),
-                1,
-                "{comment} in {output:?}"
-            );
-        }
-    }
-
     /// The texts under `tests/prettier/`: Prettier's output and the
     /// formatter's for the yaml-test-suite and the formatter fixtures.
     fn comparison_texts() -> Vec<(String, String)> {
@@ -1779,37 +1745,31 @@ mod tests {
         };
         let texts = comparison_texts();
         assert!(texts.len() > 100, "{} texts", texts.len());
-        for remove_duplicate_keys in [false, true] {
-            let options = YamlFormatOptions {
-                format_remove_duplicate_keys: remove_duplicate_keys,
-                ..default_opts()
+        let options = default_opts();
+        for (name, text) in &texts {
+            let Ok(documents) = options.loader().load(text) else {
+                continue;
             };
-            for (name, text) in &texts {
-                let Ok(documents) = options.loader().load(text) else {
-                    continue;
-                };
-                let documents = settle_documents(documents, &options);
-                if documents.is_empty() {
-                    continue;
-                }
-                let mut printed = render_documents(&documents, text, &options);
-                printed.push('\n');
-                let Ok(printed_documents) = options.loader().load(&printed) else {
-                    continue;
-                };
-                let restored =
-                    blank_lines::restore_blank_lines(text, &documents, &printed, &options);
-                assert_eq!(
-                    without_blank_lines(&restored),
-                    without_blank_lines(&printed),
-                    "{name}"
-                );
-                assert!(
-                    blank_lines::same_content(&restored, &printed_documents, &options),
-                    "{name}"
-                );
-                assert_eq!(comments_of(&restored), comments_of(&printed), "{name}");
+            let documents = settle_documents(documents, &options);
+            if documents.is_empty() {
+                continue;
             }
+            let mut printed = render_documents(&documents, text, &options);
+            printed.push('\n');
+            let Ok(printed_documents) = options.loader().load(&printed) else {
+                continue;
+            };
+            let restored = blank_lines::restore_blank_lines(text, &documents, &printed, &options);
+            assert_eq!(
+                without_blank_lines(&restored),
+                without_blank_lines(&printed),
+                "{name}"
+            );
+            assert!(
+                blank_lines::same_content(&restored, &printed_documents, &options),
+                "{name}"
+            );
+            assert_eq!(comments_of(&restored), comments_of(&printed), "{name}");
         }
     }
 
@@ -2590,13 +2550,6 @@ mod tests {
                 },
             ),
             (
-                "remove duplicate keys",
-                YamlFormatOptions {
-                    format_remove_duplicate_keys: true,
-                    ..base()
-                },
-            ),
-            (
                 "crlf",
                 YamlFormatOptions {
                     line_ending: LineEnding::Crlf,
@@ -3030,20 +2983,6 @@ mod tests {
     ) {
         assert_eq!(format_yaml(input, &default_opts()), expected);
         assert_comments_stay_at_their_elements(input, &default_opts(), "default");
-    }
-
-    // With the option that removes duplicate keys, the comment of a removed
-    // entry moves above the next entry that stays; the flow mapping stays flow
-    // and prints it.
-    #[test]
-    fn flow_mapping_stays_flow_with_the_comment_of_a_removed_duplicate_key() {
-        let opts = YamlFormatOptions {
-            format_remove_duplicate_keys: true,
-            ..default_opts()
-        };
-        let output = format_yaml("k: {a: 1, # c\n  b: 2, a: 3}\n", &opts);
-        assert_eq!(output, "k: {\n    # c\n    b: 2,\n    a: 3,\n  }\n");
-        assert_eq!(format_yaml(&output, &opts), output);
     }
 
     // The deepest nesting the parser accepts, with no comment, one comment at the
@@ -3874,18 +3813,6 @@ mod tests {
     ) {
         assert_eq!(format_yaml(input, &opts), expected);
         assert_comments_kept(input, &opts, "options");
-    }
-
-    #[test]
-    fn duplicate_key_removal_keeps_comments_of_surviving_entries() {
-        let opts = YamlFormatOptions {
-            format_remove_duplicate_keys: true,
-            ..default_opts()
-        };
-        let input = "a: 1\nb: # c\n  v # d\na: 2\n";
-        let output = format_yaml(input, &opts);
-        assert_eq!(output, "b: # c\n  v # d\na: 2\n");
-        assert_eq!(format_yaml(&output, &opts), output);
     }
 
     // A comment that moves above its entry takes the blank line of that entry
