@@ -50,6 +50,8 @@ const BLANKS: [char; 2] = [' ', '\t'];
 /// - Replacing tabs with spaces (when the line contains tabs)
 /// - Deleting unused anchors (when cursor is on an `unusedAnchor` diagnostic)
 /// - Removing one entry of a duplicate key (when cursor is on a `duplicateKey` diagnostic)
+/// - Marking the file as YAML 1.1 (when cursor is on a `duplicateKey` diagnostic that YAML 1.1
+///   reads as two keys)
 /// - Converting quoted booleans to unquoted (`"true"` -> `true`)
 /// - Converting long strings to block scalars (`|` style)
 #[must_use]

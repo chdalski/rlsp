@@ -8,6 +8,9 @@
 //! before: they must be the same but for that entry.  Where that is not
 //! shown, or where a comment, an anchor or a modeline would no longer mean
 //! what it meant, the fix is offered disabled with its reason.
+//!
+//! Where YAML 1.2 alone takes the two keys for one (`yes` beside `"yes"`), a
+//! third fix marks the file as YAML 1.1 with a modeline.
 
 use std::cell::{Cell, OnceCell};
 use std::collections::HashMap;
@@ -20,9 +23,12 @@ use rlsp_yaml_parser::{CollectionStyle, Document, ResolvedTag, Span};
 
 use crate::editing::formatter::YamlFormatOptions;
 use crate::lsp_util::span_to_lsp;
-use crate::mapping_keys::{KeyReading, MappingKeys};
+use crate::mapping_keys::{KeyReading, MappingKeys, yaml11_reading};
 use crate::navigation::collect_anchor_alias_entries;
-use crate::schema::association::{extract_custom_tags, extract_schema_url, extract_yaml_version};
+use crate::schema::association::{
+    extract_custom_tags, extract_schema_url, extract_yaml_version, yaml11_modeline_edit,
+};
+use crate::server::YamlVersion;
 
 use super::same_data::{Entry, keeps_all_but_the_entry};
 use super::{BLANKS, disabled_action, make_action};
@@ -45,6 +51,13 @@ const MOVES_A_MODELINE: &str =
     "Removing the entry would move a modeline into the lines the server reads modelines from.";
 const CHANGES_MORE: &str = "Removing the entry would change more than the entry.";
 
+const TREAT_AS_YAML11: &str = "Treat this file as YAML 1.1";
+const BOOLEAN_WORDS: &str = " (yes, no, on, off are booleans)";
+const DUPLICATE_IN_YAML11: &str =
+    "Read as YAML 1.1, the file still holds a duplicate key. Remove one of its entries.";
+const MOVES_ANOTHER_MODELINE: &str = "The new line would push another modeline of the file out of the lines the server reads modelines from. Move that modeline further up first.";
+const NOT_YAML11_AFTERWARDS: &str = "With the modeline the file would not load as YAML 1.1.";
+
 /// The duplicate keys of the stored documents, found once for a request.
 pub(super) struct DuplicateKeys<'a> {
     docs: &'a [Document<Span>],
@@ -57,6 +70,10 @@ pub(super) struct DuplicateKeys<'a> {
     /// fix in that document.
     aliases: Vec<OnceCell<Vec<(&'a str, u32)>>>,
     checked: Cell<usize>,
+    /// The edit that marks the file as YAML 1.1, or the reason why it cannot
+    /// be applied: the same for every diagnostic, and worked out for the
+    /// first that asks.
+    yaml11_modeline: OnceCell<Result<TextEdit, &'static str>>,
 }
 
 /// A key the validator reports, and the mapping it stands in.
@@ -68,6 +85,8 @@ struct Found<'a> {
     mapping_end: u32,
     entry: usize,
     earlier: usize,
+    /// Whether YAML 1.2 alone takes the two keys for one.
+    for_yaml12_alone: bool,
 }
 
 impl<'a> DuplicateKeys<'a> {
@@ -97,7 +116,58 @@ impl<'a> DuplicateKeys<'a> {
             by_range,
             aliases: docs.iter().map(|_| OnceCell::new()).collect(),
             checked: Cell::new(0),
+            yaml11_modeline: OnceCell::new(),
         }
+    }
+
+    /// The edit that writes the YAML 1.1 modeline into `text`, or the reason
+    /// why it is offered disabled.  The text with the modeline is loaded
+    /// once for a request, whatever the outcome.
+    fn yaml11_modeline(
+        &self,
+        file: &str,
+        options: &YamlFormatOptions,
+    ) -> &Result<TextEdit, &'static str> {
+        self.yaml11_modeline.get_or_init(|| {
+            let (replaced, modeline) = yaml11_modeline_edit(file, self.docs);
+            let after = [
+                file.get(..replaced.start).ok_or(NOT_YAML11_AFTERWARDS)?,
+                modeline.as_str(),
+                file.get(replaced.end..).ok_or(NOT_YAML11_AFTERWARDS)?,
+            ]
+            .concat();
+            let read_as = options.read_as().for_file(&after);
+            let loaded = read_as.parse(&after);
+            if read_as.yaml_version != YamlVersion::V1_1 || !loaded.diagnostics.is_empty() {
+                return Err(NOT_YAML11_AFTERWARDS);
+            }
+            if (extract_schema_url(file), extract_custom_tags(file))
+                != (extract_schema_url(&after), extract_custom_tags(&after))
+            {
+                return Err(MOVES_ANOTHER_MODELINE);
+            }
+            let mut duplicates = Vec::new();
+            for (doc, document) in loaded.documents.iter().enumerate() {
+                collect(
+                    &document.root,
+                    doc,
+                    &MappingKeys::of(document),
+                    &mut duplicates,
+                );
+            }
+            if !duplicates.is_empty() {
+                return Err(DUPLICATE_IN_YAML11);
+            }
+            let index = self.docs.first().ok_or(NOT_YAML11_AFTERWARDS)?.line_index();
+            let span = Span {
+                start: u32::try_from(replaced.start).map_err(|_| NOT_YAML11_AFTERWARDS)?,
+                end: u32::try_from(replaced.end).map_err(|_| NOT_YAML11_AFTERWARDS)?,
+            };
+            Ok(TextEdit {
+                range: span_to_lsp(span, index),
+                new_text: modeline,
+            })
+        })
     }
 
     /// The duplicate that `diag` stands on.  `None` when the documents hold
@@ -135,13 +205,19 @@ fn collect<'a>(
             loc,
             ..
         } => {
-            found.extend(keys.duplicates(entries).into_iter().map(|duplicate| Found {
+            let duplicates = keys.duplicates(entries);
+            found.extend(duplicates.iter().map(|duplicate| Found {
                 doc,
                 entries,
                 style: *style,
                 mapping_end: loc.end,
                 entry: duplicate.entry,
                 earlier: duplicate.earlier,
+                for_yaml12_alone: keys.is_duplicate_for_yaml12_alone(
+                    entries,
+                    &duplicates,
+                    *duplicate,
+                ),
             }));
             for (key, value) in entries {
                 collect(key, doc, keys, found);
@@ -181,7 +257,7 @@ pub(super) fn duplicate_key_actions(
     let within_limit = index.checked.get() < MAX_CHECKED_DIAGNOSTICS;
     index.checked.set(index.checked.get().saturating_add(1));
 
-    [
+    let removals = [
         (REMOVE_THIS, found.entry),
         (remove_earlier.as_str(), found.earlier),
     ]
@@ -214,8 +290,39 @@ pub(super) fn duplicate_key_actions(
                 Some(vec![diag.clone()]),
             ),
         }
-    })
-    .collect()
+    });
+    // A `%YAML` directive goes before the modeline: the fix would change
+    // nothing in its document.
+    let treat_as_yaml11 = (found.for_yaml12_alone && document.version.is_none()).then(|| {
+        let a_boolean_word = [found.entry, found.earlier].into_iter().any(|which| {
+            found
+                .entries
+                .get(which)
+                .and_then(|(key, _)| yaml11_reading(key))
+                .is_some_and(|reading| matches!(reading, KeyReading::Bool(_)))
+        });
+        let title = if a_boolean_word {
+            format!("{TREAT_AS_YAML11}{BOOLEAN_WORDS}")
+        } else {
+            TREAT_AS_YAML11.to_string()
+        };
+        match index.yaml11_modeline(text, options) {
+            Ok(edit) => make_action(
+                title,
+                uri,
+                vec![edit.clone()],
+                CodeActionKind::QUICKFIX,
+                Some(vec![diag.clone()]),
+            ),
+            Err(reason) => disabled_action(
+                &title,
+                CodeActionKind::QUICKFIX,
+                reason,
+                Some(vec![diag.clone()]),
+            ),
+        }
+    });
+    removals.chain(treat_as_yaml11).collect()
 }
 
 /// The removal of the entry `which` of the mapping of `found`.
@@ -1248,5 +1355,101 @@ mod tests {
             too_many,
             2 * duplicates.saturating_sub(MAX_CHECKED_DIAGNOSTICS)
         );
+    }
+
+    // ---- the fix that marks the file as YAML 1.1 ----
+
+    /// The outcome of each fix "Treat this file as YAML 1.1" offered for
+    /// `yaml`.
+    fn treated_as_yaml11(yaml: &str) -> Vec<Outcome> {
+        let options = YamlFormatOptions::default();
+        let docs = options.read_as().parse(yaml).documents;
+        let diagnostics = validate_duplicate_keys(&docs, &ValidationSettings::default());
+        let everywhere = Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+        code_actions(&docs, yaml, everywhere, &diagnostics, &test_uri(), &options)
+            .into_iter()
+            .filter(|action| action.title.starts_with(TREAT_AS_YAML11))
+            .map(|action| match (&action.disabled, &action.edit) {
+                (Some(disabled), None) => Err(disabled.reason.clone()),
+                (None, Some(edit)) => {
+                    let edits = edit
+                        .changes
+                        .as_ref()
+                        .and_then(|changes| changes.values().next())
+                        .expect("an edit of the document");
+                    let [edit] = edits.as_slice() else {
+                        panic!("one edit expected: {edits:?}");
+                    };
+                    Ok(apply_text_edit(yaml, edit))
+                }
+                other => panic!("an action has an edit or a reason: {other:?}"),
+            })
+            .collect()
+    }
+
+    const YAML11_MODELINE: &str = "# yaml-language-server: $yamlVersion=1.1";
+
+    // Modelines count in the first ten lines: the new first line pushes the
+    // one on the tenth out of them.
+    #[rstest]
+    #[case::schema("# yaml-language-server: $schema=https://example.com/s.json")]
+    #[case::tags("# yaml-language-server: $tags=!include")]
+    fn the_modeline_fix_is_disabled_where_it_would_push_another_modeline_out(
+        #[case] modeline: &str,
+    ) {
+        let on_line_nine = format!("yes: 1\n\"yes\": 2\n\n\n\n\n\n\n{modeline}\n");
+        let on_line_ten = format!("yes: 1\n\"yes\": 2\n\n\n\n\n\n\n\n{modeline}\n");
+
+        assert_eq!(
+            treated_as_yaml11(&on_line_nine),
+            [left(&format!("{YAML11_MODELINE}\n{on_line_nine}"))]
+        );
+        assert_eq!(
+            treated_as_yaml11(&on_line_ten),
+            [disabled(MOVES_ANOTHER_MODELINE)]
+        );
+    }
+
+    #[rstest]
+    #[case::the_pair_is_gone("yes: 1\nno: 2\n", YamlVersion::V1_2)]
+    #[case::the_file_is_read_as_yaml_1_1("yes: 1\ntrue: 2\n", YamlVersion::V1_1)]
+    fn a_stale_diagnostic_gets_no_modeline_fix(#[case] now: &str, #[case] version: YamlVersion) {
+        let before_options = YamlFormatOptions::default();
+        let before = before_options
+            .read_as()
+            .parse("yes: 1\n\"yes\": 2\n")
+            .documents;
+        let diagnostics = validate_duplicate_keys(&before, &ValidationSettings::default());
+        let options = YamlFormatOptions {
+            yaml_version: version,
+            ..YamlFormatOptions::default()
+        };
+        let docs = options.read_as().parse(now).documents;
+        let everywhere = Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+
+        let actions = code_actions(&docs, now, everywhere, &diagnostics, &test_uri(), &options);
+
+        assert!(
+            actions
+                .iter()
+                .all(|action| !action.title.starts_with(TREAT_AS_YAML11)),
+            "{actions:?}"
+        );
+    }
+
+    // The text with the modeline is loaded once for a request: every pair
+    // gets the same edit.
+    #[test]
+    fn every_pair_of_a_request_gets_the_same_modeline_fix() {
+        let pairs = 500;
+        let yaml: String = (1..=pairs)
+            .flat_map(|n| [format!("{n}e0: a\n"), format!("{n}.0: b\n")])
+            .collect();
+
+        let outcomes = treated_as_yaml11(&yaml);
+
+        assert_eq!(outcomes.len(), pairs);
+        let expected = left(&format!("{YAML11_MODELINE}\n{yaml}"));
+        assert!(outcomes.iter().all(|outcome| *outcome == expected));
     }
 }

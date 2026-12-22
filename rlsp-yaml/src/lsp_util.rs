@@ -34,7 +34,7 @@ pub fn source_lines_without_bom(text: &str) -> impl Iterator<Item = &str> {
 /// another without a gap and their concatenation is `text`. `None` only if an
 /// offset does not fall on a character boundary, which the buffer does not
 /// produce.
-fn lines_with_breaks(text: &str) -> Option<Vec<&str>> {
+pub fn lines_with_breaks(text: &str) -> Option<Vec<&str>> {
     let mut buffer = LineBuffer::new(text);
     let mut starts = Vec::new();
     while let Some(line) = buffer.consume_next() {

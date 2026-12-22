@@ -436,3 +436,289 @@ async fn a_text_that_does_not_load_gets_no_fix() {
         "{actions:?}"
     );
 }
+
+// ---- a pair that YAML 1.2 alone takes for one key ----
+
+const FOR_YAML_1_2_ALONE: &str = " in YAML 1.2; YAML 1.1 reads two different keys";
+const MODELINE: &str = "# yaml-language-server: $yamlVersion=1.1";
+const TREAT_AS_YAML_1_1: &str = "Treat this file as YAML 1.1";
+
+#[rstest]
+#[case::boolean_word_and_its_text("yes", "\"yes\"")]
+#[case::octal_of_yaml_1_2_and_its_number("0o17", "15")]
+#[case::leading_zero("012", "12")]
+#[case::exponent_without_a_dot("1e3", "1000.0")]
+#[case::underscores_and_their_text("1_000", "\"1_000\"")]
+#[case::tagged_integer_with_a_leading_zero("!!int 012", "12")]
+#[tokio::test]
+async fn the_message_says_where_yaml_1_1_reads_two_keys(#[case] first: &str, #[case] second: &str) {
+    let reported = duplicate_keys(&two_keys(first, second)).await;
+
+    let [(1, message)] = reported.as_slice() else {
+        panic!("one diagnostic on the second key: {reported:?}");
+    };
+    assert!(message.ends_with(FOR_YAML_1_2_ALONE), "{message}");
+}
+
+// Where YAML 1.1 reads no value from one of the keys, nobody knows whether
+// it reads two keys: the message does not say so.
+#[rstest]
+#[case::text_and_its_quoted_text("a", "\"a\"")]
+#[case::two_spellings_of_a_boolean("true", "True")]
+#[case::float_tag_on_an_integer("!!float 1", "1.0")]
+#[case::float_tag_on_an_exponent_without_a_dot("!!float 1e3", "1000.0")]
+#[case::integer_tag_on_an_octal_of_yaml_1_2("!!int 0o17", "15")]
+#[tokio::test]
+async fn the_message_names_no_version_where_yaml_1_1_reads_one_key_or_no_value(
+    #[case] first: &str,
+    #[case] second: &str,
+) {
+    let text = two_keys(first, second);
+    let reported = duplicate_keys(&text).await;
+
+    let [(1, message)] = reported.as_slice() else {
+        panic!("one diagnostic on the second key: {reported:?}");
+    };
+    assert!(!message.contains("YAML 1."), "{message}");
+    let actions = actions_for(&text, &disabled_support()).await;
+    assert!(
+        actions
+            .iter()
+            .all(|action| !is_titled(action, TREAT_AS_YAML_1_1)),
+        "{actions:?}"
+    );
+}
+
+#[tokio::test]
+async fn only_the_first_repeat_of_three_keys_is_explained() {
+    let text = "yes: 1\n\"yes\": 2\nyes: 3\n";
+
+    let reported = duplicate_keys(text).await;
+
+    let [(1, second), (2, third)] = reported.as_slice() else {
+        panic!("two diagnostics: {reported:?}");
+    };
+    assert!(second.ends_with(FOR_YAML_1_2_ALONE), "{second}");
+    assert!(!third.contains("YAML 1."), "{third}");
+    // Read as YAML 1.1, the first and the third are one key.
+    let actions = actions_for(text, &disabled_support()).await;
+    let fixes: Vec<_> = actions
+        .iter()
+        .filter(|action| is_titled(action, TREAT_AS_YAML_1_1))
+        .collect();
+    let [fix] = fixes.as_slice() else {
+        panic!("one fix, on the second key: {fixes:?}");
+    };
+    assert_eq!(
+        fix["disabled"]["reason"],
+        "Read as YAML 1.1, the file still holds a duplicate key. Remove one of its entries."
+    );
+}
+
+#[rstest]
+#[case::by_the_setting(json!({ "yamlVersion": "1.1" }), "yes: 1\ntrue: 2\n")]
+#[case::by_a_modeline(
+    json!({}),
+    "# yaml-language-server: $yamlVersion=1.1\nyes: 1\ntrue: 2\n"
+)]
+#[case::by_a_directive(json!({}), "%YAML 1.1\n---\nyes: 1\ntrue: 2\n")]
+#[tokio::test]
+async fn no_message_of_a_yaml_1_1_file_names_yaml_1_2(
+    #[case] options: serde_json::Value,
+    #[case] text: &str,
+) {
+    let (mut service, _log) = start_server(options).await;
+    send(&mut service, did_open_notification(DOC_URI, text)).await;
+
+    let diagnostics = service
+        .inner()
+        .get_diagnostics(DOC_URI)
+        .expect("diagnostics should exist");
+
+    let messages: Vec<&str> = diagnostics
+        .iter()
+        .filter(|d| matches!(&d.code, Some(NumberOrString::String(code)) if code == "duplicateKey"))
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(messages.len(), 1, "{diagnostics:?}");
+    assert!(
+        messages.iter().all(|m| !m.contains("YAML 1.")),
+        "{messages:?}"
+    );
+}
+
+fn is_titled(action: &serde_json::Value, title: &str) -> bool {
+    action["title"]
+        .as_str()
+        .is_some_and(|t| t.starts_with(title))
+}
+
+/// `text` with the fix "Treat this file as YAML 1.1" applied, and the title
+/// of the fix.
+async fn treated_as_yaml_1_1(text: &str) -> (String, String) {
+    let actions = actions_for(text, &json!({})).await;
+    let action = titled(&actions, TREAT_AS_YAML_1_1);
+    assert_eq!(action["kind"], "quickfix", "{action}");
+    (
+        apply_action(text, DOC_URI, action),
+        action["title"].as_str().expect("a title").to_string(),
+    )
+}
+
+// `<1.1>` stands for the modeline of YAML 1.1 and `M=` for a version
+// modeline up to its `=`.
+#[rstest]
+#[case::new_first_line("yes: 1\n\"yes\": 2\n", "<1.1>\nyes: 1\n\"yes\": 2\n")]
+#[case::crlf("yes: 1\r\n\"yes\": 2\r\n", "<1.1>\r\nyes: 1\r\n\"yes\": 2\r\n")]
+#[case::lone_cr("yes: 1\r\"yes\": 2\r", "<1.1>\ryes: 1\r\"yes\": 2\r")]
+#[case::after_a_byte_order_mark(
+    "\u{feff}yes: 1\n\"yes\": 2\n",
+    "\u{feff}<1.1>\nyes: 1\n\"yes\": 2\n"
+)]
+#[case::flow_mapping_without_a_line_break("{yes: 1, \"yes\": 2}", "")]
+#[case::before_a_tag_directive(
+    "%TAG ! tag:example.com,2000:\n---\nyes: 1\n\"yes\": 2\n",
+    "<1.1>\n%TAG ! tag:example.com,2000:\n---\nyes: 1\n\"yes\": 2\n"
+)]
+#[case::modeline_of_yaml_1_2("M=1.2\nyes: 1\n\"yes\": 2\n", "<1.1>\nyes: 1\n\"yes\": 2\n")]
+#[case::modeline_without_a_value("M=\nyes: 1\n\"yes\": 2\n", "<1.1>\nyes: 1\n\"yes\": 2\n")]
+#[case::modeline_with_no_version("M=2\nyes: 1\n\"yes\": 2\n", "<1.1>\nyes: 1\n\"yes\": 2\n")]
+#[case::modeline_with_no_version_before_one(
+    "M=2\nM=1.2\nyes: 1\n\"yes\": 2\n",
+    "<1.1>\nM=1.2\nyes: 1\n\"yes\": 2\n"
+)]
+#[case::modeline_value_of_two_utf16_units(
+    "M=\u{1F600}\u{1F600}\nyes: 1\n\"yes\": 2\n",
+    "<1.1>\nyes: 1\n\"yes\": 2\n"
+)]
+#[case::indented_modeline(
+    "m:\n  M=1.2\n  yes: 1\n  \"yes\": 2\n",
+    "m:\n  <1.1>\n  yes: 1\n  \"yes\": 2\n"
+)]
+#[case::modeline_after_crlf_and_a_byte_order_mark(
+    "\u{feff}M=1.2\r\nyes: 1\r\n\"yes\": 2\r\n",
+    "\u{feff}<1.1>\r\nyes: 1\r\n\"yes\": 2\r\n"
+)]
+#[case::modeline_text_in_a_block_scalar(
+    "s: |\n  M=1.2\nyes: 1\n\"yes\": 2\n",
+    "<1.1>\ns: |\n  M=1.2\nyes: 1\n\"yes\": 2\n"
+)]
+#[case::modeline_text_in_a_block_scalar_before_a_modeline(
+    "s: |\n  M=1.2\nM=1.2\nyes: 1\n\"yes\": 2\n",
+    "<1.1>\ns: |\n  M=1.2\nM=1.2\nyes: 1\n\"yes\": 2\n"
+)]
+#[case::modeline_text_in_a_quoted_scalar(
+    "s: \"x\n  M=1.2\n  y\"\nyes: 1\n\"yes\": 2\n",
+    "<1.1>\ns: \"x\n  M=1.2\n  y\"\nyes: 1\n\"yes\": 2\n"
+)]
+#[case::modeline_text_after_a_no_break_space(
+    "\u{a0}M=1.2\nyes: 1\n\"yes\": 2\n",
+    "<1.1>\n\u{a0}M=1.2\nyes: 1\n\"yes\": 2\n"
+)]
+#[case::modeline_with_a_note(
+    "M=1.2 keep, ticket 12\nyes: 1\n\"yes\": 2\n",
+    "<1.1>\nM=1.2 keep, ticket 12\nyes: 1\n\"yes\": 2\n"
+)]
+#[case::directive_of_yaml_1_2_in_another_document(
+    "yes: 1\n\"yes\": 2\n...\n%YAML 1.2\n---\na: 1\n",
+    "<1.1>\nyes: 1\n\"yes\": 2\n...\n%YAML 1.2\n---\na: 1\n"
+)]
+#[tokio::test]
+async fn the_fix_marks_the_file_as_yaml_1_1(#[case] text: &str, #[case] expected: &str) {
+    let prefix = "# yaml-language-server: $yamlVersion=";
+    let text = text.replace("M=", prefix);
+    let expected = if expected.is_empty() {
+        format!("<1.1>\n{text}")
+    } else {
+        expected.to_string()
+    };
+
+    let (result, title) = treated_as_yaml_1_1(&text).await;
+
+    assert_eq!(
+        result.replace(MODELINE, "<1.1>").replace(prefix, "M="),
+        expected
+    );
+    assert_eq!(
+        title,
+        "Treat this file as YAML 1.1 (yes, no, on, off are booleans)"
+    );
+    // The server reads the result as YAML 1.1: two keys.
+    assert_eq!(duplicate_keys(&result).await, []);
+}
+
+#[tokio::test]
+async fn the_title_names_the_boolean_words_only_for_a_boolean_key() {
+    let (result, title) = treated_as_yaml_1_1("0o17: 1\n15: 2\n").await;
+
+    assert_eq!(title, TREAT_AS_YAML_1_1);
+    assert_eq!(result, format!("{MODELINE}\n0o17: 1\n15: 2\n"));
+    assert_eq!(duplicate_keys(&result).await, []);
+}
+
+#[tokio::test]
+async fn a_document_with_a_yaml_directive_gets_the_explanation_and_no_fix() {
+    let text = "%YAML 1.2\n---\nyes: 1\n\"yes\": 2\n";
+
+    let reported = duplicate_keys(text).await;
+    let actions = actions_for(text, &disabled_support()).await;
+
+    let [(3, message)] = reported.as_slice() else {
+        panic!("one diagnostic: {reported:?}");
+    };
+    assert!(message.ends_with(FOR_YAML_1_2_ALONE), "{message}");
+    assert!(
+        actions
+            .iter()
+            .all(|action| !is_titled(action, TREAT_AS_YAML_1_1)),
+        "{actions:?}"
+    );
+    assert!(actions.iter().any(|action| is_titled(action, "Remove ")));
+}
+
+#[rstest]
+#[case::duplicate_in_another_mapping(
+    "yes: 1\n\"yes\": 2\nm: {yes: a, true: b}\n",
+    "Read as YAML 1.1, the file still holds a duplicate key. Remove one of its entries."
+)]
+#[case::duplicate_in_another_document(
+    "yes: 1\n\"yes\": 2\n---\nyes: a\ntrue: b\n",
+    "Read as YAML 1.1, the file still holds a duplicate key. Remove one of its entries."
+)]
+#[case::duplicate_in_a_mapping_that_is_a_key(
+    "yes: 1\n\"yes\": 2\n? {yes: a, true: b}\n: 3\n",
+    "Read as YAML 1.1, the file still holds a duplicate key. Remove one of its entries."
+)]
+#[case::tags_modeline_on_the_last_line_that_is_read(
+    "yes: 1\n\"yes\": 2\n\n\n\n\n\n\n\n# yaml-language-server: $tags=!include\n",
+    "The new line would push another modeline of the file out of the lines the server reads modelines from. Move that modeline further up first."
+)]
+#[tokio::test]
+async fn the_fix_is_offered_disabled_where_it_would_not_help_or_would_do_more(
+    #[case] text: &str,
+    #[case] reason: &str,
+) {
+    let actions = actions_for(text, &disabled_support()).await;
+
+    let action = titled(&actions, TREAT_AS_YAML_1_1);
+    assert_eq!(action["disabled"], json!({ "reason": reason }));
+    assert!(action.get("edit").is_none(), "{action}");
+
+    // A client that did not announce the support gets no disabled action.
+    let plain = actions_for(text, &json!({})).await;
+    assert!(
+        plain
+            .iter()
+            .all(|action| !is_titled(action, TREAT_AS_YAML_1_1)),
+        "{plain:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_tags_modeline_that_stays_in_the_lines_that_are_read_does_not_disable_the_fix() {
+    let text = "yes: 1\n\"yes\": 2\n\n\n\n\n\n\n# yaml-language-server: $tags=!include\n";
+
+    let (result, _) = treated_as_yaml_1_1(text).await;
+
+    assert_eq!(result, format!("{MODELINE}\n{text}"));
+}

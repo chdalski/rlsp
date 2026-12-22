@@ -13,7 +13,7 @@
 use std::cell::OnceCell;
 
 use rlsp_yaml_parser::node::{Document, Node};
-use rlsp_yaml_parser::schema::scalar_value;
+use rlsp_yaml_parser::schema::{resolve_scalar, scalar_value};
 use rlsp_yaml_parser::{ResolvedTag, ScalarValue, Schema, Span};
 
 use crate::navigation::collect_anchor_alias_entries;
@@ -129,6 +129,35 @@ impl<'a> MappingKeys<'a> {
         duplicates
     }
 
+    /// Whether `duplicate` of `duplicates`, the duplicates of `entries`, is
+    /// one that YAML 1.2 alone takes for a duplicate: the document is read as
+    /// YAML 1.2, one earlier entry has the key and no other, and YAML 1.1
+    /// reads two different keys from the pair (`yes` beside `"yes"`).
+    ///
+    /// With more than one earlier entry the answer is no: what YAML 1.1 makes
+    /// of the others is not what the pair shows.
+    #[must_use]
+    pub fn is_duplicate_for_yaml12_alone(
+        &self,
+        entries: &'a [(Node<Span>, Node<Span>)],
+        duplicates: &[Duplicate],
+        duplicate: Duplicate,
+    ) -> bool {
+        // The cheap questions first: the readings are asked of the parser.
+        self.document.schema == Schema::Core
+            && duplicates
+                .binary_search_by_key(&duplicate.earlier, |earlier| earlier.entry)
+                .is_err()
+            && entries
+                .get(duplicate.entry)
+                .zip(entries.get(duplicate.earlier))
+                .is_some_and(|((key, _), (earlier, _))| {
+                    yaml11_reading(key)
+                        .zip(yaml11_reading(earlier))
+                        .is_some_and(|(key, earlier)| key != earlier)
+                })
+    }
+
     /// The duplicates among `candidates`, the entries of one fingerprint.
     fn equal_readings(
         &self,
@@ -175,6 +204,32 @@ impl<'a> MappingKeys<'a> {
             .filter(|(anchor, _)| *anchor == name)
             .map(|(_, start)| *start)
     }
+}
+
+/// What YAML 1.1 reads in the scalar key `key`, whatever its document was
+/// loaded with.
+///
+/// The written tag decides, else the tag the YAML 1.1 schema resolves.
+/// `None` for a key that is no scalar, and where YAML 1.1 reads no value of
+/// the tag's type from the text (`!!int 0o17`): what nobody knows is neither
+/// the same as another key nor different from it.
+#[must_use]
+pub fn yaml11_reading(key: &Node<Span>) -> Option<KeyReading<'_>> {
+    let Node::Scalar {
+        value, tag, style, ..
+    } = key
+    else {
+        return None;
+    };
+    let tag = if key.tag_loc().is_some() {
+        tag.as_deref()?
+    } else {
+        resolve_scalar(Schema::Yaml11, *style, value, None)
+            .ok()??
+            .as_str()
+    };
+    scalar_value(Schema::Yaml11, tag, value)?;
+    Some(scalar_reading(Schema::Yaml11, Some(tag), value))
 }
 
 /// The reading of a scalar key with the tag `tag` and the text `text` under

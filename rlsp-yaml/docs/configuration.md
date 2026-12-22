@@ -520,6 +520,8 @@ Controls the severity of `duplicateKey` diagnostics, which are emitted when a ma
 
 Where the two keys are spelled differently, the message names the earlier one and its line: `Duplicate key: 'True' is the same key as 'true' on line 1`. Otherwise it reads `Duplicate key: 'a'`.
 
+**A pair that only YAML 1.2 takes for one key.** `yes` beside `"yes"` is one key for YAML 1.2, the text `yes` twice, and two keys for YAML 1.1, a boolean and a text. So are `0o17` beside `15`, `012` beside `12`, and `1e3` beside `1000.0`. A file written for a YAML 1.1 program is correct there. In a document read as YAML 1.2 the message says so: `Duplicate key: '"yes"' is the same key as 'yes' on line 1 in YAML 1.2; YAML 1.1 reads two different keys`. It does where one earlier entry has the key, and where YAML 1.1 reads a value from both keys: for `!!int 0o17` it reads none, so nothing is said about it. In a document read as YAML 1.1 no message names YAML 1.2.
+
 **Where the server departs from the specification.** In these cases two keys count as the same only when their tag and their text are equal, so some duplicates are not reported:
 
 - An integer outside 64 bits: `99999999999999999999` and `+99999999999999999999` are not reported. The parser has no value for such an integer.
@@ -546,7 +548,13 @@ A fix deletes the key, its value and nothing else. It is offered disabled, with 
 - A modeline (`# yaml-language-server: …`) below the first ten lines would move into them.
 - The text without the entry would not load to the same documents without that entry.
 
-In one request the server checks the fixes of the first eight duplicate keys; the fixes of further ones in the requested lines are offered disabled. A client that does not announce `disabledSupport` gets no disabled fix.
+On a pair that only YAML 1.2 takes for one key, a third fix is offered:
+
+- **Treat this file as YAML 1.1** writes the modeline `# yaml-language-server: $yamlVersion=1.1` as the first line of the file, after a byte order mark. The whole file is then read as YAML 1.1, values included; where one of the two keys is a boolean of YAML 1.1, the title adds "(yes, no, on, off are booleans)". A `$yamlVersion` modeline that is already there is rewritten in place where it is a comment and holds nothing after its value; a line that only reads like one, as in a block scalar, and a modeline with a note stay as they are below the new line.
+
+This fix is not offered in a document with a `%YAML` directive, which goes before the modeline. It is offered disabled, with the reason, where the file read as YAML 1.1 still holds a duplicate key anywhere, and where the new line would push a `$schema` or `$tags` modeline out of the first ten lines; move that modeline further up first.
+
+In one request the server checks the two removal fixes of the first eight duplicate keys; those of further ones in the requested lines are offered disabled. A client that does not announce `disabledSupport` gets no disabled fix.
 
 | Value | Behavior |
 |-------|----------|

@@ -31,6 +31,16 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Key That Only YAML 1.2 Takes for a Duplicate Is Explained [completed]
+
+**Date:** 2026-12-22
+**Description:** `yes` beside `"yes"` is one key for YAML 1.2 and two keys for YAML 1.1; so are `0o17` beside `15`, `012` beside `12`, `1e3` beside `1000.0`. In a document read as YAML 1.2 the `duplicateKey` message now says so (`… in YAML 1.2; YAML 1.1 reads two different keys`), and the quick fix "Treat this file as YAML 1.1" writes the modeline `# yaml-language-server: $yamlVersion=1.1` as the first line. The fix is not offered in a document with a `%YAML` directive. It is offered disabled, with the reason, where the file read as YAML 1.1 still holds a duplicate key, and where the new line would push a `$schema` or `$tags` modeline out of the lines that are read. The details are in the [configuration reference](configuration.md#duplicatekeys).
+**Complexity:** Medium
+**Comment:** User decision of 2026-12-22: the server reads and reports by the YAML version of the document alone, and hints about the other version appear only in a document read as YAML 1.2. A file written for a YAML 1.1 program is correct with such a pair, and the bare error did not say so. The explanation appears only where YAML 1.1 reads a value from both keys and exactly one earlier entry has the key: a statement about two keys that nobody has read would be a guess, and the fix would hide a possible duplicate. An existing `$yamlVersion` modeline is rewritten only where the parser knows the line as a comment and the comment holds nothing after its value: a line of a block scalar can read like a modeline, and a note of the author after the value would be lost (rule 2 of "Text the Server Writes"). In a document read as YAML 1.1 nothing changes.
+**Tier:** 2
+
+---
+
 ### Quick Fixes Remove One Entry of a Duplicate Key [completed]
 
 **Date:** 2026-12-22

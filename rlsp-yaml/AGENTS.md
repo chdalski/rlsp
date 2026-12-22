@@ -131,7 +131,8 @@ What every diagnostic owes its reader:
 
 1. **A diagnostic that explains a spelling brings a quick fix.** Where no fix
    exists, the ordinary diagnostic stands; a special message without a fix
-   helps nobody.
+   helps nobody. A fix offered disabled with its reason counts as the fix:
+   the reason tells the author what to do by hand.
 2. **A quick fix that changes what a reader loads says so in its title.** Its
    title names the result, not the mechanism.
 3. **Every diagnostic has a code that the suppression comments switch off,**

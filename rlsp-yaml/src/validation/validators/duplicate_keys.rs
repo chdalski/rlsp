@@ -8,7 +8,7 @@ use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 
 use super::truncate_name;
 use crate::lsp_util::span_to_lsp;
-use crate::mapping_keys::MappingKeys;
+use crate::mapping_keys::{Duplicate, MappingKeys};
 use crate::validation::ValidationSettings;
 
 /// Validate duplicate mapping keys in YAML documents.
@@ -63,7 +63,13 @@ impl<'a> Walk<'a> {
                     if let Some(duplicate) = next.next_if(|duplicate| duplicate.entry == index)
                         && let Some((earlier, _)) = entries.get(duplicate.earlier)
                     {
-                        diagnostics.push(self.diagnostic(key, earlier));
+                        diagnostics.push(self.reported(
+                            entries,
+                            &duplicates,
+                            *duplicate,
+                            key,
+                            earlier,
+                        ));
                     }
                     // Recurse into the key (e.g. complex keys) and value
                     self.check(key, diagnostics);
@@ -79,17 +85,46 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// The diagnostic for `duplicate`, with what YAML 1.1 makes of the pair.
+    /// Kept out of the walk, which most mappings pass without a duplicate.
+    #[cold]
+    fn reported(
+        &self,
+        entries: &'a [(Node<Span>, Node<Span>)],
+        duplicates: &[Duplicate],
+        duplicate: Duplicate,
+        key: &Node<Span>,
+        earlier: &Node<Span>,
+    ) -> Diagnostic {
+        let for_yaml12_alone = self
+            .keys
+            .is_duplicate_for_yaml12_alone(entries, duplicates, duplicate);
+        self.diagnostic(key, earlier, for_yaml12_alone)
+    }
+
     /// The diagnostic on `key`, which is the same key as `earlier`.  Where
     /// the two are written differently, the message names the earlier key
     /// and its line: from `Duplicate key: 'True'` alone the reader cannot
-    /// see which key is meant.
-    fn diagnostic(&self, key: &Node<Span>, earlier: &Node<Span>) -> Diagnostic {
+    /// see which key is meant.  Where YAML 1.2 alone takes the two for one
+    /// key (`for_yaml12_alone`), the message says so: a file written for a
+    /// YAML 1.1 program is correct there.
+    fn diagnostic(
+        &self,
+        key: &Node<Span>,
+        earlier: &Node<Span>,
+        for_yaml12_alone: bool,
+    ) -> Diagnostic {
         let message = if written_alike(key, earlier, self.idx) {
             format!("Duplicate key: '{}'", truncate_name(&key_name(key)))
         } else {
             let (line, _) = self.idx.line_column(span_of(earlier).start);
+            let versions = if for_yaml12_alone {
+                " in YAML 1.2; YAML 1.1 reads two different keys"
+            } else {
+                ""
+            };
             format!(
-                "Duplicate key: '{}' is the same key as '{}' on line {line}",
+                "Duplicate key: '{}' is the same key as '{}' on line {line}{versions}",
                 displayed(key),
                 displayed(earlier)
             )

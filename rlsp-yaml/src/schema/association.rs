@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::{Document, Node};
 
-use crate::lsp_util::source_lines_without_bom;
+use crate::lsp_util::{lines_with_breaks, source_lines_without_bom};
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Schema association — modeline
@@ -35,7 +36,7 @@ pub fn extract_schema_url(text: &str) -> Option<String> {
 /// takes.
 fn modeline_values<'a>(text: &'a str, prefix: &'static str) -> impl Iterator<Item = &'a str> {
     source_lines_without_bom(text)
-        .take(10)
+        .take(MODELINE_LINES)
         .filter_map(move |line| line.trim().strip_prefix(prefix).map(str::trim))
 }
 
@@ -73,9 +74,85 @@ pub fn extract_custom_tags(text: &str) -> Vec<String> {
 /// 10 lines.
 #[must_use]
 pub fn extract_yaml_version(text: &str) -> Option<String> {
-    modeline_values(text, "# yaml-language-server: $yamlVersion=")
+    modeline_values(text, YAML_VERSION_PREFIX)
         .find(|version| matches!(*version, "1.1" | "1.2"))
         .map(str::to_string)
+}
+
+const YAML_VERSION_PREFIX: &str = "# yaml-language-server: $yamlVersion=";
+
+/// How many lines from the top a modeline is read in.
+const MODELINE_LINES: usize = 10;
+
+/// The change that makes the file `document`, loaded as `docs`, a YAML 1.1
+/// file by its modeline: the bytes to replace and the text that replaces
+/// them.
+///
+/// The first `$yamlVersion` modeline is rewritten in place where it is a
+/// comment and holds nothing but its value.  Otherwise the modeline becomes a
+/// new first line, after a byte order mark, which [`extract_yaml_version`]
+/// reads before every other:
+///
+/// - a line that reads like a modeline can be text of a scalar, which the
+///   parser knows and a look at the line does not, and rewriting it would
+///   change the data;
+/// - a modeline can carry a note of the author after its value, which
+///   rewriting would delete.
+#[must_use]
+pub fn yaml11_modeline_edit(document: &str, docs: &[Document<Span>]) -> (Range<usize>, String) {
+    let modeline = format!("{YAML_VERSION_PREFIX}1.1");
+    let is_comment = |offset: usize| {
+        docs.iter().any(|doc| {
+            doc.comment_spans()
+                .binary_search_by_key(&offset, |comment| comment.start as usize)
+                .is_ok()
+        })
+    };
+    let top = document
+        .strip_prefix('\u{FEFF}')
+        .map_or(0, |rest| document.len() - rest.len());
+    let lines = lines_with_breaks(document).unwrap_or_default();
+    let starts = lines.iter().scan(0, |offset, line| {
+        let start = *offset;
+        *offset += line.len();
+        Some(start)
+    });
+    // The first line that reads like the modeline, and no later one: the
+    // reader takes the first valid value, which that line may hold.
+    let existing = lines
+        .iter()
+        .zip(starts)
+        .take(MODELINE_LINES)
+        .find_map(|(line, start)| {
+            // The byte order mark is no text of the first line.
+            let (written, start) = if start == 0 {
+                (line.get(top..)?, top)
+            } else {
+                (*line, start)
+            };
+            let comment = written.trim();
+            let value = comment.strip_prefix(YAML_VERSION_PREFIX)?.trim();
+            let at = start + (written.len() - written.trim_start().len());
+            Some((at..at + comment.len(), value))
+        });
+    match existing {
+        Some((comment, value))
+            if is_comment(comment.start) && !value.contains(char::is_whitespace) =>
+        {
+            (comment, modeline)
+        }
+        Some(_) | None => {
+            let line_break = lines
+                .first()
+                .and_then(|line| {
+                    ["\r\n", "\n", "\r"]
+                        .into_iter()
+                        .find(|line_break| line.ends_with(line_break))
+                })
+                .unwrap_or("\n");
+            (top..top, format!("{modeline}{line_break}"))
+        }
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -3263,5 +3340,87 @@ mod tests {
             url.contains("/master-standalone-strict/"),
             "expected /master-standalone-strict/ in URL, got: {url}"
         );
+    }
+
+    // ── yaml11_modeline_edit ─────────────────────────────────────────────────
+
+    const M: &str = "# yaml-language-server: $yamlVersion=1.1";
+
+    /// `yaml` with the YAML 1.1 modeline written into it.  `M` in `yaml`
+    /// stands for a version modeline up to its `=`.
+    fn marked(yaml: &str) -> String {
+        let yaml = yaml.replace("M=", YAML_VERSION_PREFIX);
+        let docs = parse_docs(&yaml);
+        assert!(!docs.is_empty(), "{yaml:?} loads");
+        let (replaced, modeline) = yaml11_modeline_edit(&yaml, &docs);
+        let after = format!(
+            "{}{modeline}{}",
+            &yaml[..replaced.start],
+            &yaml[replaced.end..]
+        );
+        assert_eq!(
+            extract_yaml_version(&after).as_deref(),
+            Some("1.1"),
+            "{after:?}"
+        );
+        after.replace(M, "<1.1>").replace(YAML_VERSION_PREFIX, "M=")
+    }
+
+    #[rstest]
+    #[case::file_without_modeline("a: 1\n", "<1.1>\na: 1\n")]
+    #[case::file_without_line_break("[a, b]", "<1.1>\n[a, b]")]
+    #[case::crlf("a: 1\r\nb: 2\r\n", "<1.1>\r\na: 1\r\nb: 2\r\n")]
+    #[case::lone_cr("a: 1\rb: 2\r", "<1.1>\ra: 1\rb: 2\r")]
+    #[case::after_a_byte_order_mark("\u{feff}a: 1\n", "\u{feff}<1.1>\na: 1\n")]
+    #[case::before_a_directive(
+        "%TAG ! tag:example.com,2000:\n---\na: 1\n",
+        "<1.1>\n%TAG ! tag:example.com,2000:\n---\na: 1\n"
+    )]
+    #[case::modeline_below_the_lines_that_are_read(
+        "a: 1\n\n\n\n\n\n\n\n\n\nM=1.2\n",
+        "<1.1>\na: 1\n\n\n\n\n\n\n\n\n\nM=1.2\n"
+    )]
+    fn the_modeline_becomes_the_first_line(#[case] yaml: &str, #[case] expected: &str) {
+        assert_eq!(marked(yaml), expected);
+    }
+
+    #[rstest]
+    #[case::other_version("M=1.2\na: 1\n", "<1.1>\na: 1\n")]
+    #[case::no_value("M=\na: 1\n", "<1.1>\na: 1\n")]
+    #[case::value_that_is_no_version("M=2\na: 1\n", "<1.1>\na: 1\n")]
+    #[case::value_of_two_utf16_units("M=\u{1F600}\na: 1\n", "<1.1>\na: 1\n")]
+    #[case::value_that_is_no_version_before_a_version("M=2\nM=1.2\na: 1\n", "<1.1>\nM=1.2\na: 1\n")]
+    #[case::indented_with_blanks_after("a:\n  M=1.2 \t\n  b: 1\n", "a:\n  <1.1> \t\n  b: 1\n")]
+    #[case::crlf("a: 1\r\nM=1.2\r\nb: 2\r\n", "a: 1\r\n<1.1>\r\nb: 2\r\n")]
+    #[case::lone_cr("a: 1\rM=1.2\rb: 2\r", "a: 1\r<1.1>\rb: 2\r")]
+    #[case::after_a_byte_order_mark("\u{feff}M=1.2\na: 1\n", "\u{feff}<1.1>\na: 1\n")]
+    #[case::on_the_last_line_that_is_read(
+        "a: 1\n\n\n\n\n\n\n\n\nM=1.2\n",
+        "a: 1\n\n\n\n\n\n\n\n\n<1.1>\n"
+    )]
+    #[case::without_a_final_line_break("a: 1\nM=1.2", "a: 1\n<1.1>")]
+    fn a_version_modeline_that_is_a_comment_is_rewritten_in_place(
+        #[case] yaml: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(marked(yaml), expected);
+    }
+
+    // A line that reads like the modeline is not always a comment, and a
+    // comment can hold more than the modeline: neither is rewritten.
+    #[rstest]
+    #[case::line_of_a_block_scalar("a: |\n  M=1.2\nb: 1\n", "<1.1>\na: |\n  M=1.2\nb: 1\n")]
+    #[case::line_of_a_block_scalar_before_a_modeline(
+        "a: |\n  M=1.2\nM=1.2\nb: 1\n",
+        "<1.1>\na: |\n  M=1.2\nM=1.2\nb: 1\n"
+    )]
+    #[case::line_of_a_quoted_scalar("a: \"x\n  M=1.2\n  y\"\n", "<1.1>\na: \"x\n  M=1.2\n  y\"\n")]
+    #[case::after_a_no_break_space("\u{a0}M=1.2\n", "<1.1>\n\u{a0}M=1.2\n")]
+    #[case::note_after_the_value(
+        "M=1.2 keep, ticket 12\na: 1\n",
+        "<1.1>\nM=1.2 keep, ticket 12\na: 1\n"
+    )]
+    fn a_line_that_is_not_the_modeline_alone_stays(#[case] yaml: &str, #[case] expected: &str) {
+        assert_eq!(marked(yaml), expected);
     }
 }

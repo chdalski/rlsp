@@ -1147,7 +1147,7 @@ YAML 1.1, section 3.2.1.3; LSP `textDocument/codeAction`.
 
 Review path: Security-Hybrid
 
-- [ ] In mode 1.2, where exactly one earlier entry has the
+- [x] In mode 1.2, where exactly one earlier entry has the
       same reading and the YAML 1.1 schema reads two
       different keys from the pair (`yes`/`"yes"`,
       `0o17`/`15`, `012`/`12`, `1e3`/`1000.0`), the
@@ -1155,7 +1155,7 @@ Review path: Security-Hybrid
       key and YAML 1.1 two; in mode 1.1 no message names
       YAML 1.2; tests pin both through the server's
       diagnostics
-- [ ] On such a diagnostic the fix "Treat this file as YAML
+- [x] On such a diagnostic the fix "Treat this file as YAML
       1.1" is offered beside the fixes of Task 15; its
       title adds "(yes, no, on, off are booleans)" where
       one of the two keys is a YAML 1.1 boolean word. It
@@ -1163,7 +1163,7 @@ Review path: Security-Hybrid
       `# yaml-language-server: $yamlVersion=1.1` through
       the module that reads modelines
       (`schema/association.rs`)
-- [ ] The fix is not offered in a document with a `%YAML`
+- [x] The fix is not offered in a document with a `%YAML`
       directive. It is offered disabled with its reason
       where the file read as YAML 1.1 holds a duplicate key
       anywhere (`yes: a` beside `true: b` in another
@@ -1171,16 +1171,16 @@ Review path: Security-Hybrid
       push another modeline of the file (`$schema`,
       `$tags`) out of the lines the server reads modelines
       from; tests pin each
-- [ ] The modeline replaces an existing `$yamlVersion`
+- [x] The modeline replaces an existing `$yamlVersion`
       modeline comment and stands after a byte order mark
       and before any directive; tests pin each, and that
       the server reads the result in mode 1.1 without the
       diagnostic
-- [ ] Rule 1 of "Diagnostics" in `rlsp-yaml/AGENTS.md`
+- [x] Rule 1 of "Diagnostics" in `rlsp-yaml/AGENTS.md`
       says that a fix offered disabled with its reason
       counts as the fix an explanation brings: the reason
       tells the author what to do by hand
-- [ ] `configuration.md` describes the message and the fix
+- [x] `configuration.md` describes the message and the fix
       at `duplicateKey`; `feature-log.md` records them
 
 ### Task 17: The quoted-boolean action's key lookup and collision check are shared
@@ -1891,6 +1891,28 @@ Review path: Security-Hybrid
   Accepted risks: an edit carries no document version; a
   fix can delete a large subtree; an entry that ends in a
   nested `|+` scalar leaves its blank lines
+- **Gate demands on Task 16.** From the Security Engineer's
+  pre-implementation assessment of 2026-12-22; the first two
+  narrow the criterion "replaces an existing `$yamlVersion`
+  modeline comment". (1) Only the first line that reads like
+  the modeline is considered, and it is rewritten only where
+  the parser knows it as a comment; otherwise the modeline
+  becomes the new first line. Such a line can be text of a
+  block or quoted scalar, and rewriting it would change the
+  data. (2) It is not rewritten where the comment holds
+  white space in its value: a note of the author would be
+  lost. (3) No explanation and no fix where YAML 1.1 reads
+  no value from one of the two keys (`!!float 1` beside
+  `1.0`, `!!int 0o17` beside `15`): that YAML 1.1 reads two
+  keys would be a guess. (4) Message and fix use one
+  predicate on the stored documents; the fix does not read
+  the message. (5) The text with the modeline is loaded once
+  for a request. From the Reviewer's first verdict: the
+  reason of the fix disabled for another modeline tells the
+  author to move that modeline further up. Accepted risks:
+  the fix changes how the whole file is read, values
+  included; in a file read as YAML 1.1, pairs without a
+  YAML 1.1 value are not reported
 
 ## Non-Goals
 
