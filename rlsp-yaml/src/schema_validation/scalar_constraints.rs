@@ -41,31 +41,40 @@ pub(super) fn validate_scalar_constraints(
         // Numeric constraints apply to a scalar that reads as a number.
         if let Some(number) = reading.number(ctx.schema) {
             validate_numeric_constraints(number, *loc, schema, path, ctx);
+        } else if ctx.is_in_a_checked_key()
+            && matches!(reading.type_name(), "integer" | "number")
+            && has_numeric_constraints(schema)
+        {
+            // A number without a known value, in a key: whether it keeps the
+            // constraints is not known.
+            ctx.undecided = true;
         }
     }
 
-    // const — compare any scalar node via yaml_to_json
-    if let Some(const_val) = &schema.const_value
-        && let Some(yaml_val) = yaml_to_json(node, ctx.schema)
-        && !json_equal(&yaml_val, const_val)
-        && !(lists_text_of(std::slice::from_ref(const_val), node, ctx.budget)
-            && explain_unquoted_string(node, path, ctx))
-        && !explain_other_version(
-            node,
-            Site::Values(std::slice::from_ref(const_val)),
-            path,
-            ctx,
-        )
-    {
-        let range = ctx.range_of(node_loc(node));
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaConst",
-            format!("Value at {} must equal {}", format_path(path), const_val),
-        ));
+    // const — the node's JSON value is compared with the one value.
+    if let Some(const_val) = &schema.const_value {
+        let values = std::slice::from_ref(const_val);
+        let is_the_value = match yaml_to_json(node, ctx.schema) {
+            Some(yaml_val) => {
+                json_equal(&yaml_val, const_val)
+                    || (lists_text_of(values, node, ctx.budget)
+                        && explain_unquoted_string(node, path, ctx))
+                    || explain_other_version(node, Site::Values(values), path, ctx)
+            }
+            // A node without a known value: a collection, an alias, a number
+            // too large.
+            None => !ctx.fails_without_a_value(node, values),
+        };
+        if !is_the_value {
+            let range = ctx.range_of(node_loc(node));
+            ctx.diagnostics.push(make_diagnostic(
+                range,
+                DiagnosticSeverity::ERROR,
+                "schemaConst",
+                format!("Value at {} must equal {}", format_path(path), const_val),
+            ));
+        }
     }
-    // If yaml_to_json returns None (object/array), skip the check
 }
 
 pub(super) fn validate_string_constraints(
@@ -361,6 +370,15 @@ pub(super) fn validate_content_schema(
         let undecided = content_ctx.undecided;
         ctx.undecided |= undecided;
     }
+}
+
+/// Whether `schema` has a keyword that [`validate_numeric_constraints`] checks.
+const fn has_numeric_constraints(schema: &JsonSchema) -> bool {
+    schema.minimum.is_some()
+        || schema.maximum.is_some()
+        || schema.exclusive_minimum.is_some()
+        || schema.exclusive_maximum.is_some()
+        || schema.multiple_of.is_some()
 }
 
 pub(super) fn validate_numeric_constraints(

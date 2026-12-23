@@ -358,6 +358,29 @@ pub(super) fn lists_text_of(
             .any(|listed| listed.as_str() == Some(value.as_str()))
 }
 
+/// Whether `values` holds a value that `node` could equal, for a node whose
+/// JSON value is not known ([`yaml_to_json`] gives `None`): a value of the
+/// node's JSON type.  Without one the node equals none of them, whatever its
+/// value is.
+///
+/// A scalar without a known value is a number, a boolean or a null: an
+/// integer outside 64 bits, an infinity, a text its written tag does not
+/// read.  A scalar of another type, and an alias, count as able to equal any
+/// value.
+pub(super) fn may_equal_one_of(node: &Node<Span>, values: &[serde_json::Value]) -> bool {
+    values.iter().any(|listed| match node {
+        Node::Mapping { .. } => listed.is_object(),
+        Node::Sequence { .. } => listed.is_array(),
+        Node::Scalar { .. } => match yaml_type_name(node) {
+            "integer" | "number" => listed.is_number(),
+            "boolean" => listed.is_boolean(),
+            "null" => listed.is_null(),
+            _ => true,
+        },
+        Node::Alias { .. } => true,
+    })
+}
+
 /// The scalar `node` as a JSON value, or `None` for a node that is no scalar
 /// and for a scalar whose value is not known.
 pub(super) fn yaml_to_json(node: &Node<Span>, schema: Schema) -> Option<serde_json::Value> {

@@ -867,6 +867,104 @@ fn schema_validation_follows_the_compositions_to_its_depth_limit(
     );
 }
 
+// ---- keys nested in keys, under `propertyNames` ----
+
+/// A schema that checks the keys of every mapping with itself, each level
+/// through `allOf`, `anyOf`, `oneOf` and a `$ref` back to the start: a key is
+/// a mapping whose keys are checked, or a text that starts with `k`.
+fn recursive_key_schema() -> Value {
+    let reference = |name: &str| json!({ "$ref": format!("#/definitions/{name}") });
+    let text = json!({ "type": "string", "pattern": "^k" });
+    json!({
+        "allOf": [reference("a")],
+        "definitions": {
+            "a": { "allOf": [reference("b")] },
+            "b": { "anyOf": [reference("c"), text] },
+            "c": { "oneOf": [reference("d"), text] },
+            "d": { "type": "object", "propertyNames": reference("a") }
+        }
+    })
+}
+
+/// `levels` mappings, each the key of the one around it, with the key `oops`
+/// in the mapping of `marker_level` (0-based): the one key the schema rejects.
+fn marked_keys_in_keys(levels: usize, marker_level: usize) -> String {
+    (0..levels)
+        .map(|level| {
+            let pad = "  ".repeat(level);
+            let marker = if level == marker_level {
+                [pad.as_str(), "oops: 1\n"].concat()
+            } else {
+                String::new()
+            };
+            let entry = if level + 1 == levels { "k: 1" } else { "?" };
+            [marker.as_str(), pad.as_str(), entry, "\n"].concat()
+        })
+        .collect()
+}
+
+/// The deepest level in which the key `oops` is still validated against the
+/// recursive schema of keys: the validator costs four levels of its depth
+/// limit for each key in a key, and stops at `MAX_VALIDATION_DEPTH`.
+const DEEPEST_VALIDATED_KEY_LEVEL: usize = 14;
+
+/// Open keys nested in keys to `levels` levels, with the limit at `levels`,
+/// against the recursive schema of keys. A key that the schema rejects fails
+/// the compositions above it, so the diagnostic at the root shows that the
+/// validator reached the key.
+async fn follow_keys(levels: usize, marker_level: usize, expected_diagnostics: usize) {
+    let proxy = schema_proxy(&recursive_key_schema());
+    let (mut service, mut log) =
+        start_server_showing_disabled_actions(settings(&proxy, levels, Formatter::Default)).await;
+
+    send(
+        &mut service,
+        did_open_notification(URI, &marked_keys_in_keys(levels, marker_level)),
+    )
+    .await;
+
+    let warnings = warnings_before_sentinel(&mut service, &mut log).await;
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(schema_fetched(&proxy));
+    let diagnostics = diagnostics_of(&service, URI);
+    assert!(
+        !codes(&diagnostics).contains(&"yamlSyntax"),
+        "the document did not load: {diagnostics:?}"
+    );
+    assert_eq!(
+        schema_diagnostics(&diagnostics).len(),
+        expected_diagnostics,
+        "{diagnostics:?}"
+    );
+    assert!(has_symbols(&mut service, URI).await);
+}
+
+/// The validator follows `propertyNames` into keys that are mappings, down to
+/// its depth limit, in a document of 256 levels.
+#[rstest]
+#[case::last_level_it_reaches(DEEPEST_VALIDATED_KEY_LEVEL, 1)]
+#[case::first_level_beyond_it(DEEPEST_VALIDATED_KEY_LEVEL + 1, 0)]
+fn schema_validation_follows_keys_in_keys_to_its_depth_limit_on_2_mib(
+    #[case] marker_level: usize,
+    #[case] expected_diagnostics: usize,
+) {
+    run_on_stack("key-depth".to_string(), TWO_MIB, move || {
+        follow_keys(DEFAULT_LEVELS, marker_level, expected_diagnostics)
+    });
+}
+
+#[test]
+#[ignore = "needs a release build and a process of its own: \
+            cargo test --release -p rlsp-yaml --test lsp_lifecycle -- --ignored --exact \
+            --test-threads=1 \
+            stack_depth::schema_validation_follows_keys_in_keys_to_its_depth_limit_at_512_levels"]
+fn schema_validation_follows_keys_in_keys_to_its_depth_limit_at_512_levels() {
+    assert_release_build();
+    run_on_stack("key-depth-512".to_string(), RELEASE_STACK, || {
+        follow_keys(MAX_LEVELS, DEEPEST_VALIDATED_KEY_LEVEL, 1)
+    });
+}
+
 // ---- documents embedded in strings ----
 
 /// A schema whose `contentSchema` validates the YAML embedded in `c`.

@@ -363,7 +363,28 @@ A change of the setting applies to open documents at once.
 **What follows the version.** Everything that depends on the type or the value of a scalar: schema validation (`enabled: yes` passes `type: boolean` in a YAML 1.1 document, and `mode: 0755` is checked against 493) and the outline. Two things do not follow it:
 
 - A tag the author wrote decides in both versions: `!!str yes` is a string.
-- Compared with the schema, a mapping key is the text as written in both versions: `on:` matches the schema property `on`. Compared with the other keys of its mapping it follows the version (see [`duplicateKeys`](#duplicatekeys)): `yes:` and `true:` are two keys in a YAML 1.2 document and one key in a YAML 1.1 document.
+- Looked up in the schema, a mapping key is the text as written in both versions: `on:` matches the schema property `on`, and `12:` the property `"12"`. This holds for `properties`, `patternProperties`, `additionalProperties`, `required`, the dependency keywords and `unevaluatedProperties`.
+
+A key follows the version in two places. Compared with the other keys of its mapping (see [`duplicateKeys`](#duplicatekeys)), `yes:` and `true:` are two keys in a YAML 1.2 document and one key in a YAML 1.1 document. And checked against `propertyNames`, a key is what the version reads in it, see [below](#mapping-keys-under-propertynames).
+
+<a id="mapping-keys-under-propertynames"></a>**Mapping keys under `propertyNames`.** The schema of `propertyNames` is applied to the key itself, as the version of the document reads it. Under `propertyNames: {type: string}`:
+
+| Key | Document read as YAML 1.2 | Document read as YAML 1.1 |
+|---|---|---|
+| `on:` | a string: no error, the hint `yaml11Boolean` | a boolean: `schemaUnquotedString`, with the fix that quotes the key |
+| `"off":`, `!!str yes:` | a string: nothing | a string: nothing |
+| `0755:` | a number: `schemaUnquotedString`, and the hint `yaml11Octal` | a number: `schemaUnquotedString` |
+| `1_000:` | a string: no error, the hint `yaml11Number` | a number: `schemaUnquotedString` |
+| `true:`, `12:` | `schemaType` | `schemaType` |
+| `? [k]`, `? {a: b}` | `schemaType` | `schemaType` |
+
+- A key that is a sequence or a mapping is checked in full, like a value: `? [k]` under `propertyNames: false` is reported.
+- The keywords for strings (`pattern`, `minLength`, `maxLength`, `format`) do not test a key that is no string: `12:` passes `propertyNames: {pattern: "^[a-z]+$"}`. Add `type: string` to the schema to reject such a key.
+- `enum` and `const` compare what the version reads: `12:` is the number 12, not the text `"12"`. A key that is a collection, or a number too large to compare, is none of the listed values when no listed value has its type.
+- The key itself gets no `schemaYaml11Boolean` warning: the hint `yaml11Boolean` stands there. A scalar inside a key that is a collection (`? [on]`) is no key itself and keeps the warning.
+- A key that is an alias (`? *a`), and a key that holds one (`? [*a]`, `? {*a : 1}`), is not checked for the alias: no schema reports the key because of it. In a mapping inside a key, an alias key could be any name, so `required` and the other keywords that look a key up by its name report nothing there.
+- The path in a message about a key ends in `(key)`: `Value at ports.(key) does not match type: expected string, got integer`. A node inside a key follows it: `(key)[1]`.
+- The merge key `<<` is an ordinary string here.
 
 A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts as a string for the schema in both versions: JSON Schema has no date type.
 
@@ -376,7 +397,7 @@ A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts a
 | `yaml11Boolean` | Warning | Plain scalar is a boolean in YAML 1.1 and a string in YAML 1.2 (`yes`, `no`, `on`, `off`, `y`, `n`, and case variants) |
 | `yaml11Octal` | Info | Plain scalar is a number in both versions, and not the same one (`0777`: the octal number 511 in YAML 1.1, the decimal number 777 in YAML 1.2). The message names both readings. `007` is 7 in both versions and gets no hint |
 | `yaml11Number` | Info | Plain scalar is a number in one version and text in the other: `1_000` (1000), `0b101` (5) and `22:22` (1342, base 60) are numbers in YAML 1.1 only; `0o17` (15), `1e3` (1000.0) and `0899` (899) in YAML 1.2 only. The message names the number and the version |
-| `schemaYaml11Boolean` | Warning | Field is schema-typed as `string` and value is a YAML 1.1 boolean — passes the 1.2 type check but downstream 1.1 tools will corrupt it silently |
+| `schemaYaml11Boolean` | Warning | Field is schema-typed as `string` and value is a YAML 1.1 boolean — passes the 1.2 type check but downstream 1.1 tools will corrupt it silently. Not given for a mapping key itself, which has the hint `yaml11Boolean` |
 | `schemaYaml11BooleanType` | Error | The schema expects a boolean — through `type`, or an `enum` or `const` that holds it — and the value is a YAML 1.1 boolean form. Stands in place of `schemaType`, `schemaEnum` or `schemaConst` and explains that `yes` is not a boolean in YAML 1.2 |
 
 A document read as YAML 1.1 gets none of the five: it is read the way they warn about. YAML embedded in a string gets none of the schema diagnostics among them either, see [YAML Embedded in a String](#yaml-embedded-in-a-string). A scalar with a tag the author wrote (`!!str yes`, `!mytag 0755`) gets none either: the tag fixes its type in both versions, and at a boolean site it gets the ordinary `schemaType`.
@@ -392,7 +413,7 @@ A document read as YAML 1.1 gets none of the five: it is read the way they warn 
 
 <a id="quick-fixes-on-a-mapping-key"></a>**Quick fixes on a mapping key.** A key gets the fixes that leave it one key for both YAML versions, and the message of a hint on a key names only these:
 
-- `yaml11Boolean` and `schemaYaml11Boolean` offer one fix, **"Make the key text: "on""**, which puts the key in double quotes. They do not offer "Convert to boolean": the document reads the key `on` as text, and `true` would be another key.
+- `yaml11Boolean` offers one fix, **"Make the key text: "on""**, which puts the key in double quotes. It does not offer "Convert to boolean": the document reads the key `on` as text, and `true` would be another key. (`schemaYaml11Boolean` is not given for a key itself.)
 - `schemaYaml11BooleanType` offers **"Convert to boolean"** on a key too: there the schema itself wants a boolean as the key (`propertyNames: {type: boolean}`).
 - `yaml11Octal` offers **"Decimal number: 755"** and **"Text: "0755""**, and not the `0o` spelling, which YAML 1.1 reads as text.
 - `yaml11Number`, `schemaUnquotedString` and `schemaYaml11NumberType` offer on a key what they offer on a value.

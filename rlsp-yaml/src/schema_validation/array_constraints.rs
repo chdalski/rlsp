@@ -171,6 +171,11 @@ pub(super) fn validate_array_constraints(
                 "schemaUniqueItems",
                 format!("Array at {} contains duplicate items", format_path(path)),
             ));
+        } else if ctx.is_in_a_checked_key() && json_items.len() < seq.len() {
+            // An item without a JSON value to compare — a collection, an
+            // alias, a number without a known value — may be a duplicate of
+            // another: in a key that is not known.
+            ctx.undecided = true;
         }
     }
 

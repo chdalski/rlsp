@@ -297,15 +297,20 @@ fn a_false_schema_for_a_node_is_reported_at_the_node(
 
 #[rstest]
 #[case::each_key(json!({ "propertyNames": false }), "a: 1\nb: 2\n",
-    &[(0, 0, NA, "Value at <root> is not allowed by the schema"),
-      (1, 0, NA, "Value at <root> is not allowed by the schema")])]
+    &[(0, 0, NA, "Value at (key) is not allowed by the schema"),
+      (1, 0, NA, "Value at (key) is not allowed by the schema")])]
 #[case::below_a_property(
     json!({ "properties": { "outer": { "propertyNames": false } } }), "outer:\n  k: 1\n",
-    &[(1, 2, NA, "Value at outer is not allowed by the schema")]
+    &[(1, 2, NA, "Value at outer.(key) is not allowed by the schema")]
 )]
+// A key that is a collection is a key too.
+#[case::a_key_that_is_a_sequence(json!({ "propertyNames": false }), "? [k]\n: 1\n",
+    &[(0, 2, NA, "Value at (key) is not allowed by the schema")])]
+#[case::a_key_that_is_a_mapping(json!({ "propertyNames": false }), "? {k: v}\n: 1\n",
+    &[(0, 2, NA, "Value at (key) is not allowed by the schema")])]
 #[case::an_empty_mapping(json!({ "propertyNames": false }), "{}", &[])]
 #[case::in_a_later_document(json!({ "propertyNames": false }), "{}\n---\nk: 1\n",
-    &[(2, 0, NA, "Value at <root> is not allowed by the schema")])]
+    &[(2, 0, NA, "Value at (key) is not allowed by the schema")])]
 fn a_false_schema_for_property_names_is_reported_at_each_key(
     #[case] schema: Value,
     #[case] text: &str,

@@ -378,25 +378,25 @@ type error at every cell with an explained error or
 
 Review path: Security-Hybrid
 
-- [ ] The table above holds through the server's handlers,
+- [x] The table above holds through the server's handlers,
       row by row and mode by mode
-- [ ] The key node itself is validated: a scalar key with
+- [x] The key node itself is validated: a scalar key with
       its style and written tag, a key that is a collection
       in full. `<<` stays an ordinary string. An alias in a
       checked key, as the key or inside it, is not checked
       until Task 7, and a schema tried on such a key
       (`not`, `anyOf`) reports nothing because of it
-- [ ] Schema validation gives no schema warning for a key
+- [x] Schema validation gives no schema warning for a key
       itself, so `on:` in mode 1.2 carries `yaml11Boolean`
       alone; a scalar inside a key that is a collection
       keeps its schema warning
-- [ ] An explained error on a key brings its fix through
+- [x] An explained error on a key brings its fix through
       the shared rewrite of Task 5, with the same disabled
       reasons: `schemaUnquotedString` the quote fix,
       `schemaYaml11NumberType` the number,
       `schemaYaml11BooleanType` "Convert to boolean"
-- [ ] The path in a message about a key ends in `(key)`
-- [ ] Tests for the other keywords under `propertyNames`,
+- [x] The path in a message about a key ends in `(key)`
+- [x] Tests for the other keywords under `propertyNames`,
       each as the reading decides: `type: integer` and
       `type: boolean`; `enum` and `const` with strings and
       with numbers; `pattern`, `minLength`, `maxLength` and
@@ -407,14 +407,24 @@ Review path: Security-Hybrid
       `propertyNames: {type: string}`, `on:` gets nothing
       and `0755:` the ordinary `schemaType` on the holding
       string
-- [ ] A key that is a collection nested to the limit of
+- [x] A key that is a collection nested to the limit of
       schema validation is reported one level below the
       limit and not at it. `tests/lsp_lifecycle/stack_depth.rs`
       has a pair of cases for keys nested in keys under
       `propertyNames`, as its neighbours have: one that
       `cargo test` runs and one `#[ignore]` case for the
       release build
-- [ ] In `rlsp-yaml/AGENTS.md`, rule 4 of "The Type of a
+- [x] A node in a checked key without a JSON value to
+      compare (a collection, a number without a known
+      value) fails `enum` and `const` where no listed value
+      has its JSON type. Where one has, for such an item
+      of `uniqueItems` without a duplicate found, and for a
+      number without a known value under a numeric keyword,
+      and for a keyword that looks a key up by its text
+      beside a key that is an alias or a collection,
+      nothing is reported and a tried schema reports
+      nothing because of it (gate demand, see Decisions)
+- [x] In `rlsp-yaml/AGENTS.md`, rule 4 of "The Type of a
       Scalar" says: looked up in the schema (`properties`,
       `patternProperties`, `additionalProperties`,
       `required`, the dependency keywords,
@@ -423,7 +433,7 @@ Review path: Security-Hybrid
       reading in the document's mode. Rule 5 says that on a key itself the
       hint stands and schema validation gives no schema
       warning
-- [ ] `docs/configuration.md` and `docs/feature-log.md`
+- [x] `docs/configuration.md` and `docs/feature-log.md`
       describe the change with the departures Decisions
       names, and every place that states the old rule is
       corrected or marked as replaced
@@ -740,6 +750,33 @@ Review path: Reviewer-only
   under `propertyNames: false` got nothing and gets the
   error. Follows from the decision above;
   yaml-language-server 2.0.0 reports it
+- **A key without a JSON value fails `enum` and `const`
+  where no listed value has its type** (Task 6, demanded by
+  the Security Engineer's pre-implementation gate). `enum`
+  and `const` skip a node whose JSON value the server does
+  not hold: a collection, an integer outside 64 bits, an
+  infinity. Every scalar key used to be a string and had a
+  value, so with keys read in the mode, `12e4567890:`
+  would pass `enum: ["reserved"]` and fail
+  `not: {enum: ["reserved"]}`. In a checked key such a node
+  fails where no listed value has its JSON type, so
+  `? [k]` under `propertyNames: {enum: ["a"]}` gets
+  `schemaEnum`; where a listed value has its type, nothing
+  is reported and a tried schema does not pass. The same
+  holds in a checked key for `uniqueItems` with an item
+  that has no JSON value and no duplicate found, and for a
+  numeric keyword on a number without a known value:
+  `12345678901234567890:` under
+  `propertyNames: {not: {maximum: 7}}` got `schemaNot` and
+  gets nothing. Demanded by the Reviewer for the same
+  reason: in a mapping inside a checked key, a keyword that
+  looks a key up by its text (`properties`,
+  `patternProperties`, `additionalProperties`,
+  `unevaluatedProperties`, `required`, the dependency
+  keywords) reports nothing and is undecided where a key
+  that is an alias could be the name, or where a key that
+  is a collection leaves its entry unjudged. Values keep what they had: `v: [k]` still
+  passes `enum` unchecked (in `.ai/backlog.md`)
 - **String keywords of `propertyNames` do not test a key
   that is no string.** `12:` under
   `propertyNames: {pattern: "^[a-z]+$"}` was an error and
@@ -906,3 +943,18 @@ Review path: Reviewer-only
   self-reference criterion: `{"propertyNames": {"$ref":
   "#"}}`. A schema that recurses more than once per level
   reaches the step limit with one key (plan reviewer).
+- **Task 7:** once an alias in a checked key is resolved,
+  revisit the places that are undecided because of one:
+  the lookups by name in `validate_mapping`,
+  `validate_dependencies` and
+  `validate_unevaluated_properties`, and `uniqueItems`
+  (`src/schema_validation/`). Where the target is known
+  the server must report again; where the plan leaves the
+  lookup by an alias key's text open, the place stays
+  undecided (Security Engineer of Task 6).
+- **Task 7:** in `docs/configuration.md`, "Mapping keys
+  under `propertyNames`", the sentence that `required` and
+  the other keywords report nothing beside an alias key is
+  too wide: they report nothing that depends on the alias
+  key's name; `{*a : 1, k: v}` still gets the finding
+  about `k` (Reviewer of Task 6, Low, no defect).

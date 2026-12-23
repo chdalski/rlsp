@@ -490,8 +490,7 @@ fn a_plain_date_is_a_string_in_both_versions(#[case] keywords: Value, #[case] ex
     assert_eq!(codes(&on_a(&keywords), text), expected);
 }
 
-// Rule 4: compared with the schema, a key is the text as written, in both
-// versions.
+// Looked up in the schema, a key is the text as written, in both versions.
 #[test]
 fn a_key_matches_a_property_by_its_text_in_a_yaml_1_1_document() {
     let schema = json!({

@@ -26,6 +26,7 @@ mod load_agreement;
 mod navigation;
 mod nesting_depth;
 mod on_type_formatting;
+mod property_names;
 mod rename;
 mod scalar_reading;
 mod schema_fetch;

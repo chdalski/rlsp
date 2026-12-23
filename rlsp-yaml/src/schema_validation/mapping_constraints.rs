@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-use std::borrow::Cow;
-
 use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 use tower_lsp::lsp_types::DiagnosticSeverity;
@@ -28,6 +26,9 @@ pub(super) fn validate_unevaluated_properties(
     }
     for (k, v) in entries {
         let Some(key_str) = node_key_str(k) else {
+            // A key without a text is looked up by no keyword, so whether it
+            // is evaluated is not asked; in a checked key that is not known.
+            ctx.undecided |= ctx.is_in_a_checked_key() && schema.unevaluated_properties.is_some();
             continue;
         };
         match collect_evaluated_properties(ctx.parsed, schema, &key_str, ctx.budget, depth) {
@@ -140,32 +141,51 @@ pub(super) fn validate_mapping(
             listed.join(", ")
         };
         let range = ctx.range_of(mapping_loc);
-        ctx.diagnostics.extend(
-            required
-                .iter()
-                .filter(|req_key| !entries_contains_key(entries, req_key))
-                .map(|req_key| {
-                    make_diagnostic(
-                        range,
-                        DiagnosticSeverity::ERROR,
-                        "schemaRequired",
-                        format!(
-                            "Object at {} is missing required property '{}'. Expected: {}.",
-                            format_path(path),
-                            req_key,
-                            props_list
-                        ),
-                    )
-                }),
-        );
+        let mut missing = required
+            .iter()
+            .filter(|req_key| !entries_contains_key(entries, req_key))
+            .peekable();
+        if missing.peek().is_some() && may_hold_a_key_by_alias(entries, ctx) {
+            ctx.undecided = true;
+        } else {
+            ctx.diagnostics.extend(missing.map(|req_key| {
+                make_diagnostic(
+                    range,
+                    DiagnosticSeverity::ERROR,
+                    "schemaRequired",
+                    format!(
+                        "Object at {} is missing required property '{}'. Expected: {}.",
+                        format_path(path),
+                        req_key,
+                        props_list
+                    ),
+                )
+            }));
+        }
     }
+
+    // `propertyNames` checks every key; its path is the same for all of them.
+    let key_check = schema.property_names.as_deref().map(|key_schema| {
+        let mut key_path = path.to_vec();
+        key_path.push("(key)".to_string());
+        (key_schema, key_path)
+    });
 
     // Validate known properties and check for additional properties
     for (k, v) in entries {
         if ctx.budget.is_exhausted() {
             break;
         }
+        // The other keywords look a key up by its text, which only a scalar
+        // has.
         let Some(key_str) = node_key_str(k) else {
+            // In a checked key, the keywords that would apply to this entry
+            // under some name, or under none, have not judged it.
+            let by_any_name = schema.additional_properties.is_some();
+            let by_its_name = properties.is_some() || schema.pattern_properties.is_some();
+            ctx.undecided |= ctx.is_in_a_checked_key()
+                && (by_any_name || (by_its_name && matches!(k, Node::Alias { .. })));
+            validate_key(k, key_check.as_ref(), ctx, depth);
             continue;
         };
 
@@ -206,22 +226,40 @@ pub(super) fn validate_mapping(
             }
         }
 
-        // propertyNames — validate each key as a string node against the schema
-        if let Some(pn_schema) = &schema.property_names {
-            // Create a temporary scalar node for the key string.
-            // Keys are always strings, so tag must be set accordingly.
-            let key_node = Node::Scalar {
-                value: key_str.clone(),
-                style: rlsp_yaml_parser::ScalarStyle::Plain,
-                tag: Some(Cow::Borrowed("tag:yaml.org,2002:str")),
-                loc: node_loc(k),
-                meta: None,
-            };
-            validate_node(&key_node, pn_schema, path, ctx, depth + 1);
-        }
+        validate_key(k, key_check.as_ref(), ctx, depth);
     }
 
     validate_dependencies(entries, mapping_loc, schema, path, ctx, depth);
+}
+
+/// Whether a name that is not among the keys of `entries` may be there all the
+/// same: in a key that `propertyNames` checks, where an alias is a key.  The
+/// alias stands for a node the walk of a key does not follow.
+fn may_hold_a_key_by_alias(entries: &[(Node<Span>, Node<Span>)], ctx: &Ctx<'_>) -> bool {
+    ctx.is_in_a_checked_key()
+        && entries
+            .iter()
+            .any(|(key, _)| matches!(key, Node::Alias { .. }))
+}
+
+/// Validate the key `key` against the schema of `propertyNames`, when the
+/// mapping's schema has one: `key_check` holds it with the path of a key.
+///
+/// The key node itself is validated, so a scalar has the type its document's
+/// YAML version reads, with its style and written tag, and a collection is
+/// walked in full, within the depth and the steps of the run.
+fn validate_key(
+    key: &Node<Span>,
+    key_check: Option<&(&JsonSchema, Vec<String>)>,
+    ctx: &mut Ctx<'_>,
+    depth: usize,
+) {
+    let Some((key_schema, key_path)) = key_check else {
+        return;
+    };
+    let around = ctx.enter_key(key);
+    validate_node(key, key_schema, key_path, ctx, depth + 1);
+    ctx.leave_key(around);
 }
 
 pub(super) fn validate_dependencies(
@@ -243,24 +281,33 @@ pub(super) fn validate_dependencies(
                 .saturating_mul(entries.len()),
         )
     {
+        let by_alias = may_hold_a_key_by_alias(entries, ctx);
         for (trigger, required_keys) in dep_req {
-            if entries_contains_key(entries, trigger) {
-                for missing in required_keys {
-                    if !entries_contains_key(entries, missing) {
-                        let range = ctx.range_of(mapping_loc);
-                        ctx.diagnostics.push(make_diagnostic(
-                            range,
-                            DiagnosticSeverity::ERROR,
-                            "schemaDependentRequired",
-                            format!(
-                                "Property '{}' is required when '{}' is present at {}",
-                                missing,
-                                trigger,
-                                format_path(path)
-                            ),
-                        ));
-                    }
+            if !entries_contains_key(entries, trigger) {
+                // The trigger may be the key an alias stands for.
+                ctx.undecided |= by_alias;
+                continue;
+            }
+            for missing in required_keys {
+                if entries_contains_key(entries, missing) {
+                    continue;
                 }
+                if by_alias {
+                    ctx.undecided = true;
+                    continue;
+                }
+                let range = ctx.range_of(mapping_loc);
+                ctx.diagnostics.push(make_diagnostic(
+                    range,
+                    DiagnosticSeverity::ERROR,
+                    "schemaDependentRequired",
+                    format!(
+                        "Property '{}' is required when '{}' is present at {}",
+                        missing,
+                        trigger,
+                        format_path(path)
+                    ),
+                ));
             }
         }
     }
@@ -272,7 +319,10 @@ pub(super) fn validate_dependencies(
             .budget
             .spend_work(dep_sch.len().saturating_mul(entries.len()))
     {
+        let by_alias = may_hold_a_key_by_alias(entries, ctx);
         for (trigger, dep_schema) in dep_sch {
+            // The trigger may be the key an alias stands for.
+            ctx.undecided |= by_alias && !entries_contains_key(entries, trigger);
             if entries_contains_key(entries, trigger) {
                 // Rebuilding the mapping node copies every node under it.
                 let copied_nodes = entries

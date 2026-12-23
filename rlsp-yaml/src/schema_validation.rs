@@ -16,6 +16,8 @@ mod false_schema_tests;
 mod formats;
 mod mapping_constraints;
 #[cfg(test)]
+mod property_names_tests;
+#[cfg(test)]
 mod reading_tests;
 #[cfg(test)]
 mod reference_tests;
@@ -146,6 +148,13 @@ fn validate_node(
         return;
     }
 
+    // An alias in a key that `propertyNames` checks stands for the node it
+    // refers to, which this walk does not follow: nothing is known about it.
+    if matches!(node, Node::Alias { .. }) && ctx.is_in_a_checked_key() {
+        ctx.undecided = true;
+        return;
+    }
+
     // The schema `false`: no value satisfies it, whatever its type.
     if schema.always_fails {
         ctx.diagnostics.push(make_diagnostic(
@@ -166,44 +175,7 @@ fn validate_node(
         return;
     }
 
-    // Enum check. The value is compared with each listed one.
-    if let Some(enum_values) = &schema.enum_values
-        && ctx.budget.spend_work(enum_values.len())
-        && let Some(yaml_val) = yaml_to_json(node, ctx.schema)
-        && !enum_values
-            .iter()
-            .any(|listed| json_equal(&yaml_val, listed))
-        && !(lists_text_of(enum_values, node, ctx.budget)
-            && type_validation::explain_unquoted_string(node, path, ctx))
-        && !type_validation::explain_other_version(
-            node,
-            type_validation::Site::Values(enum_values),
-            path,
-            ctx,
-        )
-    {
-        let range = ctx.range_of(node_loc(node));
-        let listed: Vec<String> = enum_values
-            .iter()
-            .take(MAX_ENUM_DISPLAY)
-            .map(ToString::to_string)
-            .collect();
-        let valid = if enum_values.len() > MAX_ENUM_DISPLAY {
-            format!(
-                "{}, ... and {} more",
-                listed.join(", "),
-                enum_values.len() - MAX_ENUM_DISPLAY
-            )
-        } else {
-            listed.join(", ")
-        };
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaEnum",
-            format!("Value at {} must be one of: {}", format_path(path), valid),
-        ));
-    }
+    validate_enum(node, schema, path, ctx);
 
     // A probe that has recorded a diagnostic is decided; each guard below
     // keeps the remaining phases — and the nested probes they start — from
@@ -249,6 +221,53 @@ fn validate_node(
         && let Node::Sequence { items, .. } = node
     {
         array_constraints::validate_unevaluated_items(items, schema, path, ctx, depth);
+    }
+}
+
+/// The `enum` check: the node's JSON value is compared with each listed one.
+fn validate_enum(node: &Node<Span>, schema: &JsonSchema, path: &[String], ctx: &mut Ctx<'_>) {
+    if let Some(enum_values) = &schema.enum_values
+        && ctx.budget.spend_work(enum_values.len())
+    {
+        let is_listed = match yaml_to_json(node, ctx.schema) {
+            Some(yaml_val) => {
+                enum_values
+                    .iter()
+                    .any(|listed| json_equal(&yaml_val, listed))
+                    || (lists_text_of(enum_values, node, ctx.budget)
+                        && type_validation::explain_unquoted_string(node, path, ctx))
+                    || type_validation::explain_other_version(
+                        node,
+                        type_validation::Site::Values(enum_values),
+                        path,
+                        ctx,
+                    )
+            }
+            None => !ctx.fails_without_a_value(node, enum_values),
+        };
+        if !is_listed {
+            let range = ctx.range_of(node_loc(node));
+            let listed: Vec<String> = enum_values
+                .iter()
+                .take(MAX_ENUM_DISPLAY)
+                .map(ToString::to_string)
+                .collect();
+            let valid = if enum_values.len() > MAX_ENUM_DISPLAY {
+                format!(
+                    "{}, ... and {} more",
+                    listed.join(", "),
+                    enum_values.len() - MAX_ENUM_DISPLAY
+                )
+            } else {
+                listed.join(", ")
+            };
+            ctx.diagnostics.push(make_diagnostic(
+                range,
+                DiagnosticSeverity::ERROR,
+                "schemaEnum",
+                format!("Value at {} must be one of: {}", format_path(path), valid),
+            ));
+        }
     }
 }
 

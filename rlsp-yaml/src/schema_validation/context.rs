@@ -11,6 +11,8 @@ use crate::lsp_util::span_to_lsp;
 use crate::schema::ParsedSchema;
 use crate::schema::pattern::WORK_PER_STEP;
 use crate::server::YamlVersion;
+
+use super::support::may_equal_one_of;
 use rlsp_yaml_parser::Schema;
 
 /// Steps every run may spend regardless of document size.
@@ -163,6 +165,18 @@ pub(super) enum Mode {
     Probe,
 }
 
+/// Whether the walk is at a mapping key that `propertyNames` checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum KeyWalk {
+    /// At no such key, and inside none.
+    Outside,
+    /// At a key that is a scalar. A scalar has no nodes inside it, so the
+    /// node being validated is the key itself.
+    Scalar,
+    /// At a key that is a collection or an alias, or at a node inside one.
+    Other,
+}
+
 /// Shared per-call context threaded through the validation walk.
 ///
 /// Bundles the parameters that every helper needs — the diagnostic accumulator,
@@ -195,6 +209,10 @@ pub(super) struct Ctx<'a> {
     /// or a `collect_evaluated_*` scan the budget cut short). A probe that
     /// records no diagnostic but is undecided has not passed.
     pub(super) undecided: bool,
+    /// Whether the node being validated is a key that `propertyNames`
+    /// checks, or lies inside one. Private: [`Ctx::enter_key`] sets it and
+    /// [`Ctx::leave_key`] restores it.
+    key_walk: KeyWalk,
 }
 
 impl<'a> Ctx<'a> {
@@ -217,7 +235,59 @@ impl<'a> Ctx<'a> {
             mode: Mode::Report,
             content_depth: 0,
             undecided: false,
+            key_walk: KeyWalk::Outside,
         }
+    }
+
+    /// Starts the walk of `key`, a mapping key that `propertyNames` checks.
+    /// Returns what [`Ctx::leave_key`] takes when that walk is over: a key
+    /// can stand inside a key.
+    pub(super) const fn enter_key(&mut self, key: &Node<Span>) -> KeyWalk {
+        let around = self.key_walk;
+        self.key_walk = match key {
+            Node::Scalar { .. } => KeyWalk::Scalar,
+            Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => KeyWalk::Other,
+        };
+        around
+    }
+
+    /// Ends the walk of a key: the walk is where it was before
+    /// [`Ctx::enter_key`], which returned `around`.
+    pub(super) const fn leave_key(&mut self, around: KeyWalk) {
+        self.key_walk = around;
+    }
+
+    /// Whether the node being validated is a key that `propertyNames`
+    /// checks, or lies inside one.
+    pub(super) const fn is_in_a_checked_key(&self) -> bool {
+        !matches!(self.key_walk, KeyWalk::Outside)
+    }
+
+    /// Whether `node`, whose JSON value is not known, fails an `enum` or
+    /// `const` of `values`.
+    ///
+    /// A node that is no part of a checked key is not compared, as before.
+    /// In a key that `propertyNames` checks, the node fails where no listed
+    /// value has its JSON type; where one has, nothing is known, and the walk
+    /// is marked undecided so that a tried schema does not read the silence
+    /// as a pass.
+    pub(super) fn fails_without_a_value(
+        &mut self,
+        node: &Node<Span>,
+        values: &[serde_json::Value],
+    ) -> bool {
+        if !self.is_in_a_checked_key() {
+            return false;
+        }
+        let may_be_listed = may_equal_one_of(node, values);
+        self.undecided |= may_be_listed;
+        !may_be_listed
+    }
+
+    /// Whether the node being validated is itself a scalar key that
+    /// `propertyNames` checks.
+    pub(super) const fn is_at_a_scalar_key(&self) -> bool {
+        matches!(self.key_walk, KeyWalk::Scalar)
     }
 
     /// The YAML version the document being validated was read with.
@@ -253,6 +323,8 @@ impl<'a> Ctx<'a> {
             mode: Mode::Probe,
             content_depth: self.content_depth,
             undecided: false,
+            // A probe tries a schema on a node of this walk.
+            key_walk: self.key_walk,
         }
     }
 
@@ -276,6 +348,8 @@ impl<'a> Ctx<'a> {
             mode: self.mode,
             content_depth: self.content_depth + 1,
             undecided: false,
+            // The content is a document of its own, not a part of a key.
+            key_walk: KeyWalk::Outside,
         }
     }
 

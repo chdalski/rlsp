@@ -982,7 +982,8 @@ async fn should_fix_a_scalar_that_is_the_whole_document() {
 }
 
 // A diagnostic on a key gets the fixes of a key, which rewrite the key and
-// not the value beside it.
+// not the value beside it.  The key itself gets the hint and no warning of the
+// schema.
 #[tokio::test]
 async fn should_fix_the_key_for_a_diagnostic_on_a_key() {
     let schema = json!({ "propertyNames": { "type": "string" } });
@@ -993,7 +994,7 @@ async fn should_fix_the_key_for_a_diagnostic_on_a_key() {
         .filter(|d| (d.range.start.character, d.range.end.character) == (0, 2))
         .map(|d| code(d).to_string())
         .collect();
-    assert_eq!(on_the_key, ["yaml11Boolean", "schemaYaml11Boolean"]);
+    assert_eq!(on_the_key, ["yaml11Boolean"]);
     assert_eq!(
         fixes_per_diagnostic(&mut service, &text).await,
         [
@@ -1005,12 +1006,6 @@ async fn should_fix_the_key_for_a_diagnostic_on_a_key() {
             ),
             fix("yaml11Boolean", "yes", "Quote value", "on: \"yes\"\n"),
             fix("yaml11Boolean", "yes", "Convert to boolean", "on: true\n"),
-            fix(
-                "schemaYaml11Boolean",
-                "on",
-                "Make the key text: \"on\"",
-                "\"on\": yes\n"
-            ),
         ]
     );
 }

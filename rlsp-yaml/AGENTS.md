@@ -93,17 +93,23 @@ Rules:
    says what the version reads, and a quick fix writes an unambiguous
    spelling. Where no such spelling exists, the ordinary type error stands.
    The schema overrides nothing; it shows what was meant.
-4. **Compared with the schema, a key is the text as written,** in both modes.
-   **Compared with another key of its mapping, it is its reading in the
-   document's mode:** two keys are the same key when the parser reads the
-   same type and value in them (`src/mapping_keys.rs`). Where the parser
-   gives no value, or an infinity the text does not spell, they are the same
-   only with equal tag and text.
+4. **Looked up in the schema, a key is the text as written,** in both modes:
+   by `properties`, `patternProperties`, `additionalProperties`, `required`,
+   the dependency keywords and `unevaluatedProperties`. **Checked against
+   `propertyNames`, it is its reading in the document's mode:** the key node
+   itself is validated, a key that is a collection in full, and a keyword for
+   strings does not test a key that is no string. **Compared with another key
+   of its mapping, it is its reading in the document's mode** too: two keys
+   are the same key when the parser reads the same type and value in them
+   (`src/mapping_keys.rs`). Where the parser gives no value, or an infinity
+   the text does not spell, they are the same only with equal tag and text.
 5. **Hints about the other version exist only in mode 1.2.** A hint warns
-   where no schema says what was meant. The explained error of rule 3 stands
-   in both modes. A warning about what programs make of a number is no hint
-   about the other version: it is given in either mode, wherever that mode's
-   reading meets its condition
+   where no schema says what was meant. On a key itself the hint stands, and
+   schema validation gives no warning about the other version there; a
+   scalar inside a key that is a collection is no key itself. The explained
+   error of rule 3 stands in both modes. A warning about what programs make
+   of a number is no hint about the other version: it is given in either
+   mode, wherever that mode's reading meets its condition
    (`src/validation/validators/large_integer_keys.rs`).
 6. **On a key, a hint offers only a spelling that leaves the versions
    agreed on the key.** The hint about a boolean offers the one fix that

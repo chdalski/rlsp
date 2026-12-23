@@ -673,27 +673,19 @@ async fn a_key_the_schema_wants_as_a_number_gets_the_number_where_no_other_key_i
     );
 }
 
-// Until one version diagnostic per scalar is reported, the hint stands beside
-// the warning of the schema; on a key each offers the one fix.
+// Schema validation gives a key itself no warning: the hint stands there, with
+// the one fix that keeps the key text.
 #[tokio::test]
 async fn a_key_the_schema_wants_as_text_gets_the_one_fix_that_keeps_it_text() {
     let schema = json!({ "propertyNames": { "type": "string" } });
 
     assert_eq!(
         fixes_under(&schema, "on: 1\n").await,
-        [
-            fix(
-                "yaml11Boolean",
-                "on",
-                "Make the key text: \"on\"",
-                Ok("\"on\": 1\n")
-            ),
-            fix(
-                "schemaYaml11Boolean",
-                "on",
-                "Make the key text: \"on\"",
-                Ok("\"on\": 1\n")
-            ),
-        ]
+        [fix(
+            "yaml11Boolean",
+            "on",
+            "Make the key text: \"on\"",
+            Ok("\"on\": 1\n")
+        )]
     );
 }

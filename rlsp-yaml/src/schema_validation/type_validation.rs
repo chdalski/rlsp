@@ -61,8 +61,11 @@ pub(super) fn validate_type(
     // boolean. The warning is no violation: a schema that is only tried on the
     // node (`anyOf`, `not`, `contains`) must not fail because of it, and the
     // mode is asked first so that such a walk does not read the text.
+    // A key itself gets no such warning: the hint about the other version
+    // stands there.
     if ctx.mode == Mode::Report
         && ctx.explains_versions()
+        && !ctx.is_at_a_scalar_key()
         && ctx.yaml_version() == YamlVersion::V1_2
         && is_plain
         && yaml_type == "string"
