@@ -73,12 +73,53 @@ pub(super) fn keeps_all_but_the_key_as_text(
     read_as: ReadAs,
     key: &Node<Span>,
 ) -> bool {
+    let Node::Scalar { value, .. } = key else {
+        return false;
+    };
+    keeps_all_but_the_scalar(
+        before,
+        before_text,
+        after_text,
+        read_as,
+        Rewritten {
+            scalar: key,
+            tag: ResolvedTag::Str.as_str(),
+            value,
+        },
+    )
+}
+
+/// A scalar of the documents before an edit, and what the edit makes of it.
+#[derive(Clone, Copy)]
+pub(super) struct Rewritten<'a> {
+    /// That very scalar of the documents before, not one equal to it.
+    pub(super) scalar: &'a Node<Span>,
+    /// The tag the scalar has after the edit.
+    pub(super) tag: &'a str,
+    /// The text the scalar has after the edit.
+    pub(super) value: &'a str,
+}
+
+/// Whether `after_text`, the text an edit leaves, loads to the documents
+/// before with the scalar of `rewritten` as the edit means it, with the anchor
+/// it had, and to nothing else that differs: the same nodes otherwise, the
+/// same comments, and for every document the same markers, directives and
+/// schema.
+///
+/// `false` whenever that is not shown, as for [`keeps_data_and_comments`].
+pub(super) fn keeps_all_but_the_scalar(
+    before: &[Document<Span>],
+    before_text: &str,
+    after_text: &str,
+    read_as: ReadAs,
+    rewritten: Rewritten<'_>,
+) -> bool {
     keeps_all_but(
         before,
         before_text,
         after_text,
         read_as,
-        Except::TheKeyAsText(key),
+        Except::TheScalar(rewritten),
     )
 }
 
@@ -89,8 +130,8 @@ enum Except<'a> {
     Nothing,
     /// This entry is gone.
     TheEntry(&'a Entry),
-    /// This scalar is a string of the same text.
-    TheKeyAsText(&'a Node<Span>),
+    /// This scalar has another tag and text.
+    TheScalar(Rewritten<'a>),
 }
 
 fn keeps_all_but(
@@ -131,9 +172,12 @@ fn same_node_except(a: &Node<Span>, b: &Node<Span>, except: Except<'_>) -> bool 
     let same_node = |a, b| same_node_except(a, b, except);
     let removed = match except {
         Except::TheEntry(removed) => Some(removed),
-        Except::Nothing | Except::TheKeyAsText(_) => None,
+        Except::Nothing | Except::TheScalar(_) => None,
     };
-    let is_the_key = matches!(except, Except::TheKeyAsText(key) if std::ptr::eq(a, key));
+    let rewritten = match except {
+        Except::TheScalar(rewritten) if std::ptr::eq(a, rewritten.scalar) => Some(rewritten),
+        Except::Nothing | Except::TheEntry(_) | Except::TheScalar(_) => None,
+    };
     match (a, b) {
         (
             Node::Scalar {
@@ -147,12 +191,11 @@ fn same_node_except(a: &Node<Span>, b: &Node<Span>, except: Except<'_>) -> bool 
                 ..
             },
         ) => {
-            let same_tag = if is_the_key {
-                tag_b.as_deref() == Some(ResolvedTag::Str.as_str())
-            } else {
-                tag_a == tag_b
-            };
-            same_tag && a.anchor() == b.anchor() && value_a == value_b
+            let as_meant = rewritten.map_or_else(
+                || tag_a == tag_b && value_a == value_b,
+                |rewritten| tag_b.as_deref() == Some(rewritten.tag) && value_b == rewritten.value,
+            );
+            as_meant && a.anchor() == b.anchor()
         }
         (
             Node::Mapping {

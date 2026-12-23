@@ -12,9 +12,13 @@ use std::collections::HashSet;
 
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::schema::resolve_scalar;
-use rlsp_yaml_parser::{ScalarStyle, Schema, Span};
+use rlsp_yaml_parser::{Document, ResolvedTag, ScalarStyle, Schema, Span};
 
-use crate::mapping_keys::{KeyReading, MERGE_TAG, scalar_reading};
+use crate::mapping_keys::{KeyReading, MERGE_TAG, MappingKeys, scalar_reading};
+use crate::navigation::collect_anchor_alias_entries;
+
+/// What the title of a fix says that puts a key in quotes.
+pub(super) const MAKE_THE_KEY_TEXT: &str = "Make the key text";
 
 /// A scalar of a document, and where it stands.
 pub(super) struct Found<'a> {
@@ -25,6 +29,127 @@ pub(super) struct Found<'a> {
     pub(super) other_keys: Option<Vec<&'a Node<Span>>>,
     /// Whether the scalar lies inside a key that is a collection.
     pub(super) inside_a_key: bool,
+    /// The key of the entry whose value the scalar is, when it is one.
+    pub(super) key_of_value: Option<&'a Node<Span>>,
+}
+
+/// Where a scalar stands, for an action that rewrites it.
+pub(super) enum Site<'a> {
+    /// No key and inside none: rewriting it changes no key.
+    Value,
+    /// A key of `mapping`, beside `other_keys`.
+    Key {
+        mapping: &'a Node<Span>,
+        other_keys: Vec<&'a Node<Span>>,
+    },
+    /// Inside a key that is a collection: rewriting it changes that key.
+    InsideAKey,
+}
+
+impl<'a> Found<'a> {
+    /// Where the scalar stands. A scalar inside a collection key can be a key
+    /// of a mapping there too (`? {on: 1}`): it counts as inside a key.
+    pub(super) fn into_site(self) -> Site<'a> {
+        if self.inside_a_key {
+            return Site::InsideAKey;
+        }
+        match (self.mapping, self.other_keys) {
+            (Some(mapping), Some(other_keys)) => Site::Key {
+                mapping,
+                other_keys,
+            },
+            (None, None) => Site::Value,
+            // One without the other is not built; no rewrite is safe to offer.
+            (Some(_), None) | (None, Some(_)) => Site::InsideAKey,
+        }
+    }
+}
+
+/// The spelling a rewrite gives a key.
+#[derive(Clone, Copy)]
+pub(super) enum NewSpelling<'a> {
+    /// The text in quotes: a string for every reader.
+    Quoted(&'a str),
+    /// A plain scalar: each reader types it anew.
+    Plain(&'a str),
+}
+
+/// Why a key cannot be rewritten, as far as the documents before the edit
+/// show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Against {
+    /// The mapping holds the key more than once already.
+    WrittenTwice,
+    /// The new key may be the same key as another one of its mapping.
+    SameAsAnother,
+    /// An alias uses the key's anchor.
+    AnchorInUse,
+    /// A merge key brings the mapping into another one.
+    Merged,
+    /// An alias may bring the mapping into a key that is a collection.
+    InAKeyByAlias,
+}
+
+/// Why `key`, a key of `mapping` beside `other_keys` in `document`, cannot be
+/// rewritten to `new`.
+///
+/// The new key is compared under YAML 1.2 and under YAML 1.1, whatever the
+/// document was read as: the file may be loaded by a program of either. A
+/// reading that is not known counts as a collision.
+pub(super) fn reason_against_rewriting(
+    key: &Node<Span>,
+    mapping: &Node<Span>,
+    other_keys: &[&Node<Span>],
+    document: &Document<Span>,
+    new: NewSpelling<'_>,
+) -> Option<Against> {
+    // Another key that is the same key today: with one of the two rewritten
+    // the duplicate would no longer be reported.
+    let keys = MappingKeys::of(document);
+    let today = keys.reading(key);
+    let written_twice = other_keys
+        .iter()
+        .any(|other| matches!(other, Node::Scalar { .. }) && keys.reading(other) == today);
+    if written_twice {
+        return Some(Against::WrittenTwice);
+    }
+    for reader in [Schema::Core, Schema::Yaml11] {
+        let reading = match new {
+            NewSpelling::Quoted(text) => KeyReading::Text {
+                tag: Some(ResolvedTag::Str.as_str()),
+                text,
+            },
+            NewSpelling::Plain(text) => {
+                let Some(tag) = resolve_scalar(reader, ScalarStyle::Plain, text, None)
+                    .ok()
+                    .flatten()
+                else {
+                    return Some(Against::SameAsAnother);
+                };
+                scalar_reading(reader, Some(tag.as_str()), text)
+            }
+        };
+        if other_keys
+            .iter()
+            .any(|other| may_be_the_same_key(other, reading, reader))
+        {
+            return Some(Against::SameAsAnother);
+        }
+    }
+    // An alias counts by its name, whichever anchor of that name it refers to.
+    let aliases: HashSet<&str> = collect_anchor_alias_entries(document)
+        .1
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    if key.anchor().is_some_and(|anchor| aliases.contains(anchor)) {
+        return Some(Against::AnchorInUse);
+    }
+    if is_merged_into_another(&document.root, mapping) {
+        return Some(Against::Merged);
+    }
+    may_lie_in_a_key_through_an_alias(&document.root, mapping, &aliases)
+        .then_some(Against::InAKeyByAlias)
 }
 
 /// The first scalar under `node`, keys before their values, that
@@ -39,6 +164,7 @@ pub(super) fn find_scalar<'a>(
             mapping: None,
             other_keys: None,
             inside_a_key: false,
+            key_of_value: None,
         }),
         Node::Scalar { .. } | Node::Alias { .. } => None,
         Node::Mapping { entries, .. } => entries.iter().enumerate().find_map(|(at, (k, v))| {
@@ -58,6 +184,7 @@ pub(super) fn find_scalar<'a>(
                                 .collect(),
                         ),
                         inside_a_key: false,
+                        key_of_value: None,
                     }
                 } else {
                     Found {
@@ -66,7 +193,15 @@ pub(super) fn find_scalar<'a>(
                     }
                 });
             }
-            find_scalar(v, is_the_scalar)
+            let found = find_scalar(v, is_the_scalar)?;
+            Some(if std::ptr::eq(found.scalar, v) {
+                Found {
+                    key_of_value: Some(k),
+                    ..found
+                }
+            } else {
+                found
+            })
         }),
         Node::Sequence { items, .. } => items
             .iter()
@@ -141,7 +276,7 @@ fn is_merge_key(key: &Node<Span>) -> bool {
 /// An alias counts by its name alone, whichever anchor of that name it
 /// refers to.  The keys of `mapping` then stand beside the keys of the other
 /// mapping too, which no check of `mapping` alone sees.
-pub(super) fn is_merged_into_another(root: &Node<Span>, mapping: &Node<Span>) -> bool {
+fn is_merged_into_another(root: &Node<Span>, mapping: &Node<Span>) -> bool {
     let mut merged = Merged {
         mapping,
         aliases: HashSet::new(),
@@ -243,7 +378,7 @@ impl<'a> Merged<'a> {
 /// key as another one of its mapping, as for a mapping written inside a key.
 /// Names alone count, and the two halves are not matched: the answer is
 /// `true` more often than a duplicate could arise, never less.
-pub(super) fn may_lie_in_a_key_through_an_alias(
+fn may_lie_in_a_key_through_an_alias(
     root: &Node<Span>,
     mapping: &Node<Span>,
     aliases: &HashSet<&str>,

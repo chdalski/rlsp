@@ -40,21 +40,32 @@ pub fn validate_yaml11_compat(docs: &[Document<Span>]) -> Vec<Diagnostic> {
         .filter(|doc| YamlVersion::of(doc) == YamlVersion::V1_2)
     {
         let idx = doc.line_index();
-        collect_yaml11_diagnostics(&doc.root, &mut diagnostics, idx);
+        collect_yaml11_diagnostics(&doc.root, Place::Value, &mut diagnostics, idx);
     }
     diagnostics
+}
+
+/// Where a scalar stands: the hint names only the ways out that its quick
+/// fixes offer there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// A key of a mapping.
+    Key,
+    /// Anywhere else.
+    Value,
 }
 
 /// Recursively walk a YAML node and emit diagnostics for YAML 1.1 compatibility issues.
 fn collect_yaml11_diagnostics(
     node: &Node<Span>,
+    place: Place,
     diagnostics: &mut Vec<Diagnostic>,
     idx: &LineIndex,
 ) {
     match node {
         Node::Scalar { value, loc, .. } => {
             let Some((severity, code, message)) =
-                diverging(node).and_then(|difference| hint(value, difference))
+                diverging(node).and_then(|difference| hint(value, difference, place))
             else {
                 return;
             };
@@ -75,39 +86,50 @@ fn collect_yaml11_diagnostics(
         }
         Node::Mapping { entries, .. } => {
             for (key, value) in entries {
-                collect_yaml11_diagnostics(key, diagnostics, idx);
-                collect_yaml11_diagnostics(value, diagnostics, idx);
+                collect_yaml11_diagnostics(key, Place::Key, diagnostics, idx);
+                collect_yaml11_diagnostics(value, Place::Value, diagnostics, idx);
             }
         }
         Node::Sequence { items, .. } => {
             for item in items {
-                collect_yaml11_diagnostics(item, diagnostics, idx);
+                collect_yaml11_diagnostics(item, Place::Value, diagnostics, idx);
             }
         }
         Node::Alias { .. } => {}
     }
 }
 
-/// The hint for the scalar text `value`, whose readings differ by
+/// The hint for the scalar text `value` at `place`, whose readings differ by
 /// `difference`: its severity, code and message.  `None` where a number of
 /// YAML 1.2 has no spelling that both versions read as that number: the hint
 /// would name no way out.
-fn hint(value: &str, difference: Difference) -> Option<(DiagnosticSeverity, &'static str, String)> {
+fn hint(
+    value: &str,
+    difference: Difference,
+    place: Place,
+) -> Option<(DiagnosticSeverity, &'static str, String)> {
     let shown = truncate_name(value);
     match difference {
-        Difference::BooleanInYaml11(boolean) => Some((
-            DiagnosticSeverity::WARNING,
-            "yaml11Boolean",
-            format!(
-                "\"{shown}\" is a boolean in YAML 1.1 but a string in YAML 1.2. \
-                 Most tools use 1.1 parsers and will interpret this as {boolean}. \
-                 Quote it (\"{shown}\") or use {boolean}."
-            ),
-        )),
+        Difference::BooleanInYaml11(boolean) => {
+            // The boolean in place of a key is another key, not this one.
+            let way_out = match place {
+                Place::Key => format!("Quote it (\"{shown}\") to keep the text."),
+                Place::Value => format!("Quote it (\"{shown}\") or use {boolean}."),
+            };
+            Some((
+                DiagnosticSeverity::WARNING,
+                "yaml11Boolean",
+                format!(
+                    "\"{shown}\" is a boolean in YAML 1.1 but a string in YAML 1.2. \
+                     Most tools use 1.1 parsers and will interpret this as {boolean}. \
+                     {way_out}"
+                ),
+            ))
+        }
         Difference::NumberInBoth { yaml12, yaml11 } => Some((
             DiagnosticSeverity::INFORMATION,
             "yaml11Octal",
-            octal_message(value, yaml12, yaml11),
+            octal_message(value, yaml12, yaml11, place),
         )),
         Difference::NumberInOne {
             version: YamlVersion::V1_1,
@@ -146,9 +168,11 @@ fn spaced(value: ScalarValue) -> String {
 
 /// The message of the `yaml11Octal` hint: what each version reads in the
 /// scalar text `value`, and the spelling for each thing the author may have
-/// meant.  It names a spelling only where the quick fix writes it.
-fn octal_message(value: &str, yaml12: ScalarValue, yaml11: ScalarValue) -> String {
+/// meant.  It names a spelling only where the quick fix writes it: for a key
+/// not the octal spelling of YAML 1.2, which YAML 1.1 reads as text.
+fn octal_message(value: &str, yaml12: ScalarValue, yaml11: ScalarValue, place: Place) -> String {
     let octal = yaml12_octal_spelling(value, yaml11)
+        .filter(|_| place == Place::Value)
         .map(|octal| format!("{} for the octal number in YAML 1.2", truncate_name(&octal)));
     let decimal = number_text(yaml12).map(|_| {
         format!(

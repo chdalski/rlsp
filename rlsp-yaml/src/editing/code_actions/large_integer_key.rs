@@ -11,28 +11,22 @@
 //! with the quotes does not load to the same data.
 
 use std::cell::Cell;
-use std::collections::HashSet;
 
 use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, TextEdit, Url};
 
 use rlsp_yaml_parser::node::Node;
-use rlsp_yaml_parser::{Document, ResolvedTag, Schema, Span};
+use rlsp_yaml_parser::{Document, Span};
 
 use crate::editing::formatter::YamlFormatOptions;
 use crate::lsp_util::span_to_lsp;
-use crate::mapping_keys::KeyReading;
-use crate::navigation::collect_anchor_alias_entries;
 use crate::version_readings::is_large_integer;
 
 use super::diagnosed_scalar::title;
 use super::mapping_key::{
-    Found, find_scalar, is_merged_into_another, may_be_the_same_key,
-    may_lie_in_a_key_through_an_alias,
+    Against, Found, MAKE_THE_KEY_TEXT, NewSpelling, find_scalar, reason_against_rewriting,
 };
 use super::same_data::keeps_all_but_the_key_as_text;
 use super::{MAX_CHECKED_DIAGNOSTICS, disabled_action, make_action};
-
-const MAKE_THE_KEY_TEXT: &str = "Make the key text";
 
 const TOO_MANY: &str = "Too many keys of this kind in the requested lines. Quote some of the others first, or request fewer lines.";
 const INSIDE_A_KEY: &str = "The key lies inside a key that is a collection. That key could then be the same key as another one of its mapping.";
@@ -138,46 +132,20 @@ fn reason_against(
     if found.inside_a_key {
         return Some(INSIDE_A_KEY);
     }
-    // Another key of the same text that is an integer too is the same key
-    // today: with one of the two in quotes the duplicate would no longer be
-    // reported.  A key of that text with another tag is another key.
-    let written_twice = other_keys.iter().any(|key| {
-        matches!(key, Node::Scalar { value: other, tag, .. }
-            if other == value && tag.as_deref() == Some(ResolvedTag::Int.as_str()))
-    });
-    if written_twice {
-        return Some(WRITTEN_TWICE);
-    }
-    let as_text = KeyReading::Text {
-        tag: Some(ResolvedTag::Str.as_str()),
-        text: value,
-    };
-    let same_as_another = [Schema::Core, Schema::Yaml11].into_iter().any(|reader| {
-        other_keys
-            .iter()
-            .any(|key| may_be_the_same_key(key, as_text, reader))
-    });
-    if same_as_another {
-        return Some(SAME_AS_ANOTHER);
-    }
-    // An alias counts by its name, whichever anchor of that name it refers to.
-    let aliases: HashSet<&str> = collect_anchor_alias_entries(document)
-        .1
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    let anchor_in_use = found
-        .scalar
-        .anchor()
-        .is_some_and(|anchor| aliases.contains(anchor));
-    if anchor_in_use {
-        return Some(ANCHOR_IN_USE);
-    }
-    if is_merged_into_another(&document.root, mapping) {
-        return Some(MERGED);
-    }
-    may_lie_in_a_key_through_an_alias(&document.root, mapping, &aliases)
-        .then_some(IN_A_KEY_BY_ALIAS)
+    let against = reason_against_rewriting(
+        found.scalar,
+        mapping,
+        other_keys,
+        document,
+        NewSpelling::Quoted(value),
+    )?;
+    Some(match against {
+        Against::WrittenTwice => WRITTEN_TWICE,
+        Against::SameAsAnother => SAME_AS_ANOTHER,
+        Against::AnchorInUse => ANCHOR_IN_USE,
+        Against::Merged => MERGED,
+        Against::InAKeyByAlias => IN_A_KEY_BY_ALIAS,
+    })
 }
 
 #[cfg(test)]

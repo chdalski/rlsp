@@ -5,7 +5,7 @@ use tower_lsp::lsp_types::{
     WorkspaceEdit,
 };
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 
 use rlsp_yaml_parser::{Document, Span};
@@ -46,6 +46,34 @@ mod yaml11_octal;
 /// disabled.
 const MAX_CHECKED_DIAGNOSTICS: usize = 8;
 
+/// How many diagnostics of each code a request has met whose scalar is a key
+/// or lies inside one.
+pub(super) struct CheckedKeys {
+    met: RefCell<HashMap<String, usize>>,
+}
+
+impl CheckedKeys {
+    fn new() -> Self {
+        Self {
+            met: RefCell::new(HashMap::new()),
+        }
+    }
+
+    /// Counts `diag`, and answers whether the request still checks the fixes
+    /// of a diagnostic of its code.  A diagnostic without a code is not
+    /// checked.
+    pub(super) fn admits(&self, diag: &Diagnostic) -> bool {
+        let Some(code) = diagnostic_code(diag) else {
+            return false;
+        };
+        let mut met = self.met.borrow_mut();
+        let count = met.entry(code.to_string()).or_insert(0);
+        let within_limit = *count < MAX_CHECKED_DIAGNOSTICS;
+        *count = count.saturating_add(1);
+        within_limit
+    }
+}
+
 /// What YAML calls separation space: the only characters that may sit between a
 /// token and the end of its line.
 const BLANKS: [char; 2] = [' ', '\t'];
@@ -82,6 +110,8 @@ pub fn code_actions(
 
     // How many large-integer-key diagnostics the request has met.
     let large_integer_keys = Cell::new(0);
+    // And how many diagnostics of each other code on a key.
+    let checked_keys = CheckedKeys::new();
 
     // Diagnostic-driven actions
     let diag_actions = diagnostics
@@ -108,18 +138,22 @@ pub fn code_actions(
                 large_integer_key_actions(docs, text, diag, uri, options, &large_integer_keys)
             }
             Some("yaml11Boolean" | "schemaYaml11Boolean") => {
-                yaml11_bool_actions(docs, text, diag, uri, options)
+                yaml11_bool_actions(docs, text, diag, uri, options, &checked_keys)
             }
-            Some("yaml11Octal") => yaml11_octal_actions(docs, text, diag, uri, options),
+            Some("yaml11Octal") => {
+                yaml11_octal_actions(docs, text, diag, uri, options, &checked_keys)
+            }
             Some("schemaUnquotedString") => {
-                schema_unquoted_string_actions(docs, text, diag, uri, options)
+                schema_unquoted_string_actions(docs, text, diag, uri, options, &checked_keys)
             }
-            Some("yaml11Number") => yaml11_number_actions(docs, text, diag, uri, options),
+            Some("yaml11Number") => {
+                yaml11_number_actions(docs, text, diag, uri, options, &checked_keys)
+            }
             Some("schemaYaml11NumberType") => {
-                schema_yaml11_number_type_actions(docs, text, diag, uri, options)
+                schema_yaml11_number_type_actions(docs, text, diag, uri, options, &checked_keys)
             }
             Some("schemaYaml11BooleanType") => {
-                schema_yaml11_bool_type_actions(docs, text, diag, uri, options)
+                schema_yaml11_bool_type_actions(docs, text, diag, uri, options, &checked_keys)
             }
             _ => vec![],
         });

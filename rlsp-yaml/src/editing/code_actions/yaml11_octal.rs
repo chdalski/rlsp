@@ -11,21 +11,30 @@ use crate::version_readings::{
     without_leading_zeros, yaml12_octal_spelling,
 };
 
+use super::CheckedKeys;
 use super::diagnosed_scalar::{FixContext, find_plain_scalar, title};
 
 /// The quick fixes of the `yaml11Octal` hint, one for each thing the author
 /// may have meant by a number such as `0755`.  The scalar is looked up by the
 /// condition of the hint, so a diagnostic that points anywhere else gets none.
+///
+/// A key gets no `0o` spelling: YAML 1.1 reads that as text, so the key would
+/// differ between the versions as before, only the other way round.
 pub(super) fn yaml11_octal_actions(
     docs: &[Document<Span>],
     text: &str,
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
+    checked: &CheckedKeys,
 ) -> Vec<CodeAction> {
-    let Some(found) = find_plain_scalar(docs, diag, |node| {
-        matches!(diverging(node), Some(Difference::NumberInBoth { .. }))
-    }) else {
+    let Some(found) = find_plain_scalar(
+        docs,
+        text,
+        diag,
+        |node| matches!(diverging(node), Some(Difference::NumberInBoth { .. })),
+        checked,
+    ) else {
         return vec![];
     };
     let Some(Difference::NumberInBoth { yaml12, yaml11 }) = diverging(found.node()) else {
@@ -44,11 +53,12 @@ pub(super) fn yaml11_octal_actions(
     let value = found.value();
     // YAML 1.1 reads this spelling as text: the title names the version.
     let octal = yaml12_octal_spelling(value, yaml11)
-        .map(|octal| found.plain_action(&title("Octal number for YAML 1.2", &octal), octal, &cx));
+        .filter(|_| !found.is_a_key())
+        .map(|octal| found.plain_action(&title("Octal number for YAML 1.2", &octal), &octal, &cx));
     // Offered when both versions read the shorter spelling as the decimal.
     let decimal = Some(without_leading_zeros(value))
         .filter(|decimal| reads_in_both_versions_as(decimal, yaml12))
-        .map(|decimal| found.plain_action(&title("Decimal number", &decimal), decimal, &cx));
+        .map(|decimal| found.plain_action(&title("Decimal number", &decimal), &decimal, &cx));
     let quoted = found.quote_action(&title("Text", &format!("\"{value}\"")), &cx);
     octal.into_iter().chain(decimal).chain([quoted]).collect()
 }
@@ -61,8 +71,10 @@ pub(super) fn schema_unquoted_string_actions(
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
+    checked: &CheckedKeys,
 ) -> Vec<CodeAction> {
-    let Some(found) = find_plain_scalar(docs, diag, is_ambiguous_number_or_boolean) else {
+    let Some(found) = find_plain_scalar(docs, text, diag, is_ambiguous_number_or_boolean, checked)
+    else {
         return vec![];
     };
     let cx = FixContext {

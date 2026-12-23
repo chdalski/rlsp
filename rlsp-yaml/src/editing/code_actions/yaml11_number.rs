@@ -11,6 +11,7 @@ use crate::editing::formatter::YamlFormatOptions;
 use crate::server::YamlVersion;
 use crate::version_readings::{Difference, decimal_spelling, diverging};
 
+use super::CheckedKeys;
 use super::diagnosed_scalar::{DiagnosedScalar, FixContext, find_plain_scalar, title};
 
 /// The scalar that `diag` points at, with the version that reads a number in
@@ -18,11 +19,17 @@ use super::diagnosed_scalar::{DiagnosedScalar, FixContext, find_plain_scalar, ti
 /// exactly one YAML version reads as a number.
 fn find_number_in_one<'a>(
     docs: &'a [Document<Span>],
+    text: &str,
     diag: &Diagnostic,
+    checked: &CheckedKeys,
 ) -> Option<(DiagnosedScalar<'a>, YamlVersion, ScalarValue)> {
-    let found = find_plain_scalar(docs, diag, |node| {
-        matches!(diverging(node), Some(Difference::NumberInOne { .. }))
-    })?;
+    let found = find_plain_scalar(
+        docs,
+        text,
+        diag,
+        |node| matches!(diverging(node), Some(Difference::NumberInOne { .. })),
+        checked,
+    )?;
     match diverging(found.node()) {
         Some(Difference::NumberInOne { version, value }) => Some((found, version, value)),
         _ => None,
@@ -40,8 +47,9 @@ pub(super) fn yaml11_number_actions(
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
+    checked: &CheckedKeys,
 ) -> Vec<CodeAction> {
-    let Some((found, version, number)) = find_number_in_one(docs, diag) else {
+    let Some((found, version, number)) = find_number_in_one(docs, text, diag, checked) else {
         return vec![];
     };
     if found.yaml_version() != YamlVersion::V1_2 {
@@ -59,7 +67,7 @@ pub(super) fn yaml11_number_actions(
             vec![found.quote_action(&title("Text", &quoted), &cx)]
         }
         YamlVersion::V1_2 => decimal_spelling(number)
-            .map(|decimal| found.plain_action(&title("Decimal number", &decimal), decimal, &cx))
+            .map(|decimal| found.plain_action(&title("Decimal number", &decimal), &decimal, &cx))
             .into_iter()
             .collect(),
     }
@@ -74,8 +82,9 @@ pub(super) fn schema_yaml11_number_type_actions(
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
+    checked: &CheckedKeys,
 ) -> Vec<CodeAction> {
-    let Some((found, version, number)) = find_number_in_one(docs, diag) else {
+    let Some((found, version, number)) = find_number_in_one(docs, text, diag, checked) else {
         return vec![];
     };
     if found.yaml_version() == version {
@@ -88,7 +97,7 @@ pub(super) fn schema_yaml11_number_type_actions(
         options,
     };
     decimal_spelling(number)
-        .map(|decimal| found.plain_action(&format!("Write as {decimal}"), decimal, &cx))
+        .map(|decimal| found.plain_action(&format!("Write as {decimal}"), &decimal, &cx))
         .into_iter()
         .collect()
 }

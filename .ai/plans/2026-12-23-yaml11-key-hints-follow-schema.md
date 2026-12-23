@@ -303,16 +303,16 @@ stays as built.
 
 Review path: Security-Hybrid
 
-- [ ] `yaml11Boolean` on a key offers one fix, which puts
+- [x] `yaml11Boolean` on a key offers one fix, which puts
       the key in double quotes and whose title names the
       quoted key as the fix of `largeIntegerKey` does;
       "Convert to boolean" is not offered on a key
-- [ ] `yaml11Octal` on a key offers the text fix and the
+- [x] `yaml11Octal` on a key offers the text fix and the
       decimal fix, not the `0o` spelling; `yaml11Number` on
       a key offers the fix it offers on a value
-- [ ] The message of a hint on a key advises only what its
+- [x] The message of a hint on a key advises only what its
       fixes do
-- [ ] A fix on a key is offered disabled with its reason
+- [x] A fix on a key is offered disabled with its reason
       where the key lies inside a key that is a collection;
       the mapping holds the same key twice; the new key
       would be the same key as another of its mapping under
@@ -322,15 +322,15 @@ Review path: Security-Hybrid
       another one; an alias may bring the mapping into a
       key that is a collection; or the text after the edit
       does not load to the same data but for that key
-- [ ] A scalar inside a key that is a collection
+- [x] A scalar inside a key that is a collection
       (`? [yes]`) gets its fixes disabled with the reason
-- [ ] In one request the collision check runs for at most
+- [x] In one request the collision check runs for at most
       `MAX_CHECKED_DIAGNOSTICS` diagnostics of a code whose
       scalar is a key or lies inside one; the fixes of
       further such diagnostics are offered disabled, never
       unchecked. A diagnostic on a value does not count,
       and its fix is never disabled by the limit
-- [ ] Tests through the server's handlers: each fix on a
+- [x] Tests through the server's handlers: each fix on a
       block key, a flow key, an explicit key (`? on`), a
       key with an anchor, with CRLF and after a byte order
       mark; each disabled reason; the limit, one below, at
@@ -339,15 +339,15 @@ Review path: Security-Hybrid
       with its fixes; a client without `disabledSupport`
       gets no disabled fix; the result of each applied fix
       loads with the key meant and without the hint
-- [ ] The fix of `largeIntegerKey` and its tests keep their
+- [x] The fix of `largeIntegerKey` and its tests keep their
       results
-- [ ] "The Type of a Scalar" in `rlsp-yaml/AGENTS.md` says
+- [x] "The Type of a Scalar" in `rlsp-yaml/AGENTS.md` says
       that a hint on a key that YAML 1.1 reads as a boolean
       offers only the fix that makes the key text, and
       that "Convert to boolean" is offered on a key only
       with an explained error, that is, where the schema
       itself wants a boolean as the key
-- [ ] `docs/configuration.md` describes the fixes on keys
+- [x] `docs/configuration.md` describes the fixes on keys
       and their disabled reasons; `docs/feature-log.md`
       records the case, and its entry that says a hint on a
       key has no quick fix is marked as replaced

@@ -18,6 +18,7 @@ mod format_options;
 mod formatting_integration;
 mod helpers;
 mod hover;
+mod key_hint_fixes;
 mod kubernetes_detection;
 mod large_integer_keys;
 mod lifecycle;

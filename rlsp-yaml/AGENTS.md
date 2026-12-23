@@ -105,6 +105,13 @@ Rules:
    about the other version: it is given in either mode, wherever that mode's
    reading meets its condition
    (`src/validation/validators/large_integer_keys.rs`).
+6. **On a key, a hint offers only a spelling that leaves the versions
+   agreed on the key.** The hint about a boolean offers the one fix that
+   keeps the key text: the boolean in its place is another key than the one
+   the document holds. The boolean is offered on a key only by the explained
+   error of rule 3, where the schema itself wants a boolean as the key. The
+   hint about an octal number offers a key no `0o` spelling, which YAML 1.1
+   reads as text. The hint's message names only what its fixes write.
 
 Code under `src/` takes the type and the value of a scalar from the parser
 and holds no list of spellings of its own. One exception stands: the

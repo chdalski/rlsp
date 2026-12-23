@@ -381,7 +381,7 @@ A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts a
 
 A document read as YAML 1.1 gets none of the five: it is read the way they warn about. YAML embedded in a string gets none of the schema diagnostics among them either, see [YAML Embedded in a String](#yaml-embedded-in-a-string). A scalar with a tag the author wrote (`!!str yes`, `!mytag 0755`) gets none either: the tag fixes its type in both versions, and at a boolean site it gets the ordinary `schemaType`.
 
-**Quick fixes** are available for all five. Each diagnostic gets the fixes of the value it stands on, also where several stand on one line (`a: [yes, no]`) and where the value is the whole document. A diagnostic on a mapping key gets none:
+**Quick fixes** are available for all five. Each diagnostic gets the fixes of the value it stands on, also where several stand on one line (`a: [yes, no]`) and where the value is the whole document. A mapping key gets its own, see [below](#quick-fixes-on-a-mapping-key):
 - **"Quote value"** — wraps the value in double quotes (`yes` → `"yes"`). Available for `yaml11Boolean` and `schemaYaml11Boolean`. Universally safe; listed first.
 - **"Convert to boolean"** — converts to the canonical 1.2 form (`yes` → `true`, `no` → `false`). Available for `yaml11Boolean`, `schemaYaml11Boolean`, and `schemaYaml11BooleanType`.
 - `yaml11Octal` offers one fix for each thing the number can mean, and each title shows what the fix writes:
@@ -389,6 +389,26 @@ A document read as YAML 1.1 gets none of the five: it is read the way they warn 
   - **"Decimal number: 777"** — keeps the value a YAML 1.2 reader takes, without the leading zeros. Not offered for a number too large for 64 bits.
   - **"Text: "0777""** — makes the value a string in both versions.
 - `yaml11Number` offers the spelling that both versions read as YAML 1.2 reads the value now: **"Text: "1_000""** where YAML 1.2 reads text, **"Decimal number: 15"** where it reads a number (`0o17`). A number of YAML 1.2 that has no decimal spelling both versions read (`1e20`) gets no hint.
+
+<a id="quick-fixes-on-a-mapping-key"></a>**Quick fixes on a mapping key.** A key gets the fixes that leave it one key for both YAML versions, and the message of a hint on a key names only these:
+
+- `yaml11Boolean` and `schemaYaml11Boolean` offer one fix, **"Make the key text: "on""**, which puts the key in double quotes. They do not offer "Convert to boolean": the document reads the key `on` as text, and `true` would be another key.
+- `schemaYaml11BooleanType` offers **"Convert to boolean"** on a key too: there the schema itself wants a boolean as the key (`propertyNames: {type: boolean}`).
+- `yaml11Octal` offers **"Decimal number: 755"** and **"Text: "0755""**, and not the `0o` spelling, which YAML 1.1 reads as text.
+- `yaml11Number`, `schemaUnquotedString` and `schemaYaml11NumberType` offer on a key what they offer on a value.
+
+A rewritten key must not become the same key as another one of its mapping: a program that loads the file would then keep one of the two entries and drop the other without a message. So each of these fixes is offered disabled, with the reason, where that is not ruled out:
+
+- The mapping already has the new key, an alias key or a merge key `<<`; the keys are compared as YAML 1.2 and as YAML 1.1 read them, whatever the version of the document. Each fix is judged by the key it writes: `0755` beside `"0755"` keeps its decimal fix and loses its text fix.
+- The mapping has the same key a second time. Remove the duplicate first.
+- An alias uses the key's anchor.
+- A merge key brings the key's mapping into another mapping.
+- An alias may bring the key's mapping into a key that is a sequence or a mapping: the mapping, or a node around it, has an anchor that an alias uses, and some key of the document is an alias or holds one.
+- The text after the edit would not load to the same data but for this key, for example where quotes make a key longer than the 1024 characters a key without `?` may have.
+
+A scalar inside a key that is a sequence or a mapping (`? [yes]`, `? {on: 1}`) is part of that key: its fixes are offered disabled, with the reason.
+
+In one request the server checks these fixes for the first eight keys with a diagnostic of one code; for further keys in the requested lines they are offered disabled. A diagnostic on a value does not count and is never disabled for this reason. An editor that does not show disabled actions (`disabledSupport`) gets none of them.
 
 These diagnostics can be suppressed per-line or per-file:
 

@@ -981,10 +981,10 @@ async fn should_fix_a_scalar_that_is_the_whole_document() {
     );
 }
 
-// A diagnostic on a key gets no fix: its fixes would rewrite the value beside
-// it.
+// A diagnostic on a key gets the fixes of a key, which rewrite the key and
+// not the value beside it.
 #[tokio::test]
-async fn should_offer_no_fix_for_a_diagnostic_on_a_key() {
+async fn should_fix_the_key_for_a_diagnostic_on_a_key() {
     let schema = json!({ "propertyNames": { "type": "string" } });
     let (mut service, text) = open_under(&schema, "on: yes\n").await;
 
@@ -997,8 +997,20 @@ async fn should_offer_no_fix_for_a_diagnostic_on_a_key() {
     assert_eq!(
         fixes_per_diagnostic(&mut service, &text).await,
         [
+            fix(
+                "yaml11Boolean",
+                "on",
+                "Make the key text: \"on\"",
+                "\"on\": yes\n"
+            ),
             fix("yaml11Boolean", "yes", "Quote value", "on: \"yes\"\n"),
             fix("yaml11Boolean", "yes", "Convert to boolean", "on: true\n"),
+            fix(
+                "schemaYaml11Boolean",
+                "on",
+                "Make the key text: \"on\"",
+                "\"on\": yes\n"
+            ),
         ]
     );
 }

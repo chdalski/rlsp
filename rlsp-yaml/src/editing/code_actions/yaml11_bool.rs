@@ -8,16 +8,23 @@ use crate::editing::formatter::YamlFormatOptions;
 use crate::server::YamlVersion;
 use crate::version_readings::{Difference, diverging};
 
-use super::diagnosed_scalar::{DiagnosedScalar, FixContext, find_plain_scalar};
+use super::CheckedKeys;
+use super::diagnosed_scalar::{DiagnosedScalar, FixContext, find_plain_scalar, title};
+use super::mapping_key::MAKE_THE_KEY_TEXT;
 
+/// The quick fixes of the `yaml11Boolean` hint and of the `schemaYaml11Boolean`
+/// warning.  Both stand on a scalar the document reads as text, so a key gets
+/// the one fix that keeps it text; the boolean in its place would be another
+/// key.
 pub(super) fn yaml11_bool_actions(
     docs: &[Document<Span>],
     text: &str,
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
+    checked: &CheckedKeys,
 ) -> Vec<CodeAction> {
-    let Some((found, boolean)) = find_yaml11_bool_scalar(docs, diag) else {
+    let Some((found, boolean)) = find_yaml11_bool_scalar(docs, text, diag, checked) else {
         return vec![];
     };
     let cx = FixContext {
@@ -26,20 +33,27 @@ pub(super) fn yaml11_bool_actions(
         uri,
         options,
     };
+    if found.is_a_key() {
+        let quoted = format!("\"{}\"", found.value());
+        return vec![found.quote_action(&title(MAKE_THE_KEY_TEXT, &quoted), &cx)];
+    }
     vec![
         found.quote_action("Quote value", &cx),
         convert_to_boolean(&found, boolean, &cx),
     ]
 }
 
+/// The quick fix of `schemaYaml11BooleanType`: the boolean the schema wants,
+/// on a key too.
 pub(super) fn schema_yaml11_bool_type_actions(
     docs: &[Document<Span>],
     text: &str,
     diag: &Diagnostic,
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
+    checked: &CheckedKeys,
 ) -> Vec<CodeAction> {
-    let Some((found, boolean)) = find_yaml11_bool_scalar(docs, diag) else {
+    let Some((found, boolean)) = find_yaml11_bool_scalar(docs, text, diag, checked) else {
         return vec![];
     };
     let cx = FixContext {
@@ -56,7 +70,7 @@ fn convert_to_boolean(
     boolean: bool,
     cx: &FixContext<'_>,
 ) -> CodeAction {
-    found.plain_action("Convert to boolean", boolean.to_string(), cx)
+    found.plain_action("Convert to boolean", &boolean.to_string(), cx)
 }
 
 /// The scalar that `diag` points at, with the boolean YAML 1.1 reads in it,
@@ -65,11 +79,17 @@ fn convert_to_boolean(
 /// boolean.
 fn find_yaml11_bool_scalar<'a>(
     docs: &'a [Document<Span>],
+    text: &str,
     diag: &Diagnostic,
+    checked: &CheckedKeys,
 ) -> Option<(DiagnosedScalar<'a>, bool)> {
-    let found = find_plain_scalar(docs, diag, |node| {
-        matches!(diverging(node), Some(Difference::BooleanInYaml11(_)))
-    })?;
+    let found = find_plain_scalar(
+        docs,
+        text,
+        diag,
+        |node| matches!(diverging(node), Some(Difference::BooleanInYaml11(_))),
+        checked,
+    )?;
     match diverging(found.node()) {
         Some(Difference::BooleanInYaml11(boolean)) if found.yaml_version() == YamlVersion::V1_2 => {
             Some((found, boolean))
@@ -844,7 +864,6 @@ mod tests {
     #[case::first_flow_key("{a: yes, b: no}\n", 0, 1, 2)]
     #[case::second_flow_key("{a: yes, b: no}\n", 0, 9, 10)]
     #[case::nested_key("x:\n  a: yes\n  b: no\n", 1, 2, 3)]
-    #[case::key_that_yaml_1_1_reads_as_a_boolean("on: yes\n", 0, 0, 2)]
     fn a_diagnostic_on_a_key_offers_no_fix_for_the_value_beside_it(
         #[case] text: &str,
         #[case] line: u32,
@@ -853,6 +872,70 @@ mod tests {
         #[values("schemaYaml11Boolean", "schemaYaml11BooleanType", "yaml11Boolean")] code: &str,
     ) {
         assert_eq!(fixes(text, make_diagnostic(line, start, end, code)), []);
+    }
+
+    // The diagnostic may have been computed for a value that stood where the
+    // key stands now: the key gets the fixes of a key, whatever the code.
+    #[rstest]
+    #[case::hint("yaml11Boolean", "Make the key text: \"on\"", "\"on\": yes\n")]
+    #[case::warning_of_the_schema(
+        "schemaYaml11Boolean",
+        "Make the key text: \"on\"",
+        "\"on\": yes\n"
+    )]
+    #[case::error_of_the_schema("schemaYaml11BooleanType", "Convert to boolean", "true: yes\n")]
+    fn a_diagnostic_on_a_key_offers_the_fixes_of_a_key(
+        #[case] code: &str,
+        #[case] title: &str,
+        #[case] fixed: &str,
+    ) {
+        assert_eq!(
+            fixes("on: yes\n", make_diagnostic(0, 0, 2, code)),
+            [titled(title, fixed)]
+        );
+    }
+
+    // A number with a leading zero where the schema wants text: on a key the
+    // fix quotes the key, as it quotes a value.
+    #[test]
+    fn a_number_key_that_the_schema_wants_as_text_is_quoted() {
+        assert_eq!(
+            fixes(
+                "0755: 1\n",
+                make_diagnostic(0, 0, 4, "schemaUnquotedString")
+            ),
+            [titled("Quote as string", "\"0755\": 1\n")]
+        );
+    }
+
+    // The fix writes what its title names, whatever the settings do to quotes.
+    #[test]
+    fn the_fix_of_a_key_writes_double_quotes_with_every_quote_setting() {
+        let yaml = "on: 1\n";
+        let whole = Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+        for options in every_quote_setting() {
+            let fixed: Vec<_> = code_actions(
+                &parse_docs_as(yaml, YamlVersion::V1_2),
+                yaml,
+                whole,
+                &[make_diagnostic(0, 0, 2, "yaml11Boolean")],
+                &test_uri(),
+                &options,
+            )
+            .into_iter()
+            .filter(|action| action.diagnostics.is_some())
+            .map(|action| {
+                let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
+                (action.title, apply_text_edit(yaml, &edits[0]))
+            })
+            .collect();
+
+            assert_eq!(
+                fixed,
+                [titled("Make the key text: \"on\"", "\"on\": 1\n")],
+                "{options:?}"
+            );
+        }
     }
 
     // A diagnostic can be stale: the text changed since it was computed.
