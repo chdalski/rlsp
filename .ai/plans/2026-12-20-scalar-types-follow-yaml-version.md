@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** InProgress
+**Status:** Completed (2026-12-23)
 **Created:** 2026-12-20
 
 # The type of a scalar follows the YAML version
