@@ -7,14 +7,13 @@ use rlsp_yaml_parser::node::{Document, Node};
 use tower_lsp::lsp_types::CompletionItem;
 
 use crate::schema::ParsedSchema;
-use crate::schema::path::{SchemaPathSegment, resolve_schema_path};
+use crate::schema::path::{SchemaPathSegment, names_key, resolve_schema_path};
 
 use super::completion_items::{collect_values_for_key_ast, keys_to_items, merge_completions};
 use super::cursor_location::{node_span, scalar_key};
 use super::navigation::{collect_sequence_sibling_keys, collect_sibling_keys_ast, present_keys};
 use super::schema_completions::{
-    collect_schema_properties_keys, schema_has_properties, schema_key_completions,
-    schema_value_completions,
+    schema_has_properties, schema_key_completions, schema_value_completions,
 };
 
 pub(super) fn complete_on_key<'a>(
@@ -35,8 +34,7 @@ pub(super) fn complete_on_key<'a>(
         && let Some(resolved_schema) = resolve_schema_path(s, &s.root, enclosing_path)
         && schema_has_properties(s, resolved_schema)
     {
-        let schema_properties = collect_schema_properties_keys(s, resolved_schema);
-        let schema_exclude: HashSet<String> = if schema_properties.contains(&key) {
+        let schema_exclude: HashSet<String> = if names_key(s, resolved_schema, &key) {
             let mut ex = docs.first().map_or_else(HashSet::new, |d| {
                 present_keys(mapping, cursor_line, d.line_index())
             });

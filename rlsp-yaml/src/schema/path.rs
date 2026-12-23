@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::hash_map::Entry;
+use std::ops::ControlFlow;
 use std::ptr;
 
 use super::pattern::{Compiled, MAX_PATTERN_LEN, WORK_PER_STEP, lookup_or_compile};
@@ -52,6 +53,54 @@ pub fn composition_branches(schema: &JsonSchema) -> impl DoubleEndedIterator<Ite
         .into_iter()
         .flatten()
         .flatten()
+}
+
+/// Visit `schema` and every schema its `allOf`, `anyOf` and `oneOf` branches
+/// reach, each resolved, until `visit` breaks.
+///
+/// The schema itself comes first, then each branch list in that order, depth
+/// first. A shared target is entered once, wherever the branches reach it, so
+/// the walk is linear in the schema tree plus its targets and ends on a schema
+/// that references itself. It keeps an explicit stack, so the depth of a chain
+/// of references does not grow the call stack.
+pub fn walk_composition<'a>(
+    parsed: &'a ParsedSchema,
+    schema: &'a JsonSchema,
+    visit: &mut impl FnMut(&'a JsonSchema) -> ControlFlow<()>,
+) -> ControlFlow<()> {
+    // Targets are told apart by address: `schema` may already be a resolved
+    // target that a branch refers to again.
+    let mut entered: HashSet<*const JsonSchema> = HashSet::from([ptr::from_ref(schema)]);
+    let mut stack = vec![schema];
+    while let Some(node) = stack.pop() {
+        let schema = parsed.resolve(node);
+        if node.reference.is_some() && !entered.insert(ptr::from_ref(schema)) {
+            continue;
+        }
+        visit(schema)?;
+        stack.extend(composition_branches(schema).rev());
+    }
+    ControlFlow::Continue(())
+}
+
+/// Whether `schema` names `key`: one of the schemas that apply at its place
+/// ([`walk_composition`]) lists the key in `properties` with a schema other
+/// than `false`. A key that only `patternProperties` or
+/// `additionalProperties` covers is not named.
+pub fn names_key(parsed: &ParsedSchema, schema: &JsonSchema, key: &str) -> bool {
+    walk_composition(parsed, schema, &mut |schema| {
+        let named = schema
+            .properties
+            .as_ref()
+            .and_then(|properties| properties.get(key))
+            .is_some_and(|property| !parsed.resolve(property).always_fails);
+        if named {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })
+    .is_break()
 }
 
 /// Walk the schema tree from `schema` following `path`, returning the
@@ -354,6 +403,116 @@ mod tests {
     };
     use regex::RegexBuilder;
     use serde_json::{Value, json};
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // Direct unit tests: names_key
+    // ══════════════════════════════════════════════════════════════════════════
+
+    #[test]
+    fn names_key_finds_direct_properties() {
+        let schema = object_schema(vec![("a", string_schema()), ("b", integer_schema())]);
+
+        assert!(names_key(&no_targets(), &schema, "a"));
+        assert!(names_key(&no_targets(), &schema, "b"));
+        assert!(!names_key(&no_targets(), &schema, "c"));
+    }
+
+    #[rstest]
+    #[case::all_of(all_of)]
+    #[case::any_of(any_of)]
+    #[case::one_of(one_of)]
+    fn names_key_finds_a_key_in_each_branch_of_a_composition(
+        #[case] compose: fn(Vec<JsonSchema>) -> JsonSchema,
+    ) {
+        let schema = compose(vec![
+            object_schema(vec![("x", string_schema())]),
+            object_schema(vec![("y", integer_schema())]),
+        ]);
+
+        assert!(names_key(&no_targets(), &schema, "x"));
+        assert!(names_key(&no_targets(), &schema, "y"));
+        assert!(!names_key(&no_targets(), &schema, "z"));
+    }
+
+    #[test]
+    fn names_key_follows_a_reference() {
+        let parsed = with_targets(
+            reference_to(0),
+            vec![object_schema(vec![("x", string_schema())])],
+        );
+
+        assert!(names_key(&parsed, &parsed.root, "x"));
+        assert!(!names_key(&parsed, &parsed.root, "y"));
+    }
+
+    #[test]
+    fn names_key_names_nothing_in_an_empty_schema() {
+        assert!(!names_key(&no_targets(), &JsonSchema::default(), "a"));
+    }
+
+    #[test]
+    fn names_key_does_not_count_pattern_or_additional_properties() {
+        let by_pattern = with_patterns(JsonSchema::default(), vec![("^a", string_schema())]);
+        let by_additional = with_additional(JsonSchema::default(), string_schema());
+
+        assert!(!names_key(&no_targets(), &by_pattern, "ab"));
+        assert!(!names_key(&no_targets(), &by_additional, "ab"));
+    }
+
+    #[test]
+    fn names_key_does_not_count_a_key_whose_schema_is_false() {
+        let schema = object_schema(vec![("a", JsonSchema::always_failing())]);
+
+        assert!(!names_key(&no_targets(), &schema, "a"));
+    }
+
+    #[test]
+    fn names_key_counts_a_key_that_one_branch_forbids_and_another_describes() {
+        let schema = all_of(vec![
+            object_schema(vec![("a", JsonSchema::always_failing())]),
+            object_schema(vec![("a", string_schema())]),
+        ]);
+
+        assert!(names_key(&no_targets(), &schema, "a"));
+    }
+
+    #[test]
+    fn names_key_ends_on_a_schema_that_refers_to_itself() {
+        let parsed = composes_itself(all_of);
+        let reference = reference_to(0);
+        let itself = parsed.resolve(&reference);
+
+        assert!(names_key(&parsed, itself, "a"));
+        assert!(!names_key(&parsed, itself, "missing"));
+    }
+
+    #[test]
+    fn names_key_finds_keys_in_branches_beyond_twenty() {
+        let schema = all_of(field_branches(30));
+
+        assert!(names_key(&no_targets(), &schema, "field_0"));
+        assert!(names_key(&no_targets(), &schema, "field_29"));
+        assert!(!names_key(&no_targets(), &schema, "field_30"));
+    }
+
+    #[test]
+    fn names_key_finds_a_key_nested_beyond_twenty_levels() {
+        let schema = nest_in_all_of(object_schema(vec![("leaf", string_schema())]), 30);
+
+        assert!(names_key(&no_targets(), &schema, "leaf"));
+    }
+
+    #[test]
+    fn names_key_finds_a_key_in_a_very_deep_and_a_very_wide_schema() {
+        let deep = nest_in_all_of(object_schema(vec![("leaf", string_schema())]), 500);
+        let mut wide_branches = vec![JsonSchema::default(); 5_000];
+        wide_branches.push(object_schema(vec![("leaf", string_schema())]));
+        let wide = all_of(wide_branches);
+
+        for schema in [&deep, &wide] {
+            assert!(names_key(&no_targets(), schema, "leaf"));
+        }
+    }
 
     // ══════════════════════════════════════════════════════════════════════════
     // Direct unit tests: resolve_schema_path

@@ -2,14 +2,13 @@
 
 use std::collections::HashSet;
 use std::ops::ControlFlow;
-use std::ptr;
 
 use tower_lsp::lsp_types::{
     CompletionItem, CompletionItemKind, CompletionItemTag, Documentation, InsertTextFormat,
     MarkupContent, MarkupKind,
 };
 
-use crate::schema::path::composition_branches;
+use crate::schema::path::walk_composition;
 use crate::schema::{JsonSchema, ParsedSchema, SchemaType};
 
 use super::formatting::{
@@ -23,25 +22,14 @@ use super::support::MAX_COMPLETION_ITEMS;
 /// property's schema resolved. A property whose schema is `false` allows no
 /// value, so it is not visited.
 ///
-/// Own properties come first, then each branch list in that order, depth
-/// first. A shared target is entered once, wherever the branches reach it, so
-/// the walk is linear in the schema tree plus its targets and ends on a schema
-/// that references itself. It keeps an explicit stack, so the depth of a chain
-/// of references does not grow the call stack.
+/// Own properties come first, then those of each schema in the order of
+/// [`walk_composition`].
 fn walk_properties<'a>(
     parsed: &'a ParsedSchema,
     schema: &'a JsonSchema,
     visit: &mut impl FnMut(&'a str, &'a JsonSchema) -> ControlFlow<()>,
 ) -> ControlFlow<()> {
-    // Targets are told apart by address: `schema` may already be a resolved
-    // target that a branch refers to again.
-    let mut entered: HashSet<*const JsonSchema> = HashSet::from([ptr::from_ref(schema)]);
-    let mut stack = vec![schema];
-    while let Some(node) = stack.pop() {
-        let schema = parsed.resolve(node);
-        if node.reference.is_some() && !entered.insert(ptr::from_ref(schema)) {
-            continue;
-        }
+    walk_composition(parsed, schema, &mut |schema| {
         if let Some(props) = &schema.properties {
             for (key, prop_schema) in props {
                 let prop_schema = parsed.resolve(prop_schema);
@@ -51,9 +39,8 @@ fn walk_properties<'a>(
                 }
             }
         }
-        stack.extend(composition_branches(schema).rev());
-    }
-    ControlFlow::Continue(())
+        ControlFlow::Continue(())
+    })
 }
 
 /// Return true if the schema has any properties to suggest (direct or via composition).
@@ -189,21 +176,6 @@ pub(super) fn collect_schema_properties(
     });
 }
 
-/// Return the set of all property names defined in a schema (direct + composition branches).
-pub(super) fn collect_schema_properties_keys(
-    parsed: &ParsedSchema,
-    schema: &JsonSchema,
-) -> HashSet<String> {
-    let mut keys = HashSet::new();
-    let _ = walk_properties(parsed, schema, &mut |key, _| {
-        if !keys.contains(key) {
-            keys.insert(key.to_string());
-        }
-        ControlFlow::Continue(())
-    });
-    keys
-}
-
 /// Produce value completion items from a schema (enum values or boolean type).
 pub(super) fn schema_value_completions(schema: &JsonSchema) -> Vec<CompletionItem> {
     // Enum values take priority.
@@ -315,38 +287,6 @@ mod tests {
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // Direct unit tests: collect_schema_properties_keys
-    // ══════════════════════════════════════════════════════════════════════════
-
-    #[test]
-    fn collect_schema_properties_keys_direct_properties() {
-        let schema = object_schema(vec![("a", string_schema()), ("b", integer_schema())]);
-        let keys = collect_schema_properties_keys(&no_targets(), &schema);
-        assert!(keys.contains("a"), "should contain 'a'");
-        assert!(keys.contains("b"), "should contain 'b'");
-    }
-
-    #[test]
-    fn collect_schema_properties_keys_via_composition() {
-        let schema = JsonSchema {
-            one_of: Some(vec![
-                object_schema(vec![("x", string_schema())]),
-                object_schema(vec![("y", integer_schema())]),
-            ]),
-            ..JsonSchema::default()
-        };
-        let keys = collect_schema_properties_keys(&no_targets(), &schema);
-        assert!(keys.contains("x"), "should contain 'x' from first branch");
-        assert!(keys.contains("y"), "should contain 'y' from second branch");
-    }
-
-    #[test]
-    fn collect_schema_properties_keys_empty_schema() {
-        let keys = collect_schema_properties_keys(&no_targets(), &JsonSchema::default());
-        assert!(keys.is_empty(), "empty schema should produce empty key set");
-    }
-
-    // ══════════════════════════════════════════════════════════════════════════
     // Property walk over composition branches without a branch or depth limit
     // ══════════════════════════════════════════════════════════════════════════
 
@@ -376,22 +316,6 @@ mod tests {
             &no_targets(),
             &any_of(vec![JsonSchema::default(); 25])
         ));
-    }
-
-    #[test]
-    fn collect_schema_properties_keys_includes_branches_beyond_twenty() {
-        let keys = collect_schema_properties_keys(&no_targets(), &all_of(field_branches(30)));
-
-        assert_eq!(keys.len(), 30);
-        assert!(keys.contains("field_0"));
-        assert!(keys.contains("field_29"));
-    }
-
-    #[test]
-    fn collect_schema_properties_keys_includes_nesting_beyond_twenty_levels() {
-        let schema = nest_in_all_of(object_schema(vec![("leaf", string_schema())]), 30);
-
-        assert!(collect_schema_properties_keys(&no_targets(), &schema).contains("leaf"));
     }
 
     #[test]
@@ -499,7 +423,6 @@ mod tests {
 
         for schema in [&deep, &wide] {
             assert!(schema_has_properties(&no_targets(), schema));
-            assert!(collect_schema_properties_keys(&no_targets(), schema).contains("leaf"));
             assert_eq!(
                 item_labels(&schema_key_completions(
                     &no_targets(),

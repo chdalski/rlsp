@@ -114,7 +114,7 @@ and CI runs the release-only stack tests.
 - [x] Clarify the design and the behavior changes with the
       user
 - [x] A warning no longer makes a schema branch fail
-- [ ] One lookup says whether a schema names a key
+- [x] One lookup says whether a schema names a key
 - [ ] Quick fixes find their scalar by its exact range
 - [ ] Diagnostics of embedded content stand on their string
 - [ ] Hints on keys get their quick fixes
@@ -180,26 +180,26 @@ schema.
 
 Review path: Reviewer-only
 
-- [ ] The walk through `$ref`, `allOf`, `anyOf` and `oneOf`
+- [x] The walk through `$ref`, `allOf`, `anyOf` and `oneOf`
       lives in `src/schema/path.rs`; completion uses it
       from there
-- [ ] One function there answers whether a resolved schema
+- [x] One function there answers whether a resolved schema
       names a key. It looks the key up in each visited
       schema's `properties` and does not iterate over them
-- [ ] `complete_on_key` asks that function, and
+- [x] `complete_on_key` asks that function, and
       `collect_schema_properties_keys` is gone; the cases
       of its unit tests become unit tests of the new
       function
-- [ ] Unit tests of the function: a key in `properties`;
+- [x] Unit tests of the function: a key in `properties`;
       one reached through `$ref`, `allOf`, `anyOf`,
       `oneOf`; a key only in `patternProperties` or covered
       by `additionalProperties` (not named); a key whose
       schema is `false` (not named); a key that is `false`
       in one `allOf` branch and described in another
       (named); a `$ref` cycle
-- [ ] Every other completion test passes with its
+- [x] Every other completion test passes with its
       assertions unchanged
-- [ ] The `.ai/backlog.md` entry on the order of schema
+- [x] The `.ai/backlog.md` entry on the order of schema
       keys in completion names the walk's new place
 
 ### Task 3: Quick fixes find their scalar by its exact range
@@ -883,6 +883,11 @@ Review path: Reviewer-only
   Task 1 says a YAML 1.1 document is unchanged; state the
   embedded case where Task 4 writes the rules for embedded
   content (Reviewer of Task 1, Low, no defect).
+- **Task 8:** add a unit test of `names_key`
+  (`src/schema/path.rs`) for a property that is a `$ref` to
+  a `false` schema: `with_targets(object_schema(vec![("a",
+  reference_to(0))]), vec![JsonSchema::always_failing()])`
+  does not name `a` (Reviewer of Task 2, Low, no defect).
 - **Task 7:** name the schema in the tests of the
   self-reference criterion: `{"propertyNames": {"$ref":
   "#"}}`. A schema that recurses more than once per level
