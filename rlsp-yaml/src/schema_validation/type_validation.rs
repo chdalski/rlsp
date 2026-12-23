@@ -9,7 +9,7 @@ use crate::schema::{JsonSchema, SchemaType};
 use crate::server::YamlVersion;
 use crate::version_readings::{self, Difference};
 
-use super::context::{Budget, Ctx};
+use super::context::{Budget, Ctx, Mode};
 use super::support::{
     display_schema_type, format_path, json_equal, make_diagnostic, node_loc,
     single_type_or_contains, type_matches, yaml_to_json, yaml_type_name,
@@ -59,8 +59,11 @@ pub(super) fn validate_type(
     }
 
     // A string where the schema wants one, which a YAML 1.1 parser reads as a
-    // boolean.
-    if ctx.yaml_version() == YamlVersion::V1_2
+    // boolean. The warning is no violation: a schema that is only tried on the
+    // node (`anyOf`, `not`, `contains`) must not fail because of it, and the
+    // mode is asked first so that such a walk does not read the text.
+    if ctx.mode == Mode::Report
+        && ctx.yaml_version() == YamlVersion::V1_2
         && is_plain
         && yaml_type == "string"
         && single_type_or_contains(schema_type, "string")

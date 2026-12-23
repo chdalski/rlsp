@@ -569,6 +569,23 @@ fn twenty_four_failing_branches_then(last: serde_json::Value) -> Vec<serde_json:
     "a: 1",
     &["schemaType", "schemaType"]
 )]
+// A string that YAML 1.1 reads as a boolean does not end a tried schema, so the
+// walk goes on to the items after it.
+#[case::not_walks_past_a_yaml_1_1_boolean_to_the_failing_item(
+    json!({"not": {"items": {"type": "string"}}}),
+    "[on, on, 5]",
+    &[]
+)]
+#[case::not_reports_strings_that_yaml_1_1_reads_as_booleans(
+    json!({"not": {"items": {"type": "string"}}}),
+    "[on, on]",
+    &["schemaNot"]
+)]
+#[case::max_contains_counts_a_yaml_1_1_boolean_as_a_string(
+    json!({"contains": {"type": "string"}, "maxContains": 1}),
+    "[on, a]",
+    &["schemaContains"]
+)]
 fn diagnostics_are_sound_under_every_budget(
     #[case] schema: serde_json::Value,
     #[case] text: &str,

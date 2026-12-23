@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** NotStarted
+**Status:** InProgress
 **Created:** 2026-12-23
 
 # YAML 1.1 hints on keys follow the schema
@@ -113,7 +113,7 @@ and CI runs the release-only stack tests.
 
 - [x] Clarify the design and the behavior changes with the
       user
-- [ ] A warning no longer makes a schema branch fail
+- [x] A warning no longer makes a schema branch fail
 - [ ] One lookup says whether a schema names a key
 - [ ] Quick fixes find their scalar by its exact range
 - [ ] Diagnostics of embedded content stand on their string
@@ -145,9 +145,9 @@ covers this today.
 
 Review path: Security-Hybrid
 
-- [ ] A schema warning is given only where the node is
+- [x] A schema warning is given only where the node is
       reported, not while a schema is tried
-- [ ] Tests through the server's handlers in mode 1.2:
+- [x] Tests through the server's handlers in mode 1.2:
       `k: on` under `anyOf` and under `oneOf` of string and
       null gets no schema error; under `oneOf` of two
       schemas that both accept a string it gets the error
@@ -156,13 +156,13 @@ Review path: Security-Hybrid
       branch applies; `[on]` under
       `contains: {type: string}` gets no error, and
       `[on, a]` with `maxContains: 1` gets the error
-- [ ] The same documents in mode 1.1, where `on` is a
+- [x] The same documents in mode 1.1, where `on` is a
       boolean, keep today's results: the type error under
       `anyOf` and `oneOf`, nothing under `not`, `then` not
       applied, the `contains` error
-- [ ] In mode 1.2 the value in a passing branch keeps the
+- [x] In mode 1.2 the value in a passing branch keeps the
       hint `yaml11Boolean`
-- [ ] `docs/feature-log.md` records the fix, and the
+- [x] `docs/feature-log.md` records the fix, and the
       `.ai/backlog.md` entry on `anyOf` with a string
       branch no longer says `yes` has that gap; the handoff
       says where else a tried schema counts a diagnostic
@@ -874,3 +874,16 @@ Review path: Reviewer-only
   (backlog entry).
 - Applying a changed validation setting to open documents
   at once.
+
+## Task Notes
+
+- **Task 4:** embedded content is always loaded as YAML 1.2,
+  also inside a document read as YAML 1.1 (comment in
+  `validate_content_schema`). The feature-log entry of
+  Task 1 says a YAML 1.1 document is unchanged; state the
+  embedded case where Task 4 writes the rules for embedded
+  content (Reviewer of Task 1, Low, no defect).
+- **Task 7:** name the schema in the tests of the
+  self-reference criterion: `{"propertyNames": {"$ref":
+  "#"}}`. A schema that recurses more than once per level
+  reaches the step limit with one key (plan reviewer).

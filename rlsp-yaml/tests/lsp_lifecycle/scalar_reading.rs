@@ -721,3 +721,60 @@ async fn should_not_hint_at_a_scalar_with_a_written_tag() {
 
     assert_eq!(published(&service), []);
 }
+
+// ---- a schema that is only tried on a node ----
+
+/// The codes of everything published, in the published order.
+fn all_codes(service: &LspService<Backend>) -> Vec<String> {
+    published(service)
+        .iter()
+        .map(|d| code(d).to_string())
+        .collect()
+}
+
+// JSON Schema: a schema tried on an instance (`anyOf`, `oneOf`, `not`, `if`,
+// `contains`) fails only when the instance is invalid against it. In YAML 1.2
+// `on` is a string, and the warning that YAML 1.1 reads a boolean is no
+// violation; in YAML 1.1 `on` is a boolean (YAML 1.1 type page `bool`).
+#[rstest]
+#[case::any_of(json!({ "anyOf": [{ "type": "string" }, { "type": "null" }] }), "k: on\n", &["yaml11Boolean"], &["schemaType"])]
+#[case::one_of(json!({ "oneOf": [{ "type": "string" }, { "type": "null" }] }), "k: on\n", &["yaml11Boolean"], &["schemaType"])]
+#[case::one_of_two_that_take_a_string(json!({ "oneOf": [{ "type": "string" }, { "type": ["string", "null"] }] }), "k: on\n", &["yaml11Boolean", "schemaType"], &["schemaType"])]
+#[case::not(json!({ "not": { "type": "string" } }), "k: on\n", &["yaml11Boolean", "schemaNot"], &[])]
+#[case::if_then(json!({ "if": { "type": "string" }, "then": { "maxLength": 1 } }), "k: on\n", &["yaml11Boolean", "schemaMaxLength"], &[])]
+#[case::contains(json!({ "contains": { "type": "string" } }), "k: [on]\n", &["yaml11Boolean"], &["schemaContains"])]
+#[case::max_contains(json!({ "contains": { "type": "string" }, "maxContains": 1 }), "k: [on, a]\n", &["yaml11Boolean", "schemaContains"], &[])]
+// A value that is a string in neither version keeps its error.
+#[case::no_string_at_all(json!({ "anyOf": [{ "type": "string" }, { "type": "null" }] }), "k: 5\n", &["schemaType"], &["schemaType"])]
+#[tokio::test]
+async fn should_not_fail_a_tried_schema_for_the_yaml_1_1_warning(
+    #[case] keywords: Value,
+    #[case] body: &str,
+    #[case] in_yaml_1_2: &[&str],
+    #[case] in_yaml_1_1: &[&str],
+) {
+    let schema = json!({ "properties": { "k": keywords } });
+    for (version, expected) in [("1.2", in_yaml_1_2), ("1.1", in_yaml_1_1)] {
+        let settings = json!({ "yamlVersion": version, "flowStyle": "off" });
+        let (service, _) = open_with(settings, &schema, body).await;
+        assert_eq!(all_codes(&service), expected, "YAML {version}");
+    }
+}
+
+#[tokio::test]
+async fn should_say_that_two_schemas_of_a_one_of_take_a_yaml_1_2_string() {
+    let schema = json!({ "properties": { "k": {
+        "oneOf": [{ "type": "string" }, { "type": ["string", "null"] }]
+    } } });
+    let (service, _) = open_under(&schema, "k: on\n").await;
+
+    let errors: Vec<_> = published(&service)
+        .into_iter()
+        .filter(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+        .map(|d| d.message)
+        .collect();
+    assert_eq!(
+        errors,
+        ["Value at k matches 2 of the 2 oneOf schemas (expected exactly 1)"]
+    );
+}

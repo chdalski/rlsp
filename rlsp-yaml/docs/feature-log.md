@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A YAML 1.1 Warning No Longer Makes a Tried Schema Fail [completed]
+
+**Date:** 2026-12-23
+**Description:** `anyOf`, `oneOf`, `not`, `if` and `contains` try a schema on a value. In a document read as YAML 1.2, a plain `on`, `yes` or `off` is a string, and at a place for strings it gets the warning `schemaYaml11Boolean`. That warning used to count as a failure of the tried schema: `k: on` under `anyOf: [{type: string}, {type: null}]` got the error "does not match any of the 2 allowed schemas". The warning is now given only where the value is reported, so it no longer makes a tried schema fail; JSON Schema lets a schema fail only for a violation.
+**Complexity:** Low
+**Comment:** A defect, fixed ahead of the change that checks mapping keys against `propertyNames`, where it would have reached keys. What else changes in a document read as YAML 1.2: under a `oneOf` of two schemas that both take a string, `on` gets "matches 2 of the 2 oneOf schemas" where it got "does not match any"; `not: {type: string}` reports `on`; `if: {type: string}` takes `then`; `[on]` satisfies `contains: {type: string}`, and `[on, a]` with `maxContains: 1` is reported. In a passing branch the value carries the hint `yaml11Boolean` alone, since the schema warning is given only where the value itself is reported. A document read as YAML 1.1 is unchanged: there `on` is a boolean.
+**Tier:** 2
+
 ### A Key That Is a Large Integer Gets a Warning and a Quote Fix [completed]
 
 **Date:** 2026-12-22
