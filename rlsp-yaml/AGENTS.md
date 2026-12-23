@@ -143,9 +143,10 @@ What every diagnostic owes its reader:
 4. **A statement about what a program reads is measured, not remembered.**
    Run the program and name its version with the result; other tools are a
    second opinion, as rule 5 of "What the Server Answers" says.
-5. **A quick fix checks the condition of its diagnostic again.** The
-   diagnostic comes back from the client and can be stale, so the fix reads
-   the scalar and the YAML version of its document anew. A fix that writes a
+5. **A quick fix checks the condition of its diagnostic again.** A
+   diagnostic can be stale, so the fix serves only the scalar whose token is
+   the diagnostic's exact range, never another one on its line, and reads
+   that scalar and the YAML version of its document anew. A fix that writes a
    plain scalar writes only a spelling that reads back as the value meant, in
    every version its title speaks for.
 

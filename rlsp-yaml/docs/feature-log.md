@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Each Value Gets the Quick Fixes of Its Own Diagnostic [completed]
+
+**Date:** 2026-12-23
+**Description:** The quick fixes "Quote value" and "Convert to boolean" of the schema diagnostics `schemaYaml11Boolean` and `schemaYaml11BooleanType` used to look for the one YAML 1.1 boolean on the diagnostic's line. Two such values on a line (`a: [yes, no]`) got no fix, and a diagnostic on a key rewrote the value beside it: with `on: yes` under `propertyNames: {type: string}`, the fixes offered for the warning on `on` changed `yes`. A fix now serves only the value that its diagnostic covers from start to end. Each of two values on a line gets its own fixes, a value that is the whole document (`yes`) gets them too, and a diagnostic on a mapping key offers no fix.
+**Complexity:** Low
+**Comment:** A defect, fixed ahead of the changes that put more diagnostics on keys. The fixes of `yaml11Boolean`, `yaml11Octal`, `yaml11Number` and `schemaUnquotedString` already compared the columns; they now compare the line of the end as well. Fixes for diagnostics on keys follow with the check that a rewritten key does not fall together with another key of its mapping.
+**Tier:** 2
+
 ### A YAML 1.1 Warning No Longer Makes a Tried Schema Fail [completed]
 
 **Date:** 2026-12-23

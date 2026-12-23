@@ -115,7 +115,7 @@ and CI runs the release-only stack tests.
       user
 - [x] A warning no longer makes a schema branch fail
 - [x] One lookup says whether a schema names a key
-- [ ] Quick fixes find their scalar by its exact range
+- [x] Quick fixes find their scalar by its exact range
 - [ ] Diagnostics of embedded content stand on their string
 - [ ] Hints on keys get their quick fixes
 - [ ] `propertyNames` checks a key as the mode reads it
@@ -218,28 +218,28 @@ of the document itself stands on that scalar's own token.
 
 Review path: Security-Hybrid
 
-- [ ] Every fix of a version diagnostic is offered only for
+- [x] Every fix of a version diagnostic is offered only for
       the scalar whose range is the diagnostic's range, and
       it checks the condition of its diagnostic on that
       scalar again; `Locate::OnlyOneOnLine` and the count
       per line are gone
-- [ ] A diagnostic on a key offers no fix that rewrites
+- [x] A diagnostic on a key offers no fix that rewrites
       another scalar; until Task 5 a diagnostic on a key
       offers none
-- [ ] `a: [yes, no]` with `items: {type: string}` and with
+- [x] `a: [yes, no]` with `items: {type: string}` and with
       `items: {type: boolean}`: each diagnostic gets its
       own fixes; so does a scalar that is the root of its
       document
-- [ ] Tests through the server's handlers for the three
+- [x] Tests through the server's handlers for the three
       cases above. Tests of `code_actions` with a
       diagnostic that is stale, since the handler uses the
       stored diagnostics: a range one column beside the
       scalar, on another line, and on a scalar that no
       longer meets the condition
-- [ ] Rule 5 of "Diagnostics" in `rlsp-yaml/AGENTS.md` says
+- [x] Rule 5 of "Diagnostics" in `rlsp-yaml/AGENTS.md` says
       that a fix serves the scalar at the diagnostic's
       exact range
-- [ ] `docs/configuration.md` and `docs/feature-log.md`
+- [x] `docs/configuration.md` and `docs/feature-log.md`
       say that each scalar gets its own fix; the
       `.ai/backlog.md` entry that names `count_on_line` is
       corrected
@@ -888,6 +888,14 @@ Review path: Reviewer-only
   a `false` schema: `with_targets(object_schema(vec![("a",
   reference_to(0))]), vec![JsonSchema::always_failing()])`
   does not name `a` (Reviewer of Task 2, Low, no defect).
+- **Task 4:** test that a diagnostic of embedded content
+  offers no fix for a scalar of the document: today it
+  carries the inner text's coordinates and can lie exactly
+  on an outer scalar (`a: yes` beside `e: 'a: yes'`), whose
+  fix is then offered (Security Engineer and Reviewer of
+  Task 3, Medium, pre-existing; `validate_content_schema`
+  passes the content's line index). Task 4 is done before
+  anything is pushed.
 - **Task 7:** name the schema in the tests of the
   self-reference criterion: `{"propertyNames": {"$ref":
   "#"}}`. A schema that recurses more than once per level

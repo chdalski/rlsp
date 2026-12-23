@@ -3,7 +3,7 @@
 //! The plain scalar that a diagnostic points at, and the quick fixes that
 //! replace its text.
 
-use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, TextEdit, Url};
+use tower_lsp::lsp_types::{CodeAction, CodeActionKind, Diagnostic, Position, TextEdit, Url};
 
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{Document, LineIndex, ScalarStyle, Span};
@@ -13,16 +13,6 @@ use crate::lsp_util::span_to_lsp;
 use crate::server::YamlVersion;
 
 use super::{block_to_flow::node_loc, make_action};
-
-/// How a diagnostic names its scalar.
-#[derive(Clone, Copy)]
-pub(super) enum Locate {
-    /// The diagnostic's range is the scalar's token: its columns must match.
-    ByColumns,
-    /// The diagnostic's range is wider than the token: the scalar is found only
-    /// when it is the one matching scalar on the diagnostic's line.
-    OnlyOneOnLine,
-}
 
 /// A plain scalar found for a diagnostic.
 pub(super) struct DiagnosedScalar<'a> {
@@ -53,37 +43,25 @@ pub(super) fn title(intent: &str, new_text: &str) -> String {
     }
 }
 
-/// Find the plain scalar on the line of `diag` that satisfies `is_form`.
+/// Find the plain scalar whose token is the range of `diag` and that satisfies
+/// `is_form`.
 ///
-/// A diagnostic comes from the client and can be stale or made up: `is_form`
-/// is the condition of the diagnostic checked anew on the scalar, and the
-/// caller checks what it does not see, the version of the scalar's document.
+/// A diagnostic can be stale or made up: the range must be the scalar's token
+/// from start to end, `is_form` is the condition of the diagnostic checked anew
+/// on the scalar, and the caller checks what it does not see, the version of the
+/// scalar's document.
 pub(super) fn find_plain_scalar<'a>(
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
-    locate: Locate,
     is_form: fn(&Node<Span>) -> bool,
 ) -> Option<DiagnosedScalar<'a>> {
-    let parser_line = diag.range.start.line as usize + 1;
-    let col_match = matches!(locate, Locate::ByColumns);
-    if !col_match {
-        let count: usize = docs
-            .iter()
-            .map(|doc| count_on_line(&doc.root, parser_line, doc.line_index(), is_form))
-            .sum();
-        if count != 1 {
-            return None;
-        }
-    }
     docs.iter().find_map(|doc| {
         let search = Search {
-            parser_line,
             diag,
-            col_match,
             idx: doc.line_index(),
             is_form,
         };
-        let (scalar, base_indent) = search.find(&doc.root)?;
+        let (scalar, base_indent) = search.find_in_document(&doc.root)?;
         let Node::Scalar { value, loc, .. } = scalar else {
             return None;
         };
@@ -191,45 +169,21 @@ impl DiagnosedScalar<'_> {
     }
 }
 
-/// Count the plain scalars on `parser_line` (1-based) under `node` that satisfy
-/// `is_form`.
-fn count_on_line(
-    node: &Node<Span>,
-    parser_line: usize,
-    idx: &LineIndex,
-    is_form: fn(&Node<Span>) -> bool,
-) -> usize {
-    let count_child = |child: &Node<Span>| match child {
-        Node::Scalar {
-            style: ScalarStyle::Plain,
-            loc,
-            ..
-        } => usize::from(idx.line_column(loc.start).0 as usize == parser_line && is_form(child)),
-        Node::Scalar { .. } | Node::Alias { .. } | Node::Mapping { .. } | Node::Sequence { .. } => {
-            count_on_line(child, parser_line, idx, is_form)
-        }
-    };
-    match node {
-        Node::Mapping { entries, .. } => entries
-            .iter()
-            .map(|(k, v)| count_on_line(k, parser_line, idx, is_form) + count_child(v))
-            .sum(),
-        Node::Sequence { items, .. } => items.iter().map(count_child).sum(),
-        Node::Scalar { .. } | Node::Alias { .. } => 0,
-    }
-}
-
 /// One search for the scalar of a diagnostic in one document.
 struct Search<'d> {
-    parser_line: usize,
     diag: &'d Diagnostic,
-    col_match: bool,
     idx: &'d LineIndex,
     is_form: fn(&Node<Span>) -> bool,
 }
 
 impl Search<'_> {
-    /// Whether `node` is the scalar the diagnostic points at.
+    /// Whether `node` is the scalar the diagnostic points at: a plain scalar
+    /// whose token starts and ends where the diagnostic's range does and that
+    /// satisfies the diagnostic's condition.
+    ///
+    /// The start is compared first, then the end, then the condition: nearly
+    /// every scalar of a document differs in the start, and the search runs
+    /// once per diagnostic.
     fn is_target(&self, node: &Node<Span>) -> bool {
         let Node::Scalar {
             style: ScalarStyle::Plain,
@@ -239,17 +193,31 @@ impl Search<'_> {
         else {
             return false;
         };
-        let (line, start_col) = self.idx.line_column(loc.start);
-        line as usize == self.parser_line
-            && (self.is_form)(node)
-            && (!self.col_match
-                || (self.diag.range.start.character == start_col
-                    && self.diag.range.end.character == self.idx.line_column(loc.end).1))
+        let range = &self.diag.range;
+        self.is_at(loc.start, range.start) && self.is_at(loc.end, range.end) && (self.is_form)(node)
+    }
+
+    /// Whether the byte offset `offset` is the position `at`.
+    fn is_at(&self, offset: u32, at: Position) -> bool {
+        let (line, column) = self.idx.line_column(offset);
+        line as usize == at.line as usize + 1 && column == at.character
+    }
+
+    /// The scalar of `root`'s document that the diagnostic points at, with the
+    /// column its replacement is indented from. A scalar that is the whole
+    /// document is found here and not in [`Self::find`], which also walks the
+    /// keys of a mapping: a key itself is never found.
+    fn find_in_document<'a>(&self, root: &'a Node<Span>) -> Option<(&'a Node<Span>, usize)> {
+        if self.is_target(root) {
+            let col = self.idx.line_column(node_loc(root).start).1 as usize;
+            return Some((root, col));
+        }
+        self.find(root)
     }
 
     /// The scalar under `node` that the diagnostic points at, with the column
     /// its replacement is indented from: its key's for a mapping value, its own
-    /// for a sequence item.  A key or a root scalar is never found.
+    /// for a sequence item.  A key is never found.
     fn find<'a>(&self, node: &'a Node<Span>) -> Option<(&'a Node<Span>, usize)> {
         match node {
             Node::Mapping { entries, .. } => entries.iter().find_map(|(k, v)| {

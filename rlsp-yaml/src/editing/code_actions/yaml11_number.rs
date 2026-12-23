@@ -11,7 +11,7 @@ use crate::editing::formatter::YamlFormatOptions;
 use crate::server::YamlVersion;
 use crate::version_readings::{Difference, decimal_spelling, diverging};
 
-use super::diagnosed_scalar::{DiagnosedScalar, FixContext, Locate, find_plain_scalar, title};
+use super::diagnosed_scalar::{DiagnosedScalar, FixContext, find_plain_scalar, title};
 
 /// The scalar that `diag` points at, with the version that reads a number in
 /// it and that number, when it is a plain scalar without a written tag that
@@ -20,7 +20,7 @@ fn find_number_in_one<'a>(
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
 ) -> Option<(DiagnosedScalar<'a>, YamlVersion, ScalarValue)> {
-    let found = find_plain_scalar(docs, diag, Locate::ByColumns, |node| {
+    let found = find_plain_scalar(docs, diag, |node| {
         matches!(diverging(node), Some(Difference::NumberInOne { .. }))
     })?;
     match diverging(found.node()) {

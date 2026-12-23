@@ -8,8 +8,7 @@ use crate::editing::formatter::YamlFormatOptions;
 use crate::server::YamlVersion;
 use crate::version_readings::{Difference, diverging};
 
-use super::diagnosed_scalar::{DiagnosedScalar, FixContext, Locate, find_plain_scalar};
-use super::diagnostic_code;
+use super::diagnosed_scalar::{DiagnosedScalar, FixContext, find_plain_scalar};
 
 pub(super) fn yaml11_bool_actions(
     docs: &[Document<Span>],
@@ -63,18 +62,12 @@ fn convert_to_boolean(
 /// The scalar that `diag` points at, with the boolean YAML 1.1 reads in it,
 /// when the diagnostic's condition holds for it: a plain scalar without a
 /// written tag, in a document read as YAML 1.2, that YAML 1.1 alone reads as a
-/// boolean.  Only the `yaml11Boolean` diagnostic covers exactly the scalar's
-/// token.
+/// boolean.
 fn find_yaml11_bool_scalar<'a>(
     docs: &'a [Document<Span>],
     diag: &Diagnostic,
 ) -> Option<(DiagnosedScalar<'a>, bool)> {
-    let locate = if diagnostic_code(diag) == Some("yaml11Boolean") {
-        Locate::ByColumns
-    } else {
-        Locate::OnlyOneOnLine
-    };
-    let found = find_plain_scalar(docs, diag, locate, |node| {
+    let found = find_plain_scalar(docs, diag, |node| {
         matches!(diverging(node), Some(Difference::BooleanInYaml11(_)))
     })?;
     match diverging(found.node()) {
@@ -89,16 +82,17 @@ fn find_yaml11_bool_scalar<'a>(
 mod tests {
     use rstest::rstest;
 
-    use tower_lsp::lsp_types::NumberOrString;
+    use tower_lsp::lsp_types::{Diagnostic, NumberOrString, Position, Range};
 
     use super::super::code_actions;
     use super::super::diagnostic_code;
     use super::super::test_helpers::{
-        apply_yaml11_bool_convert_edit, apply_yaml11_bool_quote_edit, docs_for,
-        every_quote_setting, line_range, make_diagnostic,
+        apply_text_edit, apply_yaml11_bool_convert_edit, apply_yaml11_bool_quote_edit, docs_for,
+        every_quote_setting, line_range, make_diagnostic, make_flow_diag,
     };
     use crate::editing::formatter::YamlFormatOptions;
-    use crate::test_utils::test_uri;
+    use crate::server::YamlVersion;
+    use crate::test_utils::{parse_docs_as, test_uri};
 
     fn count(haystack: &str, needle: &str) -> usize {
         let mut count = 0;
@@ -789,174 +783,175 @@ mod tests {
         );
     }
 
-    // ---- Schema-code line-ambiguity guard regression tests ----
+    // ---- A fix serves the scalar at the diagnostic's exact range ----
 
-    #[test]
-    fn schema_yaml11_bool_two_bools_on_line_offers_no_action() {
-        let text = "{a: yes, b: no}\n";
-        let diag = make_diagnostic(0, 9, 10, "schemaYaml11Boolean");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
+    /// Every fix that `code_actions` offers for `diag` over the whole of
+    /// `yaml`: its title and `yaml` with its edit applied. The documents are
+    /// loaded as the server loads them, each with the version of its `%YAML`
+    /// directive.
+    fn fixes(yaml: &str, diag: Diagnostic) -> Vec<(String, String)> {
+        let whole = Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+        code_actions(
+            &parse_docs_as(yaml, YamlVersion::V1_2),
+            yaml,
+            whole,
             &[diag],
             &test_uri(),
             &YamlFormatOptions::default(),
-        );
-        assert!(
-            actions
-                .iter()
-                .all(|a| a.title != "Quote value" && a.title != "Convert to boolean"),
-            "ambiguous line must suppress schema bool actions; got: {actions:?}"
-        );
+        )
+        .into_iter()
+        .filter(|action| action.diagnostics.is_some())
+        .map(|action| {
+            let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
+            (action.title, apply_text_edit(yaml, &edits[0]))
+        })
+        .collect()
     }
 
-    #[test]
-    fn schema_yaml11_bool_two_bools_on_line_first_key_also_suppressed() {
-        let text = "{a: yes, b: no}\n";
-        let diag = make_diagnostic(0, 1, 2, "schemaYaml11Boolean");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        assert!(
-            actions
-                .iter()
-                .all(|a| a.title != "Quote value" && a.title != "Convert to boolean"),
-            "first key on ambiguous line must also be suppressed; got: {actions:?}"
-        );
+    fn titled(title: &str, result: &str) -> (String, String) {
+        (title.to_string(), result.to_string())
     }
 
-    #[test]
-    fn schema_yaml11_bool_single_bool_on_line_offers_action() {
-        let text = "flag: yes\n";
-        let diag = make_diagnostic(0, 0, 4, "schemaYaml11Boolean");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Convert to boolean")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "true");
+    #[rstest]
+    #[case::first(4, 7, "{a: \"yes\", b: no}\n", "{a: true, b: no}\n")]
+    #[case::second(12, 14, "{a: yes, b: \"no\"}\n", "{a: yes, b: false}\n")]
+    fn each_of_two_scalars_on_a_line_gets_its_own_fixes(
+        #[case] start: u32,
+        #[case] end: u32,
+        #[case] quoted: &str,
+        #[case] converted: &str,
+    ) {
+        let text = "{a: yes, b: no}\n";
+
         assert_eq!(
-            edits[0].range.start.character, 6,
-            "edit must target `yes` at col 6"
-        );
-    }
-
-    #[test]
-    fn schema_yaml11_bool_single_bool_on_line_two_actions_count() {
-        let text = "flag: yes\n";
-        let diag = make_diagnostic(0, 0, 4, "schemaYaml11Boolean");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
+            fixes(text, make_diagnostic(0, start, end, "schemaYaml11Boolean")),
+            [
+                titled("Quote value", quoted),
+                titled("Convert to boolean", converted)
+            ]
         );
         assert_eq!(
-            actions
-                .iter()
-                .filter(|a| a.title == "Quote value" || a.title == "Convert to boolean")
-                .count(),
-            2,
-            "single-bool line must still offer two actions for schemaYaml11Boolean"
+            fixes(
+                text,
+                make_diagnostic(0, start, end, "schemaYaml11BooleanType")
+            ),
+            [titled("Convert to boolean", converted)]
         );
     }
 
-    #[test]
-    fn schema_yaml11_bool_type_two_bools_on_line_offers_no_action() {
-        let text = "{a: yes, b: no}\n";
-        let diag = make_diagnostic(0, 9, 10, "schemaYaml11BooleanType");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        assert!(
-            actions.iter().all(|a| a.title != "Convert to boolean"),
-            "ambiguous line must suppress schemaYaml11BooleanType action; got: {actions:?}"
-        );
+    #[rstest]
+    #[case::block_key("flag: yes\n", 0, 0, 4)]
+    #[case::first_flow_key("{a: yes, b: no}\n", 0, 1, 2)]
+    #[case::second_flow_key("{a: yes, b: no}\n", 0, 9, 10)]
+    #[case::nested_key("x:\n  a: yes\n  b: no\n", 1, 2, 3)]
+    #[case::key_that_yaml_1_1_reads_as_a_boolean("on: yes\n", 0, 0, 2)]
+    fn a_diagnostic_on_a_key_offers_no_fix_for_the_value_beside_it(
+        #[case] text: &str,
+        #[case] line: u32,
+        #[case] start: u32,
+        #[case] end: u32,
+        #[values("schemaYaml11Boolean", "schemaYaml11BooleanType", "yaml11Boolean")] code: &str,
+    ) {
+        assert_eq!(fixes(text, make_diagnostic(line, start, end, code)), []);
+    }
+
+    // A diagnostic can be stale: the text changed since it was computed.
+    #[rstest]
+    #[case::start_and_end_one_column_on("flag: yes\n", make_flow_diag("", 0, 7, 0, 10))]
+    #[case::start_one_column_back("flag: yes\n", make_flow_diag("", 0, 5, 0, 9))]
+    #[case::end_one_column_on("flag: yes\n", make_flow_diag("", 0, 6, 0, 10))]
+    #[case::end_one_column_back("flag: yes\n", make_flow_diag("", 0, 6, 0, 8))]
+    #[case::end_on_another_line("flag: yes\nmore: 1\n", make_flow_diag("", 0, 6, 1, 9))]
+    #[case::a_line_without_a_scalar_there("flag: yes\n\n", make_flow_diag("", 1, 6, 1, 9))]
+    #[case::a_line_past_the_end("flag: yes\n", make_flow_diag("", 7, 6, 7, 9))]
+    #[case::a_scalar_that_is_no_yaml_1_1_boolean("flag: abc\n", make_flow_diag("", 0, 6, 0, 9))]
+    #[case::a_quoted_scalar("flag: \"yes\"\n", make_flow_diag("", 0, 6, 0, 11))]
+    #[case::a_scalar_with_a_written_tag("flag: !!str yes\n", make_flow_diag("", 0, 12, 0, 15))]
+    #[case::a_document_read_as_yaml_1_1(
+        "%YAML 1.1\n---\nflag: yes\n",
+        make_flow_diag("", 2, 6, 2, 9)
+    )]
+    fn a_stale_diagnostic_offers_no_fix(
+        #[case] text: &str,
+        #[case] stale: Diagnostic,
+        #[values("schemaYaml11Boolean", "schemaYaml11BooleanType", "yaml11Boolean")] code: &str,
+    ) {
+        let diag = Diagnostic {
+            code: Some(NumberOrString::String(code.to_string())),
+            ..stale
+        };
+
+        assert_eq!(fixes(text, diag), []);
     }
 
     #[test]
-    fn schema_yaml11_bool_type_single_bool_on_line_offers_action() {
-        let text = "flag: yes\n";
-        let diag = make_diagnostic(0, 0, 4, "schemaYaml11BooleanType");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Convert to boolean")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "true");
-        assert_eq!(edits[0].range.start.character, 6);
-    }
-
-    #[test]
-    fn schema_yaml11_bool_two_bools_nested_offers_no_action() {
-        let text = "x:\n  a: yes\n  b: no\n";
-        let diag = make_diagnostic(1, 2, 3, "schemaYaml11Boolean");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(1),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
-        );
-        let action = actions
-            .iter()
-            .find(|a| a.title == "Convert to boolean")
-            .unwrap();
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&test_uri()];
-        assert_eq!(edits[0].new_text, "true");
+    fn the_exact_range_of_the_value_offers_both_fixes() {
         assert_eq!(
-            edits[0].range.start.character, 5,
-            "edit must target `yes` at col 5"
+            fixes(
+                "flag: yes\n",
+                make_diagnostic(0, 6, 9, "schemaYaml11Boolean")
+            ),
+            [
+                titled("Quote value", "flag: \"yes\"\n"),
+                titled("Convert to boolean", "flag: true\n")
+            ]
         );
     }
 
-    #[test]
-    fn schema_yaml11_bool_flow_map_value_two_bools_same_line_suppressed() {
-        let text = "x: {a: yes, b: no}\n";
-        let diag = make_diagnostic(0, 4, 5, "schemaYaml11Boolean");
-        let actions = code_actions(
-            &docs_for(text),
-            text,
-            line_range(0),
-            &[diag],
-            &test_uri(),
-            &YamlFormatOptions::default(),
+    // ---- A scalar that is the whole document ----
+
+    // Only the scalar's token changes: what stands around it stays.
+    #[rstest]
+    #[case::alone("yes\n", 0, 0, "\"yes\"\n", "true\n")]
+    #[case::marker_anchor_and_comment(
+        "--- &a yes # c\n",
+        0,
+        7,
+        "--- &a \"yes\" # c\n",
+        "--- &a true # c\n"
+    )]
+    #[case::comment_above("# c\nyes\n", 1, 0, "# c\n\"yes\"\n", "# c\ntrue\n")]
+    #[case::byte_order_mark("\u{feff}yes\n", 0, 1, "\u{feff}\"yes\"\n", "\u{feff}true\n")]
+    #[case::crlf("yes\r\n", 0, 0, "\"yes\"\r\n", "true\r\n")]
+    #[case::second_of_two_documents(
+        "a: 1\n---\nyes\n",
+        2,
+        0,
+        "a: 1\n---\n\"yes\"\n",
+        "a: 1\n---\ntrue\n"
+    )]
+    #[case::first_of_two_documents("yes\n---\nno\n", 0, 0, "\"yes\"\n---\nno\n", "true\n---\nno\n")]
+    fn a_scalar_that_is_its_document_gets_its_fixes(
+        #[case] text: &str,
+        #[case] line: u32,
+        #[case] start: u32,
+        #[case] quoted: &str,
+        #[case] converted: &str,
+    ) {
+        let diag = make_diagnostic(line, start, start + 3, "yaml11Boolean");
+
+        assert_eq!(
+            fixes(text, diag),
+            [
+                titled("Quote value", quoted),
+                titled("Convert to boolean", converted)
+            ]
         );
-        assert!(
-            actions
-                .iter()
-                .all(|a| a.title != "Convert to boolean" && a.title != "Quote value"),
-            "nested flow map two-bool line must be suppressed; got: {actions:?}"
+    }
+
+    #[rstest]
+    #[case::read_as_yaml_1_1("%YAML 1.1\n---\nyes\n", 2, 0, 3)]
+    #[case::written_tag("!!str yes\n", 0, 6, 9)]
+    #[case::quoted("\"yes\"\n", 0, 0, 5)]
+    fn a_scalar_that_is_its_document_gets_no_fix_where_the_hint_does_not_hold(
+        #[case] text: &str,
+        #[case] line: u32,
+        #[case] start: u32,
+        #[case] end: u32,
+    ) {
+        assert_eq!(
+            fixes(text, make_diagnostic(line, start, end, "yaml11Boolean")),
+            []
         );
     }
 

@@ -381,7 +381,7 @@ A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts a
 
 A document read as YAML 1.1 gets none of the five: it is read the way they warn about. A scalar with a tag the author wrote (`!!str yes`, `!mytag 0755`) gets none either: the tag fixes its type in both versions, and at a boolean site it gets the ordinary `schemaType`.
 
-**Quick fixes** are available for all five:
+**Quick fixes** are available for all five. Each diagnostic gets the fixes of the value it stands on, also where several stand on one line (`a: [yes, no]`) and where the value is the whole document. A diagnostic on a mapping key gets none:
 - **"Quote value"** — wraps the value in double quotes (`yes` → `"yes"`). Available for `yaml11Boolean` and `schemaYaml11Boolean`. Universally safe; listed first.
 - **"Convert to boolean"** — converts to the canonical 1.2 form (`yes` → `true`, `no` → `false`). Available for `yaml11Boolean`, `schemaYaml11Boolean`, and `schemaYaml11BooleanType`.
 - `yaml11Octal` offers one fix for each thing the number can mean, and each title shows what the fix writes:

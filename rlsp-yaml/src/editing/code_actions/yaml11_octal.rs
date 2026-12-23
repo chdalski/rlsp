@@ -11,7 +11,7 @@ use crate::version_readings::{
     without_leading_zeros, yaml12_octal_spelling,
 };
 
-use super::diagnosed_scalar::{FixContext, Locate, find_plain_scalar, title};
+use super::diagnosed_scalar::{FixContext, find_plain_scalar, title};
 
 /// The quick fixes of the `yaml11Octal` hint, one for each thing the author
 /// may have meant by a number such as `0755`.  The scalar is looked up by the
@@ -23,7 +23,7 @@ pub(super) fn yaml11_octal_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some(found) = find_plain_scalar(docs, diag, Locate::ByColumns, |node| {
+    let Some(found) = find_plain_scalar(docs, diag, |node| {
         matches!(diverging(node), Some(Difference::NumberInBoth { .. }))
     }) else {
         return vec![];
@@ -62,12 +62,7 @@ pub(super) fn schema_unquoted_string_actions(
     uri: &tower_lsp::lsp_types::Url,
     options: &YamlFormatOptions,
 ) -> Vec<CodeAction> {
-    let Some(found) = find_plain_scalar(
-        docs,
-        diag,
-        Locate::ByColumns,
-        is_ambiguous_number_or_boolean,
-    ) else {
+    let Some(found) = find_plain_scalar(docs, diag, is_ambiguous_number_or_boolean) else {
         return vec![];
     };
     let cx = FixContext {

@@ -778,3 +778,227 @@ async fn should_say_that_two_schemas_of_a_one_of_take_a_yaml_1_2_string() {
         ["Value at k matches 2 of the 2 oneOf schemas (expected exactly 1)"]
     );
 }
+
+// ---- a quick fix serves the scalar at its diagnostic's exact range ----
+
+/// Every quick fix the server offers over the whole document: the code of its
+/// diagnostic, the text the diagnostic covers, its title, and the body with
+/// its edit applied. The edit of each covers what its diagnostic covers.
+async fn fixes_per_diagnostic(
+    service: &mut LspService<Backend>,
+    text: &str,
+) -> Vec<(String, String, String, String)> {
+    let response = send(
+        service,
+        code_action_request_at(2, DOC_URI, (0, 0), (1_000, 0)),
+    )
+    .await
+    .expect("codeAction should return a response");
+    let actions = response.result().expect("a result").as_array().cloned();
+    let (_, body) = text
+        .split_once('\n')
+        .expect("the line that names the schema");
+    actions
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|action| {
+            let diagnostic = action.pointer("/diagnostics/0")?;
+            let range = diagnostic.get("range").expect("a range");
+            assert_eq!(
+                action.pointer(&format!(
+                    "/edit/changes/{}/0/range",
+                    DOC_URI.replace('/', "~1")
+                )),
+                Some(range),
+                "{action}"
+            );
+            let covered = &text[offset_of(text, &range["start"])..offset_of(text, &range["end"])];
+            let (_, fixed_body) = apply_action(text, DOC_URI, action)
+                .split_once('\n')
+                .map(|(first, rest)| (first.to_string(), rest.to_string()))
+                .expect("the line that names the schema");
+            assert_ne!(fixed_body, body, "{action}");
+            Some((
+                diagnostic["code"].as_str().expect("a code").to_string(),
+                covered.to_string(),
+                action["title"].as_str().expect("a title").to_string(),
+                fixed_body,
+            ))
+        })
+        .collect()
+}
+
+fn fix(
+    code: &str,
+    covered: &str,
+    title: &str,
+    fixed_body: &str,
+) -> (String, String, String, String) {
+    (
+        code.to_string(),
+        covered.to_string(),
+        title.to_string(),
+        fixed_body.to_string(),
+    )
+}
+
+// Until one version diagnostic per scalar is reported, the hint stands beside
+// the diagnostic of the schema, each with its own fixes.
+#[tokio::test]
+async fn should_fix_each_of_two_values_on_a_line_that_the_schema_wants_as_strings() {
+    let schema = json!({ "properties": { "a": { "items": { "type": "string" } } } });
+    let (mut service, text) =
+        open_with(json!({ "flowStyle": "off" }), &schema, "a: [yes, no]\n").await;
+
+    assert_eq!(
+        fixes_per_diagnostic(&mut service, &text).await,
+        [
+            fix("yaml11Boolean", "yes", "Quote value", "a: [\"yes\", no]\n"),
+            fix(
+                "yaml11Boolean",
+                "yes",
+                "Convert to boolean",
+                "a: [true, no]\n"
+            ),
+            fix("yaml11Boolean", "no", "Quote value", "a: [yes, \"no\"]\n"),
+            fix(
+                "yaml11Boolean",
+                "no",
+                "Convert to boolean",
+                "a: [yes, false]\n"
+            ),
+            fix(
+                "schemaYaml11Boolean",
+                "yes",
+                "Quote value",
+                "a: [\"yes\", no]\n"
+            ),
+            fix(
+                "schemaYaml11Boolean",
+                "yes",
+                "Convert to boolean",
+                "a: [true, no]\n"
+            ),
+            fix(
+                "schemaYaml11Boolean",
+                "no",
+                "Quote value",
+                "a: [yes, \"no\"]\n"
+            ),
+            fix(
+                "schemaYaml11Boolean",
+                "no",
+                "Convert to boolean",
+                "a: [yes, false]\n"
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn should_fix_each_of_two_values_on_a_line_that_the_schema_wants_as_booleans() {
+    let schema = json!({ "properties": { "a": { "items": { "type": "boolean" } } } });
+    let (mut service, text) =
+        open_with(json!({ "flowStyle": "off" }), &schema, "a: [yes, no]\n").await;
+
+    assert_eq!(
+        fixes_per_diagnostic(&mut service, &text).await,
+        [
+            fix("yaml11Boolean", "yes", "Quote value", "a: [\"yes\", no]\n"),
+            fix(
+                "yaml11Boolean",
+                "yes",
+                "Convert to boolean",
+                "a: [true, no]\n"
+            ),
+            fix("yaml11Boolean", "no", "Quote value", "a: [yes, \"no\"]\n"),
+            fix(
+                "yaml11Boolean",
+                "no",
+                "Convert to boolean",
+                "a: [yes, false]\n"
+            ),
+            fix(
+                "schemaYaml11BooleanType",
+                "yes",
+                "Convert to boolean",
+                "a: [true, no]\n"
+            ),
+            fix(
+                "schemaYaml11BooleanType",
+                "no",
+                "Convert to boolean",
+                "a: [yes, false]\n"
+            ),
+        ]
+    );
+}
+
+// Columns count UTF-16 units for the client: the character before the values
+// takes two.
+#[tokio::test]
+async fn should_fix_each_of_two_values_behind_a_character_outside_the_bmp() {
+    let (mut service, text) =
+        open_with(json!({ "flowStyle": "off" }), &json!({}), "😀: [yes, no]\n").await;
+
+    assert_eq!(
+        fixes_per_diagnostic(&mut service, &text).await,
+        [
+            fix("yaml11Boolean", "yes", "Quote value", "😀: [\"yes\", no]\n"),
+            fix(
+                "yaml11Boolean",
+                "yes",
+                "Convert to boolean",
+                "😀: [true, no]\n"
+            ),
+            fix("yaml11Boolean", "no", "Quote value", "😀: [yes, \"no\"]\n"),
+            fix(
+                "yaml11Boolean",
+                "no",
+                "Convert to boolean",
+                "😀: [yes, false]\n"
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn should_fix_a_scalar_that_is_the_whole_document() {
+    let (mut service, text) = open_under(&json!({ "type": "boolean" }), "yes\n").await;
+
+    assert_eq!(
+        fixes_per_diagnostic(&mut service, &text).await,
+        [
+            fix("yaml11Boolean", "yes", "Quote value", "\"yes\"\n"),
+            fix("yaml11Boolean", "yes", "Convert to boolean", "true\n"),
+            fix(
+                "schemaYaml11BooleanType",
+                "yes",
+                "Convert to boolean",
+                "true\n"
+            ),
+        ]
+    );
+}
+
+// A diagnostic on a key gets no fix: its fixes would rewrite the value beside
+// it.
+#[tokio::test]
+async fn should_offer_no_fix_for_a_diagnostic_on_a_key() {
+    let schema = json!({ "propertyNames": { "type": "string" } });
+    let (mut service, text) = open_under(&schema, "on: yes\n").await;
+
+    let on_the_key: Vec<_> = published(&service)
+        .iter()
+        .filter(|d| (d.range.start.character, d.range.end.character) == (0, 2))
+        .map(|d| code(d).to_string())
+        .collect();
+    assert_eq!(on_the_key, ["yaml11Boolean", "schemaYaml11Boolean"]);
+    assert_eq!(
+        fixes_per_diagnostic(&mut service, &text).await,
+        [
+            fix("yaml11Boolean", "yes", "Quote value", "on: \"yes\"\n"),
+            fix("yaml11Boolean", "yes", "Convert to boolean", "on: true\n"),
+        ]
+    );
+}
