@@ -8,14 +8,14 @@ use crate::schema::JsonSchema;
 
 use super::context::Ctx;
 use super::support::{
-    collect_evaluated_item_count, format_path, json_equal, make_diagnostic, node_loc, yaml_to_json,
+    Path, collect_evaluated_item_count, format_path, json_equal, node_loc, yaml_to_json,
 };
 use super::{Tally, probe_passes, tally, validate_node};
 
 pub(super) fn validate_unevaluated_items(
     seq: &[Node<Span>],
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -36,9 +36,7 @@ pub(super) fn validate_unevaluated_items(
         if i < evaluated_count {
             continue;
         }
-        let mut item_path = path.to_vec();
-        item_path.push(format!("[{i}]"));
-        validate_node(item, unevaluated_schema, &item_path, ctx, depth + 1);
+        validate_node(item, unevaluated_schema, path.index(i), ctx, depth + 1);
     }
 }
 
@@ -55,7 +53,7 @@ pub(super) fn validate_sequence(
     seq: &[Node<Span>],
     seq_loc: Span,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -67,36 +65,36 @@ pub(super) fn validate_sequence(
     let prefix_len = schema.prefix_items.as_ref().map_or(0, Vec::len);
     if let Some(prefix_schemas) = &schema.prefix_items {
         for (i, (item, item_schema)) in seq.iter().zip(prefix_schemas.iter()).enumerate() {
-            let mut item_path = path.to_vec();
-            item_path.push(format!("[{i}]"));
-            validate_node(item, item_schema, &item_path, ctx, depth + 1);
+            validate_node(item, item_schema, path.index(i), ctx, depth + 1);
         }
     }
     // items — applies to elements beyond prefixItems
     if let Some(items_schema) = &schema.items {
         for (i, item) in seq.iter().enumerate().skip(prefix_len) {
-            let mut item_path = path.to_vec();
-            item_path.push(format!("[{i}]"));
-            validate_node(item, items_schema, &item_path, ctx, depth + 1);
+            validate_node(item, items_schema, path.index(i), ctx, depth + 1);
         }
     } else if let Some(additional_items) = &schema.additional_items {
         // additionalItems (Draft-04/07) — applies to elements beyond the tuple prefix
         for (i, item) in seq.iter().enumerate().skip(prefix_len) {
-            let mut item_path = path.to_vec();
-            item_path.push(format!("[{i}]"));
+            // A probe that has recorded a diagnostic is decided.
+            if ctx.probe_decided() {
+                break;
+            }
             if ctx.parsed.resolve(additional_items).always_fails {
                 let range = ctx.range_of(node_loc(item));
-                ctx.diagnostics.push(make_diagnostic(
+                ctx.report(
                     range,
                     DiagnosticSeverity::WARNING,
                     "schemaAdditionalProperties",
-                    format!(
-                        "Additional item at {}[{i}] is not allowed",
-                        format_path(path)
-                    ),
-                ));
+                    || {
+                        format!(
+                            "Additional item at {}[{i}] is not allowed",
+                            format_path(path)
+                        )
+                    },
+                );
             } else {
-                validate_node(item, additional_items, &item_path, ctx, depth + 1);
+                validate_node(item, additional_items, path.index(i), ctx, depth + 1);
             }
         }
     }
@@ -107,7 +105,7 @@ pub(super) fn validate_array_constraints(
     seq: &[Node<Span>],
     seq_loc: Span,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -117,34 +115,28 @@ pub(super) fn validate_array_constraints(
         && len < min
     {
         let range = ctx.range_of(seq_loc);
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaMinItems",
+        ctx.report(range, DiagnosticSeverity::ERROR, "schemaMinItems", || {
             format!(
                 "Array at {} has {} items, minimum is {}",
                 format_path(path),
                 len,
                 min
-            ),
-        ));
+            )
+        });
     }
 
     if let Some(max) = schema.max_items
         && len > max
     {
         let range = ctx.range_of(seq_loc);
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaMaxItems",
+        ctx.report(range, DiagnosticSeverity::ERROR, "schemaMaxItems", || {
             format!(
                 "Array at {} has {} items, maximum is {}",
                 format_path(path),
                 len,
                 max
-            ),
-        ));
+            )
+        });
     }
 
     // The duplicate check compares items pairwise, so it costs steps in proportion
@@ -154,7 +146,26 @@ pub(super) fn validate_array_constraints(
             .budget
             .spend_work(seq.len().saturating_mul(seq.len().saturating_sub(1)) / 2)
     {
-        let json_items: Vec<serde_json::Value> = seq
+        // In a checked key an alias stands for the node it refers to, and the
+        // texts are paid for: a sequence there can be read once per alias
+        // that refers to it.
+        let in_a_key = ctx.is_in_a_checked_key();
+        let items: Vec<&Node<Span>> = seq
+            .iter()
+            .map(|item| match item {
+                Node::Alias { name, loc, .. } if in_a_key => {
+                    ctx.target_of(name, *loc).unwrap_or(item)
+                }
+                Node::Alias { .. }
+                | Node::Scalar { .. }
+                | Node::Mapping { .. }
+                | Node::Sequence { .. } => item,
+            })
+            .collect();
+        if in_a_key && !ctx.budget.spend_work(text_len(&items)) {
+            return;
+        }
+        let json_items: Vec<serde_json::Value> = items
             .iter()
             .filter_map(|item| yaml_to_json(item, ctx.schema))
             .collect();
@@ -165,13 +176,13 @@ pub(super) fn validate_array_constraints(
         });
         if has_duplicate {
             let range = ctx.range_of(seq_loc);
-            ctx.diagnostics.push(make_diagnostic(
+            ctx.report(
                 range,
                 DiagnosticSeverity::ERROR,
                 "schemaUniqueItems",
-                format!("Array at {} contains duplicate items", format_path(path)),
-            ));
-        } else if ctx.is_in_a_checked_key() && json_items.len() < seq.len() {
+                || format!("Array at {} contains duplicate items", format_path(path)),
+            );
+        } else if in_a_key && json_items.len() < seq.len() {
             // An item without a JSON value to compare — a collection, an
             // alias, a number without a known value — may be a duplicate of
             // another: in a key that is not known.
@@ -194,7 +205,7 @@ pub(super) fn validate_contains(
     seq_loc: Span,
     contains_schema: &JsonSchema,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -215,35 +226,40 @@ pub(super) fn validate_contains(
 
     if match_count < effective_min {
         let range = ctx.range_of(seq_loc);
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaContains",
+        ctx.report(range, DiagnosticSeverity::ERROR, "schemaContains", || {
             format!(
                 "Array at {} must contain at least {} item(s) matching the schema, found {}",
                 format_path(path),
                 effective_min,
                 match_count
-            ),
-        ));
+            )
+        });
     }
 
     if let Some(max) = schema.max_contains
         && match_count > max
     {
         let range = ctx.range_of(seq_loc);
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaContains",
+        ctx.report(range, DiagnosticSeverity::ERROR, "schemaContains", || {
             format!(
                 "Array at {} must contain at most {} item(s) matching the schema, found {}",
                 format_path(path),
                 max,
                 match_count
-            ),
-        ));
+            )
+        });
     }
+}
+
+/// The length of the texts of the scalars among `items`.
+fn text_len(items: &[&Node<Span>]) -> usize {
+    items
+        .iter()
+        .map(|item| match item {
+            Node::Scalar { value, .. } => value.len(),
+            Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => 0,
+        })
+        .fold(0, usize::saturating_add)
 }
 
 #[cfg(test)]

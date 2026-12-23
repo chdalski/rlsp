@@ -5,14 +5,15 @@ use std::collections::{HashMap, HashSet};
 
 use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{LineIndex, Span};
-use tower_lsp::lsp_types::{Diagnostic, Range};
+use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, Range};
 
 use crate::lsp_util::span_to_lsp;
+use crate::mapping_keys::MappingKeys;
 use crate::schema::ParsedSchema;
 use crate::schema::pattern::WORK_PER_STEP;
 use crate::server::YamlVersion;
 
-use super::support::may_equal_one_of;
+use super::support::{make_diagnostic, may_equal_one_of};
 use rlsp_yaml_parser::Schema;
 
 /// Steps every run may spend regardless of document size.
@@ -177,6 +178,21 @@ pub(super) enum KeyWalk {
     Other,
 }
 
+/// What the aliases of one document refer to.
+///
+/// The walk holds it behind this trait and not as [`MappingKeys`], whose
+/// lifetime a probe could not shorten.
+pub(super) trait Targets {
+    /// The node an alias `name` that starts at `alias_start` refers to.
+    fn target_of(&self, name: &str, alias_start: u32) -> Option<&Node<Span>>;
+}
+
+impl Targets for MappingKeys<'_> {
+    fn target_of(&self, name: &str, alias_start: u32) -> Option<&Node<Span>> {
+        MappingKeys::target_of(self, name, alias_start)
+    }
+}
+
 /// Shared per-call context threaded through the validation walk.
 ///
 /// Bundles the parameters that every helper needs — the diagnostic accumulator,
@@ -194,9 +210,15 @@ pub(super) struct Ctx<'a> {
     idx: &'a LineIndex,
     /// Where every diagnostic of this walk stands, when its nodes are not
     /// nodes of the document at their own place: the string that holds
-    /// embedded content. Such a walk reports no diagnostic that explains what
-    /// a YAML version reads, since no quick fix can rewrite text there.
+    /// embedded content, or the alias in a key whose target is walked. Such a
+    /// walk reports no diagnostic that explains what a YAML version reads,
+    /// since no quick fix can rewrite the text there: in content it is not
+    /// text of the document, and through an alias the fix would rewrite the
+    /// anchored node, not the key.
     reported_at: Option<Range>,
+    /// What the aliases of the document being validated refer to. Private:
+    /// [`Ctx::target_of`] asks, for an alias in a checked key only.
+    targets: &'a dyn Targets,
     pub(super) budget: &'a Budget,
     /// Resolves the reference nodes of the schema being validated against.
     pub(super) parsed: &'a ParsedSchema,
@@ -221,6 +243,7 @@ impl<'a> Ctx<'a> {
         format_validation: bool,
         schema: Schema,
         idx: &'a LineIndex,
+        targets: &'a dyn Targets,
         budget: &'a Budget,
         parsed: &'a ParsedSchema,
     ) -> Self {
@@ -230,6 +253,7 @@ impl<'a> Ctx<'a> {
             schema,
             idx,
             reported_at: None,
+            targets,
             budget,
             parsed,
             mode: Mode::Report,
@@ -309,6 +333,29 @@ impl<'a> Ctx<'a> {
         self.reported_at.is_none()
     }
 
+    /// The node that the alias `name` at `loc` refers to, a node of the
+    /// document being validated; `None` where no anchor of that name stands
+    /// before the alias.
+    pub(super) fn target_of(&self, name: &str, loc: Span) -> Option<&'a Node<Span>> {
+        self.targets.target_of(name, loc.start)
+    }
+
+    /// Starts the walk of the node an alias at `alias` refers to: every
+    /// diagnostic of that walk stands on the alias, or where this walk's
+    /// already stand. Returns what [`Ctx::leave_target`] takes when that walk
+    /// is over.
+    pub(super) fn enter_target(&mut self, alias: Span) -> Option<Range> {
+        let around = self.reported_at;
+        self.reported_at = Some(self.range_of(alias));
+        around
+    }
+
+    /// Ends the walk of an alias's target: diagnostics stand where they stood
+    /// before [`Ctx::enter_target`], which returned `around`.
+    pub(super) const fn leave_target(&mut self, around: Option<Range>) {
+        self.reported_at = around;
+    }
+
     /// A context that only decides whether a schema passes on a node of this
     /// walk: it records into `scratch` and stops at the first diagnostic.
     pub(super) const fn probe<'s>(&'s self, scratch: &'s mut Vec<Diagnostic>) -> Ctx<'s> {
@@ -318,6 +365,7 @@ impl<'a> Ctx<'a> {
             schema: self.schema,
             idx: self.idx,
             reported_at: self.reported_at,
+            targets: self.targets,
             budget: self.budget,
             parsed: self.parsed,
             mode: Mode::Probe,
@@ -331,11 +379,13 @@ impl<'a> Ctx<'a> {
     /// A context for one document of the content embedded in the string at
     /// `holder`, a node of this walk. Its diagnostics stand on that string,
     /// or where this walk's already stand: of nested content, the outermost
-    /// string.
+    /// string. Its aliases refer to the anchors of the content, which
+    /// `targets` holds.
     pub(super) fn for_content<'s>(
         &'s mut self,
         holder: Span,
         content: &'s Document<Span>,
+        targets: &'s dyn Targets,
     ) -> Ctx<'s> {
         Ctx {
             reported_at: Some(self.range_of(holder)),
@@ -343,6 +393,7 @@ impl<'a> Ctx<'a> {
             format_validation: self.format_validation,
             schema: content.schema,
             idx: content.line_index(),
+            targets,
             budget: self.budget,
             parsed: self.parsed,
             mode: self.mode,
@@ -350,6 +401,31 @@ impl<'a> Ctx<'a> {
             undecided: false,
             // The content is a document of its own, not a part of a key.
             key_walk: KeyWalk::Outside,
+        }
+    }
+
+    /// Records a diagnostic of this walk. `message` writes its text.
+    ///
+    /// A probe only asks whether the schema fails, so it keeps one diagnostic
+    /// without a text and writes none: the text of a message can be as long
+    /// as the schema makes it, and a probe can run once per alias.
+    pub(super) fn report(
+        &mut self,
+        range: Range,
+        severity: DiagnosticSeverity,
+        code: &str,
+        message: impl FnOnce() -> String,
+    ) {
+        match self.mode {
+            Mode::Report => {
+                self.diagnostics
+                    .push(make_diagnostic(range, severity, code, message()));
+            }
+            Mode::Probe if self.diagnostics.is_empty() => {
+                self.diagnostics
+                    .push(make_diagnostic(range, severity, code, String::new()));
+            }
+            Mode::Probe => {}
         }
     }
 

@@ -4,14 +4,15 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
+use crate::mapping_keys::MappingKeys;
 use crate::schema::JsonSchema;
 use crate::schema::pattern::MAX_PATTERN_LEN;
 
 use super::context::Ctx;
 use super::formats;
 use super::support::{
-    MAX_CONTENT_DEPTH, PatternUnavailable, compile_pattern, format_path, is_valid_regex_value,
-    json_equal, lists_text_of, make_diagnostic, node_loc, reading, yaml_to_json,
+    MAX_CONTENT_DEPTH, Path, PatternUnavailable, compile_pattern, format_path,
+    is_valid_regex_value, json_equal, lists_text_of, node_loc, reading, yaml_to_json,
 };
 use super::type_validation::{Site, explain_other_version, explain_unquoted_string};
 use super::validate_node;
@@ -19,7 +20,7 @@ use super::validate_node;
 pub(super) fn validate_scalar_constraints(
     node: &Node<Span>,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -67,12 +68,9 @@ pub(super) fn validate_scalar_constraints(
         };
         if !is_the_value {
             let range = ctx.range_of(node_loc(node));
-            ctx.diagnostics.push(make_diagnostic(
-                range,
-                DiagnosticSeverity::ERROR,
-                "schemaConst",
-                format!("Value at {} must equal {}", format_path(path), const_val),
-            ));
+            ctx.report(range, DiagnosticSeverity::ERROR, "schemaConst", || {
+                format!("Value at {} must equal {}", format_path(path), const_val)
+            });
         }
     }
 }
@@ -81,48 +79,42 @@ pub(super) fn validate_string_constraints(
     s: &str,
     loc: Span,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
     let range = ctx.range_of(loc);
     if let Some(pattern) = &schema.pattern {
         if pattern.len() > MAX_PATTERN_LEN {
-            ctx.diagnostics.push(make_diagnostic(
-                range,
-                DiagnosticSeverity::WARNING,
-                "schemaPatternLimit",
-                format!(
+            ctx.report(range, DiagnosticSeverity::WARNING, "schemaPatternLimit", || format!(
                     "Pattern at {} exceeds maximum length ({MAX_PATTERN_LEN} chars) and was not validated",
                     format_path(path),
-                ),
-            ));
+                ));
         } else {
             match compile_pattern(pattern, s.len(), ctx.budget) {
                 Ok(re) => {
                     if !re.is_match(s) {
-                        ctx.diagnostics.push(make_diagnostic(
-                            range,
-                            DiagnosticSeverity::ERROR,
-                            "schemaPattern",
+                        ctx.report(range, DiagnosticSeverity::ERROR, "schemaPattern", || {
                             format!(
                                 "Value at {} does not match pattern: {}",
                                 format_path(path),
                                 pattern
-                            ),
-                        ));
+                            )
+                        });
                     }
                 }
                 Err(PatternUnavailable::Invalid) => {
-                    ctx.diagnostics.push(make_diagnostic(
+                    ctx.report(
                         range,
                         DiagnosticSeverity::WARNING,
                         "schemaPatternLimit",
-                        format!(
-                            "Pattern at {} could not be compiled and was not validated",
-                            format_path(path),
-                        ),
-                    ));
+                        || {
+                            format!(
+                                "Pattern at {} could not be compiled and was not validated",
+                                format_path(path),
+                            )
+                        },
+                    );
                 }
                 Err(PatternUnavailable::OverBudget) => ctx.undecided = true,
             }
@@ -134,33 +126,27 @@ pub(super) fn validate_string_constraints(
     if let Some(min_len) = schema.min_length
         && char_count < min_len
     {
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaMinLength",
+        ctx.report(range, DiagnosticSeverity::ERROR, "schemaMinLength", || {
             format!(
                 "Value at {} is too short: {} chars (minimum {})",
                 format_path(path),
                 char_count,
                 min_len
-            ),
-        ));
+            )
+        });
     }
 
     if let Some(max_len) = schema.max_length
         && char_count > max_len
     {
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaMaxLength",
+        ctx.report(range, DiagnosticSeverity::ERROR, "schemaMaxLength", || {
             format!(
                 "Value at {} is too long: {} chars (maximum {})",
                 format_path(path),
                 char_count,
                 max_len
-            ),
-        ));
+            )
+        });
     }
 
     if ctx.format_validation {
@@ -179,13 +165,7 @@ pub(super) fn validate_string_constraints(
 /// Check `s` against the JSON Schema `format` keyword and push a WARNING
 /// diagnostic if the value does not conform.  Unknown formats are silently
 /// ignored (per the spec, format validation is advisory).
-pub(super) fn validate_format(
-    s: &str,
-    format: &str,
-    loc: Span,
-    path: &[String],
-    ctx: &mut Ctx<'_>,
-) {
+pub(super) fn validate_format(s: &str, format: &str, loc: Span, path: Path<'_>, ctx: &mut Ctx<'_>) {
     let valid = match format {
         "date-time" => formats::is_valid_date_time(s),
         "date" => formats::is_valid_date(s),
@@ -214,15 +194,17 @@ pub(super) fn validate_format(
         _ => return,
     };
     if !valid {
-        ctx.diagnostics.push(make_diagnostic(
+        ctx.report(
             ctx.range_of(loc),
             DiagnosticSeverity::WARNING,
             "schemaFormat",
-            format!(
-                "String at {} does not match format '{format}'",
-                format_path(path)
-            ),
-        ));
+            || {
+                format!(
+                    "String at {} does not match format '{format}'",
+                    format_path(path)
+                )
+            },
+        );
     }
 }
 
@@ -236,7 +218,7 @@ pub(super) fn validate_content(
     s: &str,
     schema: &JsonSchema,
     loc: Span,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -258,15 +240,17 @@ pub(super) fn validate_content(
         if let Ok(bytes) = result {
             Some(bytes)
         } else {
-            ctx.diagnostics.push(make_diagnostic(
+            ctx.report(
                 ctx.range_of(loc),
                 DiagnosticSeverity::WARNING,
                 "schemaContentEncoding",
-                format!(
-                    "String at {} is not valid {enc} encoded data",
-                    format_path(path)
-                ),
-            ));
+                || {
+                    format!(
+                        "String at {} is not valid {enc} encoded data",
+                        format_path(path)
+                    )
+                },
+            );
             // Encoding failed — skip media type and schema checks
             return;
         }
@@ -284,15 +268,17 @@ pub(super) fn validate_content(
             .map_or(Some(s), |bytes| std::str::from_utf8(bytes).ok());
         let valid = text.is_some_and(|t| serde_json::from_str::<serde_json::Value>(t).is_ok());
         if !valid {
-            ctx.diagnostics.push(make_diagnostic(
+            ctx.report(
                 ctx.range_of(loc),
                 DiagnosticSeverity::WARNING,
                 "schemaContentMediaType",
-                format!(
-                    "String at {} does not contain valid {media_type} content",
-                    format_path(path)
-                ),
-            ));
+                || {
+                    format!(
+                        "String at {} does not contain valid {media_type} content",
+                        format_path(path)
+                    )
+                },
+            );
             // Media type check failed — skip contentSchema validation
             return;
         }
@@ -311,7 +297,7 @@ pub(super) fn validate_content_schema(
     decoded_bytes: Option<&[u8]>,
     schema: &JsonSchema,
     loc: Span,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -341,15 +327,17 @@ pub(super) fn validate_content_schema(
 
     // Parse the content as YAML.
     let Ok(docs) = rlsp_yaml_parser::load(content_text) else {
-        ctx.diagnostics.push(make_diagnostic(
+        ctx.report(
             ctx.range_of(loc),
             DiagnosticSeverity::WARNING,
             "schemaContentSchema",
-            format!(
-                "Decoded content at {} could not be parsed as YAML",
-                format_path(path)
-            ),
-        ));
+            || {
+                format!(
+                    "Decoded content at {} could not be parsed as YAML",
+                    format_path(path)
+                )
+            },
+        );
         return;
     };
 
@@ -357,13 +345,13 @@ pub(super) fn validate_content_schema(
     // Embedded content is loaded as YAML 1.2, whatever the version of the
     // document around it.
     for doc in &docs {
-        let mut content_path = path.to_vec();
-        content_path.push("(content)".to_string());
-        let mut content_ctx = ctx.for_content(loc, doc);
+        let content_path = path.name("(content)");
+        let anchors = MappingKeys::of(doc);
+        let mut content_ctx = ctx.for_content(loc, doc, &anchors);
         validate_node(
             &doc.root,
             content_schema,
-            &content_path,
+            content_path,
             &mut content_ctx,
             depth + 1,
         );
@@ -385,7 +373,7 @@ pub(super) fn validate_numeric_constraints(
     val: f64,
     loc: Span,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
 ) {
     let range = ctx.range_of(loc);
@@ -406,12 +394,7 @@ pub(super) fn validate_numeric_constraints(
             } else {
                 format!("Value at {} is below minimum {minimum}", format_path(path))
             };
-            ctx.diagnostics.push(make_diagnostic(
-                range,
-                DiagnosticSeverity::ERROR,
-                "schemaMinimum",
-                msg,
-            ));
+            ctx.report(range, DiagnosticSeverity::ERROR, "schemaMinimum", || msg);
         }
     }
 
@@ -432,12 +415,7 @@ pub(super) fn validate_numeric_constraints(
             } else {
                 format!("Value at {} is above maximum {maximum}", format_path(path))
             };
-            ctx.diagnostics.push(make_diagnostic(
-                range,
-                DiagnosticSeverity::ERROR,
-                "schemaMaximum",
-                msg,
-            ));
+            ctx.report(range, DiagnosticSeverity::ERROR, "schemaMaximum", || msg);
         }
     }
 
@@ -445,30 +423,24 @@ pub(super) fn validate_numeric_constraints(
     if let Some(excl_min) = schema.exclusive_minimum
         && val <= excl_min
     {
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaMinimum",
+        ctx.report(range, DiagnosticSeverity::ERROR, "schemaMinimum", || {
             format!(
                 "Value at {} is below exclusive minimum {excl_min}",
                 format_path(path),
-            ),
-        ));
+            )
+        });
     }
 
     // exclusiveMaximum (Draft-06+ number form)
     if let Some(excl_max) = schema.exclusive_maximum
         && val >= excl_max
     {
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaMaximum",
+        ctx.report(range, DiagnosticSeverity::ERROR, "schemaMaximum", || {
             format!(
                 "Value at {} is above exclusive maximum {excl_max}",
                 format_path(path),
-            ),
-        ));
+            )
+        });
     }
 
     // multipleOf
@@ -477,15 +449,12 @@ pub(super) fn validate_numeric_constraints(
     {
         let quotient = val / multiple_of;
         if (quotient - quotient.round()).abs() >= f64::EPSILON {
-            ctx.diagnostics.push(make_diagnostic(
-                range,
-                DiagnosticSeverity::ERROR,
-                "schemaMultipleOf",
+            ctx.report(range, DiagnosticSeverity::ERROR, "schemaMultipleOf", || {
                 format!(
                     "Value at {} must be a multiple of {multiple_of}",
                     format_path(path),
-                ),
-            ));
+                )
+            });
         }
     }
 }

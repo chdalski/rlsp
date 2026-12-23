@@ -7,7 +7,7 @@ use tower_lsp::lsp_types::DiagnosticSeverity;
 use crate::schema::JsonSchema;
 
 use super::context::Ctx;
-use super::support::{format_path, make_diagnostic, node_loc};
+use super::support::{Path, format_path, node_loc};
 use super::{Probe, Tally, probe_passes, tally};
 
 /// Probe `node` against each branch in turn, lazily. Stops before the first
@@ -16,7 +16,7 @@ use super::{Probe, Tally, probe_passes, tally};
 fn probe_branches<'a>(
     node: &'a Node<Span>,
     branches: &'a [JsonSchema],
-    path: &'a [String],
+    path: Path<'a>,
     ctx: &'a Ctx<'_>,
     depth: usize,
 ) -> impl Iterator<Item = Probe> + 'a {
@@ -29,7 +29,7 @@ fn probe_branches<'a>(
 pub(super) fn validate_composition(
     node: &Node<Span>,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -62,16 +62,13 @@ pub(super) fn validate_composition(
         } else if undecided {
             ctx.undecided = true;
         } else {
-            ctx.diagnostics.push(make_diagnostic(
-                node_range,
-                DiagnosticSeverity::ERROR,
-                "schemaType",
+            ctx.report(node_range, DiagnosticSeverity::ERROR, "schemaType", || {
                 format!(
                     "Value at {} does not match any of the {} allowed schemas (anyOf)",
                     format_path(path),
                     any_of.len()
-                ),
-            ));
+                )
+            });
         }
     }
 
@@ -88,25 +85,17 @@ pub(super) fn validate_composition(
             // The number of passing branches is unknown.
             ctx.undecided = true;
         } else if passing == 0 {
-            ctx.diagnostics.push(make_diagnostic(
-                node_range,
-                DiagnosticSeverity::ERROR,
-                "schemaType",
+            ctx.report(node_range, DiagnosticSeverity::ERROR, "schemaType", || {
                 format!(
                     "Value at {} does not match any of the {total} oneOf schemas",
                     format_path(path)
-                ),
-            ));
+                )
+            });
         } else if passing > 1 {
-            ctx.diagnostics.push(make_diagnostic(
-                node_range,
-                DiagnosticSeverity::ERROR,
-                "schemaType",
-                format!(
+            ctx.report(node_range, DiagnosticSeverity::ERROR, "schemaType", || format!(
                     "Value at {} matches {passing} of the {total} oneOf schemas (expected exactly 1)",
                     format_path(path)
-                ),
-            ));
+                ));
         }
     }
 
@@ -117,15 +106,12 @@ pub(super) fn validate_composition(
     // not: the value must NOT match the sub-schema
     if let Some(not_schema) = &schema.not {
         match probe_passes(node, not_schema, path, ctx, depth + 1) {
-            Probe::Passes => ctx.diagnostics.push(make_diagnostic(
-                node_range,
-                DiagnosticSeverity::ERROR,
-                "schemaNot",
+            Probe::Passes => ctx.report(node_range, DiagnosticSeverity::ERROR, "schemaNot", || {
                 format!(
                     "Value at {} must not match the schema defined in 'not'",
                     format_path(path)
-                ),
-            )),
+                )
+            }),
             Probe::Fails => {}
             Probe::Undecided => ctx.undecided = true,
         }

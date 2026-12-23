@@ -197,33 +197,350 @@ async fn should_warn_about_a_scalar_inside_a_collection_key() {
     );
 }
 
-// An alias in a checked key is the node it refers to, which is not followed:
-// no schema reports the key because of it.
-#[rstest]
-#[case::as_the_key(json!({ "type": "integer" }), "? *a\n: 1\n")]
-#[case::as_the_key_under_a_tried_schema(
-    json!({ "anyOf": [{ "type": "integer" }, { "type": "boolean" }] }), "? *a\n: 1\n")]
-#[case::inside_the_key(json!({ "items": { "type": "integer" } }), "? [*a]\n: 1\n")]
-#[case::inside_the_key_under_a_tried_schema(
-    json!({ "not": { "items": { "type": "integer" } } }), "? [*a]\n: 1\n")]
-#[case::as_a_key_inside_the_key(json!({ "required": ["x"] }), "? {*a : 1}\n: 1\n")]
-#[case::as_a_key_inside_the_key_under_a_tried_schema(
-    json!({ "not": { "additionalProperties": false } }), "? {*a : 1}\n: 1\n")]
-#[tokio::test]
-async fn should_report_nothing_because_of_an_alias_in_a_key(
-    #[case] key_schema: Value,
-    #[case] entry: &str,
-) {
-    let schema = json!({ "properties": {
-        "anchor": {},
-        "map": { "propertyNames": key_schema }
-    } });
-    let entry = ["  ", &entry.replace('\n', "\n  ")].concat();
+// ---- an alias in a key ----
 
-    let body = format!("anchor: &a x\nmap:\n{}\n", entry.trim_end());
-    let found = found("1.2", &schema, &body).await;
+/// A schema that checks the keys of `map` against `key_schema`; the anchors
+/// stand under `anchors`.
+fn alias_keys(key_schema: &Value) -> Value {
+    json!({ "properties": { "anchors": {}, "map": { "propertyNames": key_schema } } })
+}
+
+/// A body whose key `*a` in line 2 refers to an anchor in `anchors`.
+fn alias_key_after(anchors: &str) -> String {
+    format!("anchors: {anchors}\nmap:\n  *a : 1\n")
+}
+
+// The alias is the node it refers to, as the file's version reads that node.
+// The hint on the anchored scalar stays where it was.
+#[rstest]
+#[case::text("1.2", "[&a x]", &[])]
+#[case::number("1.2", "[&a 12]", &[(2, 2, "schemaType")])]
+#[case::quoted_number("1.2", "[&a \"12\"]", &[])]
+#[case::number_tagged_as_text("1.2", "[&a !!str 12]", &[])]
+#[case::boolean_of_yaml_1_1("1.2", "[&a on]", &[(0, 13, "yaml11Boolean")])]
+#[case::boolean_of_yaml_1_1_in_its_version("1.1", "[&a on]", &[(2, 2, "schemaType")])]
+#[case::anchor_defined_anew_as_text("1.2", "[&a 12, &a x]", &[])]
+#[case::anchor_defined_anew_as_a_number("1.2", "[&a x, &a 12]", &[(2, 2, "schemaType")])]
+#[tokio::test]
+async fn should_check_an_alias_key_as_the_node_it_refers_to(
+    #[case] version: &str,
+    #[case] anchors: &str,
+    #[case] expected: &[(u32, u32, &str)],
+) {
+    let schema = alias_keys(&json!({ "type": "string" }));
+
+    let found = found(version, &schema, &alias_key_after(anchors)).await;
+
+    assert_eq!(found, places(expected));
+}
+
+fn places(expected: &[(u32, u32, &str)]) -> Vec<(u32, u32, String)> {
+    expected
+        .iter()
+        .map(|(line, character, code)| (*line, *character, (*code).to_string()))
+        .collect()
+}
+
+#[tokio::test]
+async fn should_not_count_an_anchor_that_follows_the_alias() {
+    let schema = alias_keys(&json!({ "type": "string" }));
+
+    let found = found(
+        "1.2",
+        &schema,
+        "anchors: [&a x]\nmap:\n  *a : 1\nlater: &a 12\n",
+    )
+    .await;
 
     assert_eq!(found, []);
+}
+
+#[tokio::test]
+async fn should_report_the_target_of_an_alias_key_on_the_alias() {
+    let schema = alias_keys(&json!({ "items": { "type": "integer" } }));
+    let (service, _text) = open_as("1.2", &schema, &alias_key_after("[&a [1, x, 2, y]]")).await;
+
+    let reported: Vec<_> = published(&service)
+        .into_iter()
+        .filter(|d| code(d).starts_with("schema"))
+        .map(|d| {
+            (
+                d.range.start.line - HEAD_LINES,
+                d.range.start.character,
+                d.range.end.character,
+                d.message,
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        reported,
+        [
+            (
+                2,
+                2,
+                4,
+                "Value at map.(key)[1] does not match type: expected integer, got string"
+                    .to_string()
+            ),
+            (
+                2,
+                2,
+                4,
+                "Value at map.(key)[3] does not match type: expected integer, got string"
+                    .to_string()
+            ),
+        ]
+    );
+}
+
+// The key `0755` itself gets the explained error with its fix. Through an
+// alias no fix can rewrite the anchored node, so the error is the ordinary one.
+#[tokio::test]
+async fn should_offer_no_fix_for_a_finding_on_an_alias_key() {
+    let schema = alias_keys(&json!({ "type": "string" }));
+    let (mut service, _text) = open_as("1.2", &schema, &alias_key_after("[&a 0755]")).await;
+    let on_the_alias: Vec<String> = published(&service)
+        .iter()
+        .filter(|d| d.range.start.line == HEAD_LINES + 2)
+        .map(|d| code(d).to_string())
+        .collect();
+
+    let response = send(
+        &mut service,
+        code_action_request(2, DOC_URI, HEAD_LINES + 2, HEAD_LINES + 2),
+    )
+    .await
+    .expect("codeAction should return a response");
+
+    assert_eq!(on_the_alias, ["schemaType"]);
+    let for_the_finding: Vec<&Value> = response
+        .result()
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|action| action.pointer("/diagnostics/0/code").is_some())
+        .collect();
+    assert_eq!(for_the_finding, [] as [&Value; 0]);
+}
+
+// No anchor of the name stands before the alias: nothing is known about the
+// key, and no schema reports it, except the schema that no value satisfies.
+#[rstest]
+#[case::a_type(json!({ "type": "integer" }), &["unresolvedAlias"])]
+#[case::a_tried_schema(
+    json!({ "anyOf": [{ "type": "integer" }, { "type": "boolean" }] }), &["unresolvedAlias"])]
+#[case::a_schema_not(json!({ "not": { "type": "integer" } }), &["unresolvedAlias"])]
+#[case::the_schema_false(json!(false), &["schemaNotAllowed", "unresolvedAlias"])]
+#[tokio::test]
+async fn should_not_check_an_alias_key_without_an_anchor(
+    #[case] key_schema: Value,
+    #[case] expected: &[&str],
+) {
+    let found = found("1.2", &alias_keys(&key_schema), "map:\n  *a : 1\n").await;
+
+    let codes: Vec<&str> = found.iter().map(|(.., code)| code.as_str()).collect();
+    assert_eq!(codes, expected);
+    assert!(
+        found
+            .iter()
+            .all(|(line, character, _)| (*line, *character) == (1, 2))
+    );
+}
+
+#[tokio::test]
+async fn should_report_every_alias_key_where_no_key_is_allowed() {
+    let found = found(
+        "1.2",
+        &alias_keys(&json!(false)),
+        "anchors: [&a x, &s [1]]\nmap:\n  *a : 1\n  *s : 2\n",
+    )
+    .await;
+
+    assert_eq!(
+        found,
+        places(&[(2, 2, "schemaNotAllowed"), (3, 2, "schemaNotAllowed")])
+    );
+}
+
+#[rstest]
+#[case::an_item_of_a_key(
+    json!({ "items": { "type": "integer" } }), "[&a x]", "[*a, z, 1]",
+    &[(2, 5, "schemaType"), (2, 9, "schemaType")])]
+// The alias in the target is resolved too; the finding stands on the alias in
+// the key.
+#[case::an_alias_in_the_target(
+    json!({ "items": { "type": "string" } }), "[&b 12, &a [*b, x]]", "*a",
+    &[(2, 4, "schemaType")])]
+#[case::the_same_node_twice(json!({ "uniqueItems": true }), "[&a x]", "[*a, *a]",
+    &[(2, 4, "schemaUniqueItems")])]
+// A lookup by name does not ask what an alias key stands for.
+#[case::a_required_name_beside_an_alias_key(json!({ "required": ["x"] }), "[&a x]", "{*a : 1}", &[])]
+#[tokio::test]
+async fn should_resolve_an_alias_inside_a_key_and_inside_a_target(
+    #[case] key_schema: Value,
+    #[case] anchors: &str,
+    #[case] key: &str,
+    #[case] expected: &[(u32, u32, &str)],
+) {
+    let body = format!("anchors: {anchors}\nmap:\n  ? {key}\n  : 1\n");
+
+    let found = found("1.2", &alias_keys(&key_schema), &body).await;
+
+    assert_eq!(found, places(expected));
+}
+
+// Looked up in the schema an alias key has no name: `properties` and
+// `additionalProperties` skip it, and `required` does not find it.
+#[tokio::test]
+async fn should_skip_an_alias_key_where_the_schema_looks_a_key_up_by_its_text() {
+    let schema = json!({ "properties": { "anchors": {}, "map": {
+        "properties": { "x": { "type": "integer" } },
+        "required": ["x"],
+        "additionalProperties": false
+    } } });
+
+    let found = found("1.2", &schema, "anchors: [&a x]\nmap:\n  *a : text\n").await;
+
+    let codes: Vec<&str> = found.iter().map(|(.., code)| code.as_str()).collect();
+    assert_eq!(codes, ["schemaRequired"]);
+}
+
+// Content has its own anchors: its `a` is a number, the file's `a` a text,
+// which no alias of the file uses.
+#[rstest]
+#[case::a_number_in_the_content("anchors: [&a x]\nc: \"k: &a 12\\n*a : 1\\n\"\n", &[(0, 10, "unusedAnchor"), (1, 3, "schemaType")])]
+#[case::a_text_in_the_content(
+    "anchors: [&a 12]\nc: \"k: &a x\\n*a : 1\\n\"\n", &[(0, 10, "unusedAnchor")])]
+#[case::no_anchor_in_the_content(
+    "anchors: [&a 12]\nc: \"*a : 1\\n\"\n", &[(0, 10, "unusedAnchor")])]
+#[tokio::test]
+async fn should_resolve_an_alias_in_embedded_content_against_the_content(
+    #[case] body: &str,
+    #[case] expected: &[(u32, u32, &str)],
+) {
+    let schema = json!({ "properties": { "anchors": {}, "c": {
+        "contentMediaType": "application/yaml",
+        "contentSchema": { "propertyNames": { "type": "string" } }
+    } } });
+
+    assert_eq!(found("1.2", &schema, body).await, places(expected));
+}
+
+// ---- an alias key and the limits of a run ----
+
+/// The published schema diagnostics of `body` under `schema`, and the
+/// warnings the server logged for it.
+async fn checked_with_log(schema: &Value, body: &str) -> (Vec<(u32, u32, String)>, Vec<String>) {
+    let (mut service, mut log) = start_server(json!({})).await;
+    service.inner().seed_schema_cache(
+        SCHEMA_URL,
+        rlsp_yaml::schema::parse_schema(schema).expect("test schema"),
+    );
+    let text = format!("# yaml-language-server: $schema={SCHEMA_URL}\n{body}");
+    send(&mut service, did_open_notification(DOC_URI, &text)).await;
+
+    let warnings = warnings_before_sentinel(&mut service, &mut log).await;
+    let found = published(&service)
+        .iter()
+        .filter(|d| code(d).starts_with("schema"))
+        .map(|d| {
+            (
+                d.range.start.line - 1,
+                d.range.start.character,
+                code(d).to_string(),
+            )
+        })
+        .collect();
+    (found, warnings)
+}
+
+/// The depth limit of schema validation (`MAX_VALIDATION_DEPTH`).
+const VALIDATION_DEPTH: usize = 64;
+
+/// Anchors `a1` to `a<hops>`, each a sequence of an alias to the one before
+/// it, the first one `innermost`; and the key `*a<hops>`.
+fn chain(hops: usize, innermost: &str) -> String {
+    let anchors = (1..=hops).fold(String::new(), |text, hop| {
+        let held = if hop == 1 {
+            innermost.to_string()
+        } else {
+            format!("[*a{}]", hop - 1)
+        };
+        format!("{text}  - &a{hop} {held}\n")
+    });
+    format!("anchors:\n{anchors}map:\n  *a{hops} : 1\n")
+}
+
+// The key stands two levels below the root; each alias and the sequence it
+// refers to are one level each. A text where the schema wants integers shows
+// that the validator came that far, and beyond the limit it reports nothing.
+#[rstest]
+#[case::one_below_the_limit(VALIDATION_DEPTH / 2 - 2, "[[x]]", true)]
+#[case::at_the_limit(VALIDATION_DEPTH / 2 - 1, "[x]", true)]
+#[case::beyond_the_limit(VALIDATION_DEPTH / 2 - 1, "[[x]]", false)]
+#[tokio::test]
+async fn should_follow_alias_hops_in_a_key_down_to_the_depth_limit(
+    #[case] hops: usize,
+    #[case] innermost: &str,
+    #[case] reached: bool,
+) {
+    let schema = json!({
+        "$defs": { "node": {
+            "type": ["array", "integer"],
+            "items": { "$ref": "#/$defs/node" }
+        } },
+        "properties": { "anchors": {}, "map": { "propertyNames": { "$ref": "#/$defs/node" } } }
+    });
+    let alias_line = u32::try_from(hops + 2).expect("a small number");
+
+    let (found, warnings) = checked_with_log(&schema, &chain(hops, innermost)).await;
+
+    let expected: &[(u32, u32, &str)] = if reached {
+        &[(alias_line, 2, "schemaType")]
+    } else {
+        &[]
+    };
+    assert_eq!(found, places(expected));
+    assert_eq!(warnings, [] as [&str; 0]);
+}
+
+/// A schema that checks the keys of a mapping with itself.
+fn keys_checked_as_their_mapping() -> Value {
+    json!({ "propertyNames": { "$ref": "#" }, "pattern": "^good" })
+}
+
+// A key that refers to the mapping it stands in is checked as that mapping,
+// whose key it is again: the walk ends at the depth limit, as every nesting
+// beyond it does, and the client is told nothing.
+#[tokio::test]
+async fn should_end_a_key_that_refers_to_its_own_mapping_at_the_depth_limit() {
+    let (found, warnings) =
+        checked_with_log(&keys_checked_as_their_mapping(), "&a\n*a : 1\nbad: 2\n").await;
+
+    assert_eq!(warnings, [] as [&str; 0]);
+    let on_the_alias = found
+        .iter()
+        .filter(|place| **place == (1, 0, "schemaPattern".to_string()));
+    let on_the_key = found
+        .iter()
+        .filter(|place| **place == (2, 0, "schemaPattern".to_string()));
+    assert_eq!(on_the_key.count(), 1);
+    // The keys of the root are one level deep, and the walk comes back to
+    // the root two levels deeper each time.
+    assert_eq!(on_the_alias.count(), (VALIDATION_DEPTH - 2) / 2);
+}
+
+// Two such keys double the work with every hop: the run ends at its step
+// limit, and the client is told that validation is incomplete.
+#[tokio::test]
+async fn should_end_two_keys_that_refer_to_their_own_mapping_at_the_step_limit() {
+    let (found, warnings) =
+        checked_with_log(&keys_checked_as_their_mapping(), "&a\n*a : 1\n? *a\n: 2\n").await;
+
+    assert_eq!(found, []);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("is incomplete"), "{warnings:?}");
 }
 
 // ---- embedded content ----

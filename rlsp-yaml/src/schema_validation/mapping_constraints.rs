@@ -9,22 +9,26 @@ use crate::schema::pattern::MAX_PATTERN_LEN;
 
 use super::context::{Ctx, node_weight};
 use super::support::{
-    MAX_ENUM_DISPLAY, PatternUnavailable, collect_evaluated_properties, compile_pattern,
-    entries_contains_key, format_path, make_diagnostic, node_key_str, node_loc,
+    MAX_ENUM_DISPLAY, Path, PatternUnavailable, collect_evaluated_properties, compile_pattern,
+    entries_contains_key, format_path, node_key_str, node_loc,
 };
 use super::validate_node;
 
 pub(super) fn validate_unevaluated_properties(
     entries: &[(Node<Span>, Node<Span>)],
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
-    if !ctx.budget.spend(entries.len()) {
+    if !ctx.budget.spend(entries.len()) || !pays_for_key_texts(entries, ctx) {
         return;
     }
     for (k, v) in entries {
+        // A probe that has recorded a diagnostic is decided.
+        if ctx.probe_decided() {
+            break;
+        }
         let Some(key_str) = node_key_str(k) else {
             // A key without a text is looked up by no keyword, so whether it
             // is evaluated is not asked; in a checked key that is not known.
@@ -45,20 +49,20 @@ pub(super) fn validate_unevaluated_properties(
         };
         if ctx.parsed.resolve(extra_schema).always_fails {
             let range = ctx.range_of(node_loc(k));
-            ctx.diagnostics.push(make_diagnostic(
+            ctx.report(
                 range,
                 DiagnosticSeverity::WARNING,
                 "schemaUnevaluatedProperty",
-                format!(
-                    "Unevaluated property '{}' is not allowed at {}",
-                    key_str,
-                    format_path(path)
-                ),
-            ));
+                || {
+                    format!(
+                        "Unevaluated property '{}' is not allowed at {}",
+                        key_str,
+                        format_path(path)
+                    )
+                },
+            );
         } else {
-            let mut child_path = path.to_vec();
-            child_path.push(key_str.clone());
-            validate_node(v, extra_schema, &child_path, ctx, depth + 1);
+            validate_node(v, extra_schema, path.name(&key_str), ctx, depth + 1);
         }
     }
 }
@@ -67,7 +71,7 @@ pub(super) fn validate_mapping_constraints(
     entries: &[(Node<Span>, Node<Span>)],
     mapping_loc: Span,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
 ) {
     let len = entries.len() as u64;
@@ -76,34 +80,38 @@ pub(super) fn validate_mapping_constraints(
         && len < min
     {
         let range = ctx.range_of(mapping_loc);
-        ctx.diagnostics.push(make_diagnostic(
+        ctx.report(
             range,
             DiagnosticSeverity::ERROR,
             "schemaMinProperties",
-            format!(
-                "Object at {} has {} properties, minimum is {}",
-                format_path(path),
-                len,
-                min
-            ),
-        ));
+            || {
+                format!(
+                    "Object at {} has {} properties, minimum is {}",
+                    format_path(path),
+                    len,
+                    min
+                )
+            },
+        );
     }
 
     if let Some(max) = schema.max_properties
         && len > max
     {
         let range = ctx.range_of(mapping_loc);
-        ctx.diagnostics.push(make_diagnostic(
+        ctx.report(
             range,
             DiagnosticSeverity::ERROR,
             "schemaMaxProperties",
-            format!(
-                "Object at {} has {} properties, maximum is {}",
-                format_path(path),
-                len,
-                max
-            ),
-        ));
+            || {
+                format!(
+                    "Object at {} has {} properties, maximum is {}",
+                    format_path(path),
+                    len,
+                    max
+                )
+            },
+        );
     }
 }
 
@@ -111,12 +119,12 @@ pub(super) fn validate_mapping(
     entries: &[(Node<Span>, Node<Span>)],
     mapping_loc: Span,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
     // Every entry is visited here whether or not the schema constrains it.
-    if !ctx.budget.spend(entries.len()) {
+    if !ctx.budget.spend(entries.len()) || !pays_for_key_texts(entries, ctx) {
         return;
     }
     validate_mapping_constraints(entries, mapping_loc, schema, path, ctx);
@@ -130,16 +138,6 @@ pub(super) fn validate_mapping(
             .budget
             .spend_work(required.len().saturating_mul(entries.len()))
     {
-        let listed: Vec<&str> = required
-            .iter()
-            .take(MAX_ENUM_DISPLAY)
-            .map(String::as_str)
-            .collect();
-        let props_list = if required.len() > MAX_ENUM_DISPLAY {
-            format!("{}, ... ({} total)", listed.join(", "), required.len())
-        } else {
-            listed.join(", ")
-        };
         let range = ctx.range_of(mapping_loc);
         let mut missing = required
             .iter()
@@ -148,32 +146,33 @@ pub(super) fn validate_mapping(
         if missing.peek().is_some() && may_hold_a_key_by_alias(entries, ctx) {
             ctx.undecided = true;
         } else {
-            ctx.diagnostics.extend(missing.map(|req_key| {
-                make_diagnostic(
-                    range,
-                    DiagnosticSeverity::ERROR,
-                    "schemaRequired",
+            for req_key in missing {
+                // A probe that has recorded a diagnostic is decided.
+                if ctx.probe_decided() {
+                    break;
+                }
+                ctx.report(range, DiagnosticSeverity::ERROR, "schemaRequired", || {
                     format!(
                         "Object at {} is missing required property '{}'. Expected: {}.",
                         format_path(path),
                         req_key,
-                        props_list
-                    ),
-                )
-            }));
+                        listed_names(required)
+                    )
+                });
+            }
         }
     }
 
     // `propertyNames` checks every key; its path is the same for all of them.
-    let key_check = schema.property_names.as_deref().map(|key_schema| {
-        let mut key_path = path.to_vec();
-        key_path.push("(key)".to_string());
-        (key_schema, key_path)
-    });
+    let key_check = schema
+        .property_names
+        .as_deref()
+        .map(|key_schema| (key_schema, path.name("(key)")));
 
     // Validate known properties and check for additional properties
     for (k, v) in entries {
-        if ctx.budget.is_exhausted() {
+        // A probe that has recorded a diagnostic is decided.
+        if ctx.budget.is_exhausted() || ctx.probe_decided() {
             break;
         }
         // The other keywords look a key up by its text, which only a scalar
@@ -185,16 +184,14 @@ pub(super) fn validate_mapping(
             let by_its_name = properties.is_some() || schema.pattern_properties.is_some();
             ctx.undecided |= ctx.is_in_a_checked_key()
                 && (by_any_name || (by_its_name && matches!(k, Node::Alias { .. })));
-            validate_key(k, key_check.as_ref(), ctx, depth);
+            validate_key(k, key_check, ctx, depth);
             continue;
         };
 
         let is_known = properties.is_some_and(|p| p.contains_key(&key_str));
 
         if let Some(prop_schema) = properties.and_then(|p| p.get(&key_str)) {
-            let mut child_path = path.to_vec();
-            child_path.push(key_str.clone());
-            validate_node(v, prop_schema, &child_path, ctx, depth + 1);
+            validate_node(v, prop_schema, path.name(&key_str), ctx, depth + 1);
         } else {
             // Check patternProperties for keys not in properties
             let matched_by_pattern =
@@ -207,34 +204,67 @@ pub(super) fn validate_mapping(
                 if let Some(extra_schema) = &schema.additional_properties {
                     if ctx.parsed.resolve(extra_schema).always_fails {
                         let range = ctx.range_of(node_loc(k));
-                        ctx.diagnostics.push(make_diagnostic(
+                        ctx.report(
                             range,
                             DiagnosticSeverity::WARNING,
                             "schemaAdditionalProperty",
-                            format!(
-                                "Additional property '{}' is not allowed at {}",
-                                key_str,
-                                format_path(path)
-                            ),
-                        ));
+                            || {
+                                format!(
+                                    "Additional property '{}' is not allowed at {}",
+                                    key_str,
+                                    format_path(path)
+                                )
+                            },
+                        );
                     } else {
-                        let mut child_path = path.to_vec();
-                        child_path.push(key_str.clone());
-                        validate_node(v, extra_schema, &child_path, ctx, depth + 1);
+                        validate_node(v, extra_schema, path.name(&key_str), ctx, depth + 1);
                     }
                 }
             }
         }
 
-        validate_key(k, key_check.as_ref(), ctx, depth);
+        validate_key(k, key_check, ctx, depth);
     }
 
     validate_dependencies(entries, mapping_loc, schema, path, ctx, depth);
 }
 
+/// The first names of `required` for a message, with their number where the
+/// message does not list them all.
+fn listed_names(required: &[String]) -> String {
+    let listed: Vec<&str> = required
+        .iter()
+        .take(MAX_ENUM_DISPLAY)
+        .map(String::as_str)
+        .collect();
+    if required.len() > MAX_ENUM_DISPLAY {
+        format!("{}, ... ({} total)", listed.join(", "), required.len())
+    } else {
+        listed.join(", ")
+    }
+}
+
+/// Pays for reading the texts of the keys of `entries`, where the step for
+/// each entry does not cover it: in a key that `propertyNames` checks, a
+/// mapping can be the target of many aliases, and each of them reads the
+/// texts anew. Returns `false`, and marks the run as ended early, when the
+/// budget does not cover them.
+fn pays_for_key_texts(entries: &[(Node<Span>, Node<Span>)], ctx: &Ctx<'_>) -> bool {
+    !ctx.is_in_a_checked_key()
+        || ctx.budget.spend_work(
+            entries
+                .iter()
+                .map(|(key, _)| match key {
+                    Node::Scalar { value, .. } => value.len(),
+                    Node::Mapping { .. } | Node::Sequence { .. } | Node::Alias { .. } => 0,
+                })
+                .fold(0, usize::saturating_add),
+        )
+}
+
 /// Whether a name that is not among the keys of `entries` may be there all the
 /// same: in a key that `propertyNames` checks, where an alias is a key.  The
-/// alias stands for a node the walk of a key does not follow.
+/// lookups by name do not ask what the alias refers to.
 fn may_hold_a_key_by_alias(entries: &[(Node<Span>, Node<Span>)], ctx: &Ctx<'_>) -> bool {
     ctx.is_in_a_checked_key()
         && entries
@@ -250,7 +280,7 @@ fn may_hold_a_key_by_alias(entries: &[(Node<Span>, Node<Span>)], ctx: &Ctx<'_>) 
 /// walked in full, within the depth and the steps of the run.
 fn validate_key(
     key: &Node<Span>,
-    key_check: Option<&(&JsonSchema, Vec<String>)>,
+    key_check: Option<(&JsonSchema, Path<'_>)>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -266,10 +296,16 @@ pub(super) fn validate_dependencies(
     entries: &[(Node<Span>, Node<Span>)],
     mapping_loc: Span,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
+    // A mapping without entries holds no trigger, and the lookups below cost
+    // nothing for it: it must not walk the schema's lists.
+    if entries.is_empty() {
+        return;
+    }
+
     // dependentRequired: if trigger key is present, listed keys must also be present.
     // Every trigger and listed key is looked up among the entries.
     if let Some(dep_req) = &schema.dependent_required
@@ -283,12 +319,19 @@ pub(super) fn validate_dependencies(
     {
         let by_alias = may_hold_a_key_by_alias(entries, ctx);
         for (trigger, required_keys) in dep_req {
+            // A probe that has recorded a diagnostic is decided.
+            if ctx.probe_decided() {
+                break;
+            }
             if !entries_contains_key(entries, trigger) {
                 // The trigger may be the key an alias stands for.
                 ctx.undecided |= by_alias;
                 continue;
             }
             for missing in required_keys {
+                if ctx.probe_decided() {
+                    break;
+                }
                 if entries_contains_key(entries, missing) {
                     continue;
                 }
@@ -297,17 +340,19 @@ pub(super) fn validate_dependencies(
                     continue;
                 }
                 let range = ctx.range_of(mapping_loc);
-                ctx.diagnostics.push(make_diagnostic(
+                ctx.report(
                     range,
                     DiagnosticSeverity::ERROR,
                     "schemaDependentRequired",
-                    format!(
-                        "Property '{}' is required when '{}' is present at {}",
-                        missing,
-                        trigger,
-                        format_path(path)
-                    ),
-                ));
+                    || {
+                        format!(
+                            "Property '{}' is required when '{}' is present at {}",
+                            missing,
+                            trigger,
+                            format_path(path)
+                        )
+                    },
+                );
             }
         }
     }
@@ -352,7 +397,7 @@ pub(super) fn validate_pattern_properties(
     value: &Node<Span>,
     key: &str,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) -> bool {
@@ -362,39 +407,38 @@ pub(super) fn validate_pattern_properties(
 
     let mut matched = false;
     for (pattern, pat_schema) in pattern_props {
+        // A probe that has recorded a diagnostic is decided.
+        if ctx.probe_decided() {
+            break;
+        }
         if pattern.len() > MAX_PATTERN_LEN {
             let range = ctx.range_of(node_loc(value));
-            ctx.diagnostics.push(make_diagnostic(
-                range,
-                DiagnosticSeverity::WARNING,
-                "schemaPatternLimit",
-                format!(
+            ctx.report(range, DiagnosticSeverity::WARNING, "schemaPatternLimit", || format!(
                     "Pattern at {} exceeds maximum length ({MAX_PATTERN_LEN} chars) and was not validated",
                     format_path(path),
-                ),
-            ));
+                ));
             continue;
         }
         match compile_pattern(pattern, key.len(), ctx.budget) {
             Ok(re) => {
                 if re.is_match(key) {
                     matched = true;
-                    let mut child_path = path.to_vec();
-                    child_path.push(key.to_string());
-                    validate_node(value, pat_schema, &child_path, ctx, depth + 1);
+                    validate_node(value, pat_schema, path.name(key), ctx, depth + 1);
                 }
             }
             Err(PatternUnavailable::Invalid) => {
                 let range = ctx.range_of(node_loc(value));
-                ctx.diagnostics.push(make_diagnostic(
+                ctx.report(
                     range,
                     DiagnosticSeverity::WARNING,
                     "schemaPatternLimit",
-                    format!(
-                        "Pattern at {} could not be compiled and was not validated",
-                        format_path(path),
-                    ),
-                ));
+                    || {
+                        format!(
+                            "Pattern at {} could not be compiled and was not validated",
+                            format_path(path),
+                        )
+                    },
+                );
             }
             Err(PatternUnavailable::OverBudget) => break,
         }

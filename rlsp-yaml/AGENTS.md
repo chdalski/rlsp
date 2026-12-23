@@ -98,7 +98,11 @@ Rules:
    the dependency keywords and `unevaluatedProperties`. **Checked against
    `propertyNames`, it is its reading in the document's mode:** the key node
    itself is validated, a key that is a collection in full, and a keyword for
-   strings does not test a key that is no string. **Compared with another key
+   strings does not test a key that is no string. An alias there — as the
+   key, inside a key that is a collection, or inside the node an alias in a
+   key refers to — stands for the node it refers to, and every finding about
+   that node stands on the alias, as an ordinary error. Looked up in the
+   schema, an alias key has no name and is skipped. **Compared with another key
    of its mapping, it is its reading in the document's mode** too: two keys
    are the same key when the parser reads the same type and value in them
    (`src/mapping_keys.rs`). Where the parser gives no value, or an infinity

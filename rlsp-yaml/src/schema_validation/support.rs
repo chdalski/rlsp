@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+use std::borrow::Cow;
+
 use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::schema::scalar_value;
 use rlsp_yaml_parser::{ResolvedTag, ScalarValue, Schema, Span};
@@ -461,18 +463,85 @@ pub(super) fn truncate_message(msg: String) -> String {
     format!("{}…", &msg[..boundary])
 }
 
-pub(super) fn format_path(path: &[String]) -> String {
-    if path.is_empty() {
+/// Where a node stands in its document, for the messages about it.
+///
+/// A path refers to the path of the node above, so going down one node
+/// copies no text, however long the keys above are and however often a node
+/// is visited.
+#[derive(Clone, Copy)]
+pub(super) enum Path<'a> {
+    /// The root of a document.
+    Root,
+    /// A node below the node at `parent`.
+    Below {
+        parent: &'a Self,
+        segment: Segment<'a>,
+    },
+}
+
+/// The step from a node to one below it.
+#[derive(Clone, Copy)]
+pub(super) enum Segment<'a> {
+    /// The value of the key with this text, or a marker such as `(key)`.
+    Name(&'a str),
+    /// The item at this position of a sequence.
+    Index(usize),
+}
+
+impl<'a> Path<'a> {
+    /// The path of the value of the key `name` below this node, or of what a
+    /// marker such as `(key)` names there.
+    pub(super) const fn name(&'a self, name: &'a str) -> Self {
+        Self::Below {
+            parent: self,
+            segment: Segment::Name(name),
+        }
+    }
+
+    /// The path of the item at `index` of this sequence.
+    pub(super) const fn index(&'a self, index: usize) -> Self {
+        Self::Below {
+            parent: self,
+            segment: Segment::Index(index),
+        }
+    }
+}
+
+/// The text of `path` for a message: `<root>`, or its segments from the root
+/// down.
+///
+/// A message is cut at [`MAX_DESCRIPTION_LEN`] characters, so the text ends
+/// once it is longer than that: a path below a long key costs no more than a
+/// short one.
+pub(super) fn format_path(path: Path<'_>) -> String {
+    let mut segments = Vec::new();
+    let mut at = path;
+    while let Path::Below { parent, segment } = at {
+        segments.push(segment);
+        at = *parent;
+    }
+    if segments.is_empty() {
         return "<root>".to_string();
     }
-    let mut result = String::new();
-    for segment in path {
-        if !segment.starts_with('[') && !result.is_empty() {
-            result.push('.');
+    let mut text = String::new();
+    let mut room = MAX_DESCRIPTION_LEN + 1;
+    for segment in segments.iter().rev() {
+        let (separator, written) = match segment {
+            Segment::Name(name) if name.starts_with('[') || text.is_empty() => {
+                ("", Cow::Borrowed(*name))
+            }
+            Segment::Name(name) => (".", Cow::Borrowed(*name)),
+            Segment::Index(index) => ("", Cow::Owned(format!("[{index}]"))),
+        };
+        for character in separator.chars().chain(written.chars()).take(room) {
+            text.push(character);
+            room -= 1;
         }
-        result.push_str(segment);
+        if room == 0 {
+            break;
+        }
     }
-    result
+    text
 }
 
 #[cfg(test)]
@@ -521,6 +590,66 @@ pub(super) mod test_fixtures {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
+
+    use rstest::rstest;
+
+    use super::{MAX_DESCRIPTION_LEN, Path, format_path, truncate_message};
+
+    #[test]
+    fn the_path_of_the_root_is_named() {
+        assert_eq!(format_path(Path::Root), "<root>");
+    }
+
+    #[test]
+    fn a_path_joins_names_with_dots_and_appends_indexes() {
+        let root = Path::Root;
+        let spec = root.name("spec");
+        let ports = spec.name("ports");
+        let first = ports.index(0);
+        let key = first.name("(key)");
+
+        assert_eq!(format_path(key), "spec.ports[0].(key)");
+    }
+
+    #[test]
+    fn a_name_that_starts_with_a_bracket_gets_no_dot() {
+        let root = Path::Root;
+        let outer = root.name("a");
+
+        assert_eq!(format_path(outer.name("[b]")), "a[b]");
+    }
+
+    // A message holds no more than `MAX_DESCRIPTION_LEN` characters of its
+    // text, so the text of a path ends one character after that: the message
+    // around it is cut to the same text as with the whole path.
+    #[rstest]
+    #[case::one_below_the_cut("k", MAX_DESCRIPTION_LEN - 1)]
+    #[case::at_the_cut("k", MAX_DESCRIPTION_LEN)]
+    #[case::one_above_the_cut("k", MAX_DESCRIPTION_LEN + 1)]
+    #[case::far_above_the_cut("k", 1_000_000)]
+    #[case::characters_of_several_bytes_at_the_cut("ä", MAX_DESCRIPTION_LEN)]
+    #[case::characters_of_several_bytes_above_the_cut("é😀", MAX_DESCRIPTION_LEN)]
+    fn a_message_with_a_long_path_is_cut_to_the_same_text_as_with_the_whole_path(
+        #[case] unit: &str,
+        #[case] repeats: usize,
+    ) {
+        let key = unit.repeat(repeats);
+        let root = Path::Root;
+        let below = root.name(&key);
+        let path = below.index(7);
+        let whole = format!("{key}[7]");
+
+        let text = format_path(path);
+
+        assert!(text.chars().count() <= MAX_DESCRIPTION_LEN + 1);
+        assert!(whole.starts_with(&text));
+        for prefix in ["", "Value at "] {
+            assert_eq!(
+                truncate_message(format!("{prefix}{text} is wrong")),
+                truncate_message(format!("{prefix}{whole} is wrong"))
+            );
+        }
+    }
 
     #[test]
     fn should_continue_without_schema_validation_when_cache_lock_poisoned() {

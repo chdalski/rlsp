@@ -10,24 +10,31 @@ use crate::version_readings::{self, Difference};
 
 use super::context::{Budget, Ctx, Mode};
 use super::support::{
-    display_schema_type, format_path, json_equal, make_diagnostic, node_loc,
-    single_type_or_contains, type_matches, yaml_to_json, yaml_type_name,
+    Path, display_schema_type, format_path, json_equal, node_loc, single_type_or_contains,
+    type_matches, yaml_to_json, yaml_type_name,
 };
 
 /// Check the schema type constraint for `node`.
 ///
 /// Returns `true` when validation should continue (type matched or no type
-/// constraint).  Returns `false` when a type mismatch diagnostic was emitted
-/// and the caller should stop further validation of this node.
+/// constraint).  Returns `false` when a type mismatch diagnostic was emitted,
+/// or when no budget is left to search a list of types, and the caller should
+/// stop further validation of this node.
 pub(super) fn validate_type(
     node: &Node<Span>,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
 ) -> bool {
     let Some(schema_type) = &schema.schema_type else {
         return true;
     };
+    // A list of types is searched on every visit of the node.
+    if let SchemaType::Multiple(types) = schema_type
+        && !ctx.budget.spend_work(types.len())
+    {
+        return false;
+    }
 
     let yaml_type = yaml_type_name(node);
     let is_plain =
@@ -43,17 +50,14 @@ pub(super) fn validate_type(
             return false;
         }
         let range = ctx.range_of(node_loc(node));
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            "schemaType",
+        ctx.report(range, DiagnosticSeverity::ERROR, "schemaType", || {
             format!(
                 "Value at {} does not match type: expected {}, got {}",
                 format_path(path),
                 display_schema_type(schema_type),
                 yaml_type,
-            ),
-        ));
+            )
+        });
         return false;
     }
 
@@ -94,7 +98,7 @@ const MAX_QUOTED_TEXT_CHARS: usize = 100;
 /// in quotes.
 pub(super) fn explain_unquoted_string(
     node: &Node<Span>,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
 ) -> bool {
     const CODE: &str = "schemaUnquotedString";
@@ -133,16 +137,13 @@ pub(super) fn explain_unquoted_string(
         Some((cut, _)) => format!("{}...", value.get(..cut).unwrap_or_default()),
         None => value.clone(),
     };
-    ctx.diagnostics.push(make_diagnostic(
-        range,
-        DiagnosticSeverity::ERROR,
-        CODE,
+    ctx.report(range, DiagnosticSeverity::ERROR, CODE, || {
         format!(
             "Value at {} is {reading} in YAML {version}, and the schema expects a string. \
              Quote it to keep the text \"{text}\".",
             format_path(path),
-        ),
-    ));
+        )
+    });
     true
 }
 
@@ -198,7 +199,7 @@ impl Site<'_> {
 pub(super) fn explain_other_version(
     node: &Node<Span>,
     site: Site<'_>,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
 ) -> bool {
     let Node::Scalar { value: text, .. } = node else {
@@ -271,12 +272,7 @@ pub(super) fn explain_other_version(
         .rev()
         .any(|d| d.range == range && d.code == same_code)
     {
-        ctx.diagnostics.push(make_diagnostic(
-            range,
-            DiagnosticSeverity::ERROR,
-            code,
-            message,
-        ));
+        ctx.report(range, DiagnosticSeverity::ERROR, code, || message);
     }
     true
 }
@@ -302,23 +298,25 @@ const fn version_name(version: YamlVersion) -> &'static str {
 /// Emit the `schemaYaml11Boolean` warning when a plain scalar without a
 /// written tag that passes the `string` type check is a boolean for a YAML 1.1
 /// parser.
-pub(super) fn emit_yaml11_string_warnings(node: &Node<Span>, path: &[String], ctx: &mut Ctx<'_>) {
+pub(super) fn emit_yaml11_string_warnings(node: &Node<Span>, path: Path<'_>, ctx: &mut Ctx<'_>) {
     let Node::Scalar { value, .. } = node else {
         return;
     };
     if let Some(Difference::BooleanInYaml11(canonical)) = version_readings::diverging(node) {
         let range = ctx.range_of(node_loc(node));
-        ctx.diagnostics.push(make_diagnostic(
+        ctx.report(
             range,
             DiagnosticSeverity::WARNING,
             "schemaYaml11Boolean",
-            format!(
-                "Value at {} is a string in YAML 1.2 but a boolean in YAML 1.1. \
+            || {
+                format!(
+                    "Value at {} is a string in YAML 1.2 but a boolean in YAML 1.1. \
                  Most tools use 1.1 parsers and will interpret \"{value}\" as {canonical}. \
                  Quote it (\"{value}\") or use {canonical}.",
-                format_path(path),
-            ),
-        ));
+                    format_path(path),
+                )
+            },
+        );
     }
 }
 

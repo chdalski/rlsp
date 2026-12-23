@@ -965,6 +965,133 @@ fn schema_validation_follows_keys_in_keys_to_its_depth_limit_at_512_levels() {
     });
 }
 
+// ---- an alias in a key, under `propertyNames` ----
+
+/// Keys nested in keys to `levels` levels, as [`marked_keys_in_keys`] builds
+/// them, with the key `*a` in the mapping of `alias_level`: the one alias of
+/// the document. Its anchor stands on the text `oops`, which the recursive
+/// schema of keys rejects.
+fn alias_key_in_keys(levels: usize, alias_level: usize) -> String {
+    let keys = marked_keys_in_keys(levels, alias_level).replacen("oops: 1", "*a : 1", 1);
+    format!("k0: &a oops\n{keys}")
+}
+
+/// The deepest level in which the target of the key `*a` is still validated:
+/// the alias costs one level of the validator's depth limit, which the key of
+/// the last level has not left.
+const DEEPEST_VALIDATED_ALIAS_LEVEL: usize = DEEPEST_VALIDATED_KEY_LEVEL - 1;
+
+/// Open keys nested in keys to `levels` levels whose one alias is a key in
+/// `alias_level`, with the limit at `levels`. The validator asks for the
+/// alias's anchor there, which collects the anchors of the whole document
+/// below the deepest stack the validator uses.
+async fn follow_an_alias_key(levels: usize, alias_level: usize, expected_diagnostics: usize) {
+    let proxy = schema_proxy(&recursive_key_schema());
+    let (mut service, mut log) =
+        start_server_showing_disabled_actions(settings(&proxy, levels, Formatter::Default)).await;
+
+    send(
+        &mut service,
+        did_open_notification(URI, &alias_key_in_keys(levels, alias_level)),
+    )
+    .await;
+
+    let warnings = warnings_before_sentinel(&mut service, &mut log).await;
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(schema_fetched(&proxy));
+    let diagnostics = diagnostics_of(&service, URI);
+    assert!(
+        !codes(&diagnostics).contains(&"yamlSyntax"),
+        "the document did not load: {diagnostics:?}"
+    );
+    assert_eq!(
+        schema_diagnostics(&diagnostics).len(),
+        expected_diagnostics,
+        "{diagnostics:?}"
+    );
+    assert!(has_symbols(&mut service, URI).await);
+}
+
+/// The validator collects the anchors of a document of 256 levels when it
+/// meets the first alias in a checked key, at the deepest key it reaches.
+#[rstest]
+#[case::last_level_it_reaches(DEEPEST_VALIDATED_ALIAS_LEVEL, 1)]
+#[case::first_level_beyond_it(DEEPEST_VALIDATED_ALIAS_LEVEL + 1, 0)]
+fn schema_validation_resolves_an_alias_key_at_its_depth_limit_on_2_mib(
+    #[case] alias_level: usize,
+    #[case] expected_diagnostics: usize,
+) {
+    run_on_stack("alias-key-depth".to_string(), TWO_MIB, move || {
+        follow_an_alias_key(DEFAULT_LEVELS, alias_level, expected_diagnostics)
+    });
+}
+
+#[test]
+#[ignore = "needs a release build and a process of its own: \
+            cargo test --release -p rlsp-yaml --test lsp_lifecycle -- --ignored --exact \
+            --test-threads=1 \
+            stack_depth::schema_validation_resolves_an_alias_key_at_its_depth_limit_at_512_levels"]
+fn schema_validation_resolves_an_alias_key_at_its_depth_limit_at_512_levels() {
+    assert_release_build();
+    run_on_stack("alias-key-depth-512".to_string(), RELEASE_STACK, || {
+        follow_an_alias_key(MAX_LEVELS, DEEPEST_VALIDATED_ALIAS_LEVEL, 1)
+    });
+}
+
+/// A mapping of `levels` levels whose key `*a` refers to the mapping itself.
+fn key_that_refers_to_its_own_mapping(levels: usize) -> String {
+    format!("&a\n*a : 1\n{}", nested(levels))
+}
+
+/// Open a document of `levels` levels whose key refers to its own mapping,
+/// against the recursive schema of keys: the validator checks the key as the
+/// mapping, whose key it is again, down to its depth limit, and tells the
+/// client nothing.
+async fn follow_a_key_to_its_own_mapping(levels: usize) {
+    let proxy = schema_proxy(&recursive_key_schema());
+    let (mut service, mut log) =
+        start_server_showing_disabled_actions(settings(&proxy, levels, Formatter::Default)).await;
+
+    send(
+        &mut service,
+        did_open_notification(URI, &key_that_refers_to_its_own_mapping(levels)),
+    )
+    .await;
+
+    let warnings = warnings_before_sentinel(&mut service, &mut log).await;
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(schema_fetched(&proxy));
+    let diagnostics = diagnostics_of(&service, URI);
+    assert!(
+        !codes(&diagnostics).contains(&"yamlSyntax"),
+        "the document did not load: {diagnostics:?}"
+    );
+    assert!(
+        schema_diagnostics(&diagnostics).is_empty(),
+        "{diagnostics:?}"
+    );
+    assert!(has_symbols(&mut service, URI).await);
+}
+
+#[test]
+fn a_key_that_refers_to_its_own_mapping_ends_at_the_depth_limit_on_2_mib() {
+    run_on_stack("own-mapping".to_string(), TWO_MIB, || {
+        follow_a_key_to_its_own_mapping(DEFAULT_LEVELS)
+    });
+}
+
+#[test]
+#[ignore = "needs a release build and a process of its own: \
+            cargo test --release -p rlsp-yaml --test lsp_lifecycle -- --ignored --exact \
+            --test-threads=1 \
+            stack_depth::a_key_that_refers_to_its_own_mapping_ends_at_the_depth_limit_at_512_levels"]
+fn a_key_that_refers_to_its_own_mapping_ends_at_the_depth_limit_at_512_levels() {
+    assert_release_build();
+    run_on_stack("own-mapping-512".to_string(), RELEASE_STACK, || {
+        follow_a_key_to_its_own_mapping(MAX_LEVELS)
+    });
+}
+
 // ---- documents embedded in strings ----
 
 /// A schema whose `contentSchema` validates the YAML embedded in `c`.
@@ -1092,6 +1219,70 @@ fn chain_of_embeddings_survives_on_2_mib(#[case] end: ChainEnd) {
     run_on_stack(format!("{end:?}"), TWO_MIB, move || {
         survive_chain(end, DEFAULT_LEVELS)
     });
+}
+
+/// The recursive schema, which also wants every key to start with a small
+/// letter.
+fn recursive_schema_with_small_keys() -> Value {
+    let mut schema = recursive_schema();
+    *schema
+        .pointer_mut("/definitions/d")
+        .and_then(Value::as_object_mut)
+        .expect("the recursive schema has the definition `d`")
+        .entry("propertyNames")
+        .or_insert(Value::Null) = json!({ "pattern": "^[a-z]" });
+    schema
+}
+
+/// A document of `levels` levels whose key `*a` refers to the text `OOPS`,
+/// which is no key the schema allows.
+fn innermost_with_an_alias_key(levels: usize) -> String {
+    let chain: String = (0..levels)
+        .map(|level| ["  ".repeat(level).as_str(), "k:\n"].concat())
+        .collect();
+    format!("first: &a OOPS\n*a : 1\n{chain}")
+}
+
+/// The validator resolves an alias key of the innermost of eight embedded
+/// documents, a document of 256 levels whose anchors it collects there, with
+/// as many `p` levels in front as the depth limit leaves for that document.
+#[rstest]
+#[case::last_padding_it_reaches(4, 1)]
+#[case::first_padding_beyond_it(5, 0)]
+fn an_alias_key_of_the_innermost_embedding_is_resolved_on_2_mib(
+    #[case] padding: usize,
+    #[case] expected_diagnostics: usize,
+) {
+    run_on_stack(
+        "embedded-alias-key".to_string(),
+        TWO_MIB,
+        move || async move {
+            let proxy = schema_proxy(&recursive_schema_with_small_keys());
+            let (mut service, mut log) = start_server_showing_disabled_actions(settings(
+                &proxy,
+                DEFAULT_LEVELS,
+                Formatter::Default,
+            ))
+            .await;
+            let text = embedded(
+                &[vec![padding], vec![0; 7]].concat(),
+                &innermost_with_an_alias_key(DEFAULT_LEVELS),
+            );
+
+            send(&mut service, did_open_notification(URI, &text)).await;
+
+            let warnings = warnings_before_sentinel(&mut service, &mut log).await;
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert!(schema_fetched(&proxy));
+            let diagnostics = diagnostics_of(&service, URI);
+            assert_eq!(
+                schema_diagnostics(&diagnostics).len(),
+                expected_diagnostics,
+                "{diagnostics:?}"
+            );
+            assert!(has_symbols(&mut service, URI).await);
+        },
+    );
 }
 
 // ---- the schema fetched through spawn_blocking ----

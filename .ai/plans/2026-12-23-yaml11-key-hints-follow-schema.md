@@ -457,7 +457,7 @@ is then not validated, as with every exhausted run.
 
 Review path: Security-Hybrid
 
-- [ ] Checked against `propertyNames`, an alias, as the key
+- [x] Checked against `propertyNames`, an alias, as the key
       or inside a key that is a collection or inside the
       node an alias in a key refers to, stands for the node
       it refers to: the last node before it with that
@@ -466,16 +466,16 @@ Review path: Security-Hybrid
       style, and fails where it is a number; an anchor
       defined anew before the alias counts, one after it
       does not
-- [ ] Every finding about the target stands on the alias
+- [x] Every finding about the target stands on the alias
       token of the key, as an ordinary schema error with
       `(key)` in its path, without a version diagnostic and
       without a fix; a target that is a collection with two
       wrong items gives two errors
-- [ ] An alias with no anchor before it is not checked, and
+- [x] An alias with no anchor before it is not checked, and
       a schema tried on it reports nothing because of it;
       under `propertyNames: false` every alias key is
       reported
-- [ ] A key that refers to an ancestor (`&a` on the mapping,
+- [x] A key that refers to an ancestor (`&a` on the mapping,
       `*a : 1` inside) is checked as that mapping. Under a
       schema that recurses through `propertyNames`, a
       mapping with one such key ends at the depth limit of
@@ -483,12 +483,26 @@ Review path: Security-Hybrid
       message, as any nesting past that limit does; a
       mapping with two such keys ends at the step limit,
       with the log message of a cut run
-- [ ] The anchor table is not built for a document without
+- [x] The anchor table is not built for a document without
       an alias in a checked key; embedded content resolves
       against its own anchors
-- [ ] One resolver: the duplicate-key check and this check
+- [x] One resolver: the duplicate-key check and this check
       ask the same table
-- [ ] Tests through the server's handlers for each bullet
+- [x] A node's path is not copied for its children, and
+      the text of a path in a message ends where the
+      message is cut, with unchanged messages; a tried
+      schema writes no message and ends its loops once it
+      has failed
+- [x] In a checked key, reading the texts of a mapping's
+      keys and of the items under `uniqueItems` costs steps
+      on every visit, so many aliases to one node end at
+      the step limit; `uniqueItems` there compares an alias
+      item as the node it refers to. Stack cases cover the
+      first alias at the deepest key the validator reaches,
+      in a document of 256 levels and in the innermost of
+      eight embedded documents (gate demand, see
+      Decisions)
+- [x] Tests through the server's handlers for each bullet
       above that a client can observe, in mode 1.2, and in
       mode 1.1 for the target's reading (`&a on`); the
       depth limit one below, at and above through alias
@@ -497,22 +511,22 @@ Review path: Security-Hybrid
       cases for the one-key case that ends at the depth
       limit, one that `cargo test` runs and one `#[ignore]`
       case
-- [ ] The handoff names the time of validation in a release
+- [x] The handoff names the time of validation in a release
       build for alias keys that refer to one collection, at
       one size where the run completes and one where the
       step limit cuts it, with the number of keys and items
       of each, and the time for the same number of plain
       keys
-- [ ] The hint on the anchored scalar is unchanged, and the
+- [x] The hint on the anchored scalar is unchanged, and the
       lookups by text (`properties`, `required`,
       `additionalProperties`) skip an alias key as before
-- [ ] Rule 4 of "The Type of a Scalar" in
+- [x] Rule 4 of "The Type of a Scalar" in
       `rlsp-yaml/AGENTS.md` says that an alias in a key
       checked against `propertyNames` stands for the node
       it refers to, with every finding on the alias as an
       ordinary error, and that looked up in the schema an
       alias key has no name and is skipped
-- [ ] `docs/feature-log.md` records the case with the
+- [x] `docs/feature-log.md` records the case with the
       departure from yaml-language-server and the two
       inconsistencies Decisions names; `docs/configuration.md`
       describes it; `.ai/backlog.md` gains the entry that
@@ -775,8 +789,45 @@ Review path: Reviewer-only
   `unevaluatedProperties`, `required`, the dependency
   keywords) reports nothing and is undecided where a key
   that is an alias could be the name, or where a key that
-  is a collection leaves its entry unjudged. Values keep what they had: `v: [k]` still
-  passes `enum` unchecked (in `.ai/backlog.md`)
+  is a collection leaves its entry unjudged. Values keep
+  what they had: `v: [k]` still passes `enum` unchecked (in
+  `.ai/backlog.md`)
+- **Text read through an alias in a key counts toward the
+  step limit, and `uniqueItems` in a key resolves an alias
+  item** (Task 7, gate demand of the Security Engineer and
+  the Reviewer). One node can be read once per alias that
+  refers to it, so the texts of a mapping's keys and of the
+  items under `uniqueItems` are paid for in a checked key
+  before they are read: without that, 100,000 alias keys to
+  a mapping with one key of a megabyte copy the megabyte
+  each time. `? [*a, *a]` under
+  `propertyNames: {uniqueItems: true}` is reported, which
+  follows from the decision that an alias inside a checked
+  key stands for its node. Values are as before
+- **The path of a node is no longer copied for each child,
+  and a tried schema writes no message** (Task 7, gate demand
+  of the Reviewer and the Security Engineer). Schema
+  validation copied the texts of a node's path for every
+  child and built the whole path for every message. Through
+  aliases that cost was multiplied: 30 alias keys to a
+  mapping with a key of 500,000 bytes over 50,000 items
+  held validation for 13.6 s, and a key that refers to an
+  ancestor for 15 s. A path now refers to the path above it
+  (`Path` in `src/schema_validation/support.rs`), its text
+  for a message ends where the message is cut. A tried
+  schema (`not`, `anyOf`, `oneOf`, `if`, `contains`) only
+  decides whether it fails: it keeps one diagnostic without
+  a text (`Ctx::report`), and its loops over entries, names
+  and patterns end once it has failed; before, `contains`
+  over `required` with 1,000 names took 9.6 s through 30
+  alias keys. Messages and results are unchanged, for
+  values too; the cases named take under 60 ms. Two lists
+  of a schema were walked on every visit without a cost: a
+  list of types now costs steps like the other lists (a
+  schema with tens of thousands of types can end a run
+  early, for values too), and an empty mapping no longer
+  walks the triggers of `dependentRequired` and
+  `dependentSchemas`
 - **String keywords of `propertyNames` do not test a key
   that is no string.** `12:` under
   `propertyNames: {pattern: "^[a-z]+$"}` was an error and

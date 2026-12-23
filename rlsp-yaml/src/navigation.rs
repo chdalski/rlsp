@@ -28,6 +28,34 @@ pub(crate) fn collect_anchor_alias_entries(
     (anchors, aliases)
 }
 
+/// Every node of `doc` that has an anchor, with the anchor's name and the
+/// span of its token, in the order of the document.
+pub(crate) fn collect_anchored_nodes(doc: &Document<Span>) -> Vec<(&str, Span, &Node<Span>)> {
+    let mut anchored = Vec::new();
+    collect_anchored(&doc.root, &mut anchored);
+    anchored
+}
+
+fn collect_anchored<'a>(node: &'a Node<Span>, anchored: &mut Vec<(&'a str, Span, &'a Node<Span>)>) {
+    if let (Some(name), Some(loc)) = (node.anchor(), node.anchor_loc()) {
+        anchored.push((name, loc, node));
+    }
+    match node {
+        Node::Mapping { entries, .. } => {
+            for (key, value) in entries {
+                collect_anchored(key, anchored);
+                collect_anchored(value, anchored);
+            }
+        }
+        Node::Sequence { items, .. } => {
+            for item in items {
+                collect_anchored(item, anchored);
+            }
+        }
+        Node::Scalar { .. } | Node::Alias { .. } => {}
+    }
+}
+
 fn collect_node<'a>(
     node: &'a Node<Span>,
     anchors: &mut NamedSpans<'a>,

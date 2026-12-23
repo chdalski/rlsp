@@ -459,43 +459,55 @@ fn under_names(key_schema: &Value, key: &str) -> Vec<String> {
     codes(&schema, &text, V1_2)
 }
 
-// An alias is the node it refers to, which the walk of a key does not follow
-// yet: no keyword reports it, and no tried schema passes or fails by it.
+// An alias is the node it refers to: here the text `x`. `alias_key_tests.rs`
+// has the cases of what an alias stands for; these are the keywords and the
+// tried schemas over it.
 #[rstest]
-#[case::a_type(json!({ "type": "integer" }))]
-#[case::no_type(json!({ "not": { "type": "integer" } }))]
-#[case::a_type_not_tried_twice(json!({ "not": { "not": { "type": "integer" } } }))]
-#[case::any_of(json!({ "anyOf": [{ "type": "integer" }, { "type": "boolean" }] }))]
-#[case::one_of(json!({ "oneOf": [{ "type": "integer" }, { "type": "boolean" }] }))]
-#[case::a_condition(json!({ "if": { "type": "integer" }, "then": false, "else": false }))]
-#[case::a_listed_value(json!({ "enum": [1] }))]
-#[case::the_named_value(json!({ "const": 1 }))]
-#[case::no_listed_value(json!({ "not": { "enum": [1] } }))]
-#[case::the_schema_false(json!(false))]
-fn an_alias_as_a_key_is_not_checked(#[case] key_schema: Value) {
-    assert_eq!(under_names(&key_schema, "*a"), [] as [&str; 0]);
+#[case::a_type(json!({ "type": "integer" }), &["schemaType"])]
+#[case::no_type(json!({ "not": { "type": "integer" } }), &[])]
+#[case::a_type_not_tried_twice(json!({ "not": { "not": { "type": "integer" } } }), &["schemaNot"])]
+#[case::any_of(json!({ "anyOf": [{ "type": "integer" }, { "type": "boolean" }] }), &["schemaType"])]
+#[case::one_of(json!({ "oneOf": [{ "type": "integer" }, { "type": "boolean" }] }), &["schemaType"])]
+#[case::a_condition(
+    json!({ "if": { "type": "integer" }, "then": {}, "else": false }), &["schemaNotAllowed"])]
+#[case::a_listed_value(json!({ "enum": [1] }), &["schemaEnum"])]
+#[case::the_named_value(json!({ "const": 1 }), &["schemaConst"])]
+#[case::no_listed_value(json!({ "not": { "enum": [1] } }), &[])]
+#[case::its_listed_value(json!({ "enum": ["x"] }), &[])]
+#[case::the_schema_false(json!(false), &["schemaNotAllowed"])]
+fn an_alias_as_a_key_is_checked_as_its_target(
+    #[case] key_schema: Value,
+    #[case] expected: &[&str],
+) {
+    assert_eq!(under_names(&key_schema, "*a"), expected);
 }
 
 #[rstest]
-#[case::items(json!({ "items": { "type": "integer" } }), "[*a]")]
-#[case::items_not(json!({ "not": { "items": { "type": "integer" } } }), "[*a]")]
-#[case::contains(json!({ "contains": { "type": "integer" } }), "[*a]")]
-#[case::contains_not(json!({ "not": { "contains": { "type": "integer" } } }), "[*a]")]
+#[case::items(json!({ "items": { "type": "integer" } }), "[*a]", &["schemaType"])]
+#[case::items_not(json!({ "not": { "items": { "type": "integer" } } }), "[*a]", &[])]
+#[case::contains(json!({ "contains": { "type": "integer" } }), "[*a]", &["schemaContains"])]
+#[case::contains_not(json!({ "not": { "contains": { "type": "integer" } } }), "[*a]", &[])]
 #[case::any_of(
     json!({ "anyOf": [{ "items": { "type": "integer" } }, { "items": { "type": "boolean" } }] }),
-    "[*a]")]
+    "[*a]", &["schemaType"])]
 #[case::one_of(
     json!({ "oneOf": [{ "items": { "type": "integer" } }, { "items": { "type": "boolean" } }] }),
-    "[*a]")]
+    "[*a]", &["schemaType"])]
 #[case::a_condition(
-    json!({ "if": { "items": { "type": "integer" } }, "then": false, "else": false }), "[*a]")]
+    json!({ "if": { "items": { "type": "integer" } }, "then": {}, "else": false }), "[*a]",
+    &["schemaNotAllowed"])]
 #[case::a_value_in_a_mapping_key(
-    json!({ "additionalProperties": { "type": "integer" } }), "{k: *a}")]
-#[case::unique_items(json!({ "uniqueItems": true }), "[*a, *a]")]
-#[case::unique_items_not(json!({ "not": { "uniqueItems": true } }), "[*a, *a]")]
-#[case::unique_items_not_beside_other_items(json!({ "not": { "uniqueItems": true } }), "[*a, 1, 2]")]
-fn an_alias_inside_a_key_is_not_checked(#[case] key_schema: Value, #[case] key: &str) {
-    assert_eq!(under_names(&key_schema, key), [] as [&str; 0]);
+    json!({ "additionalProperties": { "type": "integer" } }), "{k: *a}", &["schemaType"])]
+#[case::unique_items(json!({ "uniqueItems": true }), "[*a, *a]", &["schemaUniqueItems"])]
+#[case::unique_items_not(json!({ "not": { "uniqueItems": true } }), "[*a, *a]", &[])]
+#[case::unique_items_not_beside_other_items(
+    json!({ "not": { "uniqueItems": true } }), "[*a, 1, 2]", &["schemaNot"])]
+fn an_alias_inside_a_key_is_checked_as_its_target(
+    #[case] key_schema: Value,
+    #[case] key: &str,
+    #[case] expected: &[&str],
+) {
+    assert_eq!(under_names(&key_schema, key), expected);
 }
 
 // A keyword that looks a key up by its text does not find an alias key, which
@@ -581,9 +593,10 @@ fn a_mapping_that_is_a_value_reports_a_missing_name_beside_an_alias_key() {
     );
 }
 
-// What is wrong beside the alias is found all the same.
+// What is wrong beside the alias is found as well.
 #[rstest]
-#[case::another_item(json!({ "items": { "type": "integer" } }), "[*a, y]", &["schemaType"])]
+#[case::another_item(
+    json!({ "items": { "type": "integer" } }), "[*a, y]", &["schemaType", "schemaType"])]
 #[case::a_duplicate_among_the_other_items(
     json!({ "uniqueItems": true }), "[*a, 1, 1]", &["schemaUniqueItems"])]
 #[case::a_duplicate_under_a_tried_schema(json!({ "not": { "uniqueItems": true } }), "[*a, 1, 1]", &[])]

@@ -875,16 +875,18 @@ fn validate_string_at_depth(
     let docs = parse_docs(&serde_json::to_string(content).expect("a string is JSON"));
     let budget = Budget::new(usize::MAX);
     let mut diagnostics = Vec::new();
+    let anchors = MappingKeys::of(&docs[0]);
     let mut ctx = Ctx::new(
         &mut diagnostics,
         true,
         docs[0].schema,
         docs[0].line_index(),
+        &anchors,
         &budget,
         &parsed,
     );
 
-    validate_node(&docs[0].root, &parsed.root, &[], &mut ctx, depth);
+    validate_node(&docs[0].root, &parsed.root, Path::Root, &mut ctx, depth);
 
     let undecided = ctx.undecided;
     (diagnostics, undecided)

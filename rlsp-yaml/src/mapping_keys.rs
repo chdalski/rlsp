@@ -16,7 +16,7 @@ use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::schema::{resolve_scalar, scalar_value};
 use rlsp_yaml_parser::{ResolvedTag, ScalarValue, Schema, Span};
 
-use crate::navigation::collect_anchor_alias_entries;
+use crate::navigation::collect_anchored_nodes;
 
 /// The tag of the merge key of YAML 1.1 (<https://yaml.org/type/merge.html>).
 pub(crate) const MERGE_TAG: &str = "tag:yaml.org,2002:merge";
@@ -69,9 +69,10 @@ pub struct Duplicate {
 /// The keys of one document: how each is read, and which are duplicates.
 pub struct MappingKeys<'a> {
     document: &'a Document<Span>,
-    /// The anchors of the document by name and start, collected when the
-    /// first alias key asks: most documents have no alias key.
-    anchors: OnceCell<Vec<(&'a str, u32)>>,
+    /// The anchored nodes of the document, sorted by the name and the start
+    /// of their anchor, collected when the first alias asks: most documents
+    /// have no alias key.
+    anchors: OnceCell<Vec<(&'a str, u32, &'a Node<Span>)>>,
 }
 
 impl<'a> MappingKeys<'a> {
@@ -189,20 +190,40 @@ impl<'a> MappingKeys<'a> {
     /// Where the anchor starts that an alias `name` at `alias_start` refers
     /// to: the last anchor of that name that starts before the alias.
     pub(crate) fn definition_of(&self, name: &str, alias_start: u32) -> Option<u32> {
+        self.anchor_of(name, alias_start).map(|(start, _)| start)
+    }
+
+    /// The node an alias `name` at `alias_start` refers to: the one with the
+    /// last anchor of that name that starts before the alias (YAML 1.2.2
+    /// section 7.1).
+    pub(crate) fn target_of(&self, name: &str, alias_start: u32) -> Option<&'a Node<Span>> {
+        self.anchor_of(name, alias_start).map(|(_, node)| node)
+    }
+
+    /// The start and the node of the anchor that an alias `name` at
+    /// `alias_start` refers to.
+    fn anchor_of(&self, name: &str, alias_start: u32) -> Option<(u32, &'a Node<Span>)> {
         let anchors = self.anchors.get_or_init(|| {
-            let (anchors, _) = collect_anchor_alias_entries(self.document);
-            let mut anchors: Vec<(&str, u32)> = anchors
+            let mut anchors: Vec<(&str, u32, &Node<Span>)> = collect_anchored_nodes(self.document)
                 .into_iter()
-                .map(|(name, span)| (name, span.start))
+                .map(|(name, span, node)| (name, span.start, node))
                 .collect();
-            anchors.sort_unstable();
+            anchors.sort_unstable_by_key(|(name, start, _)| (*name, *start));
             anchors
         });
-        let after = anchors.partition_point(|anchor| *anchor < (name, alias_start));
+        let after =
+            anchors.partition_point(|(anchor, start, _)| (*anchor, *start) < (name, alias_start));
         anchors
             .get(after.checked_sub(1)?)
-            .filter(|(anchor, _)| *anchor == name)
-            .map(|(_, start)| *start)
+            .filter(|(anchor, ..)| *anchor == name)
+            .map(|(_, start, node)| (*start, *node))
+    }
+
+    /// Whether an alias has asked for its anchor, which collects the anchors
+    /// of the document.
+    #[cfg(test)]
+    pub(crate) fn has_collected_anchors(&self) -> bool {
+        self.anchors.get().is_some()
     }
 }
 

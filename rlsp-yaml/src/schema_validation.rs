@@ -4,8 +4,11 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::{Document, Node};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity};
 
+use crate::mapping_keys::MappingKeys;
 use crate::schema::{JsonSchema, ParsedSchema};
 
+#[cfg(test)]
+mod alias_key_tests;
 mod array_constraints;
 #[cfg(test)]
 mod budget_tests;
@@ -27,8 +30,8 @@ mod type_validation;
 
 use context::{Budget, Ctx, MAX_DIAGNOSTICS, Mode, step_budget};
 use support::{
-    MAX_ENUM_DISPLAY, MAX_VALIDATION_DEPTH, format_path, json_equal, lists_text_of,
-    make_diagnostic, node_loc, yaml_to_json,
+    MAX_ENUM_DISPLAY, MAX_VALIDATION_DEPTH, Path, format_path, json_equal, lists_text_of, node_loc,
+    yaml_to_json,
 };
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -88,15 +91,14 @@ fn validate_documents(
     let mut diagnostics = Vec::new();
 
     for doc in docs {
-        let mut ctx = Ctx::new(
-            &mut diagnostics,
-            format_validation,
-            doc.schema,
-            doc.line_index(),
-            budget,
+        validate_document(
+            doc,
+            &MappingKeys::of(doc),
             schema,
+            format_validation,
+            budget,
+            &mut diagnostics,
         );
-        validate_node(&doc.root, &schema.root, &[], &mut ctx, 0);
     }
 
     // A node can record many diagnostics at once, so the entry check in
@@ -117,6 +119,27 @@ fn validate_documents(
     }
 }
 
+/// Validate one document, whose aliases refer to what `anchors` says.
+fn validate_document(
+    doc: &Document<Span>,
+    anchors: &MappingKeys<'_>,
+    schema: &ParsedSchema,
+    format_validation: bool,
+    budget: &Budget,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let mut ctx = Ctx::new(
+        diagnostics,
+        format_validation,
+        doc.schema,
+        doc.line_index(),
+        anchors,
+        budget,
+        schema,
+    );
+    validate_node(&doc.root, &schema.root, Path::Root, &mut ctx, 0);
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Core recursive validation
 // ──────────────────────────────────────────────────────────────────────────────
@@ -131,7 +154,7 @@ fn validate_documents(
 fn validate_node(
     node: &Node<Span>,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
@@ -148,24 +171,37 @@ fn validate_node(
         return;
     }
 
-    // An alias in a key that `propertyNames` checks stands for the node it
-    // refers to, which this walk does not follow: nothing is known about it.
-    if matches!(node, Node::Alias { .. }) && ctx.is_in_a_checked_key() {
-        ctx.undecided = true;
-        return;
-    }
-
     // The schema `false`: no value satisfies it, whatever its type.
     if schema.always_fails {
-        ctx.diagnostics.push(make_diagnostic(
+        ctx.report(
             ctx.range_of(node_loc(node)),
             DiagnosticSeverity::WARNING,
             "schemaNotAllowed",
-            format!(
-                "Value at {} is not allowed by the schema",
-                format_path(path)
-            ),
-        ));
+            || {
+                format!(
+                    "Value at {} is not allowed by the schema",
+                    format_path(path)
+                )
+            },
+        );
+        return;
+    }
+
+    // An alias in a key that `propertyNames` checks stands for the node it
+    // refers to. Each hop is one level deeper, so a key that refers to a node
+    // around it ends at the depth limit.
+    if let Node::Alias { name, loc, .. } = node
+        && ctx.is_in_a_checked_key()
+    {
+        match ctx.target_of(name, *loc) {
+            Some(target) => {
+                let around = ctx.enter_target(*loc);
+                validate_node(target, schema, path, ctx, depth + 1);
+                ctx.leave_target(around);
+            }
+            // No anchor of that name before the alias: nothing is known.
+            None => ctx.undecided = true,
+        }
         return;
     }
 
@@ -225,7 +261,7 @@ fn validate_node(
 }
 
 /// The `enum` check: the node's JSON value is compared with each listed one.
-fn validate_enum(node: &Node<Span>, schema: &JsonSchema, path: &[String], ctx: &mut Ctx<'_>) {
+fn validate_enum(node: &Node<Span>, schema: &JsonSchema, path: Path<'_>, ctx: &mut Ctx<'_>) {
     if let Some(enum_values) = &schema.enum_values
         && ctx.budget.spend_work(enum_values.len())
     {
@@ -247,27 +283,33 @@ fn validate_enum(node: &Node<Span>, schema: &JsonSchema, path: &[String], ctx: &
         };
         if !is_listed {
             let range = ctx.range_of(node_loc(node));
-            let listed: Vec<String> = enum_values
-                .iter()
-                .take(MAX_ENUM_DISPLAY)
-                .map(ToString::to_string)
-                .collect();
-            let valid = if enum_values.len() > MAX_ENUM_DISPLAY {
+            ctx.report(range, DiagnosticSeverity::ERROR, "schemaEnum", || {
                 format!(
-                    "{}, ... and {} more",
-                    listed.join(", "),
-                    enum_values.len() - MAX_ENUM_DISPLAY
+                    "Value at {} must be one of: {}",
+                    format_path(path),
+                    listed_values(enum_values)
                 )
-            } else {
-                listed.join(", ")
-            };
-            ctx.diagnostics.push(make_diagnostic(
-                range,
-                DiagnosticSeverity::ERROR,
-                "schemaEnum",
-                format!("Value at {} must be one of: {}", format_path(path), valid),
-            ));
+            });
         }
+    }
+}
+
+/// The first values of `enum_values` for a message, with the number of the
+/// others where the message does not list them all.
+fn listed_values(enum_values: &[serde_json::Value]) -> String {
+    let listed: Vec<String> = enum_values
+        .iter()
+        .take(MAX_ENUM_DISPLAY)
+        .map(ToString::to_string)
+        .collect();
+    if enum_values.len() > MAX_ENUM_DISPLAY {
+        format!(
+            "{}, ... and {} more",
+            listed.join(", "),
+            enum_values.len() - MAX_ENUM_DISPLAY
+        )
+    } else {
+        listed.join(", ")
     }
 }
 
@@ -312,7 +354,7 @@ fn tally(outcomes: impl Iterator<Item = Probe>) -> Tally {
 fn probe_passes(
     node: &Node<Span>,
     schema: &JsonSchema,
-    path: &[String],
+    path: Path<'_>,
     ctx: &Ctx<'_>,
     depth: usize,
 ) -> Probe {
@@ -828,16 +870,18 @@ mod tests {
         let docs = parse_docs(text);
         let mut diagnostics = Vec::new();
         let budget = Budget::new(usize::MAX);
+        let anchors = MappingKeys::of(&docs[0]);
         let mut ctx = Ctx::new(
             &mut diagnostics,
             true,
             docs[0].schema,
             docs[0].line_index(),
+            &anchors,
             &budget,
             &schema,
         );
         ctx.mode = mode;
-        validate_node(&docs[0].root, &schema.root, &[], &mut ctx, 0);
+        validate_node(&docs[0].root, &schema.root, Path::Root, &mut ctx, 0);
         diagnostics.len()
     }
 
@@ -853,6 +897,24 @@ mod tests {
         3
     )]
     #[case::sequence_items(json!({"items": {"type": "integer"}}), "[p, q, r]", 3)]
+    #[case::additional_properties(json!({"additionalProperties": false}), "a: 1\nb: 2\nc: 3", 3)]
+    #[case::unevaluated_properties(
+        json!({"unevaluatedProperties": false}),
+        "a: 1\nb: 2\nc: 3",
+        3
+    )]
+    #[case::additional_items(json!({"items": [{}], "additionalItems": false}), "[1, 2, 3, 4]", 3)]
+    #[case::required_names(json!({"required": ["x", "y", "z"]}), "a: 1", 3)]
+    #[case::dependent_required_names(
+        json!({"dependentRequired": {"a": ["x", "y"], "b": ["z"]}}),
+        "a: 1\nb: 2",
+        3
+    )]
+    #[case::patterns_too_long_to_use(
+        json!({"patternProperties": {"a".repeat(2000): {}, "b".repeat(2000): {}}}),
+        "k: 1",
+        2
+    )]
     // base64("a: 1\nb: 2\n"): both content values violate the string schema.
     #[case::content_schema(
         json!({
