@@ -345,6 +345,7 @@ fn each_present_key_with_a_false_dependency_schema_is_reported() {
     assert_eq!(found(&schema, "a: 1\nb: 2\n").len(), 2);
 }
 
+// A diagnostic about embedded content stands on the string that holds it.
 #[test]
 fn a_false_content_schema_is_reported_for_the_decoded_content() {
     let schema = json!({ "properties": { "x": { "contentSchema": false } } });
@@ -354,7 +355,7 @@ fn a_false_content_schema_is_reported_for_the_decoded_content() {
         "x: \"hello\"\n",
         &[(
             0,
-            0,
+            3,
             NA,
             "Value at x.(content) is not allowed by the schema",
         )],

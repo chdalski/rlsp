@@ -5,8 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{LineIndex, Span};
-use tower_lsp::lsp_types::Diagnostic;
+use tower_lsp::lsp_types::{Diagnostic, Range};
 
+use crate::lsp_util::span_to_lsp;
 use crate::schema::ParsedSchema;
 use crate::schema::pattern::WORK_PER_STEP;
 use crate::server::YamlVersion;
@@ -174,7 +175,14 @@ pub(super) struct Ctx<'a> {
     /// The schema that typed the scalars of the document being validated;
     /// it gives their values, and the YAML version the diagnostics name.
     pub(super) schema: Schema,
-    pub(super) idx: &'a LineIndex,
+    /// Positions of the text the walk's nodes come from. Private: every range
+    /// of a diagnostic comes from [`Ctx::range_of`].
+    idx: &'a LineIndex,
+    /// Where every diagnostic of this walk stands, when its nodes are not
+    /// nodes of the document at their own place: the string that holds
+    /// embedded content. Such a walk reports no diagnostic that explains what
+    /// a YAML version reads, since no quick fix can rewrite text there.
+    reported_at: Option<Range>,
     pub(super) budget: &'a Budget,
     /// Resolves the reference nodes of the schema being validated against.
     pub(super) parsed: &'a ParsedSchema,
@@ -203,6 +211,7 @@ impl<'a> Ctx<'a> {
             format_validation,
             schema,
             idx,
+            reported_at: None,
             budget,
             parsed,
             mode: Mode::Report,
@@ -216,15 +225,58 @@ impl<'a> Ctx<'a> {
         YamlVersion::of_schema(self.schema)
     }
 
-    pub(super) const fn with_mode(mut self, mode: Mode) -> Self {
-        self.mode = mode;
-        self
+    /// The range a diagnostic about the node at `loc` gets: the node's own,
+    /// or the one range of a walk whose diagnostics all stand in one place.
+    pub(super) fn range_of(&self, loc: Span) -> Range {
+        self.reported_at
+            .unwrap_or_else(|| span_to_lsp(loc, self.idx))
     }
 
-    /// Sets the number of embedded documents that enclose the walk.
-    pub(super) const fn with_content_depth(mut self, content_depth: usize) -> Self {
-        self.content_depth = content_depth;
-        self
+    /// Whether this walk reports the diagnostics that explain what a YAML
+    /// version reads in a scalar. A walk whose diagnostics all stand in one
+    /// place reports the ordinary diagnostic of the keyword in their stead.
+    pub(super) const fn explains_versions(&self) -> bool {
+        self.reported_at.is_none()
+    }
+
+    /// A context that only decides whether a schema passes on a node of this
+    /// walk: it records into `scratch` and stops at the first diagnostic.
+    pub(super) const fn probe<'s>(&'s self, scratch: &'s mut Vec<Diagnostic>) -> Ctx<'s> {
+        Ctx {
+            diagnostics: scratch,
+            format_validation: self.format_validation,
+            schema: self.schema,
+            idx: self.idx,
+            reported_at: self.reported_at,
+            budget: self.budget,
+            parsed: self.parsed,
+            mode: Mode::Probe,
+            content_depth: self.content_depth,
+            undecided: false,
+        }
+    }
+
+    /// A context for one document of the content embedded in the string at
+    /// `holder`, a node of this walk. Its diagnostics stand on that string,
+    /// or where this walk's already stand: of nested content, the outermost
+    /// string.
+    pub(super) fn for_content<'s>(
+        &'s mut self,
+        holder: Span,
+        content: &'s Document<Span>,
+    ) -> Ctx<'s> {
+        Ctx {
+            reported_at: Some(self.range_of(holder)),
+            diagnostics: &mut *self.diagnostics,
+            format_validation: self.format_validation,
+            schema: content.schema,
+            idx: content.line_index(),
+            budget: self.budget,
+            parsed: self.parsed,
+            mode: self.mode,
+            content_depth: self.content_depth + 1,
+            undecided: false,
+        }
     }
 
     /// True once a probe has recorded a diagnostic: its outcome is decided.

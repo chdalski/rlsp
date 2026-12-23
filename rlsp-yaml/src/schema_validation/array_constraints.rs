@@ -4,7 +4,6 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
-use crate::lsp_util::span_to_lsp;
 use crate::schema::JsonSchema;
 
 use super::context::Ctx;
@@ -86,7 +85,7 @@ pub(super) fn validate_sequence(
             let mut item_path = path.to_vec();
             item_path.push(format!("[{i}]"));
             if ctx.parsed.resolve(additional_items).always_fails {
-                let range = span_to_lsp(node_loc(item), ctx.idx);
+                let range = ctx.range_of(node_loc(item));
                 ctx.diagnostics.push(make_diagnostic(
                     range,
                     DiagnosticSeverity::WARNING,
@@ -117,7 +116,7 @@ pub(super) fn validate_array_constraints(
     if let Some(min) = schema.min_items
         && len < min
     {
-        let range = span_to_lsp(seq_loc, ctx.idx);
+        let range = ctx.range_of(seq_loc);
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::ERROR,
@@ -134,7 +133,7 @@ pub(super) fn validate_array_constraints(
     if let Some(max) = schema.max_items
         && len > max
     {
-        let range = span_to_lsp(seq_loc, ctx.idx);
+        let range = ctx.range_of(seq_loc);
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::ERROR,
@@ -165,7 +164,7 @@ pub(super) fn validate_array_constraints(
                 .is_some_and(|prev| prev.iter().any(|b| json_equal(a, b)))
         });
         if has_duplicate {
-            let range = span_to_lsp(seq_loc, ctx.idx);
+            let range = ctx.range_of(seq_loc);
             ctx.diagnostics.push(make_diagnostic(
                 range,
                 DiagnosticSeverity::ERROR,
@@ -210,7 +209,7 @@ pub(super) fn validate_contains(
     let effective_min = schema.min_contains.unwrap_or(1);
 
     if match_count < effective_min {
-        let range = span_to_lsp(seq_loc, ctx.idx);
+        let range = ctx.range_of(seq_loc);
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::ERROR,
@@ -227,7 +226,7 @@ pub(super) fn validate_contains(
     if let Some(max) = schema.max_contains
         && match_count > max
     {
-        let range = span_to_lsp(seq_loc, ctx.idx);
+        let range = ctx.range_of(seq_loc);
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::ERROR,

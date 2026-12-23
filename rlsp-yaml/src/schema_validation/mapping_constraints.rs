@@ -6,7 +6,6 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
-use crate::lsp_util::span_to_lsp;
 use crate::schema::JsonSchema;
 use crate::schema::pattern::MAX_PATTERN_LEN;
 
@@ -44,7 +43,7 @@ pub(super) fn validate_unevaluated_properties(
             continue;
         };
         if ctx.parsed.resolve(extra_schema).always_fails {
-            let range = span_to_lsp(node_loc(k), ctx.idx);
+            let range = ctx.range_of(node_loc(k));
             ctx.diagnostics.push(make_diagnostic(
                 range,
                 DiagnosticSeverity::WARNING,
@@ -75,7 +74,7 @@ pub(super) fn validate_mapping_constraints(
     if let Some(min) = schema.min_properties
         && len < min
     {
-        let range = span_to_lsp(mapping_loc, ctx.idx);
+        let range = ctx.range_of(mapping_loc);
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::ERROR,
@@ -92,7 +91,7 @@ pub(super) fn validate_mapping_constraints(
     if let Some(max) = schema.max_properties
         && len > max
     {
-        let range = span_to_lsp(mapping_loc, ctx.idx);
+        let range = ctx.range_of(mapping_loc);
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::ERROR,
@@ -140,12 +139,12 @@ pub(super) fn validate_mapping(
         } else {
             listed.join(", ")
         };
+        let range = ctx.range_of(mapping_loc);
         ctx.diagnostics.extend(
             required
                 .iter()
                 .filter(|req_key| !entries_contains_key(entries, req_key))
                 .map(|req_key| {
-                    let range = span_to_lsp(mapping_loc, ctx.idx);
                     make_diagnostic(
                         range,
                         DiagnosticSeverity::ERROR,
@@ -187,7 +186,7 @@ pub(super) fn validate_mapping(
                 // Check additionalProperties
                 if let Some(extra_schema) = &schema.additional_properties {
                     if ctx.parsed.resolve(extra_schema).always_fails {
-                        let range = span_to_lsp(node_loc(k), ctx.idx);
+                        let range = ctx.range_of(node_loc(k));
                         ctx.diagnostics.push(make_diagnostic(
                             range,
                             DiagnosticSeverity::WARNING,
@@ -248,7 +247,7 @@ pub(super) fn validate_dependencies(
             if entries_contains_key(entries, trigger) {
                 for missing in required_keys {
                     if !entries_contains_key(entries, missing) {
-                        let range = span_to_lsp(mapping_loc, ctx.idx);
+                        let range = ctx.range_of(mapping_loc);
                         ctx.diagnostics.push(make_diagnostic(
                             range,
                             DiagnosticSeverity::ERROR,
@@ -314,7 +313,7 @@ pub(super) fn validate_pattern_properties(
     let mut matched = false;
     for (pattern, pat_schema) in pattern_props {
         if pattern.len() > MAX_PATTERN_LEN {
-            let range = span_to_lsp(node_loc(value), ctx.idx);
+            let range = ctx.range_of(node_loc(value));
             ctx.diagnostics.push(make_diagnostic(
                 range,
                 DiagnosticSeverity::WARNING,
@@ -336,7 +335,7 @@ pub(super) fn validate_pattern_properties(
                 }
             }
             Err(PatternUnavailable::Invalid) => {
-                let range = span_to_lsp(node_loc(value), ctx.idx);
+                let range = ctx.range_of(node_loc(value));
                 ctx.diagnostics.push(make_diagnostic(
                     range,
                     DiagnosticSeverity::WARNING,

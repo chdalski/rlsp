@@ -323,6 +323,43 @@ async fn the_duplicate_key_diagnostic_is_published_at_utf16_columns(
     );
 }
 
+// A diagnostic about YAML embedded in a string stands on the string. The
+// character before the string and the one inside it take two units each.
+#[rstest]
+#[case::astral_before_and_inside("{\"{A}\": 1, e: \"a: b{A}\"}\n", ((1, 13), (1, 21)))]
+#[case::no_astral_character("{\"x\": 1, e: \"a: bx\"}\n", ((1, 12), (1, 19)))]
+#[case::astral_inside_a_block_scalar("e: |\n  a: b{A}\nz: 1\n", ((1, 3), (3, 0)))]
+#[tokio::test]
+async fn a_diagnostic_about_embedded_content_is_published_at_the_utf16_columns_of_its_string(
+    #[case] template: &str,
+    #[case] expected: Span,
+) {
+    let uri = "file:///test/utf16-embedded-content.yaml";
+    let schema = json!({ "properties": { "e": {
+        "contentSchema": { "properties": { "a": { "type": "integer" } } }
+    } } });
+    let text = format!(
+        "# yaml-language-server: $schema={SCHEMA_URL}\n{}",
+        template.replace("{A}", ASTRAL)
+    );
+    let (mut service, socket) = LspService::new(Backend::new);
+    let mut published = collect_published_diagnostics(socket);
+    service.inner().seed_schema_cache(
+        SCHEMA_URL,
+        rlsp_yaml::schema::parse_schema(&schema).expect("the schema parses"),
+    );
+    send(&mut service, initialize_request(1)).await;
+    send(&mut service, initialized_notification()).await;
+    send(&mut service, did_open_notification(uri, &text)).await;
+
+    let diagnostics = first_publication(&mut published, uri).await;
+
+    assert_eq!(
+        ranges_of(&diagnostics, "schemaType"),
+        vec![range(expected.0, expected.1)]
+    );
+}
+
 // A syntax diagnostic reaches to the end of its line. The client column of
 // that end counts the character outside the BMP as two units.
 #[tokio::test]

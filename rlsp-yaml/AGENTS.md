@@ -150,5 +150,13 @@ What every diagnostic owes its reader:
    plain scalar writes only a spelling that reads back as the value meant, in
    every version its title speaks for.
 
+6. **A diagnostic about YAML embedded in a string stands on that string.**
+   The string is the place in the document that the author can change and
+   that a suppression comment names; of content in content it is the
+   outermost one. No quick fix can rewrite text inside a string, so by rule 1
+   the content gets no diagnostic that explains what a YAML version reads:
+   the ordinary diagnostic of the keyword stands. The string itself keeps the
+   diagnostics and fixes of its own spelling.
+
 `docs/configuration.md` does not meet rule 3 for every code yet.
 `.ai/backlog.md` holds the known places, and a change adds no new one.

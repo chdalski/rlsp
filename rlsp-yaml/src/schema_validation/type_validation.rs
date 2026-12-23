@@ -4,7 +4,6 @@ use rlsp_yaml_parser::node::Node;
 use rlsp_yaml_parser::{ScalarStyle, ScalarValue, Span};
 use tower_lsp::lsp_types::{DiagnosticSeverity, NumberOrString};
 
-use crate::lsp_util::span_to_lsp;
 use crate::schema::{JsonSchema, SchemaType};
 use crate::server::YamlVersion;
 use crate::version_readings::{self, Difference};
@@ -43,7 +42,7 @@ pub(super) fn validate_type(
         if explain_other_version(node, Site::Type(schema_type), path, ctx) {
             return false;
         }
-        let range = span_to_lsp(node_loc(node), ctx.idx);
+        let range = ctx.range_of(node_loc(node));
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::ERROR,
@@ -63,6 +62,7 @@ pub(super) fn validate_type(
     // node (`anyOf`, `not`, `contains`) must not fail because of it, and the
     // mode is asked first so that such a walk does not read the text.
     if ctx.mode == Mode::Report
+        && ctx.explains_versions()
         && ctx.yaml_version() == YamlVersion::V1_2
         && is_plain
         && yaml_type == "string"
@@ -98,6 +98,9 @@ pub(super) fn explain_unquoted_string(
     let Node::Scalar { value, .. } = node else {
         return false;
     };
+    if !ctx.explains_versions() {
+        return false;
+    }
     if !ctx.budget.spend_work(value.len())
         || !version_readings::is_ambiguous_number_or_boolean(node)
     {
@@ -111,7 +114,7 @@ pub(super) fn explain_unquoted_string(
         _ => "a number".to_string(),
     };
     let version = version_name(ctx.yaml_version());
-    let range = span_to_lsp(node_loc(node), ctx.idx);
+    let range = ctx.range_of(node_loc(node));
     // `enum` and `const` of one schema can both hold the text: the scalar is
     // explained once.
     let code = Some(NumberOrString::String(CODE.to_string()));
@@ -198,7 +201,10 @@ pub(super) fn explain_other_version(
     let Node::Scalar { value: text, .. } = node else {
         return false;
     };
-    if yaml_type_name(node) != "string" || !ctx.budget.spend_work(text.len()) {
+    if !ctx.explains_versions()
+        || yaml_type_name(node) != "string"
+        || !ctx.budget.spend_work(text.len())
+    {
         return false;
     }
     let document = ctx.yaml_version();
@@ -252,7 +258,7 @@ pub(super) fn explain_other_version(
     if !site.accepts(&accepted, ctx.budget) {
         return false;
     }
-    let range = span_to_lsp(node_loc(node), ctx.idx);
+    let range = ctx.range_of(node_loc(node));
     // `enum` and `const` of one schema can both hold the value: the scalar is
     // explained once.
     let same_code = Some(NumberOrString::String(code.to_string()));
@@ -298,7 +304,7 @@ pub(super) fn emit_yaml11_string_warnings(node: &Node<Span>, path: &[String], ct
         return;
     };
     if let Some(Difference::BooleanInYaml11(canonical)) = version_readings::diverging(node) {
-        let range = span_to_lsp(node_loc(node), ctx.idx);
+        let range = ctx.range_of(node_loc(node));
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::WARNING,

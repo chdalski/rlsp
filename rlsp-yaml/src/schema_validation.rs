@@ -4,7 +4,6 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::{Document, Node};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity};
 
-use crate::lsp_util::span_to_lsp;
 use crate::schema::{JsonSchema, ParsedSchema};
 
 mod array_constraints;
@@ -150,7 +149,7 @@ fn validate_node(
     // The schema `false`: no value satisfies it, whatever its type.
     if schema.always_fails {
         ctx.diagnostics.push(make_diagnostic(
-            span_to_lsp(node_loc(node), ctx.idx),
+            ctx.range_of(node_loc(node)),
             DiagnosticSeverity::WARNING,
             "schemaNotAllowed",
             format!(
@@ -183,7 +182,7 @@ fn validate_node(
             ctx,
         )
     {
-        let range = span_to_lsp(node_loc(node), ctx.idx);
+        let range = ctx.range_of(node_loc(node));
         let listed: Vec<String> = enum_values
             .iter()
             .take(MAX_ENUM_DISPLAY)
@@ -299,16 +298,7 @@ fn probe_passes(
     depth: usize,
 ) -> Probe {
     let mut scratch = Vec::new();
-    let mut probe = Ctx::new(
-        &mut scratch,
-        ctx.format_validation,
-        ctx.schema,
-        ctx.idx,
-        ctx.budget,
-        ctx.parsed,
-    )
-    .with_mode(Mode::Probe)
-    .with_content_depth(ctx.content_depth);
+    let mut probe = ctx.probe(&mut scratch);
     validate_node(node, schema, path, &mut probe, depth);
     let undecided = probe.undecided;
     if !scratch.is_empty() {
@@ -826,8 +816,8 @@ mod tests {
             docs[0].line_index(),
             &budget,
             &schema,
-        )
-        .with_mode(mode);
+        );
+        ctx.mode = mode;
         validate_node(&docs[0].root, &schema.root, &[], &mut ctx, 0);
         diagnostics.len()
     }

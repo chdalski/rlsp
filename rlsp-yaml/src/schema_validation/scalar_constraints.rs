@@ -4,7 +4,6 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
-use crate::lsp_util::span_to_lsp;
 use crate::schema::JsonSchema;
 use crate::schema::pattern::MAX_PATTERN_LEN;
 
@@ -58,7 +57,7 @@ pub(super) fn validate_scalar_constraints(
             ctx,
         )
     {
-        let range = span_to_lsp(node_loc(node), ctx.idx);
+        let range = ctx.range_of(node_loc(node));
         ctx.diagnostics.push(make_diagnostic(
             range,
             DiagnosticSeverity::ERROR,
@@ -77,7 +76,7 @@ pub(super) fn validate_string_constraints(
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
-    let range = span_to_lsp(loc, ctx.idx);
+    let range = ctx.range_of(loc);
     if let Some(pattern) = &schema.pattern {
         if pattern.len() > MAX_PATTERN_LEN {
             ctx.diagnostics.push(make_diagnostic(
@@ -207,7 +206,7 @@ pub(super) fn validate_format(
     };
     if !valid {
         ctx.diagnostics.push(make_diagnostic(
-            span_to_lsp(loc, ctx.idx),
+            ctx.range_of(loc),
             DiagnosticSeverity::WARNING,
             "schemaFormat",
             format!(
@@ -251,7 +250,7 @@ pub(super) fn validate_content(
             Some(bytes)
         } else {
             ctx.diagnostics.push(make_diagnostic(
-                span_to_lsp(loc, ctx.idx),
+                ctx.range_of(loc),
                 DiagnosticSeverity::WARNING,
                 "schemaContentEncoding",
                 format!(
@@ -277,7 +276,7 @@ pub(super) fn validate_content(
         let valid = text.is_some_and(|t| serde_json::from_str::<serde_json::Value>(t).is_ok());
         if !valid {
             ctx.diagnostics.push(make_diagnostic(
-                span_to_lsp(loc, ctx.idx),
+                ctx.range_of(loc),
                 DiagnosticSeverity::WARNING,
                 "schemaContentMediaType",
                 format!(
@@ -334,7 +333,7 @@ pub(super) fn validate_content_schema(
     // Parse the content as YAML.
     let Ok(docs) = rlsp_yaml_parser::load(content_text) else {
         ctx.diagnostics.push(make_diagnostic(
-            span_to_lsp(loc, ctx.idx),
+            ctx.range_of(loc),
             DiagnosticSeverity::WARNING,
             "schemaContentSchema",
             format!(
@@ -351,16 +350,7 @@ pub(super) fn validate_content_schema(
     for doc in &docs {
         let mut content_path = path.to_vec();
         content_path.push("(content)".to_string());
-        let mut content_ctx = Ctx::new(
-            ctx.diagnostics,
-            true,
-            doc.schema,
-            doc.line_index(),
-            ctx.budget,
-            ctx.parsed,
-        )
-        .with_mode(ctx.mode)
-        .with_content_depth(ctx.content_depth + 1);
+        let mut content_ctx = ctx.for_content(loc, doc);
         validate_node(
             &doc.root,
             content_schema,
@@ -368,7 +358,8 @@ pub(super) fn validate_content_schema(
             &mut content_ctx,
             depth + 1,
         );
-        ctx.undecided |= content_ctx.undecided;
+        let undecided = content_ctx.undecided;
+        ctx.undecided |= undecided;
     }
 }
 
@@ -379,7 +370,7 @@ pub(super) fn validate_numeric_constraints(
     path: &[String],
     ctx: &mut Ctx<'_>,
 ) {
-    let range = span_to_lsp(loc, ctx.idx);
+    let range = ctx.range_of(loc);
     // minimum (inclusive by default; strict if Draft-04 exclusiveMinimum is true)
     if let Some(minimum) = schema.minimum {
         let exclusive = schema.exclusive_minimum_draft04.unwrap_or(false);
@@ -485,7 +476,7 @@ pub(super) fn validate_numeric_constraints(
 mod tests {
     use rlsp_yaml_parser::DEFAULT_MAX_NESTING_DEPTH;
     use rstest::rstest;
-    use tower_lsp::lsp_types::DiagnosticSeverity;
+    use tower_lsp::lsp_types::{DiagnosticSeverity, Position, Range};
 
     use crate::schema::{JsonSchema, ParsedSchema, SchemaType};
     use crate::test_utils::parse_docs;
@@ -1520,9 +1511,11 @@ mod tests {
             .iter()
             .find(|d| code_of(d) == "schemaType")
             .expect("expected a schemaType diagnostic");
-        // Outer scalar is on line 0 — not inside the decoded content
+        // The whole outer scalar, quotes included: not a place inside the
+        // decoded content, where `"hello"` ends at column 7.
         assert_eq!(
-            diag.range.start.line, 0,
+            diag.range,
+            Range::new(Position::new(0, 0), Position::new(0, 14)),
             "must point at outer scalar, not inner content"
         );
     }

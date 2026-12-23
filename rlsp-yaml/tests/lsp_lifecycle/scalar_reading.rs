@@ -1002,3 +1002,252 @@ async fn should_offer_no_fix_for_a_diagnostic_on_a_key() {
         ]
     );
 }
+
+// ---- YAML in a string that the schema describes (`contentSchema`) ----
+
+/// A schema whose key `e` holds YAML that `content` describes.
+fn holding(content: &Value) -> Value {
+    json!({ "properties": { "e": { "type": "string", "contentSchema": content } } })
+}
+
+// The content's `yes` has the line and column of the `yes` above it in the
+// document. Its diagnostic stands on the string, so no fix for the value of
+// `a` answers it.
+#[tokio::test]
+async fn should_offer_no_fix_of_another_value_for_a_diagnostic_about_content() {
+    let schema = holding(&json!({ "properties": { "a": { "type": "string" } } }));
+    let (mut service, text) = open_under(&schema, "a: yes\ne: \"\\na: yes\"\n").await;
+
+    assert_eq!(
+        fixes_per_diagnostic(&mut service, &text).await,
+        [
+            fix(
+                "yaml11Boolean",
+                "yes",
+                "Quote value",
+                "a: \"yes\"\ne: \"\\na: yes\"\n"
+            ),
+            fix(
+                "yaml11Boolean",
+                "yes",
+                "Convert to boolean",
+                "a: true\ne: \"\\na: yes\"\n"
+            ),
+        ]
+    );
+}
+
+/// The byte offset in `text` of the position `at`, which counts code points
+/// as the server does inside.
+fn offset_of_stored(text: &str, at: tower_lsp::lsp_types::Position) -> usize {
+    let line_start: usize = text
+        .split_inclusive('\n')
+        .take(at.line as usize)
+        .map(str::len)
+        .sum();
+    let line = &text[line_start..];
+    line_start
+        + line
+            .char_indices()
+            .nth(at.character as usize)
+            .map_or(line.len(), |(offset, _)| offset)
+}
+
+/// What the server holds for the document: the code, the text the diagnostic
+/// covers, and the path its message names.
+fn found_with_paths(service: &LspService<Backend>, text: &str) -> Vec<(String, String, String)> {
+    published(service)
+        .iter()
+        .map(|d| {
+            let covered =
+                &text[offset_of_stored(text, d.range.start)..offset_of_stored(text, d.range.end)];
+            let path = d
+                .message
+                .split_whitespace()
+                .find(|word| word.starts_with("e.") || *word == "e")
+                .unwrap_or_default();
+            (code(d).to_string(), covered.to_string(), path.to_string())
+        })
+        .collect()
+}
+
+fn at(code: &str, covered: &str, path: &str) -> (String, String, String) {
+    (code.to_string(), covered.to_string(), path.to_string())
+}
+
+// The key `a` of the content wants an integer. The line and column of the
+// content's value lie elsewhere in the document than the string.
+#[rstest]
+#[case::double_quoted("x: 1\ne: \"a: b\"\n", "\"a: b\"")]
+#[case::single_quoted("x: 1\ne: 'a: b'\n", "'a: b'")]
+#[case::block_scalar("e: |\n  a: b\n  c: d\nz: 1\n", "|\n  a: b\n  c: d\n")]
+#[case::crlf("x: 1\r\ne: \"a: b\"\r\nz: 1\r\n", "\"a: b\"")]
+#[case::characters_outside_the_bmp("{\"😀\": 1, e: \"a: b😀\"}\n", "\"a: b😀\"")]
+#[case::second_document("x: 1\n---\ne: \"a: b\"\n", "\"a: b\"")]
+#[tokio::test]
+async fn should_report_a_finding_about_embedded_content_on_the_string_that_holds_it(
+    #[case] body: &str,
+    #[case] holder: &str,
+) {
+    let schema = holding(&json!({ "properties": { "a": { "type": "integer" } } }));
+    let (service, text) = open_with(json!({ "flowStyle": "off" }), &schema, body).await;
+
+    assert_eq!(
+        found_with_paths(&service, &text),
+        [at("schemaType", holder, "e.(content).a")]
+    );
+}
+
+#[tokio::test]
+async fn should_report_a_finding_about_encoded_content_on_the_string_that_holds_it() {
+    let schema = json!({ "properties": { "e": {
+        "contentEncoding": "base64",
+        "contentSchema": { "properties": { "a": { "type": "integer" } } }
+    } } });
+    // base64 of `a: b`
+    let (service, text) = open_under(&schema, "x: 1\ne: YTogYg==\n").await;
+
+    assert_eq!(
+        found_with_paths(&service, &text),
+        [at("schemaType", "YTogYg==", "e.(content).a")]
+    );
+}
+
+// Of content in content, the string of the document holds both.
+#[tokio::test]
+async fn should_report_a_finding_about_content_in_content_on_the_outermost_string() {
+    let schema = holding(&json!({ "properties": { "inner": {
+        "type": "string",
+        "contentSchema": { "properties": { "a": { "type": "integer" } } }
+    } } }));
+    let (service, text) = open_under(&schema, "x: 1\ne: \"inner: 'a: b'\"\n").await;
+
+    assert_eq!(
+        found_with_paths(&service, &text),
+        [at(
+            "schemaType",
+            "\"inner: 'a: b'\"",
+            "e.(content).inner.(content).a"
+        )]
+    );
+}
+
+// In a document, `0644` at a place for strings gets the error that explains
+// the reading, once. In content each keyword reports its ordinary error, and
+// two findings of one code are two diagnostics.
+#[rstest]
+#[case::two_values_of_one_code(
+    json!({ "properties": { "a": { "type": "string" }, "b": { "type": "string" } } }),
+    "e: \"a: 0644\\nb: 0755\"\n",
+    &[("schemaType", "e.(content).a"), ("schemaType", "e.(content).b")]
+)]
+#[case::enum_and_const_of_one_value(
+    json!({ "properties": { "a": { "enum": ["0644"], "const": "0644" } } }),
+    "e: 'a: 0644'\n",
+    &[("schemaEnum", "e.(content).a"), ("schemaConst", "e.(content).a")]
+)]
+#[case::boolean_of_yaml_1_1_where_a_boolean_is_wanted(
+    json!({ "properties": { "a": { "type": "boolean" } } }),
+    "e: 'a: yes'\n",
+    &[("schemaType", "e.(content).a")]
+)]
+#[case::boolean_of_yaml_1_1_where_a_string_is_wanted(
+    json!({ "properties": { "a": { "type": "string" } } }),
+    "e: 'a: yes'\n",
+    &[]
+)]
+#[case::number_of_yaml_1_1_where_a_number_is_wanted(
+    json!({ "properties": { "a": { "type": "number" } } }),
+    "e: 'a: 1_000'\n",
+    &[("schemaType", "e.(content).a")]
+)]
+#[case::content_in_content(
+    json!({ "properties": { "inner": { "contentSchema": { "properties": { "a": { "type": "string" } } } } } }),
+    "e: \"inner: 'a: 0644'\"\n",
+    &[("schemaType", "e.(content).inner.(content).a")]
+)]
+#[tokio::test]
+async fn should_report_no_diagnostic_about_a_yaml_version_for_embedded_content(
+    #[case] content: Value,
+    #[case] body: &str,
+    #[case] expected: &[(&str, &str)],
+) {
+    let (service, text) = open_under(&holding(&content), body).await;
+
+    let found: Vec<_> = found_with_paths(&service, &text)
+        .into_iter()
+        .map(|(code, _, path)| (code, path))
+        .collect();
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|(code, path)| ((*code).to_string(), (*path).to_string()))
+        .collect();
+    assert_eq!(found, expected);
+}
+
+// A schema that is only tried on a value of the content fails where the value
+// is invalid, as in a document: `yes` is a string in YAML 1.2.
+#[rstest]
+#[case::any_of(json!({ "anyOf": [{ "type": "boolean" }, { "type": "null" }] }), &["schemaType"])]
+#[case::not(json!({ "not": { "type": "boolean" } }), &[])]
+#[case::not_a_string(json!({ "not": { "type": "string" } }), &["schemaNot"])]
+#[case::if_then(json!({ "if": { "enum": [true] }, "then": false, "else": { "maxLength": 1 } }), &["schemaMaxLength"])]
+#[case::enum_of_booleans(json!({ "enum": [true, false] }), &["schemaEnum"])]
+#[case::const_boolean(json!({ "const": true }), &["schemaConst"])]
+#[tokio::test]
+async fn should_fail_a_schema_tried_on_embedded_content_as_on_a_document(
+    #[case] content: Value,
+    #[case] expected: &[&str],
+) {
+    let (service, _) = open_under(&holding(&content), "e: \"yes\"\n").await;
+
+    assert_eq!(all_codes(&service), expected);
+}
+
+// The string is plain, so the document's own hints about it stand, with their
+// fixes; the finding about the content has none.
+#[tokio::test]
+async fn should_keep_the_fixes_of_a_plain_string_that_holds_content() {
+    let schema = holding(&json!({ "type": "boolean" }));
+    let (mut service, text) = open_under(&schema, "e: yes\n").await;
+
+    assert_eq!(
+        found_with_paths(&service, &text),
+        [
+            at("yaml11Boolean", "yes", ""),
+            at("schemaYaml11Boolean", "yes", "e"),
+            at("schemaType", "yes", "e.(content)"),
+        ]
+    );
+    assert_eq!(
+        fixes_per_diagnostic(&mut service, &text).await,
+        [
+            fix("yaml11Boolean", "yes", "Quote value", "e: \"yes\"\n"),
+            fix("yaml11Boolean", "yes", "Convert to boolean", "e: true\n"),
+            fix("schemaYaml11Boolean", "yes", "Quote value", "e: \"yes\"\n"),
+            fix(
+                "schemaYaml11Boolean",
+                "yes",
+                "Convert to boolean",
+                "e: true\n"
+            ),
+        ]
+    );
+}
+
+// A comment above the line where the string starts switches off a finding
+// about its content, by the code of the finding.
+#[rstest]
+#[case::no_comment("", &["schemaType"])]
+#[case::its_code("# rlsp-yaml-disable-next-line schemaType\n", &[])]
+#[case::another_code("# rlsp-yaml-disable-next-line schemaEnum\n", &["schemaType"])]
+#[tokio::test]
+async fn should_switch_off_a_finding_about_embedded_content_above_its_string(
+    #[case] comment: &str,
+    #[case] expected: &[&str],
+) {
+    let schema = holding(&json!({ "properties": { "a": { "type": "integer" } } }));
+    let (service, _) = open_under(&schema, &format!("x: 1\n{comment}e: |\n  a: b\n")).await;
+
+    assert_eq!(all_codes(&service), expected);
+}

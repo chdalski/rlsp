@@ -116,7 +116,7 @@ and CI runs the release-only stack tests.
 - [x] A warning no longer makes a schema branch fail
 - [x] One lookup says whether a schema names a key
 - [x] Quick fixes find their scalar by its exact range
-- [ ] Diagnostics of embedded content stand on their string
+- [x] Diagnostics of embedded content stand on their string
 - [ ] Hints on keys get their quick fixes
 - [ ] `propertyNames` checks a key as the mode reads it
 - [ ] An alias in a key is checked as the node it refers to
@@ -258,32 +258,32 @@ the ordinary diagnostic stands there.
 
 Review path: Security-Hybrid
 
-- [ ] Every diagnostic from the validation of embedded
+- [x] Every diagnostic from the validation of embedded
       content has the range of the string that holds the
       content
-- [ ] Embedded content gets no version diagnostic: where a
+- [x] Embedded content gets no version diagnostic: where a
       document would get an explained error, the content
       gets the ordinary schema error; it gets no schema
       warning
-- [ ] Two findings of one code in one embedded text are
+- [x] Two findings of one code in one embedded text are
       both reported (`a: 0644` and `b: 0755` at string
       sites of the content give two errors)
-- [ ] A plain string that holds content (`e: yes` under
+- [x] A plain string that holds content (`e: yes` under
       `{type: string, contentSchema: {type: boolean}}`)
       keeps its own version diagnostics and their fixes,
       and no fix there answers a diagnostic about the
       content
-- [ ] The two properties above, one range for every
+- [x] The two properties above, one range for every
       diagnostic of a sub-walk and no version diagnostic in
       it, are built so that Task 7 can use them for the
       target of an alias; where they nest, the outermost
       range stands
-- [ ] Tests through the server's handlers: the cases above;
+- [x] Tests through the server's handlers: the cases above;
       a block scalar as the holding string; content nested
       in content; a document with CRLF line ends and one
       with characters outside the Basic Multilingual Plane
       before the string
-- [ ] "Diagnostics" in `rlsp-yaml/AGENTS.md` says that a
+- [x] "Diagnostics" in `rlsp-yaml/AGENTS.md` says that a
       diagnostic about embedded content stands on the
       string and that the content gets no version
       diagnostic; `docs/configuration.md` and
@@ -896,6 +896,12 @@ Review path: Reviewer-only
   Task 3, Medium, pre-existing; `validate_content_schema`
   passes the content's line index). Task 4 is done before
   anything is pushed.
+- **Task 7:** `Ctx::range_of` and `Ctx::explains_versions`
+  (`src/schema_validation/context.rs`) serve the target of
+  an alias; `Ctx::for_content` does not, since it raises
+  `content_depth` and changes the line index. The target
+  needs its own constructor that sets the range through
+  `range_of` (Security Engineer of Task 4).
 - **Task 7:** name the schema in the tests of the
   self-reference criterion: `{"propertyNames": {"$ref":
   "#"}}`. A schema that recurses more than once per level

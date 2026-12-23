@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### Diagnostics About YAML Embedded in a String Stand on the String [completed]
+
+**Date:** 2026-12-23
+**Description:** A schema can describe YAML inside a string (`contentSchema`). The diagnostics about that content used to carry the line and column inside the string's text, so they appeared somewhere else in the file: with `a: yes` above `e: 'a: yes'`, a finding about the content of `e` could land on the value of `a`, and a quick fix offered there rewrote that value. Every diagnostic about embedded content now stands on the string that holds it, of content in content on the outermost string, and its message names the place inside (`e.(content).a`). The content no longer gets the diagnostics that explain what a YAML version reads (`schemaUnquotedString`, `schemaYaml11BooleanType`, `schemaYaml11NumberType`, `schemaYaml11Boolean`): where a document would get one of the three errors, the content gets the ordinary `schemaType`, `schemaEnum` or `schemaConst`, and it gets no `schemaYaml11Boolean` warning. A suppression comment above the line where the string starts now switches a finding about its content off.
+**Complexity:** Low
+**Comment:** A defect. An explaining diagnostic brings a quick fix, and no quick fix can rewrite text inside a string, so the ordinary diagnostic stands there. What else changes: `enum` and `const` of one schema that both reject a value of the content report one diagnostic each, where the explaining error was given once; two findings of one code in one string are two diagnostics on one range; a comment with `schemaUnquotedString` or another of the four codes no longer suppresses anything about content, the ordinary code does. Embedded content is read as YAML 1.2 also inside a document read as YAML 1.1, so the entry "A YAML 1.1 Warning No Longer Makes a Tried Schema Fail", which says such a document is unchanged, holds for the document's own values, not for content embedded in it. The string that holds the content keeps the diagnostics and fixes of its own spelling.
+**Tier:** 2
+
 ### Each Value Gets the Quick Fixes of Its Own Diagnostic [completed]
 
 **Date:** 2026-12-23

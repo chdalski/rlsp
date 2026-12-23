@@ -379,7 +379,7 @@ A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts a
 | `schemaYaml11Boolean` | Warning | Field is schema-typed as `string` and value is a YAML 1.1 boolean — passes the 1.2 type check but downstream 1.1 tools will corrupt it silently |
 | `schemaYaml11BooleanType` | Error | The schema expects a boolean — through `type`, or an `enum` or `const` that holds it — and the value is a YAML 1.1 boolean form. Stands in place of `schemaType`, `schemaEnum` or `schemaConst` and explains that `yes` is not a boolean in YAML 1.2 |
 
-A document read as YAML 1.1 gets none of the five: it is read the way they warn about. A scalar with a tag the author wrote (`!!str yes`, `!mytag 0755`) gets none either: the tag fixes its type in both versions, and at a boolean site it gets the ordinary `schemaType`.
+A document read as YAML 1.1 gets none of the five: it is read the way they warn about. YAML embedded in a string gets none of the schema diagnostics among them either, see [YAML Embedded in a String](#yaml-embedded-in-a-string). A scalar with a tag the author wrote (`!!str yes`, `!mytag 0755`) gets none either: the tag fixes its type in both versions, and at a boolean site it gets the ordinary `schemaType`.
 
 **Quick fixes** are available for all five. Each diagnostic gets the fixes of the value it stands on, also where several stand on one line (`a: [yes, no]`) and where the value is the whole document. A diagnostic on a mapping key gets none:
 - **"Quote value"** — wraps the value in double quotes (`yes` → `"yes"`). Available for `yaml11Boolean` and `schemaYaml11Boolean`. Universally safe; listed first.
@@ -1185,6 +1185,22 @@ A schema that exceeds a budget is not applied at all, because a partial schema c
 - Private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`)
 - Link-local addresses (`169.254.0.0/16`, `fe80::/10`)
 - Unspecified addresses (`0.0.0.0`, `::`)
+
+## YAML Embedded in a String
+
+Where a schema describes the content of a string with `contentSchema`, the server loads the string's text, after decoding it when `contentEncoding` says so, as YAML and checks it against that schema. The content is read as YAML 1.2, whatever the YAML version of the document around it.
+
+Every diagnostic about the content stands on the string that holds it, from its first to its last character, and its message names the place inside the content (`config.(content).mode`). Of content embedded in content, the string of the document itself carries the diagnostics. Several findings about one string therefore share one range and differ in their messages.
+
+The content gets the ordinary diagnostics of the schema (`schemaType`, `schemaEnum`, `schemaConst`, ...). It gets none of the diagnostics that explain what a YAML version reads (`schemaUnquotedString`, `schemaYaml11BooleanType`, `schemaYaml11NumberType`, `schemaYaml11Boolean`): their quick fixes rewrite one value of the document, and no quick fix rewrites text inside a string. The string itself keeps its own: a plain `yes` that holds content still gets `yaml11Boolean` and its fixes.
+
+To switch off a diagnostic about embedded content, put the suppression comment above the line where the string starts, with the code of the diagnostic:
+
+```yaml
+# rlsp-yaml-disable-next-line schemaType
+config: |
+  mode: 0644
+```
 
 ## Schema Validation Limits
 

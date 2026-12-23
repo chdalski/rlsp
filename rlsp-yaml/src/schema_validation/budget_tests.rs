@@ -1528,6 +1528,33 @@ fn diagnostics_are_capped_per_run(
     assert_eq!(result.completeness, completeness);
 }
 
+// Every diagnostic about embedded content stands on the string that holds it:
+// the cap counts them like any others.
+#[rstest]
+#[case::below_the_limit(MAX_DIAGNOSTICS - 1, MAX_DIAGNOSTICS - 1, Completeness::Complete)]
+#[case::at_the_limit(MAX_DIAGNOSTICS, MAX_DIAGNOSTICS, Completeness::Complete)]
+#[case::above_the_limit(MAX_DIAGNOSTICS + 1, MAX_DIAGNOSTICS, Completeness::StoppedEarly)]
+fn diagnostics_about_embedded_content_are_capped_per_run(
+    #[case] items: usize,
+    #[case] reported: usize,
+    #[case] completeness: Completeness,
+) {
+    let schema = json!({"contentSchema": {"items": {"type": "integer"}}});
+    let text = format!("'[{}]'\n", vec!["a"; items].join(","));
+
+    let result = validate_schema(
+        &parse_docs(&text),
+        &parse_schema(&schema).expect("valid schema"),
+        true,
+    );
+
+    assert_eq!(result.diagnostics.len(), reported);
+    assert_eq!(result.completeness, completeness);
+    let holder = result.diagnostics.first().expect("a diagnostic").range;
+    assert_eq!((holder.start.character, holder.end.line), (0, 0));
+    assert!(result.diagnostics.iter().all(|d| d.range == holder));
+}
+
 #[rstest]
 #[case::below_the_limit(MAX_DIAGNOSTICS - 1)]
 #[case::at_the_limit(MAX_DIAGNOSTICS)]

@@ -4,7 +4,6 @@ use rlsp_yaml_parser::Span;
 use rlsp_yaml_parser::node::Node;
 use tower_lsp::lsp_types::DiagnosticSeverity;
 
-use crate::lsp_util::span_to_lsp;
 use crate::schema::JsonSchema;
 
 use super::context::Ctx;
@@ -34,7 +33,7 @@ pub(super) fn validate_composition(
     ctx: &mut Ctx<'_>,
     depth: usize,
 ) {
-    let node_range = span_to_lsp(node_loc(node), ctx.idx);
+    let node_range = ctx.range_of(node_loc(node));
 
     // allOf: all branches must pass
     if let Some(all_of) = &schema.all_of {
