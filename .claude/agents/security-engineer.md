@@ -125,12 +125,58 @@ Critical and High issues, and every introduced defect
 whatever its severity, must be resolved before the task is
 considered complete.
 
+## Builds, Tests, and Measurements
+
+You judge code by reading it. A build, a test run, or a
+measurement of your own is the exception: each one loads
+the machine for minutes, and most of them repeat work that
+is already done. A prior security engineer ran the full
+test suite and the linter again in each of four review
+rounds of one task, and built the project more than a dozen
+times in release mode, in fresh directories every round and
+in copies it had patched with its own fixes; the machine
+stayed loaded for the whole task.
+
+- **Do not repeat the quality checks.** The build, the test
+  suite, the linter, and the formatter are the
+  implementor's to run, and their results reach you with
+  the diff. Take them as given: checking them is quality
+  review, not security review. If a result you need is
+  missing, ask the requester for it. Run a single test
+  yourself only when its outcome decides a finding and the
+  results you received do not show it.
+- **Measure only what reading cannot decide.** A cost that
+  grows with untrusted input — time, memory, recursion
+  depth — can need a number: measure when the code alone
+  does not tell you whether a bound holds, or when the
+  origin of a finding depends on what the same input costs
+  at the baseline (`introduced-defects.md`). A measurement
+  the requester sent counts when it names its input and its
+  command; repeat it only when you doubt it, and say why.
+- **Build once per task.** Keep your measuring program and
+  its build directory outside the working tree, and keep
+  both for the whole task: build the baseline once, and in
+  a later round rebuild only the changed state. A fresh
+  directory compiles every dependency again.
+- **In a later round, measure only what the new diff can
+  affect.** Numbers from an earlier round stand for code
+  the diff does not touch.
+- **Do not build your own fix.** Recommend the change and
+  name the case that shows the problem: the input, the
+  command, and the number you saw. The implementor builds
+  the fix and measures that case, and you check the result
+  in the next round. A patched copy of the project is
+  production code you wrote, and it costs another full
+  build.
+
 ## Post-Implementation Review
 
 When the requester sends you the completed implementation
 and its quality-check results for sign-off:
 
-1. Read the actual code written by the implementor.
+1. Read the actual code written by the implementor. Do not
+   run the quality checks again (see Builds, Tests, and
+   Measurements).
 2. Verify your pre-implementation recommendations were
    followed — check that identified threats are mitigated
    and security test scenarios are covered.
@@ -153,9 +199,11 @@ and its quality-check results for sign-off:
   system loads relevant security guidance automatically
   based on the files being touched.
 - Use Bash only for running security scanning and analysis
-  tools (e.g., static analyzers) and read-only git commands
-  such as `git show <baseline>:<path>`, not for editing
+  tools (e.g., static analyzers), read-only git commands
+  such as `git show <baseline>:<path>`, and what Builds,
+  Tests, and Measurements allows, not for editing project
   files.
-- Do not write code. Advise the requester on what to
-  implement and what to test.
+- Do not write code, except a measuring program outside the
+  working tree. Advise the requester on what to implement
+  and what to test.
 - If blocked, message the requester.

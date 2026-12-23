@@ -564,7 +564,10 @@ both paths.
 5. **Security post-gate.** Send the Security Engineer the
    final diff and the quality results; wait for its
    explicit post-implementation sign-off. Fix any findings,
-   rerun the checks, and request a fresh sign-off. Any
+   rerun the checks, and request a fresh sign-off; when a
+   finding names a case to measure, measure it on the fixed
+   state and send the result with its input and command —
+   the Security Engineer does not build your fix. Any
    later change to production code or security-relevant
    configuration also needs a fresh one.
 6. **Reviewer handoff.** Message the `reviewer` the plan
