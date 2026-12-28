@@ -471,7 +471,7 @@ version: 0644
 - in a document read as YAML 1.2, a number of YAML 1.1 only: `1_000` (1000), `0b101` (5), `22:22` (1342), `1:30.5` (90.5);
 - in a document read as YAML 1.1, a number of YAML 1.2 only: `0o17` (15), `1e3` (1000.0), `0899` (899).
 
-The ordinary error stands where the number would not satisfy the schema either (`1e3` at `type: integer`, `1_000` against `enum: [1, 2]`), where the number has no decimal spelling that both versions read (one too large for 64 bits, `1e20`), and for a scalar with a tag the author wrote. In a document read as YAML 1.2 the scalar also gets the hint `yaml11Number`.
+The ordinary error stands where the number would not satisfy the schema either (`1e3` at `type: integer`, `1_000` against `enum: [1, 2]`), where the number has no decimal spelling that both versions read (one too large for 64 bits, `1e20`), and for a scalar with a tag the author wrote. Where the ordinary error stands in a document read as YAML 1.2, the hint of the scalar stays beside it (`yaml11Number` on `1_000` against `enum: [1, 2]`).
 
 ```yaml
 # rlsp-yaml-disable-next-line schemaYaml11NumberType

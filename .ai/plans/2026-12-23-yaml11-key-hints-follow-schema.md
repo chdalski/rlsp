@@ -124,7 +124,7 @@ and CI runs the release-only stack tests.
 - [x] One version diagnostic per scalar
 - [x] The server names itself and its version
 - [x] The README shows both ways to pass settings in Neovim
-- [ ] CI runs the release-only stack tests
+- [x] CI runs the release-only stack tests
 - [ ] Performance measurement and user review
 
 ## Tasks
@@ -704,23 +704,23 @@ in `.github/workflows/ci.yml` runs them on every CI run.
 
 Review path: Reviewer-only
 
-- [ ] A job in `ci.yml` builds the `lsp_lifecycle` test
+- [x] A job in `ci.yml` builds the `lsp_lifecycle` test
       binary in release mode and runs every ignored case
       that the binary lists under `stack_depth::`, each in
       a process of its own, the way the tests' `#[ignore]`
       reasons say
-- [ ] The job takes the cases from the binary's list and
+- [x] The job takes the cases from the binary's list and
       fails when the list is empty or a case fails
-- [ ] The job keeps the workflow's permissions; the handoff
+- [x] The job keeps the workflow's permissions; the handoff
       names each action version the workflow uses and the
       repository it was checked against, as the project's
       rule for workflow files asks when one is touched
-- [ ] The job's commands, run locally from the repository
+- [x] The job's commands, run locally from the repository
       root, pass for every case; the handoff names the
       number of cases, the ignored cases of Tasks 6 and 7
       among them
-- [ ] The backlog entry on these tests is removed
-- [ ] Every Decisions entry that binds later work is found
+- [x] The backlog entry on these tests is removed
+- [x] Every Decisions entry that binds later work is found
       in `rlsp-yaml/AGENTS.md`, `docs/feature-log.md` or
       `docs/configuration.md` without this plan; the
       handoff names the place of each

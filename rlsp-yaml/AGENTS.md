@@ -190,3 +190,11 @@ What every diagnostic owes its reader:
 
 `docs/configuration.md` does not meet rule 3 for every code yet.
 `.ai/backlog.md` holds the known places, and a change adds no new one.
+
+## Release-Only Stack Tests
+
+The `#[ignore]` cases of `tests/lsp_lifecycle/stack_depth.rs` hold only in
+a release build, each in a process of its own, so `cargo test` does not run
+them. The `stack-depth` job of `.github/workflows/ci.yml` runs every case
+the test binary lists. A change to code that recurses over a document runs
+them locally, with the command in their `#[ignore]` reason.
