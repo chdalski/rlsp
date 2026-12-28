@@ -45,7 +45,7 @@ pub fn check_i1_no_panics(_path: &Path, text: &str) -> Result<(), String> {
     .map_err(|e| format!("panic in validate_duplicate_keys: {}", panic_message(&e)))?;
 
     // Stage 7: validate_yaml11_compat
-    catch_unwind(AssertUnwindSafe(|| validate_yaml11_compat(&docs)))
+    catch_unwind(AssertUnwindSafe(|| validate_yaml11_compat(&docs, None)))
         .map_err(|e| format!("panic in validate_yaml11_compat: {}", panic_message(&e)))?;
 
     catch_unwind(AssertUnwindSafe(|| validate_large_integer_keys(&docs))).map_err(|e| {

@@ -26,6 +26,10 @@ suite('configuration defaults', () => {
     assert.strictEqual(cfg().get('schemaStore'), true);
   });
 
+  test('yaml11KeysFollowSchema defaults to true', () => {
+    assert.strictEqual(cfg().get('yaml11KeysFollowSchema'), true);
+  });
+
   test('formatValidation defaults to true', () => {
     assert.strictEqual(cfg().get('formatValidation'), true);
   });

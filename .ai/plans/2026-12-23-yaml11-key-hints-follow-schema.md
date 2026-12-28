@@ -117,10 +117,10 @@ and CI runs the release-only stack tests.
 - [x] One lookup says whether a schema names a key
 - [x] Quick fixes find their scalar by its exact range
 - [x] Diagnostics of embedded content stand on their string
-- [ ] Hints on keys get their quick fixes
-- [ ] `propertyNames` checks a key as the mode reads it
-- [ ] An alias in a key is checked as the node it refers to
-- [ ] Named keys get no hint
+- [x] Hints on keys get their quick fixes
+- [x] `propertyNames` checks a key as the mode reads it
+- [x] An alias in a key is checked as the node it refers to
+- [x] Named keys get no hint
 - [ ] One version diagnostic per scalar
 - [ ] The server names itself and its version
 - [ ] The README shows both ways to pass settings in Neovim
@@ -543,15 +543,15 @@ it used, and the hints are computed after it.
 
 Review path: Security-Hybrid
 
-- [ ] With a schema that names `on`, `0755` and `1_000` at
+- [x] With a schema that names `on`, `0755` and `1_000` at
       their place, those keys get no hint; the same keys
       one level deeper, where the schema does not name
       them, keep it. Values keep every hint
-- [ ] The setting `yaml11KeysFollowSchema` (boolean,
+- [x] The setting `yaml11KeysFollowSchema` (boolean,
       default `true`) brings the hints on named keys back
       when `false`; it has no modeline and takes effect
       with the next change of a document
-- [ ] The hint stays on every key when no schema applies,
+- [x] The hint stays on every key when no schema applies,
       with `$schema=none`, when the fetch failed, and when
       the path resolution to the key's mapping
       (`resolve_schema_path`, `src/schema/path.rs`) stops
@@ -563,33 +563,43 @@ Review path: Security-Hybrid
       that is a collection; and on a key named only in an
       `anyOf` branch of an ancestor that completion does
       not take
-- [ ] A mapping used through an alias or merged in through
+- [x] A mapping used through an alias or merged in through
       `<<` is judged where it is written; in a file with
       several documents, and for Kubernetes, the schema is
       the one schema validation uses for that file
-- [ ] In mode 1.1 nothing changes
-- [ ] The published diagnostics keep their order: the hints
+- [x] In mode 1.1 nothing changes
+- [x] The published diagnostics keep their order: the hints
       before the schema diagnostics
-- [ ] The validator resolves the schema of a mapping only
+- [x] The validator resolves the schema of a mapping only
       when one of its keys would get a hint. Its own code
       adds no randomly seeded hash collection; the lookups
-      of `src/schema/path.rs` stay as they are
-- [ ] Tests through the server's handlers for each bullet
+      of `src/schema/path.rs` answer hover and completion
+      as before
+- [x] All lookups of one run of the validator, for every
+      document of the file, pay from one step budget: the
+      path to a mapping before it is built, both passes of
+      its resolution, and the walk that asks whether a key
+      is named. A key whose lookup the budget does not
+      cover keeps its hint, and so does every later one; no
+      path leads below an alias key. Tests one below, at
+      and above the budget, and a stack case at 256 levels
+      on 2 MiB and at 512 levels in a release build
+- [x] Tests through the server's handlers for each bullet
       above, with the GitHub workflow case of the issue
       (`on:` under a schema that names it) among them, and
       the step allowance one below, at and above
-- [ ] The setting is in the VS Code extension
+- [x] The setting is in the VS Code extension
       (`package.json`, `src/config.ts`, their tests) and in
       `docs/configuration.md`, which no longer says that
       `yamlVersion` alone controls the hints; `README.md`
       lists named keys among the places without a hint
-- [ ] `rlsp-yaml/AGENTS.md` holds the rule (a hint warns
+- [x] `rlsp-yaml/AGENTS.md` holds the rule (a hint warns
       where no schema says what was meant: the schema says
       it for a key it names), and `docs/feature-log.md` the
       case with its reason, the exception for the value of
       a key that is a collection, and the key beside a
       `$ref`
-- [ ] `.ai/backlog.md`: the entry for GitHub issue 125 is
+- [x] `.ai/backlog.md`: the entry for GitHub issue 125 is
       removed; a new entry says that completion offers keys
       in the value of a key that is a collection
 
@@ -743,6 +753,21 @@ Review path: Reviewer-only
   needed a second walk and a match by range, and no guard
   case calls the validator directly. The published order of
   the diagnostics stays
+- **The lookups of the hint validator work within one step
+  budget for the file** (Task 8, gate demand of the
+  Security Engineer). The document and its schema both come
+  from outside, and the validator looks up once per mapping
+  on every change, where hover and completion look up once
+  per request: 10,000 small mappings under a schema with
+  patterns could cost about 180 s (computed, not measured).
+  `src/schema/path.rs` gets entries that pay a budget
+  (`resolve_schema_path_within`, `names_key_within`);
+  hover and completion call the old ones, which answer as
+  before. This replaces the criterion that the lookups of
+  that file stay as they are. A key beyond the budget keeps
+  its hint, which is the safe direction. The value of an
+  alias key gets no path either: an alias key has no name
+  (rule 4 of "The Type of a Scalar")
 - **The value of a key that is a collection keeps its
   hints**, although completion offers keys there. Follows
   from rule 5 of "The Type of a Scalar": a schema cannot

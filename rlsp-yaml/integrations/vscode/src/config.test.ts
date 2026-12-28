@@ -131,6 +131,7 @@ describe('getConfig — other fields unaffected', () => {
         colorDecorators: true,
         schemas: {},
         yamlVersion: '1.2',
+        yaml11KeysFollowSchema: false,
         validate: true,
         flowStyle: 'warning',
         formatEnforceBlockStyle: false,
@@ -145,6 +146,7 @@ describe('getConfig — other fields unaffected', () => {
     expect(result.formatPrintWidth).toBe(80);
     expect(result.keyOrdering).toBe(false);
     expect(result.formatEnable).toBe(true);
+    expect(result.yaml11KeysFollowSchema).toBe(false);
   });
 });
 

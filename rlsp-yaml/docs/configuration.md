@@ -24,6 +24,7 @@ Settings are passed as a JSON object via LSP `initializationOptions` at startup 
   "formatRemoveUnneededQuotes": false,
   "formatRemoveRedundantTags": false,
   "yamlVersion": "1.2",
+  "yaml11KeysFollowSchema": true,
   "httpProxy": "http://proxy.corp:8080",
   "validate": true,
   "hover": true,
@@ -381,7 +382,7 @@ A key follows the version in two places. Compared with the other keys of its map
 - A key that is a sequence or a mapping is checked in full, like a value: `? [k]` under `propertyNames: false` is reported.
 - The keywords for strings (`pattern`, `minLength`, `maxLength`, `format`) do not test a key that is no string: `12:` passes `propertyNames: {pattern: "^[a-z]+$"}`. Add `type: string` to the schema to reject such a key.
 - `enum` and `const` compare what the version reads: `12:` is the number 12, not the text `"12"`. A key that is a collection, or a number too large to compare, is none of the listed values when no listed value has its type.
-- The key itself gets no `schemaYaml11Boolean` warning: the hint `yaml11Boolean` stands there. A scalar inside a key that is a collection (`? [on]`) is no key itself and keeps the warning.
+- The key itself gets no `schemaYaml11Boolean` warning: the hint `yaml11Boolean` stands there, unless the schema names the key (see [`yaml11KeysFollowSchema`](#yaml11keysfollowschema)). A scalar inside a key that is a collection (`? [on]`) is no key itself and keeps the warning.
 - A key that is an alias (`*a :`) is checked as the node the alias refers to: the last node before it that has the anchor. After `port: &a 8080`, the key `*a :` is a number and fails `propertyNames: {type: string}`; after `name: &a web` it passes. An alias inside a key that is a collection (`? [*a]`), and one inside the node an alias refers to, is resolved the same way.
 - A finding about the node an alias refers to stands on the alias, with the ordinary code (`schemaType`, `schemaEnum`, …) and without a quick fix: a fix would have to rewrite the anchored node, not the key. So `*a :` after `mode: &a 0755` gets `schemaType`, where the key `0755:` gets `schemaUnquotedString`. A sequence with two wrong items gives two errors on the alias. The hint on the anchored scalar itself (`mode: &a 0755`) stays as it is.
 - An alias with no anchor of its name before it is not checked, and no schema reports the key because of it; `propertyNames: false` reports every key, this one too.
@@ -394,14 +395,14 @@ A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts a
 
 **Formatting:** the version does not decide what the formatter removes. [`formatRemoveUnneededQuotes`](#formatremoveunneededquotes) and [`formatRemoveRedundantTags`](#formatremoveredundanttags) remove quotes or a tag only where YAML 1.1 and YAML 1.2 read the same data afterwards, in every file: `enabled: "yes"` keeps its quotes and `enabled: !!str yes` its tag in a file of version `"1.2"` too. A plain scalar stays plain in both versions (`on: push`), and without those settings every quoted string keeps its quotes and every tag stays.
 
-**Hints about YAML 1.1:** a document read as YAML 1.2 gets compatibility diagnostics for plain scalars that a YAML 1.1 program reads differently — many tools (Kubernetes, Ansible, GitLab CI) use YAML 1.1 parsers such as go-yaml v2, PyYAML, and SnakeYAML.
+**Hints about YAML 1.1:** a document read as YAML 1.2 gets compatibility diagnostics for plain scalars that a YAML 1.1 program reads differently — many tools (Kubernetes, Ansible, GitLab CI) use YAML 1.1 parsers such as go-yaml v2, PyYAML, and SnakeYAML. A mapping key that the schema of the file names gets none, see [`yaml11KeysFollowSchema`](#yaml11keysfollowschema).
 
 | Diagnostic | Severity | Trigger |
 |---|---|---|
 | `yaml11Boolean` | Warning | Plain scalar is a boolean in YAML 1.1 and a string in YAML 1.2 (`yes`, `no`, `on`, `off`, `y`, `n`, and case variants) |
 | `yaml11Octal` | Info | Plain scalar is a number in both versions, and not the same one (`0777`: the octal number 511 in YAML 1.1, the decimal number 777 in YAML 1.2). The message names both readings. `007` is 7 in both versions and gets no hint |
 | `yaml11Number` | Info | Plain scalar is a number in one version and text in the other: `1_000` (1000), `0b101` (5) and `22:22` (1342, base 60) are numbers in YAML 1.1 only; `0o17` (15), `1e3` (1000.0) and `0899` (899) in YAML 1.2 only. The message names the number and the version |
-| `schemaYaml11Boolean` | Warning | Field is schema-typed as `string` and value is a YAML 1.1 boolean — passes the 1.2 type check but downstream 1.1 tools will corrupt it silently. Not given for a mapping key itself, which has the hint `yaml11Boolean` |
+| `schemaYaml11Boolean` | Warning | Field is schema-typed as `string` and value is a YAML 1.1 boolean — passes the 1.2 type check but downstream 1.1 tools will corrupt it silently. Not given for a mapping key itself, which has the hint `yaml11Boolean` unless the schema names the key |
 | `schemaYaml11BooleanType` | Error | The schema expects a boolean — through `type`, or an `enum` or `const` that holds it — and the value is a YAML 1.1 boolean form. Stands in place of `schemaType`, `schemaEnum` or `schemaConst` and explains that `yes` is not a boolean in YAML 1.2 |
 
 A document read as YAML 1.1 gets none of the five: it is read the way they warn about. YAML embedded in a string gets none of the schema diagnostics among them either, see [YAML Embedded in a String](#yaml-embedded-in-a-string). A scalar with a tag the author wrote (`!!str yes`, `!mytag 0755`) gets none either: the tag fixes its type in both versions, and at a boolean site it gets the ordinary `schemaType`.
@@ -473,6 +474,33 @@ Override this setting for a single file with the `$yamlVersion` modeline (see be
 
 ```json
 { "yamlVersion": "1.1" }
+```
+
+### `yaml11KeysFollowSchema`
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether a mapping key that the schema of the file names gets no hint about YAML 1.1 (`yaml11Boolean`, `yaml11Octal`, `yaml11Number`). With the default, `on:` in a GitHub workflow gets no hint: the workflow schema prescribes that key word for word.
+
+**When to set `false`:** when a YAML 1.1 program loads the files and you want the hint on every key that it reads differently, also on the keys the schema names. The other ways to say that a YAML 1.1 program reads a file are [`yamlVersion`](#yamlversion) and its modeline: the file then gets no hints, and its scalars are read as YAML 1.1.
+
+**Which keys the schema names.** A key that completion would offer at that place: the schema found for the mapping lists it in `properties`, directly or through `$ref`, `allOf`, `anyOf` or `oneOf`, with a schema other than `false`. Every other key keeps its hint:
+
+- a key that only `patternProperties`, `additionalProperties`, `if`/`then`/`else` or a dependency keyword covers;
+- a key named only beside a `$ref`: the server reads no keyword beside `$ref` yet;
+- a key named only in a branch of a mapping above it that completion does not take;
+- a key inside a key that is a sequence or a mapping, and a key in the value of such a key or of an alias key (`? [a]` and `*a :` have no name a schema could list);
+- every key when no schema applies to the file, with `$schema=none`, and when the schema could not be loaded.
+
+A mapping that is used through an alias or merged in through `<<` is judged where it is written. All documents of a file are judged by the schema that validates the file. A value keeps every hint, whatever the schema says about it: the author chooses a value.
+
+The lookups for one file work within a step budget, as schema validation does. A very large file under a very large schema can use it up; the keys after that point keep their hints.
+
+The setting has no modeline. A change applies to a document with its next change.
+
+```json
+{ "yaml11KeysFollowSchema": false }
 ```
 
 ### `formatValidation`
@@ -863,7 +891,7 @@ Some validators are always active; others depend on settings.
 | Custom tag validation | `customTags` | off (empty = disabled) |
 | JSON Schema validation | `schemas` / modeline / K8s auto-detect / SchemaStore | off (no schema = disabled) |
 | Schema `format` keyword validation | `formatValidation` | on (when schema is active) |
-| YAML 1.1 compatibility diagnostics | `yamlVersion` | on (not in a document read as YAML 1.1) |
+| YAML 1.1 compatibility diagnostics | `yamlVersion`, `yaml11KeysFollowSchema` | on (not in a document read as YAML 1.1; not on a mapping key the schema names) |
 | SchemaStore auto-association | `schemaStore` | on |
 
 ## Formatting

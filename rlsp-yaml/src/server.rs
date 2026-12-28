@@ -343,6 +343,15 @@ impl Backend {
             .unwrap_or_default()
     }
 
+    /// Return `true` if a key the schema names gets no YAML 1.1 hint
+    /// (default: `true`).
+    pub(crate) fn get_yaml11_keys_follow_schema(&self) -> bool {
+        self.settings
+            .lock()
+            .ok()
+            .is_none_or(|s| s.yaml11_keys_follow_schema.unwrap_or(true))
+    }
+
     pub(crate) fn get_key_ordering(&self) -> bool {
         self.settings.lock().is_ok_and(|s| s.key_ordering)
     }
@@ -538,6 +547,9 @@ impl Backend {
     /// Normalize `schema_url`, record the association, fetch/cache the schema,
     /// and append schema-validation diagnostics to `diagnostics`.
     ///
+    /// Returns the schema it validated with, `None` on every way that ends
+    /// without one.
+    ///
     /// Failures are logged to the client according to `source`; a run that
     /// stops early is logged for every source.
     ///
@@ -549,7 +561,7 @@ impl Backend {
         diagnostics: &mut Vec<Diagnostic>,
         documents: &[rlsp_yaml_parser::node::Document<rlsp_yaml_parser::Span>],
         source: SchemaSource,
-    ) {
+    ) -> Option<Arc<crate::schema::ParsedSchema>> {
         let normalised = match crate::schema::validate_and_normalize_url(schema_url) {
             Ok(url) => Some(url),
             Err(e) => {
@@ -558,88 +570,89 @@ impl Backend {
             }
         };
 
-        if let Some(url) = normalised {
-            // Record the association (lock → insert → drop).
-            if let Ok(mut assoc) = self.schema_associations.lock() {
-                assoc.insert(uri.clone(), url.clone());
-            }
+        let url = normalised?;
 
-            // Check cache without holding the lock across spawn_blocking.
-            let cached = self
+        // Record the association (lock → insert → drop).
+        if let Ok(mut assoc) = self.schema_associations.lock() {
+            assoc.insert(uri.clone(), url.clone());
+        }
+
+        // Check cache without holding the lock across spawn_blocking.
+        let cached = self
+            .schema_cache
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(&url).cloned());
+
+        let schema = if let Some(s) = cached {
+            // Already parsed as this URL's own schema, with remote `$ref` resolution.
+            Some(s)
+        } else {
+            // Take the cache out of the Mutex so it can be moved into
+            // spawn_blocking (which requires 'static).  Replace with an
+            // empty cache, then put the enriched cache back after the fetch.
+            let mut taken_cache = self
                 .schema_cache
                 .lock()
                 .ok()
-                .and_then(|cache| cache.get(&url).cloned());
+                .map(|mut g| std::mem::take(&mut *g))
+                .unwrap_or_default();
 
-            let schema = if let Some(s) = cached {
-                // Already parsed as this URL's own schema, with remote `$ref` resolution.
-                Some(s)
-            } else {
-                // Take the cache out of the Mutex so it can be moved into
-                // spawn_blocking (which requires 'static).  Replace with an
-                // empty cache, then put the enriched cache back after the fetch.
-                let mut taken_cache = self
-                    .schema_cache
-                    .lock()
-                    .ok()
-                    .map(|mut g| std::mem::take(&mut *g))
-                    .unwrap_or_default();
+            let url_clone = url.clone();
+            let proxy = self.get_http_proxy();
+            let join_result = tokio::task::spawn_blocking(move || {
+                let mut ctx = ParseContext::new(&mut taken_cache, proxy.as_deref());
+                let result =
+                    crate::schema::fetch_schema_raw(&url_clone, proxy.as_deref(), Some(&mut ctx));
+                (result, taken_cache)
+            })
+            .await;
 
-                let url_clone = url.clone();
-                let proxy = self.get_http_proxy();
-                let join_result = tokio::task::spawn_blocking(move || {
-                    let mut ctx = ParseContext::new(&mut taken_cache, proxy.as_deref());
-                    let result = crate::schema::fetch_schema_raw(
-                        &url_clone,
-                        proxy.as_deref(),
-                        Some(&mut ctx),
-                    );
-                    (result, taken_cache)
-                })
-                .await;
-
-                let Ok((fetch_result, returned_cache)) = join_result else {
-                    return;
-                };
-
-                // Merge the returned cache back into the live cache.  merge()
-                // keeps the first-write-wins invariant: any URL inserted by a
-                // concurrent process_schema call during the spawn_blocking
-                // window is not overwritten.
-                if let Ok(mut guard) = self.schema_cache.lock() {
-                    guard.merge(returned_cache);
-                }
-
-                match fetch_result {
-                    Ok((document, schema)) => {
-                        let schema = Arc::new(schema);
-                        if let Ok(mut cache) = self.schema_cache.lock() {
-                            cache.insert_document(url.clone(), document);
-                            cache.insert(url, Arc::clone(&schema));
-                        }
-                        Some(schema)
-                    }
-                    Err(e) => {
-                        self.log_schema_failure(source, &url, &e).await;
-                        None
-                    }
-                }
+            let Ok((fetch_result, returned_cache)) = join_result else {
+                return None;
             };
 
-            if let Some(s) = schema {
-                let format_validation = self.get_format_validation();
-                let validation =
-                    crate::schema_validation::validate_schema(documents, &s, format_validation);
-                diagnostics.extend(validation.diagnostics);
-                if validation.completeness == Completeness::StoppedEarly {
-                    self.log_validation_incomplete(schema_url).await;
+            // Merge the returned cache back into the live cache.  merge()
+            // keeps the first-write-wins invariant: any URL inserted by a
+            // concurrent process_schema call during the spawn_blocking
+            // window is not overwritten.
+            if let Ok(mut guard) = self.schema_cache.lock() {
+                guard.merge(returned_cache);
+            }
+
+            match fetch_result {
+                Ok((document, schema)) => {
+                    let schema = Arc::new(schema);
+                    if let Ok(mut cache) = self.schema_cache.lock() {
+                        cache.insert_document(url.clone(), document);
+                        cache.insert(url, Arc::clone(&schema));
+                    }
+                    Some(schema)
+                }
+                Err(e) => {
+                    self.log_schema_failure(source, &url, &e).await;
+                    None
                 }
             }
+        };
+
+        if let Some(s) = &schema {
+            let format_validation = self.get_format_validation();
+            let validation =
+                crate::schema_validation::validate_schema(documents, s, format_validation);
+            diagnostics.extend(validation.diagnostics);
+            if validation.completeness == Completeness::StoppedEarly {
+                self.log_validation_incomplete(schema_url).await;
+            }
         }
+        schema
     }
 
     /// Route schema validation for a document, trying modeline → workspace
     /// associations → Kubernetes auto-detection → `SchemaStore` in that order.
+    ///
+    /// Returns the schema the documents were validated with, `None` when no
+    /// schema applies or it could not be loaded.
     ///
     /// Lock ordering: `schema_associations` → `schema_cache` (`document_store`
     /// is not held here; diagnostics is accumulated by the caller).
@@ -650,7 +663,7 @@ impl Backend {
         text: &str,
         documents: &[rlsp_yaml_parser::node::Document<rlsp_yaml_parser::Span>],
         diagnostics: &mut Vec<Diagnostic>,
-    ) {
+    ) -> Option<Arc<crate::schema::ParsedSchema>> {
         if let Some(schema_url) = crate::schema::extract_schema_url(text) {
             if schema_url.eq_ignore_ascii_case("none") {
                 // $schema=none disables schema processing for this document.
@@ -659,9 +672,10 @@ impl Backend {
                 if let Ok(mut assoc) = self.schema_associations.lock() {
                     assoc.remove(uri);
                 }
-                // Fall through: non-schema validators already ran above.
-            } else {
-                self.process_schema(
+                return None;
+            }
+            return self
+                .process_schema(
                     uri,
                     &schema_url,
                     diagnostics,
@@ -669,8 +683,6 @@ impl Backend {
                     SchemaSource::Declared,
                 )
                 .await;
-            }
-            return;
         }
         // No modeline — check workspace associations, then auto-detection.
         // get_schemas(), get_kubernetes_version(), and
@@ -688,7 +700,7 @@ impl Backend {
                 documents,
                 SchemaSource::Declared,
             )
-            .await;
+            .await
         } else if let Some(resource) = crate::schema::detect_kubernetes_resource(documents)
             && let Some(schema_url) = crate::schema::kubernetes_schema_url(&resource, &k8s_version)
         {
@@ -701,7 +713,7 @@ impl Backend {
                 documents,
                 SchemaSource::AutoDetectedKubernetes,
             )
-            .await;
+            .await
         } else if schema_store_enabled {
             // Fourth fallback: SchemaStore catalog.
             // get_or_fetch_schemastore_catalog() acquires and releases
@@ -716,8 +728,12 @@ impl Backend {
                     documents,
                     SchemaSource::Declared,
                 )
-                .await;
+                .await
+            } else {
+                None
             }
+        } else {
+            None
         }
     }
 
@@ -795,19 +811,29 @@ impl Backend {
             &allowed_tags,
         ));
 
+        // Schema validation — see run_schema_validation for routing logic.
+        // It runs first because the hints need its schema; its diagnostics
+        // keep their place after those of the validators.
+        let mut schema_diagnostics = Vec::new();
+        let schema = self
+            .run_schema_validation(&uri, text, documents, &mut schema_diagnostics)
+            .await;
+
         // YAML 1.1 compatibility: the validator hints in the documents read
-        // as YAML 1.2 and in no other.
+        // as YAML 1.2 and in no other, and not on a key the schema names
+        // unless the setting asks for those hints.
+        let named = schema
+            .as_deref()
+            .filter(|_| self.get_yaml11_keys_follow_schema());
         diagnostics.extend(crate::validation::validators::validate_yaml11_compat(
-            documents,
+            documents, named,
         ));
 
         diagnostics.extend(crate::validation::validators::validate_large_integer_keys(
             documents,
         ));
 
-        // Schema validation — see run_schema_validation for routing logic.
-        self.run_schema_validation(&uri, text, documents, &mut diagnostics)
-            .await;
+        diagnostics.extend(schema_diagnostics);
 
         // Filter out suppressed diagnostics before storing and publishing.
         let suppressions = crate::validation::suppression::build_suppression_map(text);

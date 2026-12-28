@@ -165,7 +165,7 @@ If you prefer to point Zed at a locally installed binary, add to Zed settings (`
 - Key ordering enforcement (opt-in)
 - Custom tag validation (workspace settings + modeline)
 - JSON Schema validation (required properties, type checking, enum constraints)
-- YAML 1.1 compatibility diagnostics (warns when values like `yes`/`no`/`0777`/`1_000`/`0o17` would be interpreted differently by 1.1 parsers; quick fixes to quote or convert; not in a document read as YAML 1.1, and not for a value with a tag)
+- YAML 1.1 compatibility diagnostics (warns when values like `yes`/`no`/`0777`/`1_000`/`0o17` would be interpreted differently by 1.1 parsers; quick fixes to quote or convert; not in a document read as YAML 1.1, not for a value with a tag, and not on a mapping key that the schema names, see `yaml11KeysFollowSchema`)
 
 **Schema support:**
 

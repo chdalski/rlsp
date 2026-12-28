@@ -23,6 +23,7 @@ mod kubernetes_detection;
 mod large_integer_keys;
 mod lifecycle;
 mod load_agreement;
+mod named_keys;
 mod navigation;
 mod nesting_depth;
 mod on_type_formatting;

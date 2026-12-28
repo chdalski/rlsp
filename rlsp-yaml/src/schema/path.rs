@@ -2,6 +2,7 @@
 
 //! Lookup of the sub-schema at a path through a parsed schema.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::hash_map::Entry;
@@ -47,6 +48,51 @@ pub enum SchemaPathSegment {
     Item(usize),
 }
 
+/// Steps a caller grants a series of lookups: [`resolve_schema_path_within`]
+/// and [`names_key_within`] pay from it, at the prices of
+/// `KEY_FALLBACK_STEP_ALLOWANCE`.
+///
+/// A caller that looks up once per request needs none. One that looks up for
+/// every mapping of a document does: document and schema both come from
+/// outside, and the work of a series is the one times the other.
+#[derive(Debug)]
+pub struct LookupBudget {
+    left: Cell<usize>,
+    refused: Cell<bool>,
+}
+
+impl LookupBudget {
+    #[must_use]
+    pub const fn new(steps: usize) -> Self {
+        Self {
+            left: Cell::new(steps),
+            refused: Cell::new(false),
+        }
+    }
+
+    /// Take `steps`. A payment the budget does not cover is refused, and so is
+    /// every payment after it: what was found by then is no answer.
+    pub fn spend(&self, steps: usize) -> bool {
+        let mut left = self.left.get();
+        let paid = !self.refused.get() && spend(&mut left, steps);
+        self.left.set(left);
+        self.refused.set(!paid);
+        paid
+    }
+
+    /// Whether a payment was refused.
+    #[must_use]
+    pub const fn is_spent(&self) -> bool {
+        self.refused.get()
+    }
+
+    /// The steps that are left.
+    #[must_use]
+    pub const fn left(&self) -> usize {
+        self.left.get()
+    }
+}
+
 /// The `allOf`, `anyOf` and `oneOf` branches of `schema`, in that order.
 pub fn composition_branches(schema: &JsonSchema) -> impl DoubleEndedIterator<Item = &JsonSchema> {
     [&schema.all_of, &schema.any_of, &schema.one_of]
@@ -68,6 +114,18 @@ pub fn walk_composition<'a>(
     schema: &'a JsonSchema,
     visit: &mut impl FnMut(&'a JsonSchema) -> ControlFlow<()>,
 ) -> ControlFlow<()> {
+    // Without a budget no payment is refused.
+    walk_composition_within(parsed, schema, None, visit).unwrap_or(ControlFlow::Continue(()))
+}
+
+/// [`walk_composition`] that pays `budget` a step for each branch before it
+/// queues it. `None` when a payment is refused: the walk is not finished.
+fn walk_composition_within<'a>(
+    parsed: &'a ParsedSchema,
+    schema: &'a JsonSchema,
+    budget: Option<&LookupBudget>,
+    visit: &mut impl FnMut(&'a JsonSchema) -> ControlFlow<()>,
+) -> Option<ControlFlow<()>> {
     // Targets are told apart by address: `schema` may already be a resolved
     // target that a branch refers to again.
     let mut entered: HashSet<*const JsonSchema> = HashSet::from([ptr::from_ref(schema)]);
@@ -77,10 +135,15 @@ pub fn walk_composition<'a>(
         if node.reference.is_some() && !entered.insert(ptr::from_ref(schema)) {
             continue;
         }
-        visit(schema)?;
+        if visit(schema).is_break() {
+            return Some(ControlFlow::Break(()));
+        }
+        if !budget.is_none_or(|budget| budget.spend(composition_branches(schema).count())) {
+            return None;
+        }
         stack.extend(composition_branches(schema).rev());
     }
-    ControlFlow::Continue(())
+    Some(ControlFlow::Continue(()))
 }
 
 /// Whether `schema` names `key`: one of the schemas that apply at its place
@@ -88,7 +151,24 @@ pub fn walk_composition<'a>(
 /// than `false`. A key that only `patternProperties` or
 /// `additionalProperties` covers is not named.
 pub fn names_key(parsed: &ParsedSchema, schema: &JsonSchema, key: &str) -> bool {
-    walk_composition(parsed, schema, &mut |schema| {
+    names_key_within(parsed, schema, key, None).unwrap_or(false)
+}
+
+/// [`names_key`] that pays `budget` for the walk and for reading the key at
+/// each schema it visits. `None` when a payment is refused: whether a schema
+/// beyond that point names the key is not known.
+pub fn names_key_within(
+    parsed: &ParsedSchema,
+    schema: &JsonSchema,
+    key: &str,
+    budget: Option<&LookupBudget>,
+) -> Option<bool> {
+    let mut refused = false;
+    let walked = walk_composition_within(parsed, schema, budget, &mut |schema| {
+        if !budget.is_none_or(|budget| budget.spend(1 + key.len() / WORK_PER_STEP)) {
+            refused = true;
+            return ControlFlow::Break(());
+        }
         let named = schema
             .properties
             .as_ref()
@@ -99,8 +179,8 @@ pub fn names_key(parsed: &ParsedSchema, schema: &JsonSchema, key: &str) -> bool 
         } else {
             ControlFlow::Continue(())
         }
-    })
-    .is_break()
+    })?;
+    (!refused).then_some(walked.is_break())
 }
 
 /// Walk the schema tree from `schema` following `path`, returning the
@@ -152,24 +232,78 @@ pub fn resolve_schema_path<'a>(
     schema: &'a JsonSchema,
     path: &[SchemaPathSegment],
 ) -> Option<&'a JsonSchema> {
-    resolve_within(parsed, schema, path, KEY_FALLBACK_STEP_ALLOWANCE)
+    resolve_within(parsed, schema, path, KEY_FALLBACK_STEP_ALLOWANCE, None)
 }
 
-/// [`resolve_schema_path`] with a second pass of `allowance` steps.
+/// [`resolve_schema_path`] that pays `budget` for both passes: the first pass
+/// at the prices of the second. The second pass keeps its own allowance.
+/// `None` also when a payment is refused.
+pub fn resolve_schema_path_within<'a>(
+    parsed: &'a ParsedSchema,
+    schema: &'a JsonSchema,
+    path: &[SchemaPathSegment],
+    budget: &LookupBudget,
+) -> Option<&'a JsonSchema> {
+    resolve_within(
+        parsed,
+        schema,
+        path,
+        KEY_FALLBACK_STEP_ALLOWANCE,
+        Some(budget),
+    )
+}
+
+/// [`resolve_schema_path`] with a second pass of `allowance` steps, and with
+/// the `budget` of a series of lookups when there is one.
 fn resolve_within<'a>(
     parsed: &'a ParsedSchema,
     schema: &'a JsonSchema,
     path: &[SchemaPathSegment],
     allowance: usize,
+    budget: Option<&LookupBudget>,
 ) -> Option<&'a JsonSchema> {
-    match walk(parsed, schema, path, None) {
+    match walk(parsed, schema, path, Payer::Budget(budget)) {
         Ok(found) => Some(found),
         Err(Missing {
             key_fallbacks: false,
         }) => None,
         Err(Missing {
             key_fallbacks: true,
-        }) => walk(parsed, schema, path, Some(&mut Allowance::new(allowance))).ok(),
+        }) => {
+            // The second pass spends no more than the budget has left, and
+            // the budget pays what it spent.
+            let granted = budget.map_or(allowance, |budget| allowance.min(budget.left()));
+            let mut second = Allowance::new(granted);
+            let found = walk(parsed, schema, path, Payer::Allowance(&mut second));
+            let paid = budget.is_none_or(|budget| budget.spend(granted - second.left));
+            found.ok().filter(|_| paid)
+        }
+    }
+}
+
+/// Who pays for a walk.
+enum Payer<'a, 'w> {
+    /// The first pass: the budget of a series of lookups, or nobody.
+    Budget(Option<&'w LookupBudget>),
+    /// The second pass: its allowance, which also finds the schemas for a key
+    /// that no `properties` entry names.
+    Allowance(&'w mut Allowance<'a>),
+}
+
+impl<'a> Payer<'a, '_> {
+    /// Take `steps`. `false` when the payment is refused.
+    fn charge(&mut self, steps: usize) -> bool {
+        match self {
+            Payer::Budget(budget) => budget.is_none_or(|budget| budget.spend(steps)),
+            Payer::Allowance(allowance) => spend(&mut allowance.left, steps),
+        }
+    }
+
+    const fn allowance(&mut self) -> Option<&mut Allowance<'a>> {
+        match self {
+            Payer::Budget(_) => None,
+            Payer::Allowance(allowance) => Some(allowance),
+        }
     }
 }
 
@@ -256,13 +390,6 @@ impl<'a> Allowance<'a> {
     }
 }
 
-/// Take `steps` from `allowance` when there is one. `false` when it refuses.
-fn charge(allowance: &mut Option<&mut Allowance<'_>>, steps: usize) -> bool {
-    allowance
-        .as_deref_mut()
-        .is_none_or(|allowance| spend(&mut allowance.left, steps))
-}
-
 /// The schema `schema` has for the item at `index`, as validation applies them:
 /// the `prefixItems` entry at `index` when it is within the prefix, otherwise
 /// `items`, otherwise the `additionalItems` schema. `None` when the schema says
@@ -291,7 +418,7 @@ fn walk<'a>(
     parsed: &'a ParsedSchema,
     schema: &'a JsonSchema,
     path: &[SchemaPathSegment],
-    mut allowance: Option<&mut Allowance<'a>>,
+    mut payer: Payer<'a, '_>,
 ) -> Result<&'a JsonSchema, Missing> {
     let mut key_fallbacks = false;
     let mut tried: HashSet<(*const JsonSchema, usize)> = HashSet::new();
@@ -300,7 +427,7 @@ fn walk<'a>(
         let (node, path) = match step {
             Step::Visit(node, path) => (node, path),
             Step::KeyFallback(schema, key, rest) => {
-                let Some(allowance) = allowance.as_deref_mut() else {
+                let Some(allowance) = payer.allowance() else {
                     continue;
                 };
                 let Some(offered) = allowance.schemas_for_key(schema, key) else {
@@ -331,14 +458,12 @@ fn walk<'a>(
             // else the composition branches.
             SchemaPathSegment::Item(index) => {
                 if let Some(item) = schema_at_index(schema, *index) {
-                    if !charge(&mut allowance, 1) {
+                    if !payer.charge(1) {
                         return Err(GIVEN_UP);
                     }
                     stack.push(Step::Visit(item, rest));
                 } else {
-                    if let Some(allowance) = allowance.as_deref_mut()
-                        && !spend(&mut allowance.left, composition_branches(schema).count())
-                    {
+                    if !payer.charge(composition_branches(schema).count()) {
                         return Err(GIVEN_UP);
                     }
                     stack.extend(
@@ -351,13 +476,13 @@ fn walk<'a>(
             }
             SchemaPathSegment::Key(key) => key,
         };
-        if !charge(&mut allowance, key.len() / WORK_PER_STEP) {
+        if !payer.charge(key.len() / WORK_PER_STEP) {
             return Err(GIVEN_UP);
         }
 
         // Direct property lookup.
         if let Some(prop_schema) = schema.properties.as_ref().and_then(|p| p.get(key.as_str())) {
-            if !charge(&mut allowance, 1) {
+            if !payer.charge(1) {
                 return Err(GIVEN_UP);
             }
             stack.push(Step::Visit(prop_schema, rest));
@@ -367,10 +492,10 @@ fn walk<'a>(
         // Walk composition branches; the first branch is tried first. In the
         // second pass the patterns and `additionalProperties` of the schema
         // itself come after all of them.
-        if let Some(allowance) = allowance.as_deref_mut() {
-            if !spend(&mut allowance.left, composition_branches(schema).count()) {
-                return Err(GIVEN_UP);
-            }
+        if !payer.charge(composition_branches(schema).count()) {
+            return Err(GIVEN_UP);
+        }
+        if payer.allowance().is_some() {
             stack.push(Step::KeyFallback(schema, key, rest));
         } else {
             key_fallbacks |=
@@ -464,6 +589,132 @@ mod tests {
         let schema = object_schema(vec![("a", JsonSchema::always_failing())]);
 
         assert!(!names_key(&no_targets(), &schema, "a"));
+    }
+
+    #[test]
+    fn names_key_does_not_count_a_key_whose_schema_refers_to_false() {
+        let parsed = with_targets(
+            object_schema(vec![("a", reference_to(0))]),
+            vec![JsonSchema::always_failing()],
+        );
+
+        assert!(!names_key(&parsed, &parsed.root, "a"));
+    }
+
+    // ---- lookups within the budget of a series ----
+
+    // A walk costs one step and the key's length for each schema it visits,
+    // and one step for each branch before it is queued.
+    #[rstest]
+    #[case::found_at_once(object_schema(vec![("a", string_schema())]), "a", 1)]
+    #[case::found_in_the_last_of_three_branches(
+        all_of(vec![
+            JsonSchema::default(),
+            JsonSchema::default(),
+            object_schema(vec![("a", string_schema())]),
+        ]),
+        "a",
+        7
+    )]
+    #[case::not_found_in_three_branches(
+        all_of(vec![JsonSchema::default(), JsonSchema::default(), JsonSchema::default()]),
+        "a",
+        7
+    )]
+    fn names_key_within_answers_as_names_key_when_the_budget_covers_the_walk(
+        #[case] schema: JsonSchema,
+        #[case] name: &str,
+        #[case] cost: usize,
+    ) {
+        let expected = names_key(&no_targets(), &schema, name);
+
+        let at = LookupBudget::new(cost);
+        let below = LookupBudget::new(cost - 1);
+
+        assert_eq!(
+            names_key_within(&no_targets(), &schema, name, Some(&at)),
+            Some(expected)
+        );
+        assert_eq!(at.left(), 0);
+        assert!(!at.is_spent());
+        assert_eq!(
+            names_key_within(&no_targets(), &schema, name, Some(&below)),
+            None
+        );
+        assert!(below.is_spent());
+    }
+
+    #[test]
+    fn names_key_within_pays_for_the_length_of_the_key_at_each_schema() {
+        let schema = all_of(vec![JsonSchema::default()]);
+        let long = "k".repeat(WORK_PER_STEP * 3);
+        let budget = LookupBudget::new(1_000);
+
+        assert_eq!(
+            names_key_within(&no_targets(), &schema, &long, Some(&budget)),
+            Some(false)
+        );
+
+        // Two schemas at four steps each, and one branch.
+        assert_eq!(1_000 - budget.left(), 9);
+    }
+
+    #[test]
+    fn a_budget_that_refused_a_payment_refuses_every_later_one() {
+        let budget = LookupBudget::new(2);
+
+        assert!(budget.spend(1));
+        assert!(!budget.spend(2));
+        assert!(!budget.spend(0));
+        assert!(budget.is_spent());
+    }
+
+    #[test]
+    fn resolve_schema_path_within_pays_for_the_first_pass() {
+        // `a` is found in the third branch: three branches queued, and the
+        // property's schema.
+        let schema = any_of(vec![
+            JsonSchema::default(),
+            JsonSchema::default(),
+            object_schema(vec![("a", string_schema())]),
+        ]);
+        let at = LookupBudget::new(4);
+        let below = LookupBudget::new(3);
+
+        assert!(resolve_schema_path_within(&no_targets(), &schema, &[key("a")], &at).is_some());
+        assert_eq!(at.left(), 0);
+        assert!(resolve_schema_path_within(&no_targets(), &schema, &[key("a")], &below).is_none());
+        assert!(below.is_spent());
+    }
+
+    #[test]
+    fn resolve_schema_path_within_pays_for_the_second_pass_and_grants_it_no_more_than_is_left() {
+        // The first pass queues nothing; the second pays one step for the
+        // schema `additionalProperties` gives the key.
+        let schema = with_additional(JsonSchema::default(), string_schema());
+        let at = LookupBudget::new(1);
+        let below = LookupBudget::new(0);
+
+        assert!(resolve_schema_path_within(&no_targets(), &schema, &[key("a")], &at).is_some());
+        assert_eq!(at.left(), 0);
+        assert!(resolve_schema_path_within(&no_targets(), &schema, &[key("a")], &below).is_none());
+    }
+
+    // A schema that refers to itself beside many branches queues the branches
+    // again at every level of the path: the budget ends that.
+    #[test]
+    fn resolve_schema_path_within_ends_on_a_wide_schema_that_refers_to_itself() {
+        const BRANCHES: usize = 1_000;
+        const LEVELS: usize = 50;
+        let mut branches = vec![object_schema(vec![("a", reference_to(0))])];
+        branches.extend(vec![JsonSchema::default(); BRANCHES]);
+        let parsed = with_targets(reference_to(0), vec![any_of(branches)]);
+        let path = vec![key("a"); LEVELS];
+        let budget = LookupBudget::new(BRANCHES * 10);
+
+        assert!(resolve_schema_path(&parsed, &parsed.root, &path).is_some());
+        assert!(resolve_schema_path_within(&parsed, &parsed.root, &path, &budget).is_none());
+        assert!(budget.is_spent());
     }
 
     #[test]
@@ -1802,7 +2053,7 @@ mod tests {
         path: &[SchemaPathSegment],
         allowance: usize,
     ) -> Option<String> {
-        match resolve_within(&no_targets(), schema, path, allowance)?
+        match resolve_within(&no_targets(), schema, path, allowance, None)?
             .schema_type
             .as_ref()?
         {
@@ -1816,10 +2067,10 @@ mod tests {
     fn cheapest_allowance(schema: &JsonSchema, path: &[SchemaPathSegment]) -> Option<usize> {
         let parsed = no_targets();
         let (mut low, mut high) = (0, 1_000_000);
-        resolve_within(&parsed, schema, path, high)?;
+        resolve_within(&parsed, schema, path, high, None)?;
         while low < high {
             let middle = low + (high - low) / 2;
-            if resolve_within(&parsed, schema, path, middle).is_some() {
+            if resolve_within(&parsed, schema, path, middle, None).is_some() {
                 high = middle;
             } else {
                 low = middle + 1;
@@ -3149,9 +3400,9 @@ mod tests {
         };
 
         // The price of the pattern is paid; a key that it matches is not additional.
-        assert!(resolve_within(&no_targets(), &schema, &[key("a1")], 100_000).is_none());
+        assert!(resolve_within(&no_targets(), &schema, &[key("a1")], 100_000, None).is_none());
         // Without steps for the walk the answer is none either.
-        assert!(resolve_within(&no_targets(), &schema, &[key("zz")], 0).is_none());
-        assert!(resolve_within(&no_targets(), &schema, &[key("zz")], 100_000).is_some());
+        assert!(resolve_within(&no_targets(), &schema, &[key("zz")], 0, None).is_none());
+        assert!(resolve_within(&no_targets(), &schema, &[key("zz")], 100_000, None).is_some());
     }
 }

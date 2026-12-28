@@ -78,6 +78,9 @@ pub struct Settings {
     /// YAML specification version for formatting and diagnostics (`"1.1"` or
     /// `"1.2"`). Defaults to `"1.2"` when absent.
     pub yaml_version: Option<String>,
+    /// Whether a mapping key the schema names at its place gets no YAML 1.1
+    /// hint. Defaults to `true` when absent.
+    pub yaml11_keys_follow_schema: Option<bool>,
     /// Enable diagnostic validation. Defaults to `true` when absent.
     pub validate: Option<bool>,
     /// Enable hover responses. Defaults to `true` when absent.
@@ -266,6 +269,7 @@ impl SettingsRead {
             color_decorators: reader.field("colorDecorators", BOOLEAN),
             format_validation: reader.field("formatValidation", BOOLEAN),
             yaml_version: reader.field("yamlVersion", TEXT),
+            yaml11_keys_follow_schema: reader.field("yaml11KeysFollowSchema", BOOLEAN),
             validate: reader.field("validate", BOOLEAN),
             hover: reader.field("hover", BOOLEAN),
             completion: reader.field("completion", BOOLEAN),
@@ -466,7 +470,7 @@ mod tests {
 
     use super::*;
 
-    const BOOLEAN_KEYS: [&str; 16] = [
+    const BOOLEAN_KEYS: [&str; 17] = [
         "keyOrdering",
         "schemaStore",
         "formatSingleQuote",
@@ -475,6 +479,7 @@ mod tests {
         "formatRemoveRedundantTags",
         "colorDecorators",
         "formatValidation",
+        "yaml11KeysFollowSchema",
         "validate",
         "hover",
         "completion",
@@ -542,6 +547,7 @@ mod tests {
             "colorDecorators": false,
             "formatValidation": false,
             "yamlVersion": "1.1",
+            "yaml11KeysFollowSchema": false,
             "validate": false,
             "hover": false,
             "completion": false,
@@ -593,6 +599,7 @@ mod tests {
                 color_decorators: Some(false),
                 format_validation: Some(false),
                 yaml_version: Some("1.1".to_string()),
+                yaml11_keys_follow_schema: Some(false),
                 validate: Some(false),
                 hover: Some(false),
                 completion: Some(false),

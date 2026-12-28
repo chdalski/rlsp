@@ -32,7 +32,7 @@ pub fn i11_collect_diagnostics(
         docs,
         &ValidationSettings::default(),
     ));
-    all.extend(validate_yaml11_compat(docs));
+    all.extend(validate_yaml11_compat(docs, Some(schema)));
     all.extend(validate_large_integer_keys(docs));
     all.extend(validate_schema(docs, schema, false).diagnostics);
     all

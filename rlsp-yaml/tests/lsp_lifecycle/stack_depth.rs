@@ -1459,6 +1459,62 @@ fn the_validators_reach_the_bottom_at_512_levels() {
     });
 }
 
+// ---- a named key at the bottom of a document ----
+
+/// A document of `levels` mappings, each the value of `k`, whose deepest one
+/// has the keys `on` and `yes`.
+fn hint_keys_at_the_bottom(levels: usize) -> String {
+    let indent = "  ".repeat(levels - 1);
+    let stairs = (0..levels - 1).fold(String::new(), |text, level| {
+        text + &"  ".repeat(level) + "k:\n"
+    });
+    format!("{stairs}{indent}on: 1\n{indent}yes: 2\n")
+}
+
+/// Open such a document against a schema that names `k` and `on` at every
+/// level: the hint validator builds the path to the deepest mapping and asks
+/// the schema there, at the bottom of its own recursion. `on` gets no hint
+/// and `yes` keeps its one.
+async fn judge_keys_at_the_bottom(levels: usize) {
+    let schema = json!({ "properties": { "k": { "$ref": "#" }, "on": {} } });
+    let proxy = schema_proxy(&schema);
+    let (mut service, _log) =
+        start_server_showing_disabled_actions(settings(&proxy, levels, Formatter::Default)).await;
+
+    send(
+        &mut service,
+        did_open_notification(URI, &hint_keys_at_the_bottom(levels)),
+    )
+    .await;
+
+    assert!(schema_fetched(&proxy));
+    let diagnostics = diagnostics_of(&service, URI);
+    let hints: Vec<u32> = diagnostics
+        .iter()
+        .filter(|d| codes(std::slice::from_ref(d)) == ["yaml11Boolean"])
+        .map(|d| d.range.start.line)
+        .collect();
+    assert_eq!(hints, [lsp(levels)], "{diagnostics:?}");
+}
+
+#[test]
+fn a_named_key_at_the_bottom_gets_no_hint_on_2_mib() {
+    run_on_stack("named-key".to_string(), TWO_MIB, || {
+        judge_keys_at_the_bottom(DEFAULT_LEVELS)
+    });
+}
+
+#[test]
+#[ignore = "needs a release build and a process of its own: \
+            cargo test --release -p rlsp-yaml --test lsp_lifecycle -- --ignored --exact \
+            --test-threads=1 stack_depth::a_named_key_at_the_bottom_gets_no_hint_at_512_levels"]
+fn a_named_key_at_the_bottom_gets_no_hint_at_512_levels() {
+    assert_release_build();
+    run_on_stack("named-key-512".to_string(), RELEASE_STACK, || {
+        judge_keys_at_the_bottom(MAX_LEVELS)
+    });
+}
+
 // ---- the upper end of the setting, in a release build ----
 
 /// A release build has to run these: the stack of a debug build is far above

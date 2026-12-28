@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### A Key the Schema Names Gets No Hint About YAML 1.1 [completed]
+
+**Date:** 2026-12-28
+**Description:** In a document read as YAML 1.2, a mapping key that the schema of the file names at its place no longer gets a hint about YAML 1.1 (`yaml11Boolean`, `yaml11Octal`, `yaml11Number`): `on:` in a GitHub workflow was warned about although the workflow schema prescribes that key (GitHub issue 125). Named is what completion would offer there: the schema found for the mapping lists the key in `properties`, directly or through `$ref`, `allOf`, `anyOf`, `oneOf`, with a schema other than `false`. The new setting `yaml11KeysFollowSchema` (default `true`) brings the hints on named keys back when `false`. Every other key keeps its hint, and so does every value. The list of keys that are not named is in the [configuration reference](configuration.md#yaml11keysfollowschema).
+**Complexity:** Medium
+**Comment:** Decided by the user: neither YAML version tells keys from values when a plain scalar is resolved, so the user decides (rule 5 of "What the Server Answers"). The schema prescribes a key word for word, so the author has no other spelling to choose, while a value is the author's choice: there the hint, or the warning `schemaYaml11Boolean`, stays. The schema does not say which YAML version its program reads with; who feeds the file to a YAML 1.1 program sets `yaml11KeysFollowSchema` to `false` or `yamlVersion` to `1.1`. Three cases keep the hint although a reader might expect otherwise. A key in the value of a key that is a collection, although completion offers keys there: a schema cannot name a key that is a collection, so no schema says what was meant below it; the same holds below an alias key, which has no name. A key named only beside a `$ref`: JSON Schema 2020-12 lets keywords stand beside `$ref`, and the server ignores them there in every draft, as completion does, until `$ref` is read by the declared draft. A key whose lookup does not end: the path to a mapping is resolved within the step allowance of hover and completion, and all lookups of one file within a step budget of their own, since the document and the schema both come from outside; a key beyond it keeps its hint. A mapping used through an alias or merged in through `<<` is judged where it is written.
+**Tier:** 1
+
 ### An Alias in a Key Under `propertyNames` Is the Node It Refers To [completed]
 
 **Date:** 2026-12-23

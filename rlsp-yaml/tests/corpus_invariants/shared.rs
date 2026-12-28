@@ -188,7 +188,7 @@ pub fn collect_all_diagnostics(
         docs,
         &ValidationSettings::default(),
     ));
-    all.extend(validate_yaml11_compat(docs));
+    all.extend(validate_yaml11_compat(docs, None));
     all.extend(validate_large_integer_keys(docs));
     all
 }

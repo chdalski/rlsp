@@ -108,7 +108,13 @@ Rules:
    (`src/mapping_keys.rs`). Where the parser gives no value, or an infinity
    the text does not spell, they are the same only with equal tag and text.
 5. **Hints about the other version exist only in mode 1.2.** A hint warns
-   where no schema says what was meant. On a key itself the hint stands, and
+   where no schema says what was meant. For a key the schema of the file
+   says it by naming the key at its place, as completion would offer it
+   there: such a key gets no hint, unless the setting
+   `yaml11KeysFollowSchema` asks for it. A schema cannot name a key that is
+   a collection, and an alias key has no name, so a key in or below one
+   keeps its hint. A lookup that does not end within its step budget names
+   nothing. On every other key the hint stands, and
    schema validation gives no warning about the other version there; a
    scalar inside a key that is a collection is no key itself. The explained
    error of rule 3 stands in both modes. A warning about what programs make

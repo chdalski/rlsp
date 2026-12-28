@@ -16,6 +16,7 @@ export interface ServerSettings {
   colorDecorators: boolean;
   schemas: Record<string, string | string[]>;
   yamlVersion: string;
+  yaml11KeysFollowSchema: boolean;
   validate: boolean;
   flowStyle: string;
   formatEnforceBlockStyle: boolean;
@@ -52,6 +53,7 @@ export function getConfig(): ServerSettings {
     colorDecorators: cfg.get('colorDecorators', true),
     schemas: cfg.get<Record<string, string | string[]>>('schemas', {}),
     yamlVersion: cfg.get<string>('yamlVersion', '1.2'),
+    yaml11KeysFollowSchema: cfg.get<boolean>('yaml11KeysFollowSchema', true),
     validate: cfg.get<boolean>('validate', true),
     flowStyle: cfg.get<string>('flowStyle', 'warning'),
     formatEnforceBlockStyle: cfg.get<boolean>('formatEnforceBlockStyle', false),

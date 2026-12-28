@@ -4,6 +4,11 @@ use rlsp_yaml_parser::node::{Document, Node};
 use rlsp_yaml_parser::{LineIndex, ScalarValue, Span};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
 
+use crate::schema::path::{
+    LookupBudget, SchemaPathSegment, names_key_within, resolve_schema_path_within,
+};
+use crate::schema::pattern::WORK_PER_STEP;
+use crate::schema::{JsonSchema, ParsedSchema};
 use crate::server::YamlVersion;
 use crate::version_readings::{
     Difference, decimal_spelling, diverging, number_text, without_leading_zeros,
@@ -11,6 +16,16 @@ use crate::version_readings::{
 };
 
 use super::truncate_name;
+
+/// Steps the lookups of one run of [`validate_yaml11_compat`] may spend, for
+/// all documents of a file together.
+///
+/// The document and its schema both come from outside, and the validator
+/// looks up once for each mapping that has a key with a hint, on every change
+/// of the document. The size is the work worth about 180 ms, at the step of
+/// `KEY_FALLBACK_STEP_ALLOWANCE` in `src/schema/path.rs`; a mapping of an
+/// ordinary file costs a few steps.
+const LOOKUP_STEPS: usize = 1_000_000;
 
 /// Validate YAML 1.1 compatibility for plain scalars.
 ///
@@ -25,22 +40,41 @@ use super::truncate_name;
 ///   read as YAML 1.2 reads this one
 ///
 /// A quoted scalar is a string in both versions, and a written tag fixes the
-/// type in both: neither gets a hint.
+/// type in both: neither gets a hint. Nor does a key that `named`, the schema
+/// of the file, names at its place ([`names_key_within`]): the schema says
+/// what was meant. The lookups work within [`LOOKUP_STEPS`]; a key whose
+/// lookup they do not cover keeps its hint.
 ///
 /// Walks the whole tree, so its stack use follows the nesting depth, which the
 /// loader bounds. Pass documents from a nesting-limited, non-`Resolved` load.
 /// Each scalar is read once more under each version, in time linear in its
 /// length.
 #[must_use]
-pub fn validate_yaml11_compat(docs: &[Document<Span>]) -> Vec<Diagnostic> {
+pub fn validate_yaml11_compat(
+    docs: &[Document<Span>],
+    named: Option<&ParsedSchema>,
+) -> Vec<Diagnostic> {
+    hints(docs, named, &LookupBudget::new(LOOKUP_STEPS))
+}
+
+/// [`validate_yaml11_compat`] with the lookups paid from `budget`.
+fn hints(
+    docs: &[Document<Span>],
+    named: Option<&ParsedSchema>,
+    budget: &LookupBudget,
+) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     // A hint about the other version is for a document read as YAML 1.2.
     for doc in docs
         .iter()
         .filter(|doc| YamlVersion::of(doc) == YamlVersion::V1_2)
     {
-        let idx = doc.line_index();
-        collect_yaml11_diagnostics(&doc.root, Place::Value, &mut diagnostics, idx);
+        let mut walk = Walk {
+            named: named.map(|schema| (schema, budget)),
+            idx: doc.line_index(),
+            diagnostics: &mut diagnostics,
+        };
+        walk.collect(&doc.root, Place::Value, At::Root);
     }
     diagnostics
 }
@@ -55,47 +89,174 @@ enum Place {
     Value,
 }
 
-/// Recursively walk a YAML node and emit diagnostics for YAML 1.1 compatibility issues.
-fn collect_yaml11_diagnostics(
-    node: &Node<Span>,
-    place: Place,
-    diagnostics: &mut Vec<Diagnostic>,
-    idx: &LineIndex,
-) {
-    match node {
-        Node::Scalar { value, loc, .. } => {
-            let Some((severity, code, message)) =
-                diverging(node).and_then(|difference| hint(value, difference, place))
-            else {
-                return;
-            };
-            let (start_line_1based, start_col) = idx.line_column(loc.start);
-            let (_, end_col) = idx.line_column(loc.end);
-            let start_line = start_line_1based.saturating_sub(1);
-            diagnostics.push(Diagnostic {
-                range: Range::new(
-                    Position::new(start_line, start_col),
-                    Position::new(start_line, end_col),
-                ),
-                severity: Some(severity),
-                code: Some(NumberOrString::String(code.to_string())),
-                message,
-                source: Some("rlsp-yaml".to_string()),
-                ..Diagnostic::default()
+/// Where a node stands in its document, for the path that leads to its
+/// schema. It refers to the place above it, so the walk copies no key text
+/// on its way down.
+#[derive(Clone, Copy)]
+enum At<'a> {
+    /// The root of a document.
+    Root,
+    /// The value of the key `name`, or the item `index`, of the node at `parent`.
+    Below {
+        parent: &'a Self,
+        segment: Segment<'a>,
+    },
+    /// Inside a key, or in the value of a key that has no name: a
+    /// collection or an alias. No path leads there, so no schema names a key.
+    NoPath,
+}
+
+#[derive(Clone, Copy)]
+enum Segment<'a> {
+    Key(&'a str),
+    Item(usize),
+}
+
+impl At<'_> {
+    /// The path from the root of the document to this place, paid for from
+    /// `budget` before it is built. `None` where no path leads, and when the
+    /// payment is refused.
+    fn path(&self, budget: &LookupBudget) -> Option<Vec<SchemaPathSegment>> {
+        let mut segments = 0_usize;
+        let mut key_bytes = 0_usize;
+        let mut at = self;
+        loop {
+            match at {
+                At::Root => break,
+                At::NoPath => return None,
+                At::Below { parent, segment } => {
+                    segments += 1;
+                    if let Segment::Key(name) = segment {
+                        key_bytes = key_bytes.saturating_add(name.len());
+                    }
+                    at = parent;
+                }
+            }
+        }
+        if !budget.spend(segments.saturating_add(key_bytes / WORK_PER_STEP)) {
+            return None;
+        }
+        let mut path = Vec::with_capacity(segments);
+        let mut at = self;
+        while let At::Below { parent, segment } = at {
+            path.push(match segment {
+                Segment::Key(name) => SchemaPathSegment::Key((*name).to_string()),
+                Segment::Item(index) => SchemaPathSegment::Item(*index),
             });
+            at = parent;
         }
-        Node::Mapping { entries, .. } => {
-            for (key, value) in entries {
-                collect_yaml11_diagnostics(key, Place::Key, diagnostics, idx);
-                collect_yaml11_diagnostics(value, Place::Value, diagnostics, idx);
+        path.reverse();
+        Some(path)
+    }
+}
+
+/// The schema of a mapping, looked up when its first key with a hint asks.
+enum MappingSchema<'s> {
+    NotAsked,
+    /// `None`: no schema applies to the mapping, or the lookup did not end.
+    Asked(Option<&'s JsonSchema>),
+}
+
+/// One walk of a document's tree.
+struct Walk<'d, 's> {
+    /// The schema of the file and the budget of its lookups, when keys
+    /// follow a schema.
+    named: Option<(&'s ParsedSchema, &'s LookupBudget)>,
+    idx: &'d LineIndex,
+    diagnostics: &'d mut Vec<Diagnostic>,
+}
+
+impl<'s> Walk<'_, 's> {
+    /// Recursively walk a YAML node and emit diagnostics for YAML 1.1 compatibility issues.
+    fn collect(&mut self, node: &Node<Span>, place: Place, at: At<'_>) {
+        match node {
+            Node::Scalar { .. } => {
+                if let Some(diagnostic) = self.hint_on(node, place) {
+                    self.diagnostics.push(diagnostic);
+                }
             }
-        }
-        Node::Sequence { items, .. } => {
-            for item in items {
-                collect_yaml11_diagnostics(item, Place::Value, diagnostics, idx);
+            Node::Mapping { entries, .. } => {
+                let mut schema = MappingSchema::NotAsked;
+                for (key, value) in entries {
+                    let below = match key {
+                        Node::Scalar { value: name, .. } => {
+                            if let Some(diagnostic) = self.hint_on(key, Place::Key)
+                                && !self.names(&mut schema, at, name)
+                            {
+                                self.diagnostics.push(diagnostic);
+                            }
+                            At::Below {
+                                parent: &at,
+                                segment: Segment::Key(name),
+                            }
+                        }
+                        Node::Mapping { .. } | Node::Sequence { .. } => {
+                            self.collect(key, Place::Key, At::NoPath);
+                            At::NoPath
+                        }
+                        Node::Alias { .. } => At::NoPath,
+                    };
+                    self.collect(value, Place::Value, below);
+                }
             }
+            Node::Sequence { items, .. } => {
+                for (index, item) in items.iter().enumerate() {
+                    let below = match at {
+                        At::NoPath => At::NoPath,
+                        At::Root | At::Below { .. } => At::Below {
+                            parent: &at,
+                            segment: Segment::Item(index),
+                        },
+                    };
+                    self.collect(item, Place::Value, below);
+                }
+            }
+            Node::Alias { .. } => {}
         }
-        Node::Alias { .. } => {}
+    }
+
+    /// Whether the schema of the mapping at `at` names its key `name`.
+    /// `false` when that is not known: the lookups ended at their budget.
+    fn names(&self, schema: &mut MappingSchema<'s>, at: At<'_>, name: &str) -> bool {
+        let Some((parsed, budget)) = self.named else {
+            return false;
+        };
+        if budget.is_spent() {
+            return false;
+        }
+        if matches!(schema, MappingSchema::NotAsked) {
+            *schema =
+                MappingSchema::Asked(at.path(budget).and_then(|path| {
+                    resolve_schema_path_within(parsed, &parsed.root, &path, budget)
+                }));
+        }
+        let MappingSchema::Asked(Some(mapping_schema)) = schema else {
+            return false;
+        };
+        names_key_within(parsed, mapping_schema, name, Some(budget)) == Some(true)
+    }
+
+    /// The hint for the scalar `node` at `place`, if it gets one.
+    fn hint_on(&self, node: &Node<Span>, place: Place) -> Option<Diagnostic> {
+        let Node::Scalar { value, loc, .. } = node else {
+            return None;
+        };
+        let (severity, code, message) =
+            diverging(node).and_then(|difference| hint(value, difference, place))?;
+        let (start_line_1based, start_col) = self.idx.line_column(loc.start);
+        let (_, end_col) = self.idx.line_column(loc.end);
+        let start_line = start_line_1based.saturating_sub(1);
+        Some(Diagnostic {
+            range: Range::new(
+                Position::new(start_line, start_col),
+                Position::new(start_line, end_col),
+            ),
+            severity: Some(severity),
+            code: Some(NumberOrString::String(code.to_string())),
+            message,
+            source: Some("rlsp-yaml".to_string()),
+            ..Diagnostic::default()
+        })
     }
 }
 
@@ -201,14 +362,16 @@ mod tests {
     use tower_lsp::lsp_types::{DiagnosticSeverity, NumberOrString};
 
     use super::*;
+    use crate::schema::parse_schema;
     use crate::test_utils::{
         assert_loads, nested_flow, parse_docs, parse_docs_as, staircase, text_of,
     };
     use crate::validation::ValidationSettings;
+    use serde_json::json;
 
     fn parse_yaml11(text: &str) -> Vec<Diagnostic> {
         let docs = parse_docs(text);
-        validate_yaml11_compat(&docs)
+        validate_yaml11_compat(&docs, None)
     }
 
     #[test]
@@ -634,7 +797,7 @@ mod tests {
         let text = "%YAML 1.1\n---\na: yes\nb: 0755\n...\n%YAML 1.2\n---\na: yes\nb: 0755\n";
         let docs = parse_docs_as(text, YamlVersion::V1_2);
 
-        let lines: Vec<u32> = validate_yaml11_compat(&docs)
+        let lines: Vec<u32> = validate_yaml11_compat(&docs, None)
             .iter()
             .map(|d| d.range.start.line)
             .collect();
@@ -648,7 +811,7 @@ mod tests {
         let text = "a: yes\n...\n%YAML 1.2\n---\na: yes\n";
         let docs = parse_docs_as(text, YamlVersion::V1_1);
 
-        let lines: Vec<u32> = validate_yaml11_compat(&docs)
+        let lines: Vec<u32> = validate_yaml11_compat(&docs, None)
             .iter()
             .map(|d| d.range.start.line)
             .collect();
@@ -690,7 +853,7 @@ mod tests {
 
     fn yaml11_diagnostics(yaml: &str) -> Vec<Diagnostic> {
         assert_loads(yaml);
-        validate_yaml11_compat(&parse_docs(yaml))
+        validate_yaml11_compat(&parse_docs(yaml), None)
     }
 
     #[rstest]
@@ -749,6 +912,144 @@ mod tests {
             result[0].code,
             Some(NumberOrString::String("yaml11Boolean".to_string()))
         );
+    }
+
+    // ---- keys a schema names, within the budget of the lookups ----
+
+    /// The lines of the hints of `text` under `schema`, with `steps` for the
+    /// lookups.
+    fn hint_lines(schema: &serde_json::Value, text: &str, steps: usize) -> Vec<u32> {
+        let parsed = parse_schema(schema).expect("test schema");
+        super::hints(&parse_docs(text), Some(&parsed), &LookupBudget::new(steps))
+            .iter()
+            .map(|d| d.range.start.line)
+            .collect()
+    }
+
+    // Each key costs one step here: the root's schema is visited once for it.
+    #[rstest]
+    #[case::one_above(2, vec![2, 3])]
+    #[case::one_below_the_last_key(3, vec![3])]
+    #[case::at_the_budget(4, vec![])]
+    fn a_key_the_budget_does_not_cover_keeps_its_hint_and_so_does_every_later_one(
+        #[case] steps: usize,
+        #[case] expected: Vec<u32>,
+    ) {
+        let schema = json!({"properties": {"on": {}, "off": {}, "yes": {}, "no": {}}});
+
+        let lines = hint_lines(&schema, "on: 1\noff: 2\nyes: 3\nno: 4\n", steps);
+
+        assert_eq!(lines, expected);
+    }
+
+    #[rstest]
+    #[case::covers_one_document(1, vec![2])]
+    #[case::covers_both(2, vec![])]
+    fn the_documents_of_a_file_share_the_budget(#[case] steps: usize, #[case] expected: Vec<u32>) {
+        let schema = json!({"properties": {"on": {}}});
+
+        assert_eq!(hint_lines(&schema, "on: 1\n---\non: 2\n", steps), expected);
+    }
+
+    // The mapping under `a` costs its path (one segment), the step into `a`,
+    // and one visit; so does the mapping under `b`.
+    #[rstest]
+    #[case::covers_one_mapping(3, vec![3])]
+    #[case::one_below_both(5, vec![3])]
+    #[case::covers_both(6, vec![])]
+    fn the_mappings_of_a_document_share_the_budget(
+        #[case] steps: usize,
+        #[case] expected: Vec<u32>,
+    ) {
+        let named = json!({"properties": {"on": {}}});
+        let schema = json!({"properties": {"a": named, "b": named}});
+
+        let lines = hint_lines(&schema, "a:\n  on: 1\nb:\n  on: 2\n", steps);
+
+        assert_eq!(lines, expected);
+    }
+
+    // The branch that names the key comes after the cut: a walk that did not
+    // end names nothing.
+    #[rstest]
+    #[case::one_below(6, vec![0])]
+    #[case::at_the_cost(7, vec![])]
+    fn a_lookup_that_ends_before_the_branch_that_names_the_key_keeps_the_hint(
+        #[case] steps: usize,
+        #[case] expected: Vec<u32>,
+    ) {
+        let schema = json!({"allOf": [{}, {}, {"properties": {"on": {}}}]});
+
+        assert_eq!(hint_lines(&schema, "on: 1\n", steps), expected);
+    }
+
+    // The path to a mapping is paid for before it is built: a segment each,
+    // and the text of the keys.
+    #[rstest]
+    #[case::one_below(12, vec![1])]
+    #[case::at_the_cost(13, vec![])]
+    fn the_path_to_a_mapping_costs_the_text_of_its_keys(
+        #[case] steps: usize,
+        #[case] expected: Vec<u32>,
+    ) {
+        // Path: 1 segment and 5 steps of text; resolving: 5 steps of text
+        // and the step into the key; naming: one visit.
+        let long = "k".repeat(WORK_PER_STEP * 5);
+        let schema = json!({"properties": {long.clone(): {"properties": {"on": {}}}}});
+
+        assert_eq!(
+            hint_lines(&schema, &format!("{long}:\n  on: 1\n"), steps),
+            expected
+        );
+    }
+
+    #[test]
+    fn a_wide_schema_that_refers_to_itself_ends_at_the_budget_on_a_deep_path() {
+        let mut branches = vec![json!({"properties": {"a": {"$ref": "#"}}})];
+        branches.extend(vec![json!({}); 1_000]);
+        branches.push(json!({"properties": {"on": {}}}));
+        let schema = json!({ "anyOf": branches });
+        let text = format!("{}{}on: 1\n", staircase(50, "a:"), "  ".repeat(50));
+
+        assert_eq!(hint_lines(&schema, &text, usize::MAX), Vec::<u32>::new());
+        assert_eq!(hint_lines(&schema, &text, LOOKUP_STEPS / 100), [50]);
+    }
+
+    // A mapping without a key that would get a hint asks no schema.
+    #[test]
+    fn a_mapping_without_a_key_that_gets_a_hint_costs_no_step() {
+        let schema = json!({"properties": {"a": {"properties": {"b": {}}}}});
+        let parsed = parse_schema(&schema).expect("test schema");
+        let budget = LookupBudget::new(100);
+
+        let found = super::hints(
+            &parse_docs("a:\n  b: yes\n  c: [1, {d: 0755}]\n"),
+            Some(&parsed),
+            &budget,
+        );
+
+        assert_eq!(found.len(), 2);
+        assert_eq!(budget.left(), 100);
+    }
+
+    // One lookup serves every key of a mapping: the path is built and
+    // resolved once.
+    #[test]
+    fn the_schema_of_a_mapping_is_resolved_once_for_all_its_keys() {
+        let schema = json!({"properties": {"a": {"properties": {"on": {}, "off": {}, "yes": {}}}}});
+        let parsed = parse_schema(&schema).expect("test schema");
+        let one = LookupBudget::new(100);
+        let three = LookupBudget::new(100);
+
+        super::hints(&parse_docs("a:\n  on: 1\n"), Some(&parsed), &one);
+        super::hints(
+            &parse_docs("a:\n  on: 1\n  off: 2\n  yes: 3\n"),
+            Some(&parsed),
+            &three,
+        );
+
+        // Each further key costs its one visit.
+        assert_eq!(one.left() - three.left(), 2);
     }
 
     #[test]
