@@ -19,31 +19,64 @@ cargo build --release
 # binary at target/release/rlsp-yaml
 ```
 
-### Neovim (nvim-lspconfig)
+### Neovim
+
+Neovim can hand the settings to the server in two ways. Both carry the same flat object, with the setting names of the [configuration reference](docs/configuration.md) at its top level.
+
+**Through `settings`**, with `vim.lsp.config` and `vim.lsp.enable` (Neovim 0.11 and later). Neovim sends the table in a `workspace/didChangeConfiguration` notification right after the server has started:
 
 ```lua
-vim.lsp.start({
-  name = "rlsp-yaml",
+vim.lsp.config("rlsp-yaml", {
   cmd = { "/path/to/rlsp-yaml" },
-  filetypes = { "yaml", "yml" },
-  init_options = {
+  filetypes = { "yaml" },
+  settings = {
     customTags = { "!include", "!ref" },
-    keyOrdering = false,
     kubernetesVersion = "master",
     schemaStore = true,
-    formatValidation = true,
     schemas = {
       ["https://json.schemastore.org/github-workflow"] = ".github/workflows/*.yml",
     },
     formatPrintWidth = 80,
-    formatSingleQuote = false,
-    formatPreserveQuotes = false,
-    formatRemoveUnneededQuotes = false,
-    formatRemoveRedundantTags = false,
-    httpProxy = "http://proxy.corp:8080",
+    yamlVersion = "1.2",
   },
 })
+vim.lsp.enable("rlsp-yaml")
 ```
+
+**Through `init_options`**, which Neovim sends as `initializationOptions` when it starts the server. The example uses `vim.lsp.start`, called for each YAML buffer; both fields work with either way of starting the server:
+
+```lua
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "yaml",
+  callback = function()
+    vim.lsp.start({
+      name = "rlsp-yaml",
+      cmd = { "/path/to/rlsp-yaml" },
+      -- One server per project: without a root, Neovim 0.10 starts a new
+      -- server for every buffer.
+      root_dir = vim.fs.root(0, ".git") or vim.fn.getcwd(),
+      init_options = {
+        customTags = { "!include", "!ref" },
+        keyOrdering = false,
+        kubernetesVersion = "master",
+        schemaStore = true,
+        formatValidation = true,
+        schemas = {
+          ["https://json.schemastore.org/github-workflow"] = ".github/workflows/*.yml",
+        },
+        formatPrintWidth = 80,
+        formatSingleQuote = false,
+        formatPreserveQuotes = false,
+        formatRemoveUnneededQuotes = false,
+        formatRemoveRedundantTags = false,
+        httpProxy = "http://proxy.corp:8080",
+      },
+    })
+  end,
+})
+```
+
+Use one of the two. `init_options` is a field beside `settings`, not inside it: a table `settings = { init_options = { ... } }` reaches the server as one unknown setting named `init_options`, which it ignores, and the defaults apply. And each object the server receives replaces the one before as a whole, so with both fields set, the settings of `settings` apply and those of `init_options` are gone.
 
 ### VS Code
 

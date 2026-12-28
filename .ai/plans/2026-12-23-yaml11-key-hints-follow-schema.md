@@ -123,7 +123,7 @@ and CI runs the release-only stack tests.
 - [x] Named keys get no hint
 - [x] One version diagnostic per scalar
 - [x] The server names itself and its version
-- [ ] The README shows both ways to pass settings in Neovim
+- [x] The README shows both ways to pass settings in Neovim
 - [ ] CI runs the release-only stack tests
 - [ ] Performance measurement and user review
 
@@ -682,16 +682,16 @@ one unknown key, which the server ignores.
 
 Review path: Reviewer-only
 
-- [ ] The Neovim section has a second example that passes
+- [x] The Neovim section has a second example that passes
       the settings through `settings` with
       `vim.lsp.config` and `vim.lsp.enable`, and says that
       both ways carry the same flat object and that
       `init_options` does not go inside `settings`
-- [ ] The handoff names the place in Neovim's
+- [x] The handoff names the place in Neovim's
       documentation each Neovim name in the examples was
       checked against, and how Neovim delivers `settings`
       to a server
-- [ ] `docs/configuration.md` agrees with the section where
+- [x] `docs/configuration.md` agrees with the section where
       it describes the two ways; the handoff says whether
       it needed a change
 

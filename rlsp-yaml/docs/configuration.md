@@ -8,7 +8,7 @@ rlsp-yaml is configured through three mechanisms, listed from highest to lowest 
 
 ## Workspace Settings
 
-Settings are passed as a JSON object via LSP `initializationOptions` at startup or `workspace/didChangeConfiguration` at runtime. Each update replaces the entire settings object.
+Settings are passed as a JSON object via LSP `initializationOptions` at startup or `workspace/didChangeConfiguration` at runtime. Each update replaces the entire settings object. Both ways carry the same flat object, with the setting names at its top level; a wrapper object inside it, such as `init_options` inside a client's `settings`, is an [unknown key](#wrong-settings), and the settings in it are not read. The [README](../README.md#neovim) shows both ways for Neovim.
 
 ```json
 {
