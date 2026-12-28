@@ -1,5 +1,5 @@
 **Repository:** root
-**Status:** InProgress
+**Status:** Completed (2026-12-28)
 **Created:** 2026-12-23
 
 # YAML 1.1 hints on keys follow the schema
@@ -125,7 +125,7 @@ and CI runs the release-only stack tests.
 - [x] The server names itself and its version
 - [x] The README shows both ways to pass settings in Neovim
 - [x] CI runs the release-only stack tests
-- [ ] Performance measurement and user review
+- [x] Performance measurement and user review
 
 ## Tasks
 
