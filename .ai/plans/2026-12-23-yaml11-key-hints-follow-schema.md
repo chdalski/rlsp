@@ -122,7 +122,7 @@ and CI runs the release-only stack tests.
 - [x] An alias in a key is checked as the node it refers to
 - [x] Named keys get no hint
 - [x] One version diagnostic per scalar
-- [ ] The server names itself and its version
+- [x] The server names itself and its version
 - [ ] The README shows both ways to pass settings in Neovim
 - [ ] CI runs the release-only stack tests
 - [ ] Performance measurement and user review
@@ -662,13 +662,13 @@ Review path: Security-Hybrid (escalated: a behavior change
 no existing test covers; the user chose to proceed, with a
 test through the entry point)
 
-- [ ] The answer to `initialize` carries `serverInfo` with
+- [x] The answer to `initialize` carries `serverInfo` with
       the name `rlsp-yaml` and the version of the crate as
       Cargo builds it in; no version number is written in
       the source
-- [ ] A lifecycle test sends `initialize` and asserts the
+- [x] A lifecycle test sends `initialize` and asserts the
       name and that the version equals the crate's version
-- [ ] `docs/feature-log.md` names the change
+- [x] `docs/feature-log.md` names the change
 
 ### Task 11: The README shows both ways to pass settings in Neovim
 

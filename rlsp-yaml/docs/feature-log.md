@@ -31,6 +31,14 @@ corresponding plan file under `.ai/plans/`.
 
 ---
 
+### The Server Names Itself and Its Version [completed]
+
+**Date:** 2026-12-28
+**Description:** The answer to `initialize` now carries `serverInfo` with the name `rlsp-yaml` and the version of the server. A client can show which version runs; the reporter of GitHub issue 125 saw no version for the server in Neovim.
+**Complexity:** Low
+**Comment:** `serverInfo` is an optional part of the answer in the Language Server Protocol. The version is the one the crate was built with.
+**Tier:** 3
+
 ### A Scalar Carries One Diagnostic About the YAML Versions [completed]
 
 **Date:** 2026-12-28

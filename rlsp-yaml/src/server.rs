@@ -22,7 +22,7 @@ use tower_lsp::lsp_types::{
     PrepareRenameResponse, Range, ReferenceParams, Registration, RenameOptions, RenameParams,
     SelectionRange, SelectionRangeParams, SelectionRangeProviderCapability, SemanticTokens,
     SemanticTokensFullOptions, SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
-    SemanticTokensServerCapabilities, ServerCapabilities, TextDocumentSyncCapability,
+    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, TextDocumentSyncCapability,
     TextDocumentSyncKind, TextEdit, Url, WatchKind, WorkDoneProgressOptions, WorkspaceEdit,
 };
 use tower_lsp::{Client, LanguageServer};
@@ -1166,6 +1166,11 @@ impl LanguageServer for Backend {
                 code_action_provider,
                 ..Self::capabilities()
             },
+            // The name and the version Cargo built this crate with.
+            server_info: Some(ServerInfo {
+                name: env!("CARGO_PKG_NAME").to_string(),
+                version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            }),
             ..InitializeResult::default()
         })
     }
