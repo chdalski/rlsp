@@ -1,6 +1,25 @@
 # Changelog
 
 
+## [0.13.0] - 2026-12-28
+
+### Bug Fixes
+
+- Keep the comment on the `:` line of an empty value (e99af3f)
+- Read a YAML 1.1 timestamp by its page's pattern (4e4f099)
+
+### Documentation
+
+- Record the rules on the type of a scalar (17cca5d)
+
+### Features
+
+- Read scalar values in the parser and check numbers by value (c39469d)
+- Read leading-zero decimals as integers and explain string sites (f423686)
+- Add a YAML 1.1 schema and let %YAML choose it on opt-in (53c7cb2)
+- Offer the quoted-boolean action by the parser's reading (9e3a870)
+- Compare mapping keys by type and value (412b933)
+
 ## [0.12.1] - 2026-12-15
 
 ### Bug Fixes

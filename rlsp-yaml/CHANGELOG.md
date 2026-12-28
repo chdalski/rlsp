@@ -1,6 +1,86 @@
 # Changelog
 
 
+## [0.16.0] - 2026-12-28
+
+### Bug Fixes
+
+- Offer document keys in order of first occurrence (df4d846)
+- Restore blank lines from node and comment positions (9646825)
+- Keep a plain key that ends in `:` plain before its `:` (0bfb452)
+- Keep the comment on the `:` line of an empty value (e99af3f)
+- Resolve semver to the patched 7.8.6 in the lockfile (d3a1c42)
+- Hold new releases back for 72 hours, as Dependabot does (e450c29)
+- Keep YAML 1.1 timestamps quoted by asking the parser (b3563cf)
+- Read a YAML 1.1 timestamp by its page's pattern (4e4f099)
+- Keep a YAML 1.1 warning from failing a tried schema (ad46f5b)
+- Match a quick fix to its diagnostic's exact range (e77458b)
+- Report embedded content on the string that holds it (31c6127)
+- Check a key under propertyNames as the mode reads it (9a82a58)
+
+### Documentation
+
+- Record the rules on the type of a scalar (17cca5d)
+- Show both ways to pass settings in Neovim (7301cd7)
+
+### Features
+
+- Print one space before a comment at the end of a line (8e9e42f)
+- Count the rest of the line when a group fits (e8b8762)
+- Print entries without a value as Prettier does (bec780b)
+- Print explicit entries and key comments as Prettier (ee8dc55)
+- Keep the forms three obsolete guards rewrote (cc33217)
+- Keep quotes and choose their kind as Prettier does (2b47087)
+- Keep tags as written and print the directives (6de7719)
+- Lay out a broken flow collection as Prettier does (73f313f)
+- Print a flow-collection key without ? while it fits (88f9b2e)
+- Keep the written form of a single pair in a flow sequence (f2912db)
+- Print document markers as written (f6f60f8)
+- Drop ? on a flow key below a blank or comment line (33163e3)
+- Print ? before a single-pair key of only properties (14485fb)
+- Print an explicit entry without a value as `? key` alone (1ddb6f8)
+- Start an explicit entry's block value on the `:` line (1b68bcb)
+- Move properties and block header below a long key (3f3dfb1)
+- Keep the comment of a key before properties or a block scalar (62e9dc6)
+- Keep a key that is an indicator alone plain (39ccf9e)
+- Print a flow key with own properties without `?` (2872058)
+- Print `---`/`...` scalars plain off the line start (b3ef660)
+- Print first comment of explicit block value on `:` line (4536300)
+- Read scalar values in the parser and check numbers by value (c39469d)
+- Read leading-zero decimals as integers and explain string sites (f423686)
+- Read each document with the schema of its version (d4485b2)
+- Hint at every spelling the YAML versions read differently (84aa68b)
+- Colour a plain scalar by its reading (978709f)
+- Offer the quoted-boolean action by the parser's reading (9e3a870)
+- Remove the setting formatRemoveDuplicateKeys (cf80be5)
+- Remove quotes and tags only where YAML 1.1 and 1.2 agree (e6abf0e)
+- Compare mapping keys by type and value (412b933)
+- Offer fixes that remove a duplicate key's entry (88a6795)
+- Explain a key only YAML 1.2 takes for a duplicate (e194987)
+- Warn on a large integer key and offer to quote it (c15ffb7)
+- Offer quick fixes for YAML 1.1 hints on mapping keys (fa9af39)
+- Check an alias key as the node it refers to (5bfd689)
+- Give no YAML 1.1 hint on a key the schema names (7fb34a1)
+- Report one YAML version diagnostic per scalar (362db3e)
+- Name the server and its version in initialize (3304922)
+
+### Performance
+
+- Validate the stored load instead of loading again (3cd9b9a)
+- Share the stored load with requests instead of copying it (48f65e2)
+- Format open documents from the stored load (2dad804)
+
+### Refactoring
+
+- Give each duplicated formatter rule one function (90164cd)
+- Give the formatter's print functions the source text (c2e8bab)
+- Count duplicate keys without a seeded hash set (28f7fa0)
+- Define the server's loader once in parser.rs (bee9f46)
+- Name two server functions after what they do (4a82aba)
+- Share the scalar lookup of the YAML 1.1 quick fixes (0e050d6)
+- Share the key lookup and the collision check (c8eb17e)
+- Ask one lookup whether a schema names a key (620f01f)
+
 ## [0.15.1] - 2026-12-15
 
 ### Bug Fixes
