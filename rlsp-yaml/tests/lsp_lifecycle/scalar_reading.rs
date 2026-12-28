@@ -126,12 +126,11 @@ async fn should_explain_a_leading_zero_number_at_a_string_site_and_quote_it() {
     let (mut service, text) = open_under(&schema, "名前: 0899 # the build\n").await;
 
     let diagnostics = published(&service);
-    // The hint at the other version, which reads text in `0899`, stands
-    // beside the error.
-    let [hint, diagnostic] = diagnostics.as_slice() else {
-        panic!("a hint and an error: {diagnostics:?}");
+    // The error stands alone: the hint at the other version, which reads
+    // text in `0899`, is dropped beside it.
+    let [diagnostic] = diagnostics.as_slice() else {
+        panic!("the error alone: {diagnostics:?}");
     };
-    assert_eq!(code(hint), "yaml11Number");
     assert_eq!(code(diagnostic), "schemaUnquotedString");
     assert_eq!(diagnostic.severity, Some(DiagnosticSeverity::ERROR));
     assert_eq!(
@@ -406,7 +405,8 @@ async fn should_read_each_document_of_a_file_as_its_own_directive_says() {
     warnings_before_sentinel(&mut service, &mut log).await;
 
     // The third document says YAML 1.2, in a file the setting gives to 1.1:
-    // it is validated as YAML 1.2, and it alone gets the hint about YAML 1.1.
+    // it is validated as YAML 1.2, and it alone gets the error that explains
+    // what YAML 1.2 reads, in place of the hint about YAML 1.1.
     assert_eq!(
         problems_of(&service, DOC_URI),
         [(10, "schemaYaml11BooleanType".to_string())]
@@ -416,7 +416,7 @@ async fn should_read_each_document_of_a_file_as_its_own_directive_says() {
         .filter(|d| code(d).starts_with("yaml11"))
         .map(|d| d.range.start.line)
         .collect();
-    assert_eq!(hints, [10]);
+    assert_eq!(hints, [0u32; 0]);
 }
 
 #[tokio::test]
@@ -694,7 +694,9 @@ async fn should_convert_a_yaml_1_1_boolean_that_an_enum_of_booleans_wants() {
 #[case::hint_file("# rlsp-yaml-disable-file yaml11Number\nsize: 1_000\n", &["schemaYaml11NumberType"])]
 #[case::error_next_line("# rlsp-yaml-disable-next-line schemaYaml11NumberType\nsize: 1_000\n", &["yaml11Number"])]
 #[case::error_file("# rlsp-yaml-disable-file schemaYaml11NumberType\nsize: 1_000\n", &["yaml11Number"])]
-#[case::neither("size: 1_000\n", &["schemaYaml11NumberType", "yaml11Number"])]
+#[case::neither("size: 1_000\n", &["schemaYaml11NumberType"])]
+#[case::both_next_line("# rlsp-yaml-disable-next-line schemaYaml11NumberType, yaml11Number\nsize: 1_000\n", &[])]
+#[case::both_file("# rlsp-yaml-disable-file schemaYaml11NumberType, yaml11Number\nsize: 1_000\n", &[])]
 #[tokio::test]
 async fn should_suppress_the_number_diagnostics_by_their_codes(
     #[case] body: &str,
@@ -842,8 +844,8 @@ fn fix(
     )
 }
 
-// Until one version diagnostic per scalar is reported, the hint stands beside
-// the diagnostic of the schema, each with its own fixes.
+// A scalar carries one version diagnostic: the warning of the schema stands
+// without the hint, with its own fixes.
 #[tokio::test]
 async fn should_fix_each_of_two_values_on_a_line_that_the_schema_wants_as_strings() {
     let schema = json!({ "properties": { "a": { "items": { "type": "string" } } } });
@@ -853,20 +855,6 @@ async fn should_fix_each_of_two_values_on_a_line_that_the_schema_wants_as_string
     assert_eq!(
         fixes_per_diagnostic(&mut service, &text).await,
         [
-            fix("yaml11Boolean", "yes", "Quote value", "a: [\"yes\", no]\n"),
-            fix(
-                "yaml11Boolean",
-                "yes",
-                "Convert to boolean",
-                "a: [true, no]\n"
-            ),
-            fix("yaml11Boolean", "no", "Quote value", "a: [yes, \"no\"]\n"),
-            fix(
-                "yaml11Boolean",
-                "no",
-                "Convert to boolean",
-                "a: [yes, false]\n"
-            ),
             fix(
                 "schemaYaml11Boolean",
                 "yes",
@@ -904,20 +892,6 @@ async fn should_fix_each_of_two_values_on_a_line_that_the_schema_wants_as_boolea
     assert_eq!(
         fixes_per_diagnostic(&mut service, &text).await,
         [
-            fix("yaml11Boolean", "yes", "Quote value", "a: [\"yes\", no]\n"),
-            fix(
-                "yaml11Boolean",
-                "yes",
-                "Convert to boolean",
-                "a: [true, no]\n"
-            ),
-            fix("yaml11Boolean", "no", "Quote value", "a: [yes, \"no\"]\n"),
-            fix(
-                "yaml11Boolean",
-                "no",
-                "Convert to boolean",
-                "a: [yes, false]\n"
-            ),
             fix(
                 "schemaYaml11BooleanType",
                 "yes",
@@ -968,16 +942,12 @@ async fn should_fix_a_scalar_that_is_the_whole_document() {
 
     assert_eq!(
         fixes_per_diagnostic(&mut service, &text).await,
-        [
-            fix("yaml11Boolean", "yes", "Quote value", "\"yes\"\n"),
-            fix("yaml11Boolean", "yes", "Convert to boolean", "true\n"),
-            fix(
-                "schemaYaml11BooleanType",
-                "yes",
-                "Convert to boolean",
-                "true\n"
-            ),
-        ]
+        [fix(
+            "schemaYaml11BooleanType",
+            "yes",
+            "Convert to boolean",
+            "true\n"
+        ),]
     );
 }
 
@@ -1211,8 +1181,8 @@ async fn should_fail_a_schema_tried_on_embedded_content_as_on_a_document(
     assert_eq!(all_codes(&service), expected);
 }
 
-// The string is plain, so the document's own hints about it stand, with their
-// fixes; the finding about the content has none.
+// The string is plain, so the schema's warning about it stands, with its
+// fixes; the finding about the content has none and drops nothing.
 #[tokio::test]
 async fn should_keep_the_fixes_of_a_plain_string_that_holds_content() {
     let schema = holding(&json!({ "type": "boolean" }));
@@ -1221,7 +1191,6 @@ async fn should_keep_the_fixes_of_a_plain_string_that_holds_content() {
     assert_eq!(
         found_with_paths(&service, &text),
         [
-            at("yaml11Boolean", "yes", ""),
             at("schemaYaml11Boolean", "yes", "e"),
             at("schemaType", "yes", "e.(content)"),
         ]
@@ -1229,8 +1198,6 @@ async fn should_keep_the_fixes_of_a_plain_string_that_holds_content() {
     assert_eq!(
         fixes_per_diagnostic(&mut service, &text).await,
         [
-            fix("yaml11Boolean", "yes", "Quote value", "e: \"yes\"\n"),
-            fix("yaml11Boolean", "yes", "Convert to boolean", "e: true\n"),
             fix("schemaYaml11Boolean", "yes", "Quote value", "e: \"yes\"\n"),
             fix(
                 "schemaYaml11Boolean",
@@ -1257,4 +1224,219 @@ async fn should_switch_off_a_finding_about_embedded_content_above_its_string(
     let (service, _) = open_under(&schema, &format!("x: 1\n{comment}e: |\n  a: b\n")).await;
 
     assert_eq!(all_codes(&service), expected);
+}
+
+// ---- one version diagnostic per scalar ----
+
+/// Everything published, as line, column and code, in the published order.
+fn found_at(service: &LspService<Backend>) -> Vec<(u32, u32, String)> {
+    published(service)
+        .iter()
+        .map(|d| {
+            (
+                d.range.start.line,
+                d.range.start.character,
+                code(d).to_string(),
+            )
+        })
+        .collect()
+}
+
+/// The code and title of every quick fix offered over the whole document.
+async fn fix_titles(service: &mut LspService<Backend>, text: &str) -> Vec<(String, String)> {
+    fixes_per_diagnostic(service, text)
+        .await
+        .into_iter()
+        .map(|(code, _, title, _)| (code, title))
+        .collect()
+}
+
+fn titled(code: &str, title: &str) -> (String, String) {
+    (code.to_string(), title.to_string())
+}
+
+// Rule 5 of "The Type of a Scalar": the explained error stands before the
+// warning of the schema, and the warning before the hint.  The fixes of the
+// hint go with it: beside an explained error those that only the hint offers
+// would not satisfy the schema.
+#[rstest]
+#[case::a_leading_zero_number_at_a_string_site(
+    json!({ "properties": { "k": { "type": "string" } } }),
+    "k: 0755\n",
+    vec![titled("schemaUnquotedString", "Quote as string")]
+)]
+#[case::a_leading_zero_number_as_a_key_under_property_names(
+    json!({ "propertyNames": { "type": "string" } }),
+    "0755: 1\n",
+    vec![titled("schemaUnquotedString", "Quote as string")]
+)]
+#[case::a_number_of_yaml_1_2_only_at_a_string_site(
+    json!({ "properties": { "k": { "type": "string" } } }),
+    "k: 0o17\n",
+    vec![titled("schemaUnquotedString", "Quote as string")]
+)]
+#[case::a_boolean_of_yaml_1_1_at_a_boolean_site(
+    json!({ "properties": { "k": { "type": "boolean" } } }),
+    "k: yes\n",
+    vec![titled("schemaYaml11BooleanType", "Convert to boolean")]
+)]
+#[case::a_number_of_yaml_1_1_at_a_number_site(
+    json!({ "properties": { "k": { "type": "number" } } }),
+    "k: 1_000\n",
+    vec![titled("schemaYaml11NumberType", "Write as 1000")]
+)]
+#[case::a_boolean_of_yaml_1_1_at_a_string_site(
+    json!({ "properties": { "k": { "type": "string" } } }),
+    "k: yes\n",
+    vec![
+        titled("schemaYaml11Boolean", "Quote value"),
+        titled("schemaYaml11Boolean", "Convert to boolean"),
+    ]
+)]
+#[tokio::test]
+async fn should_report_one_version_diagnostic_on_a_scalar_with_its_fixes(
+    #[case] schema: Value,
+    #[case] body: &str,
+    #[case] fixes: Vec<(String, String)>,
+) {
+    let (mut service, text) = open_under(&schema, body).await;
+
+    let expected_code = fixes.first().map(|(code, _)| code.clone());
+    assert_eq!(all_codes(&service), Vec::from_iter(expected_code));
+    assert_eq!(fix_titles(&mut service, &text).await, fixes);
+}
+
+// One schema allows a string where another keyword at the same place wants a
+// boolean: the explained error stands alone.
+#[rstest]
+#[case::an_enum_beside_the_type(json!({ "properties": { "k": {
+    "type": ["string", "boolean"], "enum": [true, false]
+} } }))]
+#[case::a_branch_of_all_of(json!({
+    "properties": { "k": { "type": ["string", "boolean"] } },
+    "allOf": [{ "properties": { "k": { "type": "boolean" } } }]
+}))]
+#[case::a_then(json!({
+    "properties": { "k": { "type": ["string", "boolean"] } },
+    "if": {}, "then": { "properties": { "k": { "enum": [true] } } }
+}))]
+#[tokio::test]
+async fn should_report_the_explained_error_alone_where_another_keyword_allows_a_string(
+    #[case] schema: Value,
+) {
+    let (service, _) = open_under(&schema, "k: yes\n").await;
+
+    assert_eq!(
+        found_at(&service),
+        [(1, 3, "schemaYaml11BooleanType".to_string())]
+    );
+}
+
+// Three schemas type one place as a string.
+#[tokio::test]
+async fn should_warn_once_about_a_scalar_that_several_schemas_want_as_a_string() {
+    let text_k = json!({ "properties": { "k": { "type": "string" } } });
+    let schema = json!({
+        "properties": { "k": { "type": "string" } },
+        "allOf": [text_k.clone()],
+        "if": {}, "then": text_k
+    });
+    let (service, _) = open_under(&schema, "k: yes\n").await;
+
+    assert_eq!(
+        found_at(&service),
+        [(1, 3, "schemaYaml11Boolean".to_string())]
+    );
+}
+
+// A composition that fails as a whole reports the ordinary error, which
+// explains nothing about the versions: the hint stays.
+#[tokio::test]
+async fn should_keep_the_hint_beside_the_ordinary_error_of_a_composition() {
+    let schema = json!({ "properties": { "k": {
+        "anyOf": [{ "type": "boolean" }, { "type": "null" }]
+    } } });
+    let (service, _) = open_under(&schema, "k: yes\n").await;
+
+    assert_eq!(
+        found_at(&service),
+        [
+            (1, 3, "yaml11Boolean".to_string()),
+            (1, 3, "schemaType".to_string()),
+        ]
+    );
+}
+
+// A suppressed diagnostic drops nothing: the next one in rank stands.
+#[rstest]
+#[case::nothing("", &["schemaYaml11BooleanType"])]
+#[case::the_error("schemaYaml11BooleanType", &["schemaYaml11Boolean"])]
+#[case::the_error_and_the_warning("schemaYaml11BooleanType, schemaYaml11Boolean", &["yaml11Boolean"])]
+#[case::the_warning_and_the_hint("schemaYaml11Boolean, yaml11Boolean", &["schemaYaml11BooleanType"])]
+#[case::all_three("schemaYaml11BooleanType, schemaYaml11Boolean, yaml11Boolean", &[])]
+#[tokio::test]
+async fn should_let_the_next_version_diagnostic_stand_beside_a_suppressed_one(
+    #[case] suppressed: &str,
+    #[case] expected: &[&str],
+    #[values("# rlsp-yaml-disable-next-line", "# rlsp-yaml-disable-file")] comment: &str,
+) {
+    let schema = json!({ "properties": { "k": {
+        "type": ["string", "boolean"], "enum": [true, false]
+    } } });
+    let comment = if suppressed.is_empty() {
+        String::new()
+    } else {
+        format!("{comment} {suppressed}\n")
+    };
+    let (service, _) = open_under(&schema, &format!("{comment}k: yes\n")).await;
+
+    assert_eq!(all_codes(&service), expected);
+}
+
+// Only a diagnostic on the same scalar drops a hint.
+#[rstest]
+#[case::two_scalars_on_one_line(
+    json!({ "properties": { "a": { "type": "string" } } }),
+    "{a: yes, b: yes}\n",
+    vec![(1, 12, "yaml11Boolean"), (1, 4, "schemaYaml11Boolean")]
+)]
+#[case::a_key_and_its_value(
+    json!({ "additionalProperties": { "type": "string" } }),
+    "on: yes\n",
+    vec![(1, 0, "yaml11Boolean"), (1, 4, "schemaYaml11Boolean")]
+)]
+#[case::the_same_columns_in_two_documents(
+    json!({ "properties": { "a": { "type": "string" } } }),
+    "a: yes\n---\nb: yes\n",
+    vec![(3, 3, "yaml11Boolean"), (1, 3, "schemaYaml11Boolean")]
+)]
+#[tokio::test]
+async fn should_keep_the_hint_of_a_neighbour_of_a_scalar_the_schema_reports(
+    #[case] schema: Value,
+    #[case] body: &str,
+    #[case] expected: Vec<(u32, u32, &str)>,
+) {
+    let (service, _) = open_with(json!({ "flowStyle": "off" }), &schema, body).await;
+
+    let expected: Vec<_> = expected
+        .into_iter()
+        .map(|(line, column, code)| (line, column, code.to_string()))
+        .collect();
+    assert_eq!(found_at(&service), expected);
+}
+
+// The finding about the node an alias key refers to stands on the alias, with
+// an ordinary code: it drops no hint, and the anchored scalar keeps its own.
+#[tokio::test]
+async fn should_keep_the_hint_of_a_scalar_that_an_alias_key_refers_to() {
+    let schema = json!({ "propertyNames": { "enum": ["x", "v"] } });
+    let (service, _) = open_under(&schema, "x: &a yes\n*a : 1\n").await;
+
+    assert_eq!(
+        found_at(&service),
+        [
+            (1, 6, "yaml11Boolean".to_string()),
+            (2, 0, "schemaEnum".to_string()),
+        ]
+    );
 }

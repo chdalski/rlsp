@@ -121,7 +121,7 @@ and CI runs the release-only stack tests.
 - [x] `propertyNames` checks a key as the mode reads it
 - [x] An alias in a key is checked as the node it refers to
 - [x] Named keys get no hint
-- [ ] One version diagnostic per scalar
+- [x] One version diagnostic per scalar
 - [ ] The server names itself and its version
 - [ ] The README shows both ways to pass settings in Neovim
 - [ ] CI runs the release-only stack tests
@@ -618,37 +618,37 @@ beside the explained error.
 
 Review path: Security-Hybrid
 
-- [ ] After the suppression filter, a hint is dropped where
+- [x] After the suppression filter, a hint is dropped where
       an explained error or a schema warning has the same
       range, and a schema warning is dropped where an
       explained error has the same range. A suppressed
       diagnostic drops nothing: beside a suppressed
       explained error the schema warning stands, and beside
       both suppressed the hint
-- [ ] `k: yes` in mode 1.2 carries the explained error
+- [x] `k: yes` in mode 1.2 carries the explained error
       alone under each of: `k` with
       `type: [string, boolean]` and `enum: [true, false]`;
       `k` with `type: [string, boolean]` and an `allOf`
       branch that types `k` as boolean; the same with a
       `then` whose `k` has `enum: [true]`
-- [ ] A scalar gets `schemaYaml11Boolean` at most once:
+- [x] A scalar gets `schemaYaml11Boolean` at most once:
       `k: yes` with `k` typed as string in `properties` and
       again in an `allOf` branch, and again in a `then`
-- [ ] Through the server's handlers: `0755` at a string
+- [x] Through the server's handlers: `0755` at a string
       site carries the explained error alone, on a value
       and on a key under `propertyNames: {type: string}`;
       `yes` at a boolean site and `1_000` at a number site
       likewise; `a: yes` at a string site carries
       `schemaYaml11Boolean` alone. For each, the test names
       the fixes that remain
-- [ ] Where a composition reports only the general
+- [x] Where a composition reports only the general
       `schemaType`, the hint stays
-- [ ] The drop does not scan all diagnostics once per hint
-- [ ] Rule 5 of "The Type of a Scalar" in
+- [x] The drop does not scan all diagnostics once per hint
+- [x] Rule 5 of "The Type of a Scalar" in
       `rlsp-yaml/AGENTS.md` says that a scalar carries one
       version diagnostic: the explained error before the
       schema warning, the schema warning before the hint
-- [ ] `docs/configuration.md` says which diagnostic stands
+- [x] `docs/configuration.md` says which diagnostic stands
       and which fixes go with the hint; `docs/feature-log.md`
       records the case, and its sentence that the hint and
       the error stand side by side is marked as replaced

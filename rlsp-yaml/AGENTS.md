@@ -116,7 +116,14 @@ Rules:
    keeps its hint. A lookup that does not end within its step budget names
    nothing. On every other key the hint stands, and
    schema validation gives no warning about the other version there; a
-   scalar inside a key that is a collection is no key itself. The explained
+   scalar inside a key that is a collection is no key itself. A scalar
+   carries one diagnostic about the versions: the explained error of rule 3
+   before the schema's warning that the other version reads a boolean, and
+   that warning before the hint. The stronger one says what the schema
+   wants. The fix of an explained error satisfies its site, and a weaker
+   diagnostic beside it would add only fixes that do not; the schema's
+   warning offers the same fixes as the hint about a boolean. A diagnostic
+   that a comment suppressed drops no other. The explained
    error of rule 3 stands in both modes. A warning about what programs make
    of a number is no hint about the other version: it is given in either
    mode, wherever that mode's reading meets its condition

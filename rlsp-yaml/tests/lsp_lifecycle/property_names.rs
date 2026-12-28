@@ -108,7 +108,7 @@ fn text_keys() -> Value {
 #[case::tagged_as_text("1.2", "!!str yes: 1\n", 0, &[])]
 #[case::tagged_as_text_in_yaml_1_1("1.1", "!!str yes: 1\n", 0, &[])]
 // A number for both versions, of two values.
-#[case::leading_zero("1.2", "0755: 1\n", 0, &["schemaUnquotedString", "yaml11Octal"])]
+#[case::leading_zero("1.2", "0755: 1\n", 0, &["schemaUnquotedString"])]
 #[case::leading_zero_in_yaml_1_1("1.1", "0755: 1\n", 0, &["schemaUnquotedString"])]
 #[case::number_of_yaml_1_1("1.2", "1_000: 1\n", 0, &["yaml11Number"])]
 #[case::number_of_yaml_1_1_in_its_version("1.1", "1_000: 1\n", 0, &["schemaUnquotedString"])]
@@ -182,7 +182,7 @@ async fn should_check_a_key_against_every_keyword_as_yaml_1_2_reads_it(
 }
 
 // A scalar inside a key that is a collection is no key itself: it keeps the
-// warning of the schema beside the hint.
+// warning of the schema, which stands in place of the hint.
 #[tokio::test]
 async fn should_warn_about_a_scalar_inside_a_collection_key() {
     let schema = json!({ "propertyNames": { "items": { "type": "string" } } });
@@ -191,7 +191,6 @@ async fn should_warn_about_a_scalar_inside_a_collection_key() {
         found("1.2", &schema, "? [on, 12]\n: 1\n").await,
         [
             (0, 3, "schemaYaml11Boolean".to_string()),
-            (0, 3, "yaml11Boolean".to_string()),
             (0, 7, "schemaType".to_string()),
         ]
     );

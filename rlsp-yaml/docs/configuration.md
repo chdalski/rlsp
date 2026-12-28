@@ -374,7 +374,7 @@ A key follows the version in two places. Compared with the other keys of its map
 |---|---|---|
 | `on:` | a string: no error, the hint `yaml11Boolean` | a boolean: `schemaUnquotedString`, with the fix that quotes the key |
 | `"off":`, `!!str yes:` | a string: nothing | a string: nothing |
-| `0755:` | a number: `schemaUnquotedString`, and the hint `yaml11Octal` | a number: `schemaUnquotedString` |
+| `0755:` | a number: `schemaUnquotedString` | a number: `schemaUnquotedString` |
 | `1_000:` | a string: no error, the hint `yaml11Number` | a number: `schemaUnquotedString` |
 | `true:`, `12:` | `schemaType` | `schemaType` |
 | `? [k]`, `? {a: b}` | `schemaType` | `schemaType` |
@@ -406,6 +406,14 @@ A plain date such as `2001-12-14`, which YAML 1.1 reads as a timestamp, counts a
 | `schemaYaml11BooleanType` | Error | The schema expects a boolean — through `type`, or an `enum` or `const` that holds it — and the value is a YAML 1.1 boolean form. Stands in place of `schemaType`, `schemaEnum` or `schemaConst` and explains that `yes` is not a boolean in YAML 1.2 |
 
 A document read as YAML 1.1 gets none of the five: it is read the way they warn about. YAML embedded in a string gets none of the schema diagnostics among them either, see [YAML Embedded in a String](#yaml-embedded-in-a-string). A scalar with a tag the author wrote (`!!str yes`, `!mytag 0755`) gets none either: the tag fixes its type in both versions, and at a boolean site it gets the ordinary `schemaType`.
+
+<a id="one-diagnostic-per-scalar"></a>**One of them per scalar.** Where the schema reports a scalar, its diagnostic stands and the weaker ones are not given:
+
+1. an error that explains what the version reads (`schemaUnquotedString`, `schemaYaml11BooleanType`, `schemaYaml11NumberType`),
+2. else the warning `schemaYaml11Boolean`, once, also where several schemas want a string at the place,
+3. else the hint (`yaml11Boolean`, `yaml11Octal`, `yaml11Number`).
+
+The fixes of a diagnostic that is not given are not offered: `mode: 0755` where the schema wants a string offers "Quote as string" and neither the octal nor the decimal number, `enabled: yes` where it wants a boolean offers "Convert to boolean" and not "Quote value", and `replicas: 1_000` where it wants a number offers the number and not the text. Those fixes would not satisfy the schema. An ordinary schema error (`schemaType`, `schemaEnum`, …) explains nothing about the versions, so the hint stays beside it. A diagnostic that a comment suppresses makes room for the next one: with `schemaYaml11BooleanType` suppressed, `schemaYaml11Boolean` or the hint stands.
 
 **Quick fixes** are available for all five. Each diagnostic gets the fixes of the value it stands on, also where several stand on one line (`a: [yes, no]`) and where the value is the whole document. A mapping key gets its own, see [below](#quick-fixes-on-a-mapping-key):
 - **"Quote value"** — wraps the value in double quotes (`yes` → `"yes"`). Available for `yaml11Boolean` and `schemaYaml11Boolean`. Universally safe; listed first.
@@ -493,7 +501,7 @@ Whether a mapping key that the schema of the file names gets no hint about YAML 
 - a key inside a key that is a sequence or a mapping, and a key in the value of such a key or of an alias key (`? [a]` and `*a :` have no name a schema could list);
 - every key when no schema applies to the file, with `$schema=none`, and when the schema could not be loaded.
 
-A mapping that is used through an alias or merged in through `<<` is judged where it is written. All documents of a file are judged by the schema that validates the file. A value keeps every hint, whatever the schema says about it: the author chooses a value.
+A mapping that is used through an alias or merged in through `<<` is judged where it is written. All documents of a file are judged by the schema that validates the file. A value is not judged by this setting: the author chooses a value. It keeps its hint, or the schema's diagnostic that stands in its place, see [one of them per scalar](#one-diagnostic-per-scalar).
 
 The lookups for one file work within a step budget, as schema validation does. A very large file under a very large schema can use it up; the keys after that point keep their hints.
 

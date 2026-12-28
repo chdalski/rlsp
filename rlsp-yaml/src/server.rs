@@ -845,6 +845,10 @@ impl Backend {
             !suppressions.is_suppressed(diag.range.start.line, code.unwrap_or(""))
         });
 
+        // Of the diagnostics that are reported, a scalar keeps its strongest
+        // one about the YAML versions; a suppressed one drops no other.
+        crate::validation::version_diagnostics::keep_the_strongest_per_scalar(&mut diagnostics);
+
         if let Ok(mut diags) = self.diagnostics.lock() {
             diags.insert(uri.clone(), diagnostics.clone());
         }
